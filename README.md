@@ -71,7 +71,7 @@ Per contest rule §13, SlotShield is developed with **Claude (Anthropic)** throu
 ## Team
 
 - **David Stonely:** lead, FPGA and review
-- **Tige Kinsey:** host integration and measurement
+- **Tige Kinsey:** team member
 
 ## Licence
 

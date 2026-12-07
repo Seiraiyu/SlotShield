@@ -25,8 +25,10 @@ The timeline is comfortable. Choose dogfooding over speed.
 ## People
 
 - **David Stonely** (lead): sets requirements and acceptance criteria, approves every architectural decision and every merge, does FPGA bring-up and on-kit validation, and is the contact for the judges.
-- **Tige Kinsey**: host server, driver and provider integration, nginx hybrid-TLS interop, power and performance measurement, demo video. *(TBD: confirm the split is still current.)*
+- **Tige Kinsey**: team member who knows this is an AI-first effort. His role is to keep up with the design and verification well enough to explain them. Proposal §12 named him host and measurement lead, so if that work lands elsewhere, record who actually did it.
 - **Claude**: writes the RTL, UVM testbenches, driver, provider and docs.
+
+**Keep Tige in the loop.** §13 requires "full technical understanding" from the team, and judges may question either member. Write every design doc, PR description and verification report so a teammate who didn't watch the work can follow the why, not just the what.
 
 Proposal §11 describes the human role (review, approval, all hardware work, answering judges) as a contest commitment. Wherever we describe who did what, give an accurate account of the split.
 
