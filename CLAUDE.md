@@ -39,18 +39,25 @@ An RTL change merges only when it is **KAT-green**: the NIST FIPS 203 Known-Answ
 2. File it on `Seiraiyu/RyuSim` and link the issue from the PR or task.
 3. Switch to other unblocked work.
 
-Swapping in another simulator, or reshaping RTL or testbench code to dodge a RyuSim bug, is David's call. This box also runs a parallel project that uses RyuSim + UVM heavily, so check its issues for duplicates before filing.
+Swapping in another simulator, or reshaping RTL or testbench code to dodge a RyuSim bug, is David's call. fpga-llm also uses RyuSim heavily, so check open RyuSim and subaya-platform issues for duplicates before filing.
 
 **Constant-time by construction:** in engine RTL, every branch, FSM transition and memory address is independent of secret data.
 
 ## Toolchain and CI
 
-- `suya`, the Subaya CLI, drives simulation and builds. Committing Subaya config and internals is fine.
-- Libero SoC handles synthesis, P&R and Microchip IP generation. It runs on the self-hosted Subaya runner `cox-fpga-1` (this box), which is shared with another project.
-- **Milestone 0** is getting Libero working through Subaya on that runner. Microchip tools are not in Subaya's catalogue yet. *(TBD: this box has about 15 GB free, which is not enough for Libero.)*
-- **Public CI** runs only lint and RyuSim simulation, the jobs that are safe for untrusted PRs.
-- **P&R runs privately** through Subaya and is never triggered by repo events. The repo holds the P&R scripts (Libero TCL, IP configuration). Anyone reproducing the bitstream brings their own Libero environment.
+Mirror the CI seam of our sibling project `Seiraiyu/fpga-llm`, which uses the same box and the same RyuSim. Its `ci/README.md` is the reference for the commands and conventions.
+
+- **The seam:** every simulation, build and lint runs on Subaya through `suya`. `ci/run` is the only local entry point (`ci/run <job>`, `--set pr`, `--list`). It uploads from **HEAD**, so commit before running it.
+- **Jobs are the shards:** `ci/jobs.toml` lists one job per RyuSim `+test=` scenario, each in sets `pr`, `nightly`, `manual` or `pending`.
+- **Subaya is the CI.** The `subaya-connector` GitHub App posts one check per `pr`-set job on PRs and pushes to `main`. It uses the Checks API, so `gh run view` doesn't apply: follow the check's link to the Subaya run.
+- **Configuration lives in TOML.** Add CI behaviour as jobs in `ci/jobs.toml`; the repo has no CI YAML.
+- **Public CI** runs the RyuSim + UVM jobs and lint, so it's the KAT gate in practice. *(TBD: whether Subaya runs checks on PRs from forks once the repo is public.)*
+- **Where things run:** RyuSim runs on the Subaya cluster `runner-home1`. Synthesis, P&R and Microchip IP generation run with Libero SoC on the build box `cox-fpga-1`, which is shared with fpga-llm's Quartus builds.
+- **P&R stays off public CI.** Libero jobs live in the `manual` set and run on demand. The repo holds the scripts (Libero TCL, IP configuration), and anyone reproducing the bitstream brings their own Libero.
+- **Build-box rules:** builds reach `cox-fpga-1` only through Subaya. Agents don't SSH into it, change it or run two builds at once on it. Licence files stay out of the repo, and scripts never print licence variables.
+- **Milestone 0** is a Libero lane in Subaya on `cox-fpga-1`. Microchip tools aren't in Subaya's catalogue yet, which is new Subaya work. *(TBD: who installs Libero on the box, and about 15 GB of free disk is not enough.)*
 - **Microchip IP** (PF_PCIE, DDR4 controller, System Controller crypto and TRNG): commit the generator configuration and regenerate at build time. Whether the generated output may be redistributed is unverified.
+- Committing Subaya config and internals is fine.
 
 ## Work order
 
@@ -66,4 +73,4 @@ After milestone 0, follow proposal §7. First get Keccak and NTT KAT-green and p
 
 - Commit as `David Stonely <david.stonely@seiraiyu.com>` (GitHub `stonelyd`). Worker boxes may have no git identity, so set it repo-local.
 - The repo is private for now and planned to go public. Keep secrets, licence files and tokens out of it from the start.
-- Planned layout, created as work starts: `rtl/` (SystemVerilog), `verif/` (UVM env, tests, golden model, KAT vectors), `fpga/` (Libero TCL, IP config, constraints), `sw/driver/`, `sw/lib/`, `sw/provider/`, `docs/`.
+- Planned layout, created as work starts: `rtl/` (SystemVerilog), `verif/` (UVM env, tests, golden model, KAT vectors), `fpga/` (Libero TCL, IP config, constraints), `ci/` (the Subaya seam, as in fpga-llm), `sw/driver/`, `sw/lib/`, `sw/provider/`, `docs/`.

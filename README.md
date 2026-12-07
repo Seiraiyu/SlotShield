@@ -52,8 +52,8 @@ SlotShield also serves as a real-world proving ground for Subaya and RyuSim.
 
 *TBD. The build flow is being set up.*
 
-- **Simulation:** will run through `suya` with RyuSim.
-- **Bitstream:** place-and-route runs on our own Subaya runner and is not part of public CI. The repo will contain the full Libero scripts and IP configuration, so you can reproduce the bitstream with your own Libero SoC installation and licence.
+- **Simulation:** RyuSim + UVM jobs run through Subaya (`ci/run <job>`). Each pull request runs them as GitHub checks.
+- **Bitstream:** place-and-route runs on our own Subaya build box and is not part of public CI. The repo will contain the full Libero scripts and IP configuration, so you can reproduce the bitstream with your own Libero SoC installation and licence.
 - **Programming the Splash Kit:** instructions to follow.
 
 ## Repository layout
