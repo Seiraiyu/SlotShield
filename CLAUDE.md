@@ -1,0 +1,80 @@
+# SlotShield
+
+PCIe Gen2 x4 post-quantum crypto offload card built in PolarFire fabric (no soft CPU): an ML-KEM-768 (FIPS 203) engine cluster, a Keccak farm and SG-DMA rings, plus a Linux driver and an OpenSSL 3 provider. ML-DSA-65 (FIPS 204) is a stretch goal only. The headline metric is measured joules per handshake.
+
+It is our entry in the Microchip PolarFire FPGA Design Contest 2026: Track 3, Splash Kit MPF300TS, registration PFDCT3-17, selected for the development phase.
+
+SlotShield is also **dogfood**. The owner's main goal is to prove out Subaya (subaya-dev.com, the CLI-driven FPGA toolchain) and RyuSim (Seiraiyu's SystemVerilog simulator). Friction in either is a finding to record, not something to quietly route around.
+
+## Sources of truth
+
+- **Architecture:** `docs/contest/SlotShield_Proposal.md` and `docs/contest/SlotShield_Block_Diagram.pdf`. Architecture changes need David's sign-off.
+- **Contest rules:** `docs/contest/PolarFire_Contest_2026_Official_Rules.txt`. Grep it before answering anything about deadlines, deliverables, AI use, IP or licensing.
+- **What we submitted:** `docs/contest/SlotShield_Portal_Submission.md`. Judges scored us on these claims, so keep delivering them.
+
+## Dates
+
+| Date | Event |
+|------|-------|
+| 2026-12-11 | Splash Kit ETA |
+| 2027-03-27 | Final submission deadline (dev phase began 2026-11-30) |
+| 2027-05-15 | Winners announced |
+
+The timeline is comfortable. Choose dogfooding over speed.
+
+## People
+
+- **David Stonely** (lead): sets requirements and acceptance criteria, approves every architectural decision and every merge, does FPGA bring-up and on-kit validation, and is the contact for the judges.
+- **Tige Kinsey**: team member who knows this is an AI-first effort. His role is to keep up with the design and verification well enough to explain them. Proposal §12 named him host and measurement lead, so if that work lands elsewhere, record who actually did it.
+- **Claude**: writes the RTL, UVM testbenches, driver, provider and docs.
+
+**Keep Tige in the loop.** §13 requires "full technical understanding" from the team, and judges may question either member. Write every design doc, PR description and verification report so a teammate who didn't watch the work can follow the why, not just the what.
+
+Proposal §11 describes the human role (review, approval, all hardware work, answering judges) as a contest commitment. Wherever we describe who did what, give an accurate account of the split.
+
+## Verification gate
+
+An RTL change merges only when it is **KAT-green**: the NIST FIPS 203 Known-Answer Tests pass in a UVM testbench on RyuSim, checked against a golden model. Keep every simulation log, because they are the §13 evidence that AI-generated design was engineering-validated. *(TBD: where logs are archived, in the repo or as Subaya run IDs linked from PRs.)*
+
+**RyuSim + UVM is the only simulator.** Its UVM support is immature, and that is deliberate. When RyuSim gets in the way (crash, unsupported construct, wrong result), the work is **blocked**:
+1. Reduce the failure to a minimal reproducer, and cite the IEEE 1800-2017 section that says what the correct behaviour is. That makes the case for a RyuSim bug, since there is no second simulator to compare against.
+2. File it on `Seiraiyu/RyuSimAlt`, the slang-based RyuSim where UVM work happens. Link the issue from the PR or task.
+3. Switch to other unblocked work.
+
+Swapping in another simulator, or reshaping RTL or testbench code to dodge a RyuSim bug, is David's call. Other projects use RyuSim + UVM too, so search open `Seiraiyu/RyuSimAlt` and `Seiraiyu/subaya-platform` issues before filing: the gap may be known, with a fix version.
+
+The UVM library is Accellera uvm-core, third-party OSS that the §8 disclosure must name. RyuSim can't build uvm-core's `uvm_hdl` DPI backend (RyuSimAlt#750, fix planned for 2.4.0), so until that ships there is no backdoor register access: use frontdoor only.
+
+**Constant-time by construction:** in engine RTL, every branch, FSM transition and memory address is independent of secret data.
+
+## Toolchain and CI
+
+Mirror the CI seam of our sibling project `Seiraiyu/fpga-llm`, which uses the same box and the same RyuSim. Its `ci/README.md` is the reference for the commands and conventions.
+
+- **The seam:** every simulation, build and lint runs on Subaya through `suya`. `ci/run` is the only local entry point (`ci/run <job>`, `--set pr`, `--list`). It uploads from **HEAD**, so commit before running it.
+- **Jobs are the shards:** `ci/jobs.toml` lists one job per RyuSim `+test=` scenario, each in sets `pr`, `nightly`, `manual` or `pending`.
+- **Subaya is the CI.** The `subaya-connector` GitHub App posts one check per `pr`-set job on PRs and pushes to `main`. It uses the Checks API, so `gh run view` doesn't apply: follow the check's link to the Subaya run.
+- **Configuration lives in TOML.** Add CI behaviour as jobs in `ci/jobs.toml`; the repo has no CI YAML.
+- **Public CI** runs the RyuSim + UVM jobs and lint, so it's the KAT gate in practice. *(TBD: whether Subaya runs checks on PRs from forks once the repo is public.)*
+- **Where things run:** RyuSim runs on the Subaya cluster `runner-home1`. Synthesis, P&R and Microchip IP generation run with Libero SoC on the build box `cox-fpga-1`, which is shared with fpga-llm's Quartus builds.
+- **P&R stays off public CI.** Libero jobs live in the `manual` set and run on demand. The repo holds the scripts (Libero TCL, IP configuration), and anyone reproducing the bitstream brings their own Libero.
+- **Build-box rules:** builds reach `cox-fpga-1` only through Subaya. Agents don't SSH into it, change it or run two builds at once on it. Licence files stay out of the repo, and scripts never print licence variables.
+- **Milestone 0** is a Libero lane in Subaya on `cox-fpga-1`. Microchip tools aren't in Subaya's catalogue yet, which is new Subaya work. *(TBD: who installs Libero on the box, and about 15 GB of free disk is not enough.)*
+- **Microchip IP** (PF_PCIE, DDR4 controller, System Controller crypto and TRNG): commit the generator configuration and regenerate at build time. Whether the generated output may be redistributed is unverified.
+- Committing Subaya config and internals is fine.
+
+## Work order
+
+After milestone 0, follow proposal §7. First get Keccak and NTT KAT-green and prove PCIe loopback DMA on the kit. Crypto goes onto hardware only after PCIe/DMA is proven. ML-DSA-65 starts only if ML-KEM is complete with time to spare.
+
+## Contest rules that shape the work
+
+- **§13 AI:** Claude is the only AI tool, and the final submission must disclose it and the nature of its contribution. Describe the submission as AI-generated *and* engineering-validated, never as "100% AI-generated". Microchip may ask the team to show they understand the design.
+- **§8 final submission:** a project document of at most 10 pages, source, a README with build and programming instructions, a 3–5 minute video, and disclosure of third-party IP, OSS and AI tools. Submit a frozen git tag, because submitted files must not change after the deadline.
+- **§10/§11:** the work must be original, with no third-party RTL. Submitted material becomes non-confidential and Microchip and DigiKey get a perpetual commercial licence to it. That is fine, since the project is Apache-2.0 open source.
+
+## Repo
+
+- Commit as `David Stonely <david.stonely@seiraiyu.com>` (GitHub `stonelyd`). Worker boxes may have no git identity, so set it repo-local.
+- The repo is private for now and planned to go public. Keep secrets, licence files and tokens out of it from the start.
+- Planned layout, created as work starts: `rtl/` (SystemVerilog), `verif/` (UVM env, tests, golden model, KAT vectors), `fpga/` (Libero TCL, IP config, constraints), `ci/` (the Subaya seam, as in fpga-llm), `sw/driver/`, `sw/lib/`, `sw/provider/`, `docs/`.
