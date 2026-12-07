@@ -37,7 +37,7 @@ Proposal §11 describes the human role (review, approval, all hardware work, ans
 An RTL change merges only when it is **KAT-green**: the NIST FIPS 203 Known-Answer Tests pass in a UVM testbench on RyuSim, checked against a golden model. Keep every simulation log, because they are the §13 evidence that AI-generated design was engineering-validated. *(TBD: where logs are archived, in the repo or as Subaya run IDs linked from PRs.)*
 
 **RyuSim + UVM is the only simulator.** Its UVM support is immature, and that is deliberate. When RyuSim gets in the way (crash, unsupported construct, wrong result), the work is **blocked**:
-1. Reduce the failure to a minimal reproducer.
+1. Reduce the failure to a minimal reproducer, and cite the IEEE 1800-2017 section that says what the correct behaviour is. That makes the case for a RyuSim bug, since there is no second simulator to compare against.
 2. File it on `Seiraiyu/RyuSimAlt`, the slang-based RyuSim where UVM work happens. Link the issue from the PR or task.
 3. Switch to other unblocked work.
 
