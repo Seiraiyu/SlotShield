@@ -38,10 +38,12 @@ An RTL change merges only when it is **KAT-green**: the NIST FIPS 203 Known-Answ
 
 **RyuSim + UVM is the only simulator.** Its UVM support is immature, and that is deliberate. When RyuSim gets in the way (crash, unsupported construct, wrong result), the work is **blocked**:
 1. Reduce the failure to a minimal reproducer.
-2. File it on `Seiraiyu/RyuSim` and link the issue from the PR or task.
+2. File it on `Seiraiyu/RyuSimAlt`, the slang-based RyuSim where UVM work happens. Link the issue from the PR or task.
 3. Switch to other unblocked work.
 
-Swapping in another simulator, or reshaping RTL or testbench code to dodge a RyuSim bug, is David's call. fpga-llm also uses RyuSim heavily, so check open RyuSim and subaya-platform issues for duplicates before filing.
+Swapping in another simulator, or reshaping RTL or testbench code to dodge a RyuSim bug, is David's call. Other projects use RyuSim + UVM too, so search open `Seiraiyu/RyuSimAlt` and `Seiraiyu/subaya-platform` issues before filing: the gap may be known, with a fix version.
+
+The UVM library is Accellera uvm-core, third-party OSS that the §8 disclosure must name. RyuSim can't build uvm-core's `uvm_hdl` DPI backend (RyuSimAlt#750, fix planned for 2.4.0), so until that ships there is no backdoor register access: use frontdoor only.
 
 **Constant-time by construction:** in engine RTL, every branch, FSM transition and memory address is independent of secret data.
 
