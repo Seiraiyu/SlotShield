@@ -1,0 +1,3 @@
+# SlotShield
+
+Placeholder README.
