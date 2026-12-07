@@ -1,3 +1,78 @@
 # SlotShield
 
-Placeholder README.
+**Drop-in post-quantum cryptography acceleration for every server.**
+
+SlotShield is a PCIe-attached post-quantum crypto offload accelerator built in Microchip PolarFire® FPGA fabric. It implements NIST **ML-KEM-768 (FIPS 203)** as pipelined hardware engines behind a PCIe Gen2 x4 endpoint. A Linux driver and an OpenSSL 3 provider make it transparent to existing software: unmodified nginx, HAProxy, OpenVPN or OpenSSH get hardware post-quantum handshakes.
+
+It is an entry in the [Microchip PolarFire FPGA Design Contest 2026](https://www.microchip.com/en-us/campaigns/polarfire-fpga-design-contest), Track 3 (High-Speed Fabric Systems), on the PolarFire Splash Kit (MPF300TS).
+
+> **Status:** development phase. The proposal was selected in December 2026 and the hardware arrives mid-December. No RTL yet.
+
+## Why
+
+Encrypted traffic recorded today can be decrypted once large quantum computers exist ("harvest now, decrypt later"). NIST finalised post-quantum standards in 2024 and plans to deprecate RSA and ECC by 2030. Lattice-based algorithms cost far more compute and energy per handshake, so migration is easy for hyperscalers and painful for everyone else. SlotShield aims to make post-quantum TLS affordable in throughput and watts on a mid-range, low-power, flash-based FPGA.
+
+## Architecture
+
+System block diagram: [`docs/contest/SlotShield_Block_Diagram.pdf`](docs/contest/SlotShield_Block_Diagram.pdf)
+
+- **PCIe Gen2 x4 endpoint with scatter-gather DMA:** command and completion rings in host memory.
+- **ML-KEM-768 engine cluster:** NTT/INTT datapaths, polynomial arithmetic, CBD samplers, compression. The engine count scales to fill the fabric.
+- **Keccak farm:** parallel SHA-3/SHAKE cores.
+- **PolarFire hard IP:** the hardened crypto processor handles the classical ECDH half of hybrid X25519MLKEM768 handshakes, and the TRNG seeds all randomness. That leaves the whole fabric for lattice maths.
+- **DDR4-backed job queues** and a **power telemetry** block that exports joules-per-operation counters.
+- **ML-DSA-65 (FIPS 204)** signatures are a stretch goal.
+
+Full design rationale: [`docs/contest/SlotShield_Proposal.md`](docs/contest/SlotShield_Proposal.md).
+
+## Targets
+
+| Objective | Target |
+|-----------|--------|
+| Throughput | ≥ 100,000 ML-KEM-768 ops/s over PCIe |
+| Latency | < 150 µs end to end at low load |
+| Energy | ≥ 10× lower J/handshake than a server CPU core, measured on the kit |
+| Correctness | Bit-exact on all NIST FIPS 203 Known-Answer Tests, in simulation and on hardware |
+| Side channels | Constant-time: no secret-dependent branches or memory indexing |
+| Integration | Stock nginx serving hybrid X25519MLKEM768 TLS 1.3 through the card |
+
+## Verification
+
+Every RTL change is gated on the NIST FIPS 203 Known-Answer Tests. They run in a **SystemVerilog UVM** testbench on **RyuSim** and are checked against a golden model. All simulation logs are kept as evidence.
+
+## Toolchain
+
+- **[Subaya](https://subaya-dev.com):** CLI-driven FPGA development platform (`suya`), used for simulation and builds.
+- **RyuSim:** SystemVerilog simulator, run through Subaya.
+- **Microchip Libero SoC:** synthesis, place-and-route and IP generation for PolarFire.
+
+SlotShield also serves as a real-world proving ground for Subaya and RyuSim.
+
+## Building
+
+*TBD. The build flow is being set up.*
+
+- **Simulation:** will run through `suya` with RyuSim.
+- **Bitstream:** place-and-route runs on our own Subaya runner and is not part of public CI. The repo will contain the full Libero scripts and IP configuration, so you can reproduce the bitstream with your own Libero SoC installation and licence.
+- **Programming the Splash Kit:** instructions to follow.
+
+## Repository layout
+
+```
+docs/contest/   contest proposal, block diagram, portal submission, official rules
+```
+
+Planned: `rtl/`, `verif/`, `fpga/`, `sw/driver/`, `sw/lib/`, `sw/provider/`.
+
+## AI disclosure
+
+Per contest rule §13, SlotShield is developed with **Claude (Anthropic)** through Claude Code. Claude writes the RTL, testbenches, driver, OpenSSL provider and documentation. The team sets requirements, reviews and approves every architectural decision and every merged change, performs all hardware bring-up and measurement, and owns the design. Nothing merges without passing the NIST Known-Answer Tests.
+
+## Team
+
+- **David Stonely:** lead, FPGA and review
+- **Tige Kinsey:** host integration and measurement
+
+## Licence
+
+[Apache License 2.0](LICENSE).
