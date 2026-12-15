@@ -2,7 +2,9 @@
 
 PCIe Gen2 x4 post-quantum crypto offload card built in PolarFire fabric (no soft CPU): an ML-KEM-768 (FIPS 203) engine cluster, a Keccak farm and SG-DMA rings, plus a Linux driver and an OpenSSL 3 provider. ML-DSA-65 (FIPS 204) is a stretch goal only. The headline metric is measured joules per handshake.
 
-It is our entry in the Microchip PolarFire FPGA Design Contest 2026: Track 3, Splash Kit MPF300TS, registration PFDCT3-17, selected for the development phase.
+It is our entry in the Microchip PolarFire FPGA Design Contest 2026: Track 3, Splash Kit, registration PFDCT3-17, selected for the development phase.
+
+**The kit's device is MPF300T-1FCG484E, not MPF300TS.** The package marking was checked on 2026-12-15 (MPF300T, FCG484, -1, date code 2247), and it matches UG0786 Rev 5. Non-"S" PolarFire devices have the User Cryptoprocessor and its NRBG disabled. So the proposal's hardened-crypto ECDH path and TRNG seeding (proposal §3/§4, portal "Novelty") are not available on our hardware. How to handle this is an architecture decision pending David's sign-off. Until it is made, don't design anything that relies on those blocks.
 
 SlotShield is also **dogfood**. The owner's main goal is to prove out Subaya (subaya-dev.com, the CLI-driven FPGA toolchain) and RyuSim (Seiraiyu's SystemVerilog simulator). Friction in either is a finding to record, not something to quietly route around.
 
@@ -63,7 +65,7 @@ Mirror the CI seam of our sibling project `Seiraiyu/fpga-llm`, which uses the sa
 - **Hardware host:** the Splash Kit is attached to `cox-worker-3` (hostname `bc2`). It's on the bench with its own supply, USB via the embedded FlashPro5 (console on `/dev/ttyUSB0`), and later on a PCIe riser. That box programs and verifies the hardware and runs the driver work. Agents may work there through a SlotShield Coxswain session. Driver crashes can take the box down, so expect to rescan or reboot. Privileged setup (`dialout`, udev rules, installing programming tools) needs David, because sudo needs a password.
 - **Build-box rules:** builds reach `cox-fpga-1` only through Subaya. Agents don't SSH into it, change it or run two builds at once on it. Licence files stay out of the repo, and scripts never print licence variables.
 - **Milestone 0** is a Libero lane in Subaya on `cox-fpga-1`. Microchip tools aren't in Subaya's catalogue yet, which is new Subaya work. *(TBD: who installs Libero on the box, and about 15 GB of free disk is not enough.)*
-- **Microchip IP** (PF_PCIE, DDR4 controller, System Controller crypto and TRNG): commit the generator configuration and regenerate at build time. Whether the generated output may be redistributed is unverified.
+- **Microchip IP** (PF_PCIE, DDR4 controller; System Controller crypto and TRNG are unavailable on the non-S MPF300T, see above): commit the generator configuration and regenerate at build time. Whether the generated output may be redistributed is unverified.
 - Committing Subaya config and internals is fine.
 
 ## Work order
