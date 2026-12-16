@@ -12,6 +12,7 @@ SlotShield is also **dogfood**. The owner's main goal is to prove out Subaya (su
 
 - **Architecture:** `docs/contest/SlotShield_Proposal.md` and `docs/contest/SlotShield_Block_Diagram.pdf`. Architecture changes need David's sign-off.
 - **Contest rules:** `docs/contest/PolarFire_Contest_2026_Official_Rules.txt`. Grep it before answering anything about deadlines, deliverables, AI use, IP or licensing.
+- **Kit documentation:** the Coxswain file set `polarfire-splash-docs` (`cox files pull polarfire-splash-docs`). It holds the Splash Kit user guide UG0786, the QuickStart guide, DG0756 (PCIe endpoint + DDR3/DDR4 data-plane demo, the reference for PCIe bring-up) and DG0796 (JESD204B, the factory demo). The PDFs are Microchip's: read them from the file set and don't commit them. Microchip demo designs are for reference only: §10 forbids third-party RTL, so we don't copy theirs.
 - **What we submitted:** `docs/contest/SlotShield_Portal_Submission.md`. Judges scored us on these claims, so keep delivering them.
 
 ## Dates
