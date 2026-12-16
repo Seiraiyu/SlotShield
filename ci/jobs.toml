@@ -1,0 +1,15 @@
+# ci/jobs.toml — SlotShield's Subaya job catalogue, read at the commit under test.
+# Format and lanes as in Seiraiyu/fpga-llm's ci/jobs.toml; see subaya-platform
+# docs/runbooks/libero-subaya-runner.md for the Libero lanes.
+#
+# lane: libero (Subaya's generated Libero flow on cox-fpga-1; one Libero build at a time)
+#       | libero-cmd (the App's committed command on cox-fpga-1)
+# sets: pr | nightly | manual | pending. Libero jobs stay in "manual": P&R is not
+# part of public CI (CLAUDE.md, Toolchain and CI). Run one with: suya ci run --job <name>
+
+[job."libero-smoke"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "libero-smoke"
+path    = "fpga/smoke"

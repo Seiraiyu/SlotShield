@@ -1,0 +1,22 @@
+# Subaya project config — https://subaya-dev.com/docs/project-toml
+# First cut (subaya-platform build 7.B acceptance): a Libero smoke App only.
+# Real RTL lands under rtl/, verif/ and fpga/ as SlotShield's work starts.
+
+[project]
+src = "."
+
+# The Splash Kit's PolarFire. The exact ordering code (MPF300T vs MPF300TS,
+# speed and range) is waiting on the owner, so this device is not yet bound to
+# a catalog part. Once it is: device = "<catalog part>", ordering_code = "<code>".
+[[devices]]
+name = "splash"
+arch = "fpga"
+
+# A trivial 8-bit counter that proves the Libero lane end to end on cox-fpga-1:
+# Subaya's generated flow (no command), timing from fpga/smoke/constraints/.
+[[apps]]
+name = "libero-smoke"
+slug = "libero-smoke"
+path = "fpga/smoke"
+device = "splash"
+top = "counter"
