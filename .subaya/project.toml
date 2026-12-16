@@ -5,12 +5,14 @@
 [project]
 src = "."
 
-# The Splash Kit's PolarFire. The exact ordering code (MPF300T vs MPF300TS,
-# speed and range) is waiting on the owner, so this device is not yet bound to
-# a catalog part. Once it is: device = "<catalog part>", ordering_code = "<code>".
+# The Splash Kit's PolarFire: MPF300T-1FCG484E (Splash Kit Quick Start, Table 1
+# and Hardware Features; UG0786 rev 3.0 replaced the early MPF300TS-1FCG484EES
+# engineering sample with it). Builds on our Silver licence (subaya build 7.A).
 [[devices]]
 name = "splash"
 arch = "fpga"
+device = "MPF300T-FCG484"
+ordering_code = "MPF300T-1FCG484E"
 
 # A trivial 8-bit counter that proves the Libero lane end to end on cox-fpga-1:
 # Subaya's generated flow (no command), timing from fpga/smoke/constraints/.
