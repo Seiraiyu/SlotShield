@@ -4,7 +4,12 @@ PCIe Gen2 x4 post-quantum crypto offload card built in PolarFire fabric (no soft
 
 It is our entry in the Microchip PolarFire FPGA Design Contest 2026: Track 3, Splash Kit, registration PFDCT3-17, selected for the development phase.
 
-**The kit's device is MPF300T-1FCG484E, not MPF300TS.** The package marking was checked on 2026-12-15 (MPF300T, FCG484, -1, date code 2247), and it matches UG0786 Rev 5. Non-"S" PolarFire devices have the User Cryptoprocessor and its NRBG disabled. So the proposal's hardened-crypto ECDH path and TRNG seeding (proposal §3/§4, portal "Novelty") are not available on our hardware. How to handle this is an architecture decision pending David's sign-off. Until it is made, don't design anything that relies on those blocks.
+**The kit's device is MPF300T-1FCG484E, not MPF300TS.** The package marking was checked on 2026-12-15 (MPF300T, FCG484, -1, date code 2247), and it matches UG0786 Rev 5. Non-"S" PolarFire devices have the User Cryptoprocessor and its NRBG disabled. So the proposal's hardened-crypto ECDH path and TRNG seeding (proposal §3/§4, portal "Novelty") are not available on our hardware. **Decision (David, 2026-12-17): the host does X25519 and supplies randomness.** We have to use the kit provided, so this is a pivot we live with, not a redesign:
+- The card offloads only **ML-KEM-768**, and the whole fabric still goes to ML-KEM engines.
+- The server's CPU runs the classical X25519 half in software, as OpenSSL already does.
+- Our OpenSSL provider takes ML-KEM's random seeds from the kernel (`getrandom()`) and passes them to the card in each job descriptor. The card has no random source of its own.
+
+The final project document must explain the change, because the submitted "hard crypto block + soft lattice engines" novelty claim no longer holds. Rules §9 (final judging) scores "evolution and refinement of the project beyond the original proposal", so we present it openly. The proposal and portal text stay as submitted.
 
 SlotShield is also **dogfood**. The owner's main goal is to prove out Subaya (subaya-dev.com, the CLI-driven FPGA toolchain) and RyuSim (Seiraiyu's SystemVerilog simulator). Friction in either is a finding to record, not something to quietly route around.
 
@@ -71,7 +76,7 @@ Mirror the CI seam of our sibling project `Seiraiyu/fpga-llm`, which uses the sa
   - **`--wait` gives up at 15 minutes** (subaya-platform #908), but the build carries on: follow it with `suya build report <id>`.
   - **Known quirks (low-priority Subaya bugs):** the bitstream is labelled `firmware.elf` (#898), the report says the runner is "pulling its image" (#1011), and `suya ci run` doesn't print the check link (#1012).
   - **Proven** by PR #2's `libero-smoke` job: it passed at 10 ns as build 577 and failed on purpose at 0.5 ns as build 578.
-- **Microchip IP** (PF_PCIE, DDR4 controller; System Controller crypto and TRNG are unavailable on the non-S MPF300T, see above): commit the generator configuration and regenerate at build time. Whether the generated output may be redistributed is unverified.
+- **Microchip IP** (PF_PCIE, DDR4 controller; no System Controller crypto or TRNG, see above): commit the generator configuration and regenerate at build time. Whether the generated output may be redistributed is unverified.
 - Committing Subaya config and internals is fine.
 
 ## Work order

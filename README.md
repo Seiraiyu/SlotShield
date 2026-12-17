@@ -19,7 +19,7 @@ System block diagram: [`docs/contest/SlotShield_Block_Diagram.pdf`](docs/contest
 - **PCIe Gen2 x4 endpoint with scatter-gather DMA:** command and completion rings in host memory.
 - **ML-KEM-768 engine cluster:** NTT/INTT datapaths, polynomial arithmetic, CBD samplers, compression. The engine count scales to fill the fabric.
 - **Keccak farm:** parallel SHA-3/SHAKE cores.
-- **PolarFire hard IP:** the hardened crypto processor handles the classical ECDH half of hybrid X25519MLKEM768 handshakes, and the TRNG seeds all randomness. That leaves the whole fabric for lattice maths.
+- **Hybrid handshakes:** the card offloads the ML-KEM-768 half of hybrid X25519MLKEM768 TLS 1.3 handshakes. The host CPU does the classical X25519 half and supplies randomness, so the whole fabric goes to lattice maths. (The proposal planned to use PolarFire's hardened crypto processor and TRNG for these, but the kit's MPF300T is not an "S" device and lacks them.)
 - **DDR4-backed job queues** and a **power telemetry** block that exports joules-per-operation counters.
 - **ML-DSA-65 (FIPS 204)** signatures are a stretch goal.
 
