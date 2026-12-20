@@ -2,7 +2,14 @@
 
 PCIe Gen2 x4 post-quantum crypto offload card built in PolarFire fabric (no soft CPU): an ML-KEM-768 (FIPS 203) engine cluster, a Keccak farm and SG-DMA rings, plus a Linux driver and an OpenSSL 3 provider. ML-DSA-65 (FIPS 204) is a stretch goal only. The headline metric is measured joules per handshake.
 
-It is our entry in the Microchip PolarFire FPGA Design Contest 2026: Track 3, Splash Kit MPF300TS, registration PFDCT3-17, selected for the development phase.
+It is our entry in the Microchip PolarFire FPGA Design Contest 2026: Track 3, Splash Kit, registration PFDCT3-17, selected for the development phase.
+
+**The kit's device is MPF300T-1FCG484E, not MPF300TS.** The package marking was checked on 2026-12-15 (MPF300T, FCG484, -1, date code 2247), and it matches UG0786 Rev 5. Non-"S" PolarFire devices have the User Cryptoprocessor and its NRBG disabled. So the proposal's hardened-crypto ECDH path and TRNG seeding (proposal §3/§4, portal "Novelty") are not available on our hardware. **Decision (David, 2026-12-17): the host does X25519 and supplies randomness.** We have to use the kit provided, so this is a pivot we live with, not a redesign:
+- The card offloads only **ML-KEM-768**, and the whole fabric still goes to ML-KEM engines.
+- The server's CPU runs the classical X25519 half in software, as OpenSSL already does.
+- Our OpenSSL provider takes ML-KEM's random seeds from the kernel (`getrandom()`) and passes them to the card in each job descriptor. The card has no random source of its own.
+
+The final project document must explain the change, because the submitted "hard crypto block + soft lattice engines" novelty claim no longer holds. Rules §9 (final judging) scores "evolution and refinement of the project beyond the original proposal", so we present it openly. The proposal and portal text stay as submitted.
 
 SlotShield is also **dogfood**. The owner's main goal is to prove out Subaya (subaya-dev.com, the CLI-driven FPGA toolchain) and RyuSim (Seiraiyu's SystemVerilog simulator). Friction in either is a finding to record, not something to quietly route around.
 
@@ -10,6 +17,7 @@ SlotShield is also **dogfood**. The owner's main goal is to prove out Subaya (su
 
 - **Architecture:** `docs/contest/SlotShield_Proposal.md` and `docs/contest/SlotShield_Block_Diagram.pdf`. Architecture changes need David's sign-off.
 - **Contest rules:** `docs/contest/PolarFire_Contest_2026_Official_Rules.txt`. Grep it before answering anything about deadlines, deliverables, AI use, IP or licensing.
+- **Kit documentation:** the Coxswain file set `polarfire-splash-docs` (`cox files pull polarfire-splash-docs`). It holds the Splash Kit user guide UG0786, the QuickStart guide, DG0756 (PCIe endpoint + DDR3/DDR4 data-plane demo, the reference for PCIe bring-up) and DG0796 (JESD204B, the factory demo). The PDFs are Microchip's: read them from the file set and don't commit them. Microchip demo designs are for reference only: §10 forbids third-party RTL, so we don't copy theirs.
 - **What we submitted:** `docs/contest/SlotShield_Portal_Submission.md`. Judges scored us on these claims, so keep delivering them.
 
 ## Dates
@@ -24,11 +32,13 @@ The timeline is comfortable. Choose dogfooding over speed.
 
 ## People
 
-- **David Stonely** (lead): sets requirements and acceptance criteria, approves every architectural decision and every merge, does FPGA bring-up and on-kit validation, and is the contact for the judges.
-- **Tige Kinsey**: team member who knows this is an AI-first effort. His role is to keep up with the design and verification well enough to explain them. Proposal §12 named him host and measurement lead, so if that work lands elsewhere, record who actually did it.
-- **Claude**: writes the RTL, UVM testbenches, driver, provider and docs.
+A small, AI-first team: **David Stonely** (lead, `stonelyd`), **Tige Kinsey**, and Claude. Roles are fluid, and anyone may pick up any piece of work. Only a few things are fixed:
 
-**Keep Tige in the loop.** §13 requires "full technical understanding" from the team, and judges may question either member. Write every design doc, PR description and verification report so a teammate who didn't watch the work can follow the why, not just the what.
+- David approves architectural decisions and merges, and is the contact for the judges.
+- Humans do all the physical hardware work.
+- Claude is the only AI tool.
+
+**AI-first, not vibe-coded.** Claude does much of the writing, but the humans must understand all of it. §13 requires "full technical understanding", and judges may question either member. So document heavily and keep Tige informed. Write every design doc, PR description and verification report so a teammate who didn't watch the work can follow the why, not just the what.
 
 Proposal §11 describes the human role (review, approval, all hardware work, answering judges) as a contest commitment. Wherever we describe who did what, give an accurate account of the split.
 
@@ -58,9 +68,15 @@ Mirror the CI seam of our sibling project `Seiraiyu/fpga-llm`, which uses the sa
 - **Public CI** runs the RyuSim + UVM jobs and lint, so it's the KAT gate in practice. *(TBD: whether Subaya runs checks on PRs from forks once the repo is public.)*
 - **Where things run:** RyuSim runs on the Subaya cluster `runner-home1`. Synthesis, P&R and Microchip IP generation run with Libero SoC on the build box `cox-fpga-1`, which is shared with fpga-llm's Quartus builds.
 - **P&R stays off public CI.** Libero jobs live in the `manual` set and run on demand. The repo holds the scripts (Libero TCL, IP configuration), and anyone reproducing the bitstream brings their own Libero.
+- **Hardware host:** the Splash Kit is attached to `cox-worker-3` (hostname `bc2`). It's on the bench with its own supply, USB via the embedded FlashPro5 (console on `/dev/ttyUSB0`), and later on a PCIe riser. That box programs and verifies the hardware and runs the driver work. Agents may work there through a SlotShield Coxswain session. Driver crashes can take the box down, so expect to rescan or reboot. Privileged setup (`dialout`, udev rules, installing programming tools) needs David, because sudo needs a password.
 - **Build-box rules:** builds reach `cox-fpga-1` only through Subaya. Agents don't SSH into it, change it or run two builds at once on it. Licence files stay out of the repo, and scripts never print licence variables.
-- **Milestone 0** is a Libero lane in Subaya on `cox-fpga-1`. Microchip tools aren't in Subaya's catalogue yet, which is new Subaya work. *(TBD: who installs Libero on the box, and about 15 GB of free disk is not enough.)*
-- **Microchip IP** (PF_PCIE, DDR4 controller, System Controller crypto and TRNG): commit the generator configuration and regenerate at build time. Whether the generated output may be redistributed is unverified.
+- **The Libero lane is live (2026-12-17).** Libero SoC 2026.1 runs natively on the `cox-fpga-1` runner under a Microchip Silver licence valid to 2027-12-15. The licence covers only MPF300T-1FCG484E: MPF300TS and the IND/STD grades are refused. Subaya project 360 `mc-fpga` is bound to this repo. `.subaya/project.toml` declares the device `splash` = MPF300T-1FCG484E plus the Apps.
+  - **Two lanes in `ci/jobs.toml`:** `libero` (Subaya generates the Libero flow from the App's RTL, `components/*.tcl` and `constraints/`) and `libero-cmd` (the App's committed Tcl or command). Each build produces a `.job`, a reports bundle and a timing verdict. Timing counts as **met** only with a constrained clock; `unknown` is not a pass.
+  - **Run one** with `suya ci run --job <name> --ref <branch>`. It's one seat, one build at a time, about 16–19 minutes on the MPF300T.
+  - **`--wait` gives up at 15 minutes** (subaya-platform #908), but the build carries on: follow it with `suya build report <id>`.
+  - **Known quirks (low-priority Subaya bugs):** the bitstream is labelled `firmware.elf` (#898), the report says the runner is "pulling its image" (#1011), and `suya ci run` doesn't print the check link (#1012).
+  - **Proven** by PR #2's `libero-smoke` job: it passed at 10 ns as build 577 and failed on purpose at 0.5 ns as build 578.
+- **Microchip IP** (PF_PCIE, DDR4 controller; no System Controller crypto or TRNG, see above): commit the generator configuration and regenerate at build time. Whether the generated output may be redistributed is unverified.
 - Committing Subaya config and internals is fine.
 
 ## Work order

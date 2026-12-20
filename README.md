@@ -4,7 +4,7 @@
 
 SlotShield is a PCIe-attached post-quantum crypto offload accelerator built in Microchip PolarFire® FPGA fabric. It implements NIST **ML-KEM-768 (FIPS 203)** as pipelined hardware engines behind a PCIe Gen2 x4 endpoint. A Linux driver and an OpenSSL 3 provider make it transparent to existing software: unmodified nginx, HAProxy, OpenVPN or OpenSSH get hardware post-quantum handshakes.
 
-It is an entry in the [Microchip PolarFire FPGA Design Contest 2026](https://www.microchip.com/en-us/campaigns/polarfire-fpga-design-contest), Track 3 (High-Speed Fabric Systems), on the PolarFire Splash Kit (MPF300TS).
+It is an entry in the [Microchip PolarFire FPGA Design Contest 2026](https://www.microchip.com/en-us/campaigns/polarfire-fpga-design-contest), Track 3 (High-Speed Fabric Systems), on the PolarFire Splash Kit (MPF300T-1FCG484E).
 
 > **Status:** development phase. The proposal was selected in December 2026 and the hardware arrives mid-December. No RTL yet.
 
@@ -19,7 +19,7 @@ System block diagram: [`docs/contest/SlotShield_Block_Diagram.pdf`](docs/contest
 - **PCIe Gen2 x4 endpoint with scatter-gather DMA:** command and completion rings in host memory.
 - **ML-KEM-768 engine cluster:** NTT/INTT datapaths, polynomial arithmetic, CBD samplers, compression. The engine count scales to fill the fabric.
 - **Keccak farm:** parallel SHA-3/SHAKE cores.
-- **PolarFire hard IP:** the hardened crypto processor handles the classical ECDH half of hybrid X25519MLKEM768 handshakes, and the TRNG seeds all randomness. That leaves the whole fabric for lattice maths.
+- **Hybrid handshakes:** the card offloads the ML-KEM-768 half of hybrid X25519MLKEM768 TLS 1.3 handshakes. The host CPU does the classical X25519 half and supplies randomness, so the whole fabric goes to lattice maths. (The proposal planned to use PolarFire's hardened crypto processor and TRNG for these, but the kit's MPF300T is not an "S" device and lacks them.)
 - **DDR4-backed job queues** and a **power telemetry** block that exports joules-per-operation counters.
 - **ML-DSA-65 (FIPS 204)** signatures are a stretch goal.
 
