@@ -1,0 +1,93 @@
+# Bench host setup: programming the Splash Kit from bc2
+
+This is how the bench host `cox-worker-3` (hostname `bc2`) was set up to program and debug the PolarFire Splash Kit, and how to check that it works. Set up on 2026-12-20, verified the same day.
+
+**Why this host exists:** builds run on Subaya (`cox-fpga-1`, through `ci/run` / `suya`). The board, though, is physically attached here. bc2 programs the `.job` files Subaya produces, reads the board's console, and later hosts the PCIe driver work. It has Libero installed for its programming tools only. **Never build here:** every synthesis and P&R goes through Subaya (CLAUDE.md, Toolchain and CI). bc2 also has no Libero licence, and programming doesn't need one.
+
+**Why it took workarounds:** bc2 runs **Ubuntu 26.04**. Libero SoC 2026.1 supports Ubuntu 20/22/24 and RHEL, and both its installer and its launcher assume those. Everything below works on 26.04 without changing system libraries; the workarounds live in user space.
+
+## The board
+
+| Item | Value |
+|------|-------|
+| FPGA | MPF300T-1FCG484E (package marking MPF300T FCG484 -1, date code 2247). JTAG IDCODE `5F8131CF` |
+| Programmer | Embedded FlashPro5 on the kit's mini-USB J1: USB `1514:2008`, an FTDI FT4232H. FlashPro Express names it `E2008FAH8W` |
+| Serial | `/dev/ttyUSB0` (FT4232H interface 2, `ftdi_sio`), group `dialout`. Silent at 115200 8N1 with the factory image. It's probably the SmartFusion power-monitor link (UG0786 §9), which only answers PowerMonitor's polls |
+| Power | 12 V jack J2, switch SW1. No hot-swap on the PCIe edge or programming headers (UG0786 §10.1) |
+
+Kit documentation: the Coxswain file set `polarfire-splash-docs`.
+
+## Setup steps (run once, needs sudo)
+
+1. **Groups.** `sudo usermod -aG dialout stonelyd`. `plugdev` was already there. Log in again, or restart the cox worker, for it to take effect.
+
+2. **Prerequisite packages.** Libero's `req_to_install.sh` (in the install root) targets Ubuntu 24.04. On 26.04, four of its names don't exist:
+
+   | 24.04 name | On 26.04 |
+   |------------|----------|
+   | `libglapi-mesa`, `libglapi-mesa:i386` | `mesa-libgallium`, `mesa-libgallium:i386` |
+   | `libflac12t64` | `libflac14` |
+   | `libpcre3` | removed from Ubuntu; skipped, nothing has needed it yet |
+   | `libcanberra-gtk-module:i386` | skipped (a GTK sound plugin) |
+
+   apt renames others by itself (`*t64` packages, `libfreetype-dev`). Run the script once for its `dpkg --add-architecture i386`. Then install its list with the substitutions above, plus **`libxcb-cursor0`**, which the installer's launcher needs and the script doesn't list.
+
+3. **Installer files.** From the offline installer folder (on `cox-fpga-1` it is root-only, under Subaya's staging area), copy `Libero_SoC_2026.1_offline_lin.bin` plus `2026.1.0.17{libero.soc,smarthls,program.debug,rps}.7z`, about 14 GB. The installer always selects **Libero_SoC and SmartHLS**: naming `Program_Debug` adds to the defaults instead of replacing them. So a programming-only install isn't possible with this installer, and their archives must be present.
+
+4. **The installer's own missing library.** `Libero_SoC_2026.1_offline_lin.bin` links `libpng15.so.15`, which Ubuntu doesn't ship. Copy Libero's bundled one (`Libero_SoC/Designer/lib64/libpng15.so.15` from any existing install) to `~/libero-pd/lib/`, and pass it through sudo with `env`, because sudo strips `LD_LIBRARY_PATH`.
+
+5. **Install** (about 38 GB, roughly 4 minutes):
+
+   ```bash
+   cd ~/libero-pd
+   sudo env LD_LIBRARY_PATH=$HOME/libero-pd/lib ./Libero_SoC_2026.1_offline_lin.bin --cp $HOME/libero-cache \
+     --root /opt/microchip/Libero_SoC_2026.1 \
+     --accept-licenses --accept-messages \
+     --confirm-command install \
+     CommonDir=/usr/local/microchip/common
+   ```
+
+   `--no-shortcuts`, which Microchip's guide documents, is rejected as an unknown option. Subaya's install used the variable `LINUX_NO_SHORTCUTS=true` instead. On 26.04 the install log ends `check linux status code: 110`. That only means "unsupported Ubuntu version" (`check_linux_req.sh` knows 20/22/24); the install itself reports `STATUS: Success`.
+
+6. **libxml2 for FlashPro Express and SmartDebug.** `FPExpress_bin` and `sdebug_bin` link `libxml2.so.2`. Ubuntu 26.04 ships only `libxml2.so.16`, which has a different ABI, so a symlink won't do. Copy Ubuntu 24.04's `libxml2.so.2` (2.9.14) and the ICU 74 it needs (`libicuuc.so.74`, `libicudata.so.74`; 26.04 has ICU 78) into **`~/libero-compat/`**. `fpga/prog/fpexpress` puts that folder on the library path for FlashPro Express only.
+
+7. **udev rule**, so the FlashPro5 works without root. Libero 2026.1 ships no `udev_install` script, so write the rule by hand:
+
+   ```
+   # /etc/udev/rules.d/70-microchip.rules
+   SUBSYSTEM=="usb", ATTR{idVendor}=="1514", ATTR{idProduct}=="2008", MODE="0660", GROUP="plugdev"
+   ```
+
+   Then `sudo udevadm control --reload-rules && sudo udevadm trigger`, and replug the USB cable. The device node (`/dev/bus/usb/003/NNN`) should read `root plugdev crw-rw----`.
+
+## Running FlashPro Express
+
+Always start it through **`fpga/prog/fpexpress`**, never through Libero's own `bin/FPExpress`. On 26.04, Libero's launcher puts its bundled RHEL `libstdc++` first (it trusts the system runtime only when `/etc/issue` says "Ubuntu 24"), and then the ICU 74 copy fails with `GLIBCXX_3.4.30 not found`. The wrapper skips that setup and sets the environment the launcher's Ubuntu 24 branch would. It runs headless (Qt `offscreen`).
+
+FlashPro Express refuses programmer commands until a **project** is open, and a project is made from a `.job` file. A Subaya Libero build's `.job` is fetched as its `elf` artifact (subaya-platform #898 mislabels it `firmware.elf`):
+
+```bash
+suya build fetch <id> --kind elf -o design.job
+```
+
+## Checking the chain (programs nothing)
+
+```bash
+fpga/prog/fpexpress script:fpga/prog/scan-chain.tcl SCRIPT_ARGS:"$PWD/design.job $PWD/fpx-proj"
+```
+
+This pings the programmer and scans the JTAG chain. It never runs a programming action. Result on 2026-12-20, using Subaya build 577's `.job` (`libero-smoke`, sha256 `5e0b6764…7357ccccc`):
+
+```
+PROGRAMMERS: {E2008FAH8W FP5}
+programmer 'E2008FAH8W' : Device 1: 5F8131CF Mfr: Microsemi Part: MPF300(T|TS|TL|TLS|TC)
+programmer 'E2008FAH8W' : Scan and Check Chain PASSED.
+```
+
+`self_test_prg` fails with "connect to the Loopback Test Board". That test needs Microchip's separate loopback board, so it doesn't apply to an embedded FlashPro5.
+
+## Not done yet
+
+- **Programming a design.** Don't program `libero-smoke`: it has no pin assignments, so Libero places its I/O anywhere, and it could drive pins wired to something on the board. The first image to program is env 2's pinned test design.
+- **Programming through Subaya** (board attach, subaya-platform #881) instead of by hand here. That's an env 2 design decision. It would call this same FlashPro Express.
+- **The power monitor.** Read from a Windows laptop running PowerMonitor (decided 2026-12-15).

@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# fpexpress -- run Microchip FlashPro Express (Libero SoC 2026.1) on the bench
+# host, working around two problems on Ubuntu releases Libero doesn't know about
+# (bc2 runs 26.04). See docs/hw/bench-host-setup.md for the why.
+#
+#  1. Libero's launcher (bin64/actel_setup_vars_nomotif) trusts the system C++
+#     runtime only when /etc/issue says "Ubuntu 24". On anything else it puts
+#     its bundled RHEL libstdc++ first, which is too old for the libraries below.
+#     So we skip its setup (ACTEL_SKIP_VAR_SETUP) and set the environment its
+#     Ubuntu 24 branch would set.
+#  2. FPExpress_bin and sdebug_bin link libxml2.so.2, which Ubuntu dropped after
+#     24.04 (26.04 ships the ABI-incompatible libxml2.so.16). A private copy of
+#     24.04's libxml2.so.2 and the ICU 74 it needs lives in $LIBERO_COMPAT.
+#
+# Usage:  fpga/prog/fpexpress script:<file.tcl> [SCRIPT_ARGS:"a b c"]
+# Runs headless (Qt offscreen). Nothing here needs root.
+
+LIBERO_HOME=${LIBERO_HOME:-/opt/microchip/Libero_SoC_2026.1/Libero_SoC}
+LIBERO_COMPAT=${LIBERO_COMPAT:-$HOME/libero-compat}
+D=$LIBERO_HOME/Designer
+
+if [ ! -x "$D/bin64/FPExpress_bin" ]; then
+  echo "fpexpress: no FlashPro Express under $D (set LIBERO_HOME)" >&2
+  exit 2
+fi
+if [ ! -e "$LIBERO_COMPAT/libxml2.so.2" ] && ! ldconfig -p 2>/dev/null | grep -q 'libxml2.so.2 '; then
+  echo "fpexpress: libxml2.so.2 not found; see docs/hw/bench-host-setup.md (step 6)" >&2
+  exit 2
+fi
+
+ACTEL_SKIP_VAR_SETUP=1
+ACTEL_SW_DIR=$D
+AMHOME=$D/am
+PATH=$D/bin:$PATH
+LANG=en_US.UTF-8
+LC_ALL=en_US.UTF-8
+LD_LIBRARY_PATH=$D/lib:$D/lib64:$D/libriscv64:$LIBERO_COMPAT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen}
+export ACTEL_SKIP_VAR_SETUP ACTEL_SW_DIR AMHOME PATH LANG LC_ALL LD_LIBRARY_PATH QT_QPA_PLATFORM
+
+exec "$D/bin64/FPExpress" "$@"
