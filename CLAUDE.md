@@ -76,6 +76,10 @@ The UVM library is Accellera uvm-core, third-party OSS that the §8 disclosure m
 Mirror the CI seam of our sibling project `Seiraiyu/fpga-llm`, which uses the same box and the same RyuSim. Its `ci/README.md` is the reference for the commands and conventions.
 
 - **The seam:** every simulation, build and lint runs on Subaya through `suya`. `ci/run` is the only local entry point (`ci/run <job>`, `--set pr`, `--list`). It uploads from **HEAD**, so commit before running it.
+- **When Subaya blocks, the work blocks** (David, 2026-12-20). If `suya` or a Subaya job crashes, refuses, hangs or gives a wrong result, don't route around it: no running tools outside Subaya, no hand-patching its output, no skipping the job. Instead:
+  1. Search open `Seiraiyu/subaya-platform` issues. If the problem is new, file it with the exact command, the run or build ID and the output. Link the issue from the PR or task.
+  2. Tell the SlotShield coxswain. It has a direct channel to the subaya-platform coxswain and works the issue through with them.
+  3. Switch to other unblocked work until a fix or an agreed workaround comes back through the coxswain.
 - **Jobs are the shards:** `ci/jobs.toml` lists one job per RyuSim `+test=` scenario, each in sets `pr`, `nightly`, `manual` or `pending`.
 - **Subaya is the CI.** The `subaya-connector` GitHub App posts one check per `pr`-set job on PRs and pushes to `main`. It uses the Checks API, so `gh run view` doesn't apply: follow the check's link to the Subaya run.
 - **Configuration lives in TOML.** Add CI behaviour as jobs in `ci/jobs.toml`; the repo has no CI YAML.
