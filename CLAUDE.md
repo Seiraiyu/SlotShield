@@ -15,7 +15,7 @@ SlotShield is also **dogfood**. The owner's main goal is to prove out Subaya (su
 
 ## Sources of truth
 
-- **Architecture:** `docs/contest/SlotShield_Proposal.md` and `docs/contest/SlotShield_Block_Diagram.pdf`. Architecture changes need David's sign-off.
+- **Architecture:** `docs/contest/SlotShield_Proposal.md` and `docs/contest/SlotShield_Block_Diagram.pdf`. Deviations from the proposal need David's sign-off (see "Approvals" below).
 - **Contest rules:** `docs/contest/PolarFire_Contest_2026_Official_Rules.txt`. Grep it before answering anything about deadlines, deliverables, AI use, IP or licensing.
 - **Kit documentation:** the Coxswain file set `polarfire-splash-docs` (`cox files pull polarfire-splash-docs`). It holds the Splash Kit user guide UG0786, the QuickStart guide, DG0756 (PCIe endpoint + DDR3/DDR4 data-plane demo, the reference for PCIe bring-up) and DG0796 (JESD204B, the factory demo). The PDFs are Microchip's: read them from the file set and don't commit them. Microchip demo designs are for reference only: §10 forbids third-party RTL, so we don't copy theirs.
 - **What we submitted:** `docs/contest/SlotShield_Portal_Submission.md`. Judges scored us on these claims, so keep delivering them.
@@ -34,13 +34,27 @@ The timeline is comfortable. Choose dogfooding over speed.
 
 A small, AI-first team: **David Stonely** (lead, `stonelyd`), **Tige Kinsey**, and Claude. Roles are fluid, and anyone may pick up any piece of work. Only a few things are fixed:
 
-- David approves architectural decisions and merges, and is the contact for the judges.
+- David approves deviations from the proposal, and is the contact for the judges.
 - Humans do all the physical hardware work.
 - Claude is the only AI tool.
 
 **AI-first, not vibe-coded.** Claude does much of the writing, but the humans must understand all of it. §13 requires "full technical understanding", and judges may question either member. So document heavily and keep Tige informed. Write every design doc, PR description and verification report so a teammate who didn't watch the work can follow the why, not just the what.
 
 Proposal §11 describes the human role (review, approval, all hardware work, answering judges) as a contest commitment. Wherever we describe who did what, give an accurate account of the split.
+
+## Approvals
+
+David (2026-12-20) wants to approve **only deviations from the proposal**. A deviation is any change to the architecture in `docs/contest/SlotShield_Proposal.md` or the block diagram, any scope change, or dropping or weakening a claim in `docs/contest/SlotShield_Portal_Submission.md`. The 2026-12-17 crypto pivot (card does ML-KEM-768 only; host does X25519 and supplies randomness) is already approved and is not a new deviation.
+
+Everything that stays within the proposal (designs, plans, reviewed PR merges, evidenced step ticks) is decided by the project's Coxswain coxswain, provided it passes the gates in this file:
+- RTL is KAT-green on RyuSim + UVM, uses no third-party RTL (§10), and engine RTL is constant-time by construction.
+- Merges need Subaya CI green on every `pr`-set job. A timing verdict of `unknown` is not a pass.
+- Designs and plans explain the why well enough for a teammate who didn't watch the work (§13).
+- A step that a human must do or watch on the bench (programming, power, PCIe riser, power measurement) is ticked only after David or Tige confirms it. Other ticks need evidence on the record: a Subaya run or build ID, a committed log, or a member's report naming the result.
+
+A design or plan that deviates says so in a section of its own, so it goes to David rather than being approved by the coxswain.
+
+**Where members run:** hardware-stage members (`env 2`, `ss 4/5/7/9`) run on `cox-worker-3`, the bench host. Everything else runs off the bench host, because driver crashes can take that box down.
 
 ## Verification gate
 
@@ -62,6 +76,10 @@ The UVM library is Accellera uvm-core, third-party OSS that the §8 disclosure m
 Mirror the CI seam of our sibling project `Seiraiyu/fpga-llm`, which uses the same box and the same RyuSim. Its `ci/README.md` is the reference for the commands and conventions.
 
 - **The seam:** every simulation, build and lint runs on Subaya through `suya`. `ci/run` is the only local entry point (`ci/run <job>`, `--set pr`, `--list`). It uploads from **HEAD**, so commit before running it.
+- **When Subaya blocks, the work blocks** (David, 2026-12-20). If `suya` or a Subaya job crashes, refuses, hangs or gives a wrong result, don't route around it: no running tools outside Subaya, no hand-patching its output, no skipping the job. Instead:
+  1. Search open `Seiraiyu/subaya-platform` issues. If the problem is new, file it with the exact command, the run or build ID and the output. Link the issue from the PR or task.
+  2. Tell the SlotShield coxswain. It has a direct channel to the subaya-platform coxswain and works the issue through with them.
+  3. Switch to other unblocked work until a fix or an agreed workaround comes back through the coxswain.
 - **Jobs are the shards:** `ci/jobs.toml` lists one job per RyuSim `+test=` scenario, each in sets `pr`, `nightly`, `manual` or `pending`.
 - **Subaya is the CI.** The `subaya-connector` GitHub App posts one check per `pr`-set job on PRs and pushes to `main`. It uses the Checks API, so `gh run view` doesn't apply: follow the check's link to the Subaya run.
 - **Configuration lives in TOML.** Add CI behaviour as jobs in `ci/jobs.toml`; the repo has no CI YAML.
