@@ -1,0 +1,272 @@
+#!/bin/sh
+# ci/run: SlotShield's one local entry point to Subaya (env 1, design 1536).
+#   ci/run <job>              run one job from ci/jobs.toml or ci/jobs.negative.toml
+#   ci/run --set <set>        run every job whose sets include <set>, in file order
+#   ci/run --list             print each job with its lane, catalogue and sets
+#   CI_SEED=<n> ci/run <job>  replay a sim job with seed n (default 1)
+# Shape from Seiraiyu/fpga-llm's ci/run. Exit: 0 pass, 1 a job failed, 2 refused.
+#
+# Lanes: sim (RyuSim on runner-home1). THE LANE SEAM: a new lane is one
+# run_<lane>() function plus one arm in run_job()'s case "$lane"; read its keys
+# with job_get. ci/lib/toml.sh knows nothing about lanes. The Libero lanes belong
+# to env 2 (design 1536, Q2166); until then a Libero job runs with
+# `suya ci run --job <name> --ref <branch>`.
+#
+# When Subaya refuses, hangs or answers wrongly, ci/run reports it and stops:
+# it never retries or resubmits (design 1536, Subaya-blocked rule).
+set -eu
+
+ROOT=$(git rev-parse --show-toplevel)
+JOBS="$ROOT/ci/jobs.toml"
+NEG="$ROOT/ci/jobs.negative.toml"    # expect/expect_log jobs: ci/run only (subaya-platform #922)
+EXTRA="$ROOT/ci/jobs.extra.toml"     # extra keys S1 rejects: ci/run only (1.B: uvm_dpi, #1043)
+LOCK="$ROOT/.suya/toolchain.lock"
+OUTROOT="$ROOT/ci/out"
+CLUSTER=runner-home1
+SUYA=${SUYA:-$(command -v suya 2>/dev/null || printf '%s' "$HOME/.local/bin/suya")}
+SUBAYA_PROJECT=${SUBAYA_PROJECT:-$(cat "$ROOT/ci/subaya.project")}
+export SUBAYA_PROJECT
+. "$ROOT/ci/lib/toml.sh"
+
+say() { printf 'ci/run: %s\n' "$*" >&2; }
+die() { say "$*"; exit 2; }
+
+jobs_all() { toml_jobs "$JOBS"; if [ -f "$NEG" ]; then toml_jobs "$NEG"; fi; }
+job_get() { # job_get JOB KEY: ci/jobs.toml, else ci/jobs.negative.toml, else ci/jobs.extra.toml
+  toml_get "$JOBS" "$1" "$2" 2>/dev/null && return 0
+  if [ -f "$NEG" ] && toml_get "$NEG" "$1" "$2" 2>/dev/null; then return 0; fi
+  [ -f "$EXTRA" ] && toml_get "$EXTRA" "$1" "$2"
+}
+job_file() { if toml_jobs "$JOBS" | grep -qxF -- "$1"; then echo jobs; else echo negative; fi; }
+
+seconds() { # 15m | 2h | 300s | 300 -> seconds
+  case $1 in
+    *h) echo $(( ${1%h} * 3600 )) ;;
+    *m) echo $(( ${1%m} * 60 )) ;;
+    *s) echo "${1%s}" ;;
+    *)  echo "$1" ;;
+  esac
+}
+
+version_ge() { # $1 >= $2, dotted numeric
+  [ "$(printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$2" ]
+}
+
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
+
+ryusim_pin() { # the exact RyuSim version in .suya/toolchain.lock, e.g. 2.4.0-8545bd4
+  [ -f "$LOCK" ] || return 0
+  awk '/^\[tools\.ryusim\]/ { f = 1; next } /^\[/ { f = 0 }
+       f && $1 == "version" { v = $3; gsub(/"/, "", v); print v; exit }' "$LOCK"
+}
+
+preflight() {
+  command -v jq >/dev/null 2>&1 || die "jq is required"
+  [ -x "$SUYA" ] || die "suya not found; set SUYA or install it (curl -fsSL https://subaya-dev.com/cli/install.sh | sh)"
+  want=$(cat "$ROOT/ci/suya.version")
+  have=$("$SUYA" version | awk '{print $2}')
+  version_ge "$have" "$want" || die "suya $have is older than $want: run '$SUYA update'"
+  "$SUYA" auth whoami --json >/dev/null 2>&1 || die "subaya login missing or expired: run '$SUYA auth login'"
+  if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
+    die "uncommitted changes to tracked files: commit first (ci/run uploads HEAD $(git -C "$ROOT" rev-parse --short HEAD), and every log must map to a commit)"
+  fi
+  [ -n "$(ryusim_pin)" ] || die "no [tools.ryusim] version in .suya/toolchain.lock: run 'suya tools set ryusim <version> --mode exact'"
+  dup=$(jobs_all | sort | uniq -d)
+  [ -z "$dup" ] || die "job names must be unique across ci/jobs.toml and ci/jobs.negative.toml: $dup"
+}
+
+stage() { # stage <dir> <repo-path>...: copy repo paths from HEAD into <dir>, repo-shaped
+  dir=$1; shift
+  tarf=$(mktemp "${TMPDIR:-/tmp}/ci-stage.XXXXXX")
+  # Not a pipe: a path missing from HEAD must stop the job before anything is submitted.
+  if ! git -C "$ROOT" archive --format=tar -o "$tarf" HEAD -- "$@" 2> "$OUT/stage.err"; then
+    rm -f "$tarf"; return 1
+  fi
+  tar -x -C "$dir" -f "$tarf"
+  rm -f "$tarf"
+}
+
+write_result() { # write_result job lane run-id status verdict detail
+  jq -e . "$OUT/report.json" >/dev/null 2>&1 || echo '{}' > "$OUT/report.json"
+  logsha=""; if [ -s "$OUT/log.txt" ]; then logsha=$(sha256 "$OUT/log.txt"); fi
+  jq -n --arg job "$1" --arg lane "$2" --arg id "$3" --arg status "$4" \
+        --arg verdict "$5" --arg detail "$6" \
+        --arg commit "$(git -C "$ROOT" rev-parse HEAD)" --arg pin "$(ryusim_pin)" \
+        --arg logsha "$logsha" --slurpfile report "$OUT/report.json" \
+    '{job: $job, lane: $lane, run_id: $id, status: $status, verdict: $verdict,
+      detail: $detail, commit: $commit, ryusim_pin: $pin,
+      tool_version: ($report[0].item.tool_version // null),
+      toolchain: ($report[0].item.toolchain // null),
+      log_sha256: (if $logsha == "" then null else $logsha end),
+      result: ($report[0].item.result // null)}' > "$OUT/result.json"
+}
+
+RUN_ID=
+on_signal() {
+  if [ -n "$RUN_ID" ]; then say "interrupted: cancelling sim run $RUN_ID"; "$SUYA" sim cancel "$RUN_ID" >/dev/null 2>&1 || true; fi
+  exit 130
+}
+
+poll() { # poll <id>: refresh $OUT/report.json until terminal; 1 (and POLL_WHY) on no claim or timeout
+  id=$1 start=$(date +%s) claimed=0
+  while :; do
+    "$SUYA" sim report "$id" --json > "$OUT/report.json" 2>/dev/null || true
+    s=$(jq -r '.item.status // "unknown"' "$OUT/report.json" 2>/dev/null || echo unknown)
+    case $s in
+      succeeded|failed|canceled|cancelled|errored|error|cached) return 0 ;;
+      queued|pending|unknown) ;;
+      *) claimed=1 ;;
+    esac
+    el=$(( $(date +%s) - start ))
+    if [ "$claimed" -eq 0 ] && [ "$el" -ge 300 ]; then
+      cs=$("$SUYA" runner clusters --json 2>/dev/null | jq -r ".items[]? | select(.name==\"$CLUSTER\") | .status" 2>/dev/null || true)
+      POLL_WHY="$CLUSTER did not claim run $id within 5 min (run '$s', cluster '${cs:-unknown}')"
+      return 1
+    fi
+    if [ "$el" -ge "$TIMEOUT" ]; then POLL_WHY="no terminal state within ${TIMEOUT}s (run '$s')"; return 1; fi
+    sleep 20
+  done
+}
+
+version_ok() { # version_ok "<reported text>" <pin>: both the version and the build hash appear
+  v=${2%%-*} h=${2#*-}
+  case $1 in *"$v"*) ;; *) return 1 ;; esac
+  case $1 in *"$h"*) return 0 ;; *) return 1 ;; esac
+}
+
+run_sim() { # a lane = "sim" job: RyuSim on runner-home1
+  job=$1
+  top=$(job_get "$job" top) || { write_result "$job" sim "" refused fail "'top' missing"; say "$job: 'top' missing"; return 2; }
+  tb=$(job_get "$job" tb)   || { write_result "$job" sim "" refused fail "'tb' missing"; say "$job: 'tb' missing"; return 2; }
+  srcs=$(job_get "$job" sources || true)
+  incs=$(job_get "$job" include || true)
+  pargs=$(job_get "$job" plusargs || true)
+  seed=${CI_SEED:-1}
+  pin=$(ryusim_pin)
+
+  # Only the listed files are uploaded; the shim compiles every .sv/.v under /src.
+  # shellcheck disable=SC2086  # repo paths contain no spaces; splitting is intended
+  if ! stage "$STAGE" $srcs "$tb"; then
+    why="a listed path is not in HEAD: $(cat "$OUT/stage.err")"
+    write_result "$job" sim "" refused fail "$why"; say "$job: refused: $why"; return 2
+  fi
+
+  # The shim compiles from /tmp, so include dirs are absolute /src paths.
+  set -- --tool ryusim --cluster "$CLUSTER" --source "$STAGE" --tb "$tb" --top "$top" --no-cache --json
+  for i in $incs;  do set -- "$@" --arg "-I/src/$i"; done
+  for p in $pargs; do set -- "$@" --arg "$p"; done
+  set -- "$@" --arg "+seed=$seed" --arg "+ryusim_seed=$seed"
+
+  "$SUYA" sim run "$@" > "$OUT/submit.json" 2> "$OUT/submit.err" || true
+  id=$(jq -r '.item.id // empty' "$OUT/submit.json" 2>/dev/null || true)
+  if [ -z "$id" ]; then
+    why=$(cat "$OUT/submit.err" "$OUT/submit.json" 2>/dev/null)
+    write_result "$job" sim "" refused fail "refused at submit: $why"
+    say "$job: Subaya refused the submit: $why"
+    return 1
+  fi
+  RUN_ID=$id
+  say "$job: sim run $id on $CLUSTER (seed $seed, RyuSim pin $pin); follow with: $SUYA sim report $id"
+
+  if ! poll "$id"; then
+    "$SUYA" sim cancel "$id" >/dev/null 2>&1 || true
+    RUN_ID=
+    "$SUYA" sim fetch "$id" --kind log --out "$OUT/log.txt" >/dev/null 2>&1 || true
+    write_result "$job" sim "$id" timeout fail "$POLL_WHY; sim run $id cancelled"
+    say "$job: $POLL_WHY; sim run $id cancelled"
+    return 1
+  fi
+  RUN_ID=
+
+  status=$(jq -r '.item.status' "$OUT/report.json")
+  "$SUYA" sim fetch "$id" --kind log  --out "$OUT/log.txt"  >/dev/null 2>&1 || true
+  "$SUYA" sim fetch "$id" --kind wave --out "$OUT/wave.fst" >/dev/null 2>&1 || true
+  tbline=$(grep -m 1 '^TB_RESULT ' "$OUT/log.txt" 2>/dev/null || true)
+  passed=$(jq -r '.item.result.passed // 0' "$OUT/report.json")
+  bad=$(jq -r '(.item.result.failed // 0) + (.item.result.errored // 0)' "$OUT/report.json")
+  killed=$(jq -r '[.item.result.testcases[]? | .message // "" | select(test("killed by signal"))] | first // empty' "$OUT/report.json")
+  reported=$(jq -r '[(.item.tool_version // ""), ((.item.toolchain // "") | tostring)] | join(" ")' "$OUT/report.json")
+
+  verdict=pass detail=$tbline
+  if [ -n "$killed" ]; then
+    verdict=fail detail="simulator killed, not a test failure (runner-home1 ends sims at about 13 min): $killed"
+  elif [ "$status" != succeeded ] || [ "$bad" -ne 0 ] || [ "$passed" -lt 1 ]; then
+    verdict=fail
+    detail="status=$status passed=$passed failed+errored=$bad: $(jq -r '[.item.result.testcases[]? | select(.status != "passed") | "\(.name): \(.message // "")"] | join("; ")' "$OUT/report.json")${tbline:+ | $tbline}"
+  elif ! version_ok "$reported" "$pin"; then
+    verdict=fail detail="ryusim version mismatch: the run reports '$reported', .suya/toolchain.lock pins '$pin' (subaya-platform #1028)"
+  elif grep -q "ERROR: Assertion '" "$OUT/log.txt" 2>/dev/null; then
+    verdict=fail detail="ERROR: Assertion: a concurrent assertion failed without an action block (log.txt); write 'else \$error(...)'"
+  elif grep -Eq '^UVM_(ERROR|FATAL) *: *[1-9]' "$OUT/log.txt" 2>/dev/null; then
+    verdict=fail detail="the UVM report summary counts errors or fatals, but the run exited 0: the test must end through ss_tb_pkg::tb_done"
+  elif [ -z "$tbline" ]; then
+    verdict=fail detail="no TB_RESULT line: the testbench must end with ss_tb_pkg::tb_done()"
+  elif ! printf '%s\n' "$tbline" | grep -q ' errors=0$'; then
+    verdict=fail
+  fi
+  write_result "$job" sim "$id" "$status" "$verdict" "$detail"
+  say "$job: sim run $id $status, $verdict: $detail"
+  [ "$verdict" = pass ]
+}
+
+run_job() {
+  job=$1
+  lane=$(job_get "$job" lane) || die "no job '$job' in ci/jobs.toml or ci/jobs.negative.toml"
+  OUT="$OUTROOT/$job"; rm -rf "$OUT"; mkdir -p "$OUT"; echo '{}' > "$OUT/report.json"
+  TIMEOUT=$(seconds "$(job_get "$job" timeout || echo 15m)")
+  STAGE=$(mktemp -d "${TMPDIR:-/tmp}/ci-run.XXXXXX")
+  say "$job: lane $lane, commit $(git -C "$ROOT" rev-parse --short HEAD)"
+  rc=0
+  # The lane seam: one arm per lane, each a run_<lane> function (env 2 adds libero, libero-cmd).
+  case $lane in
+    sim) run_sim "$job" || rc=$? ;;
+    *)   write_result "$job" "$lane" "" refused fail "lane $lane has no runner in ci/run"
+         say "$job: lane '$lane' has no runner in ci/run; run it with: $SUYA ci run --job $job --ref <pushed branch>"
+         rc=2 ;;
+  esac
+  expect=$(job_get "$job" expect || echo pass)
+  if [ "$expect" = fail ]; then
+    pat=$(job_get "$job" expect_log) || die "$job: expect = \"fail\" needs expect_log"
+    # Only a job that ran and failed (rc 1) counts; a refusal (rc 2) proves nothing.
+    if [ "$rc" -eq 1 ] && grep -qF -- "$pat" "$OUT/log.txt" "$OUT/result.json" 2>/dev/null; then
+      say "$job: failed as expected ('$pat')"
+      rc=0
+    else
+      say "$job: expected a failure matching '$pat', got exit $rc"
+      [ "$rc" -eq 2 ] || rc=1
+    fi
+  fi
+  rm -rf "$STAGE"
+  if [ "$rc" -eq 0 ]; then say "$job: PASS ($OUT)"; else say "$job: FAIL ($OUT/result.json)"; fi
+  return "$rc"
+}
+
+main() {
+  trap on_signal INT TERM
+  [ $# -ge 1 ] || die "usage: ci/run <job> | --set <set> | --list"
+  case $1 in
+    --list)
+      for j in $(jobs_all); do
+        printf '%-24s %-10s %-9s %s\n' "$j" "$(job_get "$j" lane)" "$(job_file "$j")" "$(job_get "$j" sets | tr '\n' ' ')"
+      done ;;
+    --set)
+      [ $# -eq 2 ] || die "usage: ci/run --set <set>"
+      preflight
+      fails=0 n=0
+      for j in $(jobs_all); do
+        if job_get "$j" sets | grep -qxF -- "$2"; then
+          n=$((n + 1)); run_job "$j" || fails=$((fails + 1))
+        fi
+      done
+      [ "$n" -gt 0 ] || die "no job is in set '$2'"
+      if [ "$fails" -ne 0 ]; then say "$fails of $n job(s) failed in set '$2'"; exit 1; fi
+      say "set '$2': $n job(s) passed" ;;
+    -*) die "unknown option $1" ;;
+    *)  [ $# -eq 1 ] || die "usage: ci/run <job>"
+        preflight
+        rc=0; run_job "$1" || rc=$?
+        exit "$rc" ;;
+  esac
+}
+
+main "$@"
