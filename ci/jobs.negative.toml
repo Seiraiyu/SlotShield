@@ -1,0 +1,55 @@
+# ci/jobs.negative.toml: negative checks, read ONLY by ci/run. Subaya's
+# catalogue rejects expect/expect_log (subaya-platform #922); fold these into
+# ci/jobs.toml when it accepts them. Same TOML subset as ci/jobs.toml; job
+# names must be unique across both files.
+#
+# expect = "fail" + expect_log = "<text>": the job passes only when it ran,
+# failed, AND <text> appears in its log.txt or result.json.
+
+[job."neg-sim-fail-check"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "CHECK FAILED"
+top        = "ss_smoke_tb"
+tb         = "verif/smoke/tb/ss_smoke_tb.sv"
+sources    = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
+include    = ["verif/common"]
+plusargs   = ["+test=fail_check"]
+
+[job."neg-sim-no-checks"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "made no checks"
+top        = "ss_smoke_tb"
+tb         = "verif/smoke/tb/ss_smoke_tb.sv"
+sources    = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
+include    = ["verif/common"]
+plusargs   = ["+test=no_checks"]
+
+[job."neg-sim-hang"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "WATCHDOG"
+top        = "ss_smoke_tb"
+tb         = "verif/smoke/tb/ss_smoke_tb.sv"
+sources    = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
+include    = ["verif/common"]
+plusargs   = ["+test=hang"]
+
+[job."neg-sim-bad-assert"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "ERROR: Assertion"
+top        = "ss_smoke_tb"
+tb         = "verif/smoke/tb/ss_smoke_tb.sv"
+sources    = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
+include    = ["verif/common"]
+plusargs   = ["+test=bad_assert"]
