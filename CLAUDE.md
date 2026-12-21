@@ -58,7 +58,7 @@ A design or plan that deviates says so in a section of its own, so it goes to Da
 
 ## Verification gate
 
-An RTL change merges only when it is **KAT-green**: the NIST FIPS 203 Known-Answer Tests pass in a UVM testbench on RyuSim, checked against a golden model. Keep every simulation log, because they are the §13 evidence that AI-generated design was engineering-validated. *(TBD: where logs are archived, in the repo or as Subaya run IDs linked from PRs.)*
+An RTL change merges only when it is **KAT-green**: the NIST FIPS 203 Known-Answer Tests pass in a UVM testbench on RyuSim, checked against a golden model. Keep every simulation log, because they are the §13 evidence that AI-generated design was engineering-validated. Subaya run ids are the record: link every cited run from its PR with the commit, the RyuSim version and the log's sha256 (`ci/out/<job>/result.json`). Logs aren't committed. For the frozen tag (ss 10), every cited log is bundled onto its GitHub Release (design 1536, decided 2026-12-20).
 
 **RyuSim + UVM is the only simulator.** Its UVM support is immature, and that is deliberate. When RyuSim gets in the way (crash, unsupported construct, wrong result), the work is **blocked**:
 1. Reduce the failure to a minimal reproducer, and cite the IEEE 1800-2017 section that says what the correct behaviour is. That makes the case for a RyuSim bug, since there is no second simulator to compare against.
@@ -75,7 +75,7 @@ The UVM library is Accellera uvm-core, third-party OSS that the §8 disclosure m
 
 Mirror the CI seam of our sibling project `Seiraiyu/fpga-llm`, which uses the same box and the same RyuSim. Its `ci/README.md` is the reference for the commands and conventions.
 
-- **The seam:** every simulation, build and lint runs on Subaya through `suya`. `ci/run` is the only local entry point (`ci/run <job>`, `--set pr`, `--list`). It uploads from **HEAD**, so commit before running it.
+- **The seam:** every simulation, build and lint runs on Subaya through `suya`. `ci/run` is the only local entry point (`ci/run <job>`, `--set pr`, `--list`). It uploads from **HEAD**, so commit before running it. `ci/README.md` is the seam's manual: lanes, job keys, the testbench result contract (`verif/common/ss_tb_pkg.sv`) and how a run is judged.
 - **When Subaya blocks, the work blocks** (David, 2026-12-20). If `suya` or a Subaya job crashes, refuses, hangs or gives a wrong result, don't route around it: no running tools outside Subaya, no hand-patching its output, no skipping the job. Instead:
   1. Search open `Seiraiyu/subaya-platform` issues. If the problem is new, file it with the exact command, the run or build ID and the output. Link the issue from the PR or task.
   2. Tell the SlotShield coxswain. It has a direct channel to the subaya-platform coxswain and works the issue through with them.
