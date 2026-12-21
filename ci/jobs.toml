@@ -21,7 +21,7 @@ top      = "ss_smoke_tb"
 tb       = "verif/smoke/tb/ss_smoke_tb.sv"
 sources  = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
 include  = ["verif/common"]
-plusargs = ["+test=count"]
+plusargs = ["+test=fail_check"]
 
 [job."libero-smoke"]
 lane    = "libero"
