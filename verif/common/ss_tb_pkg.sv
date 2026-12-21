@@ -3,6 +3,7 @@
 //   check(...)          used by `SS_CHECK / `SS_CHECK_EQ: counts checks and errors
 //   tb_done()           prints TB_RESULT, then $fatal on zero checks or any error, else $finish
 //   tb_fail(why)        prints TB_RESULT and $fatal now (watchdog; 1.B: UVM fatals)
+//   tb_add(checks, errors)  fold checks and errors counted elsewhere (UVM) into the totals
 // Subaya's PR check sees only the exit status, so every failure must end in
 // $fatal, which ends the run with a non-zero status (IEEE 1800-2017 20.10).
 // ci/run also requires the TB_RESULT line with errors=0.
@@ -29,6 +30,11 @@ package ss_tb_pkg;
       n_errors++;
       $error("CHECK FAILED %s:%0d: %s", file, line, msg);
     end
+  endfunction
+
+  function automatic void tb_add(int unsigned checks, int unsigned errors);
+    n_checks += checks;
+    n_errors += errors;
   endfunction
 
   function automatic void result_line();
