@@ -96,7 +96,7 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | Negative jobs | `neg-sim-fail-check` sim 7517 (`CHECK FAILED`); `neg-sim-hang` sim 7770 (`WATCHDOG`); `neg-sim-no-checks` sim 7777 (`made no checks`; its first attempt, sim 7574, sat unplaceable on a full `runner-home1` reading `running` (subaya-platform #1045) and was cancelled at the 15 min job timeout); `neg-sim-bad-assert` sim 7775: Subaya **succeeded**, `ci/run` failed it from the log (RyuSimAlt #888) |
 | Refusals | exit 2, nothing submitted: unknown lane (`ci/run libero-smoke`), missing path (`plain-smoke` before its files, d0eea6f), dirty tree (545073c), bad credential (`SUBAYA_API_KEY=invalid-token`). Wrong pin (local branch, lock 2.3.0-0f8c40b): sim 7781 ran 2.4.0-8545bd4 and `ci/run` failed it with `ryusim version mismatch`, exit 1 |
 | PR check green / red | PR #6: `plain-smoke` green (sim 7783, [job 8700](https://subaya-dev.com/fpga-llm/projects/360/jobs/8700)); draft PR #7 (`+test=fail_check`): red (sim 7784, [job 8701](https://subaya-dev.com/fpga-llm/projects/360/jobs/8701), `CHECK FAILED`), closed unmerged. The check summary names the sim run and links its log |
-| `ci/run --set pr` | <Task 16> |
+| `ci/run --set pr` | exit 0 at 73d0cf2: sim 7785, `checks=310 errors=0` |
 
 ## Subaya and RyuSim issues
 
