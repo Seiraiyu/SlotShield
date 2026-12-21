@@ -86,16 +86,16 @@ switch to other work. Never route around it.
 Subaya run ids are the record: every cited run is linked from its PR with the
 commit, the RyuSim version and the log's sha256, all from `ci/out/<job>/result.json`.
 Nothing is committed to git. For the frozen submission (ss 10), every cited log
-is bundled onto the tag's GitHub Release. Retention: <Task 11's finding>.
+is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, waves and sources for **180 days**, and run rows (id, status, version) forever (`infra/terraform/sim-artifacts` `current_version_retention_days = 180`; `services/platform-api/src/jobs/log-retention.ts`). A run from 2026-12 lasts past judging (2027-05-15). The policy is in Subaya's code, not its user docs.
 
 ## 1.A results
 
 | Check | Result |
 |---|---|
-| `plain-smoke` | <Task 8> |
-| Negative jobs | <Task 9> |
-| Refusals | <Tasks 5, 6, 10> |
-| PR check green / red | <Tasks 14, 15> |
+| `plain-smoke` | sim 7516 at f840a83: `TB_RESULT tb=ss_smoke_tb test=count seed=1 checks=310 errors=0`, RyuSim 2.4.0-8545bd4, 30 s on the runner (about 64 s end to end) |
+| Negative jobs | `neg-sim-fail-check` sim 7517 (`CHECK FAILED`); `neg-sim-hang` sim 7770 (`WATCHDOG`); `neg-sim-no-checks` sim 7777 (`made no checks`; its first attempt, sim 7574, sat unplaceable on a full `runner-home1` reading `running` (subaya-platform #1045) and was cancelled at the 15 min job timeout); `neg-sim-bad-assert` sim 7775: Subaya **succeeded**, `ci/run` failed it from the log (RyuSimAlt #888) |
+| Refusals | exit 2, nothing submitted: unknown lane (`ci/run libero-smoke`), missing path (`plain-smoke` before its files, d0eea6f), dirty tree (545073c), bad credential (`SUBAYA_API_KEY=invalid-token`). Wrong pin (local branch, lock 2.3.0-0f8c40b): sim 7781 ran 2.4.0-8545bd4 and `ci/run` failed it with `ryusim version mismatch`, exit 1 |
+| PR check green / red | PR #6: `plain-smoke` green (sim 7783, [job 8700](https://subaya-dev.com/fpga-llm/projects/360/jobs/8700)); draft PR #7 (`+test=fail_check`): red (sim 7784, [job 8701](https://subaya-dev.com/fpga-llm/projects/360/jobs/8701), `CHECK FAILED`), closed unmerged. The check summary names the sim run and links its log |
 | `ci/run --set pr` | <Task 16> |
 
 ## Subaya and RyuSim issues
@@ -106,4 +106,6 @@ is bundled onto the tag's GitHub Release. Retention: <Task 11's finding>.
 | subaya-platform #1043 | UVM jobs can't be PR checks yet (1.B) |
 | subaya-platform #1028 | ci/run checks the reported RyuSim version against the pin |
 | subaya-platform #1021 | every sim writes an FST trace |
-| <filed in 1.A> | |
+| subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
+| RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |
+| subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
