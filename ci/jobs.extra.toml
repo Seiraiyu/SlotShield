@@ -1,0 +1,9 @@
+# ci/jobs.extra.toml: extra keys for jobs defined in ci/jobs.toml, read ONLY by
+# ci/run. Subaya's catalogue rejects keys it doesn't know, so they live here.
+# Jobs are never listed from this file. Same TOML subset as ci/jobs.toml.
+#
+#   uvm_dpi = "<dir>"   sim lane: RyuSim --uvm-dpi /src/<dir> (uvm-core's src/dpi).
+#                       Moves into ci/jobs.toml when subaya-platform #1043 ships.
+
+[job."uvm-smoke"]
+uvm_dpi = "verif/third_party/uvm-core/src/dpi"

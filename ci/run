@@ -12,6 +12,10 @@
 # to env 2 (design 1536, Q2166); until then a Libero job runs with
 # `suya ci run --job <name> --ref <branch>`.
 #
+# Sim keys ci/run reads beyond Subaya's catalogue: uvm_dpi = "<uvm-core src/dpi>"
+# (in ci/jobs.extra.toml for ci/jobs.toml jobs, inline in ci/jobs.negative.toml),
+# passed as --uvm-dpi; it moves into ci/jobs.toml when subaya-platform #1043 ships.
+#
 # When Subaya refuses, hangs or answers wrongly, ci/run reports it and stops:
 # it never retries or resubmits (design 1536, Subaya-blocked rule).
 set -eu
@@ -141,6 +145,7 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   srcs=$(job_get "$job" sources || true)
   incs=$(job_get "$job" include || true)
   pargs=$(job_get "$job" plusargs || true)
+  udpi=$(job_get "$job" uvm_dpi || true)   # ci/jobs.extra.toml or ci/jobs.negative.toml only (#1043)
   seed=${CI_SEED:-1}
   pin=$(ryusim_pin)
 
@@ -154,6 +159,8 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   # The shim compiles from /tmp, so include dirs are absolute /src paths.
   set -- --tool ryusim --cluster "$CLUSTER" --source "$STAGE" --tb "$tb" --top "$top" --no-cache --json
   for i in $incs;  do set -- "$@" --arg "-I/src/$i"; done
+  # RyuSim 2.4.0 builds uvm-core's DPI library (with its own VPI uvm_hdl backend) from this dir.
+  if [ -n "$udpi" ]; then set -- "$@" "--arg=--uvm-dpi=/src/$udpi"; fi
   for p in $pargs; do set -- "$@" --arg "$p"; done
   set -- "$@" --arg "+seed=$seed" --arg "+ryusim_seed=$seed"
 
