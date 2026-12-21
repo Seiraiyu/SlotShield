@@ -25,7 +25,8 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 |------|---------|-------|
 | `ci/jobs.toml` | ci/run and Subaya's PR checks | the job catalogue; format notes at its top |
 | `ci/jobs.negative.toml` | ci/run only | negative jobs (`expect`, `expect_log`), until subaya-platform #922 |
-| `ci/jobs.extra.toml` | ci/run only | extra keys Subaya rejects (1.B: `uvm_dpi`, until #1043) |
+| `ci/jobs.extra.toml` | ci/run only | extra keys Subaya rejects: `uvm_dpi`, until #1043 |
+| `verif/third_party/uvm-core/` | the UVM jobs | uvm-core 2020.3.1, unmodified; provenance in `VENDOR.md` |
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
 | `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
@@ -109,6 +110,27 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
   assertion without one; `ci/run` fails it from the log, the PR check would not.
 - Drive and sample at negedges.
 
+## UVM testbenches (env 1.B)
+
+- Extend `ss_uvm_pkg::ss_base_test` (`verif/uvm_common/`). It turns every
+  `UVM_FATAL` into `TB_RESULT` + `$fatal` (a report catcher), sets the phase
+  timeout (`SS_PHASE_TIMEOUT`, default time units), and hands checks and the
+  `UVM_ERROR` count to `ss_tb_pkg` in `report_phase`.
+- The bench top calls `ss_tb_pkg::tb_start`, then
+  `uvm_root::get().set_finish_on_completion(0); run_test(); ss_tb_pkg::tb_done();`.
+- Count every check: `ss_check(ok, what)` in a test, a scoreboard's own counter
+  returned from `extra_checks()`. A run with zero checks fails.
+- Declare no time units anywhere: uvm-core has none, so every delay and the
+  timeout share the default unit.
+- Drive and sample at negedges; a stream interface records the posedge
+  handshake (`fire`, `fire_data`), as `verif/smoke/uvm/ss_stream_if.sv` does.
+- A UVM job lists `verif/third_party/uvm-core/src`, `verif/common`,
+  `verif/uvm_common` and its own files in `sources` and `include`, and gets
+  `uvm_dpi = "verif/third_party/uvm-core/src/dpi"` (in `ci/jobs.extra.toml`, or
+  inline for a negative job). It stays in `pending` (or `manual`) until
+  subaya-platform #1043 lets Subaya's PR check pass `--uvm-dpi`.
+- Pick the test with `+UVM_TESTNAME=`: one job per test.
+
 ## How ci/run judges a sim run
 
 All must hold: Subaya status `succeeded` with a passed testcase and none
@@ -180,6 +202,19 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | Refusals | exit 2, nothing submitted: unknown lane (`ci/run libero-smoke`), missing path (`plain-smoke` before its files, d0eea6f), dirty tree (545073c), bad credential (`SUBAYA_API_KEY=invalid-token`). Wrong pin (local branch, lock 2.3.0-0f8c40b): sim 7781 ran 2.4.0-8545bd4 and `ci/run` failed it with `ryusim version mismatch`, exit 1 |
 | PR check green / red | PR #6: `plain-smoke` green (sim 7783, [job 8700](https://subaya-dev.com/fpga-llm/projects/360/jobs/8700)); draft PR #7 (`+test=fail_check`): red (sim 7784, [job 8701](https://subaya-dev.com/fpga-llm/projects/360/jobs/8701), `CHECK FAILED`), closed unmerged. The check summary names the sim run and links its log |
 | `ci/run --set pr` | exit 0 at 73d0cf2: sim 7785, `checks=310 errors=0` |
+
+## 1.B results (so far: blocked)
+
+| Check | Result |
+|---|---|
+| uvm-core vendored | 2020.3.1, commit 78c06547, 181 files; tarball sha256 `f55bdbc0…62b8`, tree sha256 `bb6645be…49b6`; `diff -r` identical to upstream |
+| `ss_tb_pkg::tb_add` regression | `plain-smoke` sim 7790 (`checks=310 errors=0`); `neg-sim-fail-check` red as expected |
+| `uvm-smoke` without `--uvm-dpi` | sim 7792: red, but in RyuSim codegen, not on DPI (RyuSimAlt #889) |
+| `uvm-smoke` with `--uvm-dpi` | sim 7793: `--uvm-dpi` accepted (`uvm-dpi: building the UVM DPI library … with RyuSim's uvm_hdl backend`); the compile then fails in codegen in 2 s: **blocked on RyuSimAlt #889** |
+| #889 reduction | hello `uvm_test` variants on Subaya: module-scope sequencer/component (sims 7796–7798) and package-scope components (7812, 7813, 7833) get past codegen; a package class extending `uvm_report_catcher` (7834, 7839, 7840) or holding a `uvm_tlm_analysis_fifo` (7835, 7837) fails; the same FIFO at module scope passes (7838) |
+| UVM compile time | hello-world uvm-core test: 775–778 s total, under 0.1 s of simulation (sims 7796–7798, 8-way parallel clang); at `runner-home1`'s ~13 min kill limit: **subaya-platform #1046** |
+| UVM negatives, seeds, memory, `uvm-backdoor-probe` | not run: blocked behind #889 and #1046 |
+| UVM PR check | waits on subaya-platform #1043 |
 
 ## env 3.A results
 
@@ -891,7 +926,7 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | subaya-platform #1097 | the generated Libero flow can't take a build-time value (commit or build id) into the design, so `BUILD_ID` stays at the `DEADBEEF` sentinel until Subaya "build 10" |
 | subaya-platform #908 | `--wait` gives up at 15 min; Libero builds exit 3 and are finished with `ci/run --follow <id>` |
 | subaya-platform #922 | negative jobs live in `ci/jobs.negative.toml` |
-| subaya-platform #1043 | UVM jobs can't be PR checks yet (1.B) |
+| subaya-platform #1043 | UVM jobs can't be PR checks yet: ci/run passes `--uvm-dpi` from `ci/jobs.extra.toml`; `uvm-smoke` stays `pending` |
 | subaya-platform #1028 | ci/run checks the reported RyuSim version against the pin |
 | subaya-platform #1028 (lock walk-up) | `suya sim run` reads `.suya/toolchain.lock` by walking up from the cwd, so a run submitted from outside the checkout takes the project mirror's pin (Subaya's repro: sim 12803 from inside was pinned, sim 12804 from outside got the default). `ci/run` submits every sim and Libero run from the checkout root, as the host and lint lanes already did |
 | subaya-platform #1021 | every sim writes an FST trace |
@@ -916,3 +951,7 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | subaya-platform #1112 | Synplify's `run_options.txt` says `-package FCG1152` while the device, P&R and bitstream are FCG484; Subaya's recipe passes FCG484 to `new_project`, so it looks like Libero's own choice (filed from build 823) |
 | subaya-platform #1120 | stored build logs carry licence details when a checkout fails (build 829); Subaya is redacting them. Such logs are never bundled or quoted |
 | RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |
+| RyuSimAlt #889 | UVM classes in a package that extend `uvm_report_catcher` or hold a `uvm_tlm_analysis_fifo` fail codegen (`create_component` has no bound target); blocks `uvm-smoke` and every UVM job |
+| subaya-platform #1046 | a minimal UVM test compiles for ~13 min (shim forces `--obj-cache off` on one-shot pods), at the runner's kill limit |
+| RyuSimAlt #549 | every UVM case recompiles `uvm_pkg`; on Subaya that's #1046's 775 s |
+| RyuSimAlt #785 | clang warnings from uvm-core's DPI sources are shown in every UVM log (`-Wvla-cxx-extension`, `-Wunused-parameter`) |
