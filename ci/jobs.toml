@@ -36,6 +36,18 @@ sources  = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
 include  = ["verif/common"]
 plusargs = ["+test=count"]
 
+# UVM jobs: sets = ["pending"] until subaya-platform #1043 lets the catalogue carry
+# --uvm-dpi. Until then ci/run passes it from ci/jobs.extra.toml (David, Q2165), and
+# Subaya's PR check must not run them (it would compile without the DPI library).
+[job."uvm-smoke"]
+lane     = "sim"
+sets     = ["pending"]
+timeout  = "15m"
+top      = "ss_smoke_uvm_tb"
+tb       = "verif/smoke/uvm/ss_smoke_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/smoke/SsSmokeIncr.sv", "verif/smoke/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+plusargs = ["+UVM_TESTNAME=ss_smoke_test"]
 # The golden model against every NIST ACVP ML-KEM-768 case (design 1595); counts from verif/kat/vectors/VENDOR.md.
 [job."golden-kat-keygen"]
 lane     = "sim"
