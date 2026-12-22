@@ -24,6 +24,8 @@ package ssPolyPkg;
   localparam int unsigned BF_LAT        = 6;                                 // SsNttBf, operands to results
   localparam int unsigned NTT_LAYER     = N_WORD / 2 + RD_LAT + BF_LAT;      // 71: 64 reads, then drain
   localparam int unsigned NTT_CYCLES    = 7 * NTT_LAYER + 1;                 // 498, NTT or INTT
+  localparam int unsigned BM_LAT        = 2 * MUL_LAT + 2;                   // 10: SsPolyBasemul datapath
+  localparam int unsigned BM_CYCLES     = N_WORD + RD_LAT + BM_LAT + 1;      // 140, either op
   localparam bit [11:0]   INTT_F        = 12'd3303;   // 128^-1 mod q (FIPS 203 Algorithm 10, last line)
   localparam bit [11:0]   INTT_FZ       = 12'd1652;   // 3303 * zeta^BitRev7(1) mod q = 3303 * 1729 mod q
 
