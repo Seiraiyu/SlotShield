@@ -7,7 +7,7 @@
 //         against ss_golden_basemul
 //   acc   h = a + f o g: the same operands with a = all 0, all q-1, q-1 and 0, and random; the
 //         expectation is the golden product plus a, mod Q_TB
-// Every op: the result, every coefficient below q, latency = BM_CYCLES (140), exactly 128 writes.
+// Every op: the result, every coefficient below q, latency = BM_CYCLES (142), exactly 128 writes.
 `include "ss_tb_defs.svh"
 
 module ss_poly_basemul_tb;
@@ -16,7 +16,7 @@ module ss_poly_basemul_tb;
   import ss_poly_tb_pkg::*;
   import ssPolyPkg::*;
 
-  localparam int unsigned CYCLES = 140;   // ssPolyPkg::BM_CYCLES, written out
+  localparam int unsigned CYCLES = 142;   // ssPolyPkg::BM_CYCLES, written out
 
   logic        clk = 1'b0;
   logic        rst_n = 1'b0;
