@@ -31,7 +31,7 @@ module ss_smoke_tb;
   always #5 clk = ~clk;
 
   SsSmokeCounter #(.WIDTH(W)) u_dut (
-    .i_clk(clk), .i_rst_n(rst_n), .i_en(en), .i_clr(clr), .o_count(count)
+    .i_clk(clk), .i_rst_n(rst_n), .en(en), .i_clr(clr), .o_count(count)
   );
   ss_tb_watchdog #(.MAX_CYCLES(10_000)) u_wd (.i_clk(clk));
 
