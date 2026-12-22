@@ -167,9 +167,9 @@ if [ -f installgrep.txt ]; then
     # Device data for the MPF300T die is under Designer/data/aPA5M/PA5M300 (build 810).
     log "installgrep: $LIB/Designer/data/aPA5M/PA5M300 holds:"
     find "$LIB/Designer/data/aPA5M/PA5M300" -maxdepth 2 2>/dev/null | sort | head -n 80 | tee -a "$OUTF" || true
-    find "$LIB/Designer/data/aPA5M" -name "$glob" -type f 2>/dev/null | xargs grep -I -l -E "$re" 2>/dev/null | head -n 40 | while read -r f; do
+    find "$LIB/Designer/data/aPA5M/PA5M300" -name "$glob" -type f 2>/dev/null | xargs grep -I -l -E "$re" 2>/dev/null | head -n 40 | while read -r f; do
       log "---- installgrep: $f"
-      grep -n -E "$re" "$f" | head -n 12 | cut -c1-300 | tee -a "$OUTF"
+      grep -n -E "$re" "$f" | head -n 60 | cut -c1-300 | tee -a "$OUTF"
     done
   done
 fi
