@@ -158,6 +158,51 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=all"]
 
+# SsModMul on every (a, b), a sharded over [0, q) = [0, 3329) (plan 3.A decision 8).
+[job."poly-modmul-0"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_modmul_tb"
+tb       = "verif/poly/tb/ss_poly_modmul_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=exhaustive", "+a_lo=0", "+a_hi=833"]
+
+[job."poly-modmul-1"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_modmul_tb"
+tb       = "verif/poly/tb/ss_poly_modmul_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=exhaustive", "+a_lo=833", "+a_hi=1666"]
+
+[job."poly-modmul-2"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_modmul_tb"
+tb       = "verif/poly/tb/ss_poly_modmul_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=exhaustive", "+a_lo=1666", "+a_hi=2499"]
+
+[job."poly-modmul-3"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_modmul_tb"
+tb       = "verif/poly/tb/ss_poly_modmul_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=exhaustive", "+a_lo=2499", "+a_hi=3329"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]
