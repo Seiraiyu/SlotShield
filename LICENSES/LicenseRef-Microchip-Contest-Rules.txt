@@ -1,0 +1,11 @@
+Microchip PolarFire FPGA Design Contest 2026 - Official Rules
+
+The files docs/contest/PolarFire_Contest_2026_Official_Rules.pdf and
+docs/contest/PolarFire_Contest_2026_Official_Rules.txt are the contest's
+official rules, written and published by Microchip Technology Inc. They are
+not SlotShield's work and are not covered by the Apache License.
+
+They are kept in this repository, unmodified, as the reference the project
+works to. Permission to redistribute them has not been confirmed. That is
+checked before the repository is made public (SlotShield env 4), and the
+files are removed if it cannot be confirmed.
