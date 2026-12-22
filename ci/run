@@ -12,7 +12,7 @@
 #                             3 h (subaya-platform #1080): CI_WAIT=60m
 # Shape from Seiraiyu/fpga-llm's ci/run. Exit: 0 pass, 1 a job failed, 2 refused.
 #
-# Lanes: sim (RyuSim on runner-home1). THE LANE SEAM: a new lane is one
+# Lanes: sim (RyuSim on runner-home1), host (Subaya's hosted host lane), lint (svlint; subaya-platform #930/#879). THE LANE SEAM: a new lane is one
 # run_<lane>() function plus one arm in run_job()'s case "$lane"; read its keys
 # with job_get. ci/lib/toml.sh knows nothing about lanes. The Libero lanes belong
 # to env 2 (design 1536, Q2166); until then a Libero job runs with
@@ -124,9 +124,9 @@ poll() { # poll <id>: refresh $OUT/report.json until terminal; 1 (and POLL_WHY) 
       *) claimed=1 ;;
     esac
     el=$(( $(date +%s) - start ))
-    if [ "$claimed" -eq 0 ] && [ "$el" -ge 300 ]; then
+    if [ "$claimed" -eq 0 ] && [ "$el" -ge "${CLAIM_MAX:-300}" ]; then
       cs=$("$SUYA" runner clusters --json 2>/dev/null | jq -r ".items[]? | select(.name==\"$CLUSTER\") | .status" 2>/dev/null || true)
-      POLL_WHY="$CLUSTER did not claim run $id within 5 min (run '$s', cluster '${cs:-unknown}')"
+      POLL_WHY="$CLUSTER did not claim run $id within ${CLAIM_MAX:-300}s (run '$s', cluster '${cs:-unknown}')"
       return 1
     fi
     if [ "$el" -ge "$TIMEOUT" ]; then POLL_WHY="no terminal state within ${TIMEOUT}s (run '$s')"; return 1; fi
@@ -218,6 +218,59 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   [ "$verdict" = pass ]
 }
 
+run_host() { # a lane = "host" job: a committed command on Subaya's hosted host lane (design 1597)
+  job=$1
+  cmd=$(job_get "$job" command) || { write_result "$job" host "" refused fail "'command' missing"; say "$job: 'command' missing"; return 2; }
+  # The host lane queues for capacity and doesn't charge for it: don't give up on the claim early.
+  CLAIM_MAX=$TIMEOUT
+  # A ci/jobs.toml job goes through --job, so a hand run is exactly the S1 check. suya reads
+  # --job from ci/jobs.toml only, so a ci/jobs.negative.toml job passes its keys as flags.
+  if [ "$(job_file "$job")" = jobs ]; then
+    set -- host run --job "$job" --no-wait --json
+  else
+    set -- host run --no-wait --json --timeout "${TIMEOUT}s"
+    for c in $(job_get "$job" caches || true); do set -- "$@" --cache "$c"; done
+    set -- "$@" -- "$cmd"
+  fi
+  ( cd "$ROOT" && "$SUYA" "$@" ) > "$OUT/submit.json" 2> "$OUT/submit.err" || true
+  id=$(jq -r '.item.id // empty' "$OUT/submit.json" 2>/dev/null || true)
+  if [ -z "$id" ]; then
+    why=$(cat "$OUT/submit.err" "$OUT/submit.json" 2>/dev/null)
+    write_result "$job" host "" refused fail "refused at submit: $why"
+    say "$job: Subaya refused the submit: $why"
+    return 1
+  fi
+  RUN_ID=$id
+  say "$job: host run $id (hosted); follow with: $SUYA sim report $id"
+
+  if ! poll "$id"; then
+    "$SUYA" sim cancel "$id" >/dev/null 2>&1 || true
+    RUN_ID=
+    "$SUYA" host fetch "$id" --kind log -o "$OUT/log.txt" >/dev/null 2>&1 || true
+    write_result "$job" host "$id" timeout fail "$POLL_WHY; host run $id cancelled"
+    say "$job: $POLL_WHY; host run $id cancelled"
+    return 1
+  fi
+  RUN_ID=
+
+  status=$(jq -r '.item.status' "$OUT/report.json")
+  code=$(jq -r '.item.result.exit_code // empty' "$OUT/report.json")
+  "$SUYA" host fetch "$id" --kind log -o "$OUT/log.txt" >/dev/null 2>&1 || true
+  check=$(grep -m 1 "^REPO_CHECK name=$job " "$OUT/log.txt" 2>/dev/null || true)
+
+  verdict=pass detail=$check
+  if [ "$status" != succeeded ] || [ "$code" != 0 ]; then
+    verdict=fail detail="status=$status exit=${code:-none}${check:+ | $check}"
+  elif [ -z "$check" ]; then
+    verdict=fail detail="no REPO_CHECK line for $job: a host check must end by printing 'REPO_CHECK name=$job result=...'"
+  elif ! printf '%s\n' "$check" | grep -q ' result=pass$'; then
+    verdict=fail
+  fi
+  write_result "$job" host "$id" "$status" "$verdict" "$detail"
+  say "$job: host run $id $status, $verdict: $detail"
+  [ "$verdict" = pass ]
+}
+
 run_job() {
   job=$1
   lane=$(job_get "$job" lane) || die "no job '$job' in ci/jobs.toml or ci/jobs.negative.toml"
@@ -232,6 +285,7 @@ run_job() {
   # The lane seam: one arm per lane, each a run_<lane> function (env 2 adds libero, libero-cmd).
   case $lane in
     sim) run_sim "$job" || rc=$? ;;
+    host) run_host "$job" || rc=$? ;;
     *)   write_result "$job" "$lane" "" refused fail "lane $lane has no runner in ci/run"
          say "$job: lane '$lane' has no runner in ci/run; run it with: $SUYA ci run --job $job --ref <pushed branch>"
          rc=2 ;;
