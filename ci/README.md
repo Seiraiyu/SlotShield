@@ -12,6 +12,7 @@ Seiraiyu/fpga-llm's `ci/README.md`.
     CI_SEED=7 ci/run <job>   # replay with a given seed
     ci/run --follow <build>  # a Libero build that outlived ci/run's wait
     CI_WAIT=60m ci/run <job> # wait longer for a saturated runner-home1 (subaya-platform #1080); client side only
+    CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run <job> # also let a sim job wait up to 1 h to be placed, not 300 s (#1080, until sim 13)
 
 `ci/run` uploads from **HEAD** and refuses uncommitted changes to tracked
 files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
@@ -272,6 +273,7 @@ The branch was rebased onto `main` c020dcc (ss 1.B) after these runs. The upload
 | subaya-platform #1028 | ci/run checks the reported RyuSim version against the pin |
 | subaya-platform #1021 | every sim writes an FST trace |
 | subaya-platform #1080 | `runner-home1` has 7 sim slots. With about 30 runs pending, a run can wait past `ci/run`'s 15 min job timeout and be cancelled unplaced (sims 11653, 11705). Subaya's agreed workaround until the extra slots are live: `CI_WAIT=60m` raises only `ci/run`'s client wait (a waiting run isn't charged sim time, and Subaya's own capacity wait is 3 h). Job timeouts in `ci/jobs.toml` are unchanged. Runs go serially, one job at a time |
+| subaya-platform #1080 (claim wait) | `ci/run`'s claim check gave a sim job 300 s to be placed, and the limit was hard-coded per job, so a run waiting in a full `runner-home1` queue was cancelled at 5 min (sim 12748). Subaya's agreed workaround until its sim 13 fair queue lands: `CI_CLAIM_WAIT=<dur>` raises the sim claim limit (default 300 s, unchanged); use it with `CI_WAIT`, which still caps the whole wait. Host and lint jobs keep using their job timeout as the claim limit |
 | subaya-platform #1084 | an unplaced run reads `running` with no `started_at` (filed from sim 11586) |
 | subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
 | RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |

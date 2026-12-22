@@ -11,6 +11,11 @@
 #                             timeout); client side only, Subaya's PR checks never read it.
 #                             For a saturated runner-home1, whose capacity wait is up to
 #                             3 h (subaya-platform #1080): CI_WAIT=60m
+#   CI_CLAIM_WAIT=<dur> ci/run <job>  how long a sim job may wait to be placed before
+#                             ci/run reports "did not claim" (default 300s). Raise it with
+#                             CI_WAIT until Subaya's sim 13 fair queue lands (subaya-platform
+#                             #1080): CI_CLAIM_WAIT=3600 CI_WAIT=60m. CI_WAIT still caps the
+#                             whole wait, so a claim wait longer than CI_WAIT has no effect.
 # Shape from Seiraiyu/fpga-llm's ci/run.
 # Exit: 0 pass, 1 a job failed, 2 refused, 3 a Libero build is still running (follow it).
 #
@@ -494,9 +499,11 @@ run_job() {
   # even if someone commits while the run is in flight (SlotShield #9).
   COMMIT=$(git -C "$ROOT" rev-parse HEAD)
   say "$job: lane $lane, commit $(printf '%.7s' "$COMMIT")"
-  # The claim check's limit is per job: run_host raises it, and a sim job after it in a
-  # --set loop must get the 300 s "cluster never claimed it" check back.
-  CLAIM_MAX=300
+  # The claim check's limit is per job: run_host and run_lint raise it, and a sim job after
+  # them in a --set loop must get its own "cluster never claimed it" check back: 300 s, or
+  # CI_CLAIM_WAIT while runner-home1 is saturated (subaya-platform #1080, until sim 13).
+  CLAIM_MAX=$(seconds "${CI_CLAIM_WAIT:-300}")
+  case $CLAIM_MAX in ''|*[!0-9]*) die "CI_CLAIM_WAIT='$CI_CLAIM_WAIT' is not a duration (e.g. 300, 300s, 60m, 1h)" ;; esac
   rc=0
   # The lane seam: one arm per lane, each a run_<lane> function.
   case $lane in
