@@ -242,6 +242,7 @@ Polynomial units (design 1629, plan 3.A). Every run is RyuSim 2.4.0-8545bd4 on r
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
 | subaya-platform #930, #879 | fixed 2026-12-22 by #1087: svlint runs on the hosted pool; `lint-sv` is a PR check since env 5 |
 | dalance/svlint #293, #322 | `module_identifier_matches_filename` fails on whitespace after the module name; the rule is off in `.svlint.toml` and review checks file names (design 1622, Q2324) |
+| svlint `package_identifier_matches_filename` (0.9.3 through master; not yet filed upstream) | the rule checks every PackageIdentifier, so `import pkg::*` and `pkg::name` in any file fail it (lint run 12849 at fb0a92f). The rule is off in `.svlint.toml` and review checks package file names (ss 3.A, approved by the coxswain on Q2324's footing) |
 | subaya-platform #1093 | lint runs stamp RyuSim as their toolchain (lint runs 11907, 11937, 11982); `ci/run` reads `tool`/`tool_version` instead |
 | subaya-platform #1094 | `ran_digest` is `null` on lint runs, so a cited lint run doesn't pin the image digest |
 | subaya-platform #1095 | the waiting `suya lint` prints no run id; `ci/run` submits with `--no-wait` and waits with `suya sim report --wait` |
