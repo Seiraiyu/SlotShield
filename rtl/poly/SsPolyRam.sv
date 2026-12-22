@@ -34,9 +34,9 @@ module SsPolyRam #(
   end
 
   generate
-    if (RD_LAT == 1) begin : l_lat1
+    if (RD_LAT == 1) begin: l_lat1
       assign o_rd_data_sec = rd_sec_q;
-    end else begin : l_lat2
+    end else begin: l_lat2
       logic [23:0] rd2_sec_q;
       always_ff @(posedge i_clk) begin
         rd2_sec_q <= rd_sec_q;
