@@ -1,0 +1,121 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# .svlint.toml: svlint 0.9.3 rules for SlotShield RTL (docs/coding-standard.md,
+# design 1597 "svlint config"). Based on Seiraiyu/fpga-llm's rule set. Run only
+# through Subaya: job lint-sv (lane "lint"), files rtl/**/*.sv plus the
+# verif/smoke/Ss*.sv canaries. Testbenches are not linted.
+# Unproven until subaya-platform #930/#879 ship; env 5 proves it red, then green.
+
+[option]
+textwidth = 120
+indent = 2
+prefix_input = "i_"
+prefix_output = "o_"
+prefix_inout = "io_"
+prefix_instance = "u_"
+prefix_label = "l_"
+re_required_parameter = "^[A-Z]+[A-Z0-9_]*$"
+re_required_localparam = "^[A-Z]+[A-Z0-9_]*$"
+re_required_function = "^([a-z]{1,1}[a-z0-9]{0,9}|f_[a-zA-Z0-9_]+)$"
+re_required_genvar = "^[a-z]{1,3}$"
+# Testbench-only constructs, forbidden in RTL (standard: "Testbench constructs")
+re_forbidden_class = ".*"
+re_forbidden_task = ".*"
+re_forbidden_checker = ".*"
+re_forbidden_property = ".*"
+re_forbidden_sequence = ".*"
+re_forbidden_port_ref = ".*"
+# No interfaces in RTL (standard: "Interfaces")
+re_forbidden_interface = ".*"
+
+[textrules]
+style_textwidth = true
+style_semicolon = true
+style_directives = true
+
+[syntaxrules]
+# Layout and whitespace
+tab_character = true
+style_indent = true
+style_trailingwhitespace = true
+multiline_if_begin = true
+multiline_for_begin = true
+style_operator_arithmetic = true
+style_operator_boolean = true
+style_operator_integer = true
+style_operator_unary = true
+style_keyword_0space = true
+style_keyword_1or2space = true
+style_keyword_construct = true
+style_keyword_end = true
+style_keyword_maybelabel = true
+style_keyword_new = true
+style_keyword_newline = true
+eventlist_or = true
+
+# Simulation matches synthesis (standard: "Processes", "case")
+blocking_assignment_in_always_ff = true
+blocking_assignment_in_always_latch = true
+non_blocking_assignment_in_always_comb = true
+case_default = true
+enum_with_type = true
+function_with_automatic = true
+keyword_forbidden_priority = true
+keyword_forbidden_unique = true
+keyword_forbidden_unique0 = true
+general_always_no_edge = true
+operator_case_equality = true
+procedural_continuous_assignment = true
+
+# Design intent (standard: "Ports", "Parameters", "Files")
+action_block_with_side_effect = true
+default_nettype_none = true
+function_same_as_system_function = true
+keyword_forbidden_always = true
+keyword_forbidden_wire_reg = true
+module_nonansi_forbidden = true
+localparam_type_twostate = true
+parameter_type_twostate = true
+localparam_explicit_type = true
+parameter_explicit_type = true
+parameter_default_value = true
+parameter_in_generate = true
+parameter_in_package = true
+genvar_declaration_in_loop = true
+keyword_required_generate = true
+explicit_case_default = true
+explicit_if_else = true
+loop_statement_in_always_comb = true
+loop_statement_in_always_ff = true
+loop_statement_in_always_latch = true
+sequential_block_in_always_latch = true
+inout_with_tri = true
+input_with_var = true
+output_with_var = true
+re_forbidden_class = true
+re_forbidden_task = true
+re_forbidden_checker = true
+re_forbidden_property = true
+re_forbidden_sequence = true
+re_forbidden_port_ref = true
+re_forbidden_interface = true
+generate_case_with_label = true
+generate_for_with_label = true
+generate_if_with_label = true
+
+# Naming (standard: "RTL" table)
+uppercamelcase_module = true
+lowercamelcase_package = true
+prefix_input = true
+prefix_output = true
+prefix_inout = true
+prefix_instance = true
+re_required_parameter = true
+re_required_localparam = true
+re_required_function = true
+re_required_genvar = true
+
+# One module or package per file, named as the file
+module_identifier_matches_filename = true
+package_identifier_matches_filename = true

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_tb_pkg: SlotShield's testbench result contract (env 1, design 1536, "Result contract").
 //   tb_start(tb, test)  reads +seed=<n> (default 1) and prints TB_START
 //   check(...)          used by `SS_CHECK / `SS_CHECK_EQ: counts checks and errors

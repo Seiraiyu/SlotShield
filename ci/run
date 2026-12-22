@@ -1,10 +1,16 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # ci/run: SlotShield's one local entry point to Subaya (env 1, design 1536).
 #   ci/run <job>              run one job from ci/jobs.toml or ci/jobs.negative.toml
 #   ci/run --set <set>        run every job whose sets include <set>, in file order
 #   ci/run --list             print each job with its lane, catalogue and sets
 #   ci/run --follow <build>   wait for a Libero build that outlived ci/run's wait, then judge it
 #   CI_SEED=<n> ci/run <job>  replay a sim job with seed n (default 1)
+#   CI_WAIT=<dur> ci/run <job>  how long ci/run waits for the run (default: the job's
+#                             timeout); client side only, Subaya's PR checks never read it.
+#                             For a saturated runner-home1, whose capacity wait is up to
+#                             3 h (subaya-platform #1080): CI_WAIT=60m
 # Shape from Seiraiyu/fpga-llm's ci/run.
 # Exit: 0 pass, 1 a job failed, 2 refused, 3 a Libero build is still running (follow it).
 #
@@ -145,13 +151,14 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   tb=$(job_get "$job" tb)   || { write_result "$job" sim "" refused fail "'tb' missing"; say "$job: 'tb' missing"; return 2; }
   srcs=$(job_get "$job" sources || true)
   incs=$(job_get "$job" include || true)
+  dpis=$(job_get "$job" dpi || true)
   pargs=$(job_get "$job" plusargs || true)
   seed=${CI_SEED:-1}
   pin=$(ryusim_pin)
 
   # Only the listed files are uploaded; the shim compiles every .sv/.v under /src.
   # shellcheck disable=SC2086  # repo paths contain no spaces; splitting is intended
-  if ! stage "$STAGE" $srcs "$tb"; then
+  if ! stage "$STAGE" $srcs "$tb" $dpis; then
     why="a listed path is not in HEAD: $(cat "$OUT/stage.err")"
     write_result "$job" sim "" refused fail "$why"; say "$job: refused: $why"; return 2
   fi
@@ -159,6 +166,8 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   # The shim compiles from /tmp, so include dirs are absolute /src paths.
   set -- --tool ryusim --cluster "$CLUSTER" --source "$STAGE" --tb "$tb" --top "$top" --no-cache --json
   for i in $incs;  do set -- "$@" --arg "-I/src/$i"; done
+  # DPI-C sources go to ryusim compile as positional /src paths, as Subaya's catalogue `dpi` key does.
+  for d in $dpis;  do set -- "$@" --arg "/src/$d"; done
   for p in $pargs; do set -- "$@" --arg "$p"; done
   set -- "$@" --arg "+seed=$seed" --arg "+ryusim_seed=$seed"
 
@@ -349,7 +358,7 @@ run_job() {
   job=$1
   lane=$(job_get "$job" lane) || die "no job '$job' in ci/jobs.toml or ci/jobs.negative.toml"
   OUT="$OUTROOT/$job"; rm -rf "$OUT"; mkdir -p "$OUT"; echo '{}' > "$OUT/report.json"
-  TIMEOUT=$(seconds "$(job_get "$job" timeout || echo 15m)")
+  TIMEOUT=$(seconds "${CI_WAIT:-$(job_get "$job" timeout || echo 15m)}")
   STAGE=$(mktemp -d "${TMPDIR:-/tmp}/ci-run.XXXXXX")
   say "$job: lane $lane, commit $(git -C "$ROOT" rev-parse --short HEAD)"
   rc=0

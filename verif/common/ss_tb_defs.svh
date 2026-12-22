@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_tb_defs.svh: check macros for ss_tb_pkg (design 1536). `include it; the
 // job lists verif/common in include and sources. Each use counts one check;
 // a failure reports "CHECK FAILED <file>:<line>" with $error and counts one error.
