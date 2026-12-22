@@ -157,4 +157,17 @@ if [ -f coredefs.txt ]; then
     grep -rn -E "$re" "$x" 2>/dev/null | cut -c1-400 | head -n 400 | sed 's/^/coredef: /' | tee -a "$OUTF" || true
   done
 fi
+# Install search (env 2.B): Libero's own examples and help for a constraint form, so
+# a PDC or SDC command is taken from Microchip's documentation, never guessed.
+# installgrep.txt lines: <find -name glob> <extended regex>.
+if [ -f installgrep.txt ]; then
+  LIB=$(dirname "$(dirname "$(dirname "$(command -v libero)")")")
+  grep -v '^#' installgrep.txt | sed '/^ *$/d' | while read -r glob re; do
+    log "installgrep: files named $glob under $LIB matching /$re/ (first 40 files, 6 lines each):"
+    find "$LIB" -name "$glob" -type f 2>/dev/null | xargs grep -l -E "$re" 2>/dev/null | head -n 40 | while read -r f; do
+      log "---- installgrep: $f"
+      grep -n -E "$re" "$f" | head -n 6 | cut -c1-300 | tee -a "$OUTF"
+    done
+  done
+fi
 exit "$fail"

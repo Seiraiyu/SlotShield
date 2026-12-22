@@ -3,6 +3,3 @@
 # Builds 799/800 settled the lane count (x4), the lane and CDR ports, CLK_125 and the
 # 160 MHz oscillator's divider output; this asks what the lane-rate values are called.
 PF_PCIE UI_PCIE_0_LANE_RATE|Gen2 \(|Gen1 \(|LANE_RATE[^_]|PCIESS_LANE_TXD[0-3]_P|TX_PLL_(LOCK|REF_CLK)|PERST
-# Build 808: H7 (CCC_SW_CLKIN_W_2) has no dedicated route to where PF_CCC's PLL was
-# placed. What PF_CCC offers for its reference source and its location:
-PF_CCC REF_CLK|FAB_REF|REFCLK|_SW|_NW|_SE|_NE|LOCATION|set_location|PLL_IN_FREQ_0
