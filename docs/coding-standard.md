@@ -21,7 +21,7 @@ Enforced by svlint ([`.svlint.toml`](../.svlint.toml); job `lint-sv`).
 | Thing | Rule | Example |
 |-------|------|---------|
 | Module | `Ss` + UpperCamelCase; one per file; file named as the module (checked by review: svlint's rule is off, dalance/svlint #293) | `SsKeccakRound` in `SsKeccakRound.sv` |
-| Package | `ss` + UpperCamelCase + `Pkg`; one per file | `ssMlkemPkg` in `ssMlkemPkg.sv` |
+| Package | `ss` + UpperCamelCase + `Pkg`; one per file; file named as the package (checked by review: svlint's rule is off, it fires on every `import`; ss 3.A) | `ssMlkemPkg` in `ssMlkemPkg.sv` |
 | Ports | `i_` input, `o_` output, `io_` inout; ANSI style; `input var`/`output var logic` | `i_valid`, `o_ready` |
 | Clock and reset | `i_clk`; active-low asynchronous reset `i_rst_n` | |
 | Active-low signals | end in `_n` | `i_rst_n` |
