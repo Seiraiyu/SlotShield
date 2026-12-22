@@ -106,6 +106,9 @@ expect "check and report disagree fails"  1 "Subaya's check concluded 'failure'"
 reset_stub; suite t-cmd success 906; report 1 succeeded none '["out/probe.txt"]' fpga/t-cmd
 expect "libero-cmd needs no timing"       0 "artifact: out/probe.txt"            -- t-cmd
 
+reset_stub; printf '{"item":{"id":"s2","finished":true,"checks":[{"job_name":"t-gen","conclusion":"failure","summary":"Not in this commit: fpga/t-gen","run_id":null}]}}\n' > "$STUB/suite.json"
+expect "a check with no build reports its summary" 1 "check failure: Not in this commit: fpga/t-gen" -- t-gen
+
 reset_stub; echo '{"data":[{"id":"900","status":"running"}]}' > "$STUB/list.json"
 expect "a build in flight refuses"        2 "Libero build 900"                   -- t-gen
 if grep -q '^--json ci run' "$STUB/calls"; then echo "FAIL busy seat still called suya ci run"; fails=$((fails + 1)); fi

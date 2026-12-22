@@ -309,7 +309,8 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
     b=$(inflight "$app"); id=${b%% *}
   fi
   if [ -z "$id" ]; then
-    why=$(cat "$OUT/submit.err" "$OUT/suite.json" 2>/dev/null)
+    why=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | "check \(.conclusion // .status): \(.summary // "no summary")"][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
+    [ -n "$why" ] || why=$(cat "$OUT/submit.err" "$OUT/suite.json" 2>/dev/null)
     write_result "$job" "$lane" "" refused fail "Subaya started no build: $why"
     say "$job: Subaya started no build: $why"
     return 1
