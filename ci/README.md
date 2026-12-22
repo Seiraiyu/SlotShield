@@ -216,6 +216,9 @@ Polynomial units (design 1629, plan 3.A). Every run is RyuSim 2.4.0-8545bd4 on r
 | `golden-kat-decaps` — re-proven on split SampleNTT | sim 12809 | 635512b | pass | `5d8c5fbba6bb535a45d27990d96840292a9f0ce63d4535e65da3aa729ec95cc6` |
 | `golden-kat-ekcheck` — re-proven on split SampleNTT | sim 12810 | 635512b | pass | `4ea206bfbddca123658b3aa108daa20e5adb1f22bdbfb5a9ddedb48b39eb8c38` |
 | `golden-kat-dkcheck` — re-proven on split SampleNTT | sim 12811 | 635512b | pass | `e7b70f8485e52074e90cb505419979a02c40b1d94a8b954d9b5584576e0fbb5b` |
+| `poly-modaddsub` — red as planned: no ssPolyPkg | sim 12812 | 136ee18 | fail | `bfa89d42245e083b170873894034b88b1cc09a33b72542021075ec1574f1f509` |
+| `poly-modaddsub` | sim 12813 | 74ae136 | pass | `125359e58e883f71c2ccf1ee7ca2b6682ca0768e90402045c5451f79ce67c215` |
+| `lint-sv` | sim 12814 | 74ae136 | pass | `4ad289f1a717a361bbbb0dfcca10d60203243be2165770cbfb744652e5e98cb6` |
 
 ## Subaya and RyuSim issues
 
