@@ -283,6 +283,12 @@ Polynomial units (design 1629, plan 3.A). Every run is RyuSim 2.4.0-8545bd4 on r
 | `poly-modaddsub` — red as planned: no ssPolyPkg | sim 12812 | 136ee18 | fail | `bfa89d42245e083b170873894034b88b1cc09a33b72542021075ec1574f1f509` |
 | `poly-modaddsub` | sim 12813 | 74ae136 | pass | `125359e58e883f71c2ccf1ee7ca2b6682ca0768e90402045c5451f79ce67c215` |
 | `lint-sv` | sim 12814 | 74ae136 | pass | `4ad289f1a717a361bbbb0dfcca10d60203243be2165770cbfb744652e5e98cb6` |
+| `poly-modmul-0` — red as planned: no SsModMul | sim 12815 | e0aa80a | fail | `a83d7af0a6e21b76558c78db43978b9b68d1f531ce6c7bb0e53b57da0b4d12e0` |
+| `poly-modmul-0` | sim 12816 | fb0a92f | pass | `ce88289ff1b7f6d3f64e18dc02d18b290084216c24f23a599415df0cb433c88a` |
+| `poly-modmul-1` | sim 12817 | fb0a92f | pass | `915b395498ecd3258a74854564904715b0b228dc38ad3389f4c69c125d08c93b` |
+| `poly-modmul-2` | sim 12818 | fb0a92f | pass | `a16048965b82486b2fe2107a990c546889910982e2f293a7fc31d7c516508491` |
+| `poly-modmul-3` | sim 12834 | fb0a92f | pass | `fee01f9bec1424fff6ad4b2c19857b028826376d96c98f62614ad4845efcb526` |
+| `lint-sv` | sim 12849 | fb0a92f | fail | `04b14e49e42a65762133201d7c7e223764e102494001c0ba403d8087a3cadc90` |
 
 ## Subaya and RyuSim issues
 
