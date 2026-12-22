@@ -46,7 +46,10 @@ module ss_poly_sample_ntt_tb;
 
   a_no_start_busy: assert property (@(posedge clk) disable iff (!rst_n) !(start && busy))
     else $error("i_start raised while the unit is busy");
-  a_beat_held: assert property (@(posedge clk) disable iff (!rst_n) (xv && !xr) |=> (xv && $stable(xd)))
+  // The hold rule binds only while the unit is taking the stream. When the 128th word is written
+  // the unit drops ready and finishes; the beat on offer then is abandoned, which K3 allows (the
+  // job owner stops the squeeze with i_stop), so the bench withdraws it once o_busy falls.
+  a_beat_held: assert property (@(posedge clk) disable iff (!rst_n || !busy) (xv && !xr) |=> (xv && $stable(xd)))
     else $error("XOF beat withdrawn or changed before it was taken");
 
   task automatic run(input bit [8*SS_XOF_MAX-1:0] s, input int unsigned gap_pct,
