@@ -15,17 +15,17 @@ package ssPolyPkg;
 
   // Latencies (design 1629 "Control interface"; plan 3.A decision 5). A unit's o_done is high
   // exactly *_CYCLES cycles after the cycle in which i_start was high.
-  localparam int unsigned MUL_LAT       = 4;                                 // SsModMul, operands to product
+  localparam int unsigned MUL_LAT       = 5;                                 // SsModMul, operands to product
   localparam int unsigned RD_LAT        = 1;                                 // SsPolyRam, address to data
   localparam int unsigned ELEM_LAT      = 4;                                 // SsPolyElem datapath
   localparam int unsigned ELEM_CYCLES   = N_WORD + RD_LAT + ELEM_LAT + 1;    // 134
   localparam int unsigned CBD_CYCLES    = N_WORD + 3;                        // 131, plus one per input stall
   localparam int unsigned SNTT_CYCLES_C = 3;                                 // SampleNTT: groups consumed + 3
-  localparam int unsigned BF_LAT        = 6;                                 // SsNttBf, operands to results
-  localparam int unsigned NTT_LAYER     = N_WORD / 2 + RD_LAT + BF_LAT;      // 71: 64 reads, then drain
-  localparam int unsigned NTT_CYCLES    = 7 * NTT_LAYER + 1;                 // 498, NTT or INTT
-  localparam int unsigned BM_LAT        = 2 * MUL_LAT + 2;                   // 10: SsPolyBasemul datapath
-  localparam int unsigned BM_CYCLES     = N_WORD + RD_LAT + BM_LAT + 1;      // 140, either op
+  localparam int unsigned BF_LAT        = MUL_LAT + 2;                       // 7: SsNttBf, operands to results
+  localparam int unsigned NTT_LAYER     = N_WORD / 2 + RD_LAT + BF_LAT;      // 72: 64 reads, then drain
+  localparam int unsigned NTT_CYCLES    = 7 * NTT_LAYER + 1;                 // 505, NTT or INTT
+  localparam int unsigned BM_LAT        = 2 * MUL_LAT + 2;                   // 12: SsPolyBasemul datapath
+  localparam int unsigned BM_CYCLES     = N_WORD + RD_LAT + BM_LAT + 1;      // 142, either op
   localparam bit [11:0]   INTT_F        = 12'd3303;   // 128^-1 mod q (FIPS 203 Algorithm 10, last line)
   localparam bit [11:0]   INTT_FZ       = 12'd1652;   // 3303 * zeta^BitRev7(1) mod q = 3303 * 1729 mod q
 
