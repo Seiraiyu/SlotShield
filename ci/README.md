@@ -245,6 +245,8 @@ Polynomial units (design 1629, plan 3.A). Every run is RyuSim 2.4.0-8545bd4 on r
 | `poly-sample-ntt-stall` — green after the bench hold-assertion fix | sim 12885 | b09d7bc | pass | `b3df4b520b35e12b5cf86062ebc65999db464e34124f85610adba48be1c51079` |
 | `poly-sample-ntt-reject` — green after the bench hold-assertion fix | sim 12886 | b09d7bc | pass | `78bce0edd2920cd7ec097ea1d9ed01fee6c971c39b87387ecab83294a20fe22f` |
 | `lint-sv` — 9 files | sim 12887 | b09d7bc | pass | `6c720e013f1beb064bbf4e7b0e94a970950153fae566d773ead675ce0bef1c13` |
+| `neg-poly-corrupt` — red as designed: errors=1, add, case 2, coefficient 0 | sim 12888 | bdd9080 | fail | `205ba0adcecb7a0a6c8fe2299df22fe59a56065e36895c0207d9a327589c5b72` |
+| `neg-poly-latency` — red as designed: errors=105, one per operation | sim 12889 | bdd9080 | fail | `fd571fee414ddf194ce2d0e4eafa34742b372b70b9dffe0598d1da1f8dc98076` |
 
 ## Subaya and RyuSim issues
 
