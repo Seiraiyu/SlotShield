@@ -87,7 +87,10 @@ module ss_bringup_tb;
 
   // The status line the DUT must send for counter value n: upper-case hex, 8 digits each.
   function automatic string status_line(input logic [31:0] n);
-    return {$sformatf("count %08X build %08X", n, BUILD_ID), "\015\n"};
+    // %X is %x (1800-2017 Table 21-1) and prints a-f in lower case, so upper-case the
+    // digits; "count"/"build" are lower case, so only the hex is built with toupper().
+    string cnt = $sformatf("%08x", n), id = $sformatf("%08x", BUILD_ID);
+    return {"count ", cnt.toupper(), " build ", id.toupper(), "\015\n"};
   endfunction
 
   task automatic check_status(input int unsigned at, input logic [31:0] n);
