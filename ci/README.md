@@ -233,6 +233,18 @@ Polynomial units (design 1629, plan 3.A). Every run is RyuSim 2.4.0-8545bd4 on r
 | `poly-compress` | sim 12862 | 365fca8 | pass | `12af9344368e2fc5d59f88e2ba8f45f7eaf9faa9c160eb52ade9e83a28db2aa5` |
 | `poly-decompress` | sim 12865 | 365fca8 | pass | `5a90152669d42ce398c45d95d79686569119263e830702faa913285001a7c437` |
 | `lint-sv` | sim 12867 | 365fca8 | pass | `38fa47d15660c7810263aac765467575c5133b8ed87bec56ad3b4dce6c9c889d` |
+| `poly-cbd-bytes` — red as planned: no SsPolyCbd | sim 12870 | 1443869 | fail | `bcf4d410416a69a0ccd334d0fff9b62d639118c4d5dbac9e93a0552708b8c43c` |
+| `poly-cbd-bytes` | sim 12872 | 7f0863b | pass | `a11030f515fecdb0a0880e53ba17821a1d07408df08e2609b925355f6c59cee9` |
+| `poly-cbd-rand` | sim 12873 | 7f0863b | pass | `ccf6abf2641741a6d42262fc1e9e6105567ac3cf2ff15298204b6bd6290568d7` |
+| `lint-sv` | sim 12875 | 7f0863b | pass | `a1f35cda591233a3701f43f95052d2602d9fcec99649e93587abbf9a3b7d822c` |
+| `poly-sample-ntt-seed` — red as planned: no SsPolySampleNtt | sim 12877 | 76516ea | fail | `9255791796b44a9e1be6c18d65b3ea7a8ac905f292c2103a9487660b74ce800f` |
+| `poly-sample-ntt-seed` — results matched (errors=0) but the bench hold assertion fired on the abandoned end-of-job beat; fixed in b09d7bc | sim 12879 | 41c6e29 | fail | `b1b5c4f3e0236806344f52027cca6a85c72f6666ee185b0a4e11a6ce521cea47` |
+| `poly-sample-ntt-stall` — results matched (errors=0) but the bench hold assertion fired on the abandoned end-of-job beat; fixed in b09d7bc | sim 12881 | 41c6e29 | fail | `e1ca6d15742e42ac94ffbe42f2849a823879ab982b8d2879a7dee681f80df1a3` |
+| `poly-sample-ntt-reject` — results matched (errors=0) but the bench hold assertion fired on the abandoned end-of-job beat; fixed in b09d7bc | sim 12883 | 41c6e29 | fail | `d9381b08e7e39af98ee7ecb26383be4843e41bf43adccc448a5caa1e0fba2191` |
+| `poly-sample-ntt-seed` — green after the bench hold-assertion fix | sim 12884 | b09d7bc | pass | `d3e4ddec3dfde7767aac0b20c45f214e13f4df7a3b61370f3fa7fae92823c20a` |
+| `poly-sample-ntt-stall` — green after the bench hold-assertion fix | sim 12885 | b09d7bc | pass | `b3df4b520b35e12b5cf86062ebc65999db464e34124f85610adba48be1c51079` |
+| `poly-sample-ntt-reject` — green after the bench hold-assertion fix | sim 12886 | b09d7bc | pass | `78bce0edd2920cd7ec097ea1d9ed01fee6c971c39b87387ecab83294a20fe22f` |
+| `lint-sv` — 9 files | sim 12887 | b09d7bc | pass | `6c720e013f1beb064bbf4e7b0e94a970950153fae566d773ead675ce0bef1c13` |
 
 ## Subaya and RyuSim issues
 
