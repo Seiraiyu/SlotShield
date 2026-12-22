@@ -21,6 +21,11 @@ package ssPolyPkg;
   localparam int unsigned ELEM_CYCLES   = N_WORD + RD_LAT + ELEM_LAT + 1;    // 133
   localparam int unsigned CBD_CYCLES    = N_WORD + 3;                        // 131, plus one per input stall
   localparam int unsigned SNTT_CYCLES_C = 3;                                 // SampleNTT: groups consumed + 3
+  localparam int unsigned BF_LAT        = 6;                                 // SsNttBf, operands to results
+  localparam int unsigned NTT_LAYER     = N_WORD / 2 + RD_LAT + BF_LAT;      // 71: 64 reads, then drain
+  localparam int unsigned NTT_CYCLES    = 7 * NTT_LAYER + 1;                 // 498, NTT or INTT
+  localparam bit [11:0]   INTT_F        = 12'd3303;   // 128^-1 mod q (FIPS 203 Algorithm 10, last line)
+  localparam bit [11:0]   INTT_FZ       = 12'd1652;   // 3303 * zeta^BitRev7(1) mod q = 3303 * 1729 mod q
 
   // SsPolyElem's operations, d folded in. Public: chosen by the sequencer, never by data.
   typedef enum logic [2:0] {
@@ -33,6 +38,13 @@ package ssPolyPkg;
     ELEM_DECOMP4  = 3'd6,
     ELEM_DECOMP10 = 3'd7
   } elem_op_e;
+
+  // SsNttBf's three butterflies (plan 3.B decision 3). Public: chosen by the layer and the op.
+  typedef enum logic [1:0] {
+    BF_CT      = 2'd0,   // NTT:            a + zeta b,    a - zeta b
+    BF_GS      = 2'd1,   // INTT, len < 128: a + b,        zeta (b - a)
+    BF_GS_LAST = 2'd2    // INTT, len = 128: 3303 (a + b), 1652 (b - a)
+  } bf_mode_e;
 
   // The d of a compress or decompress op (1 for add and sub, where it is unused).
   function automatic logic [3:0] f_elem_d(input elem_op_e op);
