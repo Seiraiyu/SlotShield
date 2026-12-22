@@ -1,0 +1,88 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# ci/protect: the GitHub ruleset on main, generated from ci/jobs.toml's pr set (design 1597,
+# "Branch protection"). Run it whenever the pr set changes (CONTRIBUTING.md).
+#   ci/protect           create or update the "main" ruleset
+#   ci/protect --check   compare the live ruleset with the catalogue: exit 0 same, 1 drift, 2 error
+#   ci/protect --print   print the ruleset JSON it would apply
+# Needs gh logged in with admin on the repo. It never prints the token.
+set -eu
+ROOT=$(git rev-parse --show-toplevel)
+JOBS=${CI_PROTECT_JOBS:-$ROOT/ci/jobs.toml}   # override only for ci/protect's own drift test
+REPO=${CI_PROTECT_REPO:-Seiraiyu/SlotShield}
+APP_ID=3943508     # subaya-connector: the GitHub App that posts the Subaya checks
+NAME=main
+. "$ROOT/ci/lib/toml.sh"
+
+die() { printf 'ci/protect: %s\n' "$*" >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || die "jq is required"
+command -v gh >/dev/null 2>&1 || die "gh is required"
+
+pr_jobs() {
+  for j in $(toml_jobs "$JOBS"); do
+    if toml_get "$JOBS" "$j" sets 2>/dev/null | grep -qxF pr; then echo "$j"; fi
+  done
+}
+
+# The one bypass actor is subaya-connector itself: Subaya pushes .subaya/project.toml to main
+# as that app (plan 3.B, Decision 5).
+ruleset() { # the ruleset JSON for the current pr set
+  jobs=$(pr_jobs)
+  [ -n "$jobs" ] || die "no job is in the pr set of $JOBS"
+  printf '%s\n' "$jobs" | jq -R . | jq -s --arg name "$NAME" --argjson app "$APP_ID" '{
+    name: $name, target: "branch", enforcement: "active",
+    conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
+    bypass_actors: [{actor_id: $app, actor_type: "Integration", bypass_mode: "always"}],
+    rules: [
+      {type: "deletion"},
+      {type: "non_fast_forward"},
+      {type: "pull_request", parameters: {required_approving_review_count: 0,
+        dismiss_stale_reviews_on_push: false, require_code_owner_review: false,
+        require_last_push_approval: false, required_review_thread_resolution: false}},
+      {type: "required_status_checks", parameters: {strict_required_status_checks_policy: true,
+        do_not_enforce_on_create: false,
+        required_status_checks: map({context: ., integration_id: $app})}}
+    ]}'
+}
+
+# The fields that matter, in a stable order, for comparing what we want with what GitHub has
+NORM='{enforcement, include: .conditions.ref_name.include,
+  bypass: ([.bypass_actors[]? | {actor_id, actor_type, bypass_mode}] | sort_by(.actor_id)),
+  types: ([.rules[].type] | sort),
+  checks: ([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | {context, integration_id}] | sort_by(.context)),
+  strict: ([.rules[] | select(.type == "required_status_checks") | .parameters.strict_required_status_checks_policy][0]),
+  approvals: ([.rules[] | select(.type == "pull_request") | .parameters.required_approving_review_count][0])}'
+
+# A gh failure (login, network, permissions) is exit 2, never "no ruleset" or drift:
+# apply must not fall through to creating a second ruleset because a list failed.
+live_id() {
+  ids=$(gh api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$NAME\") | .id") ||
+    die "cannot list the rulesets on $REPO (gh api failed: is gh logged in, with admin on the repo?)"
+  printf '%s\n' "$ids" | head -n 1
+}
+
+want=$(mktemp); have=$(mktemp); trap 'rm -f "$want" "$have" "$have.raw"' EXIT
+case ${1:-apply} in
+  --print) ruleset ;;
+  --check)
+    id=$(live_id) || exit 2
+    [ -n "$id" ] || { echo "ci/protect: no ruleset named '$NAME' on $REPO"; exit 1; }
+    ruleset | jq -S "$NORM" > "$want"
+    gh api "repos/$REPO/rulesets/$id" > "$have.raw" || die "cannot read ruleset $id on $REPO"
+    jq -S "$NORM" "$have.raw" > "$have" || die "cannot parse ruleset $id"
+    if diff -u "$have" "$want"; then echo "ci/protect: ruleset $id matches the pr set"; exit 0; fi
+    echo "ci/protect: ruleset $id has drifted from ci/jobs.toml (- live, + wanted): run ci/protect"; exit 1 ;;
+  apply)
+    ruleset > "$want"
+    id=$(live_id) || exit 2
+    if [ -n "$id" ]; then
+      gh api -X PUT "repos/$REPO/rulesets/$id" --input "$want" >/dev/null || die "updating ruleset $id failed"
+      echo "ci/protect: updated ruleset $id"
+    else
+      gh api -X POST "repos/$REPO/rulesets" --input "$want" --jq '"ci/protect: created ruleset \(.id)"' ||
+        die "creating the ruleset failed"
+    fi ;;
+  *) die "usage: ci/protect [--check | --print]" ;;
+esac

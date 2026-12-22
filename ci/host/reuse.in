@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# The reuse-lint check's one direct requirement. ci/host/reuse.lock pins it and every
+# dependency by hash: regenerate with sh ci/host/reuse.sh --lock on the host lane.
+# charset-normalizer: the subaya/host image has no libmagic, and reuse needs one encoding detector.
+reuse[charset-normalizer]==6.3.0
