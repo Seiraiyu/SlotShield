@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // ss_bringup_tb: the env 2 bring-up image's plain-SV self-check (design 1537).
 // Checks SsBringupCore with shrunken timing: every UART frame's bit timing, the
-// banner bytes, the echo, the LED mapping and the 1 Hz heartbeat's half period.
+// banner bytes, the periodic status line (counter + build id), the echo, the LED
+// mapping and the 1 Hz heartbeat's half period.
 // +test= picks the scenario (one ci job each):
-//   banner              two banners, byte for byte; LED1 heartbeat; LED2-LED8 dark
-//   echo                after the first banner, an 8-byte random nonce comes back
-//                       and the banner stops; LED2-LED8 show the last byte
+//   banner              the banner once, then three status lines "count <n> build <id>"
+//                       with n = 0, 1, 2 and id = BUILD_ID; LED1 heartbeat; LED2-LED8 dark
+//   echo                after the banner, an 8-byte random nonce comes back and the
+//                       periodic output stops; LED2-LED8 show the last byte
 //   echo_during_banner  bytes sent mid-banner: the banner finishes intact, then the echo
 `include "ss_tb_defs.svh"
 
@@ -16,6 +18,8 @@ module ss_bringup_tb;
   localparam int unsigned CPB    = 8;      // clocks per UART bit   (hardware: 434)
   localparam int unsigned PERIOD = 4000;   // banner period, clocks (hardware: 50_000_000)
   localparam int unsigned HB     = 50;     // heartbeat half period (hardware: 25_000_000)
+  localparam logic [31:0] BUILD_ID = 32'h1A2B3C4D;  // stands in for the build's short commit
+  localparam int unsigned STATUS_LEN = 31;          // "count XXXXXXXX build YYYYYYYY\r\n"
 
   logic         clk       = 1'b0;
   logic         init_done = 1'b0;
@@ -28,7 +32,8 @@ module ss_bringup_tb;
 
   always #5 clk = ~clk;
 
-  SsBringupCore #(.CLKS_PER_BIT(CPB), .BANNER_PERIOD(PERIOD), .HEARTBEAT_HALF(HB)) u_dut (
+  SsBringupCore #(.CLKS_PER_BIT(CPB), .BANNER_PERIOD(PERIOD), .HEARTBEAT_HALF(HB),
+                .BUILD_ID(BUILD_ID)) u_dut (
     .i_clk(clk), .i_init_done(init_done), .i_uart_rx(rx_line), .o_uart_tx(tx_line), .o_led(led)
   );
   ss_tb_watchdog #(.MAX_CYCLES(50_000)) u_wd (.i_clk(clk));
@@ -80,6 +85,18 @@ module ss_bringup_tb;
       `SS_CHECK_EQ(got[at + i], banner[i], $sformatf("banner byte %0d (sent byte %0d)", i, at + i))
   endtask
 
+  // The status line the DUT must send for counter value n: upper-case hex, 8 digits each.
+  function automatic string status_line(input logic [31:0] n);
+    return {$sformatf("count %08X build %08X", n, BUILD_ID), "\015\n"};
+  endfunction
+
+  task automatic check_status(input int unsigned at, input logic [31:0] n);
+    string want = status_line(n);
+    `SS_CHECK_EQ(want.len(), STATUS_LEN, "status line length")
+    for (int i = 0; i < want.len(); i++)
+      `SS_CHECK_EQ(got[at + i], want[i], $sformatf("status line %0d byte %0d (sent byte %0d)", n, i, at + i))
+  endtask
+
   task automatic check_heartbeat();
     int unsigned cyc;
     while (led[0] !== 1'b0) @(negedge clk);
@@ -107,9 +124,9 @@ module ss_bringup_tb;
 
     case (test)
       "banner": begin
-        wait_bytes(2 * banner.len());
+        wait_bytes(banner.len() + 3 * STATUS_LEN);
         check_banner(0);
-        check_banner(banner.len());
+        for (int k = 0; k < 3; k++) check_status(banner.len() + k * STATUS_LEN, k);
         check_heartbeat();
         `SS_CHECK_EQ(led[7:1], 7'h00, "nothing received: LED2-LED8 dark")
       end
@@ -124,7 +141,7 @@ module ss_bringup_tb;
           `SS_CHECK_EQ(got[banner.len() + i], sent[i], $sformatf("echo of byte %0d", i))
         `SS_CHECK_EQ(led[7:1], sent[n - 1][6:0], "LED2-LED8 show the last byte received")
         repeat (2 * PERIOD) @(negedge clk);
-        `SS_CHECK_EQ(got.size(), banner.len() + n, "no banner after the first byte received")
+        `SS_CHECK_EQ(got.size(), banner.len() + n, "no banner or status line after the first byte received")
       end
       default: $fatal(1, "unknown +test=%s", test);
     endcase
