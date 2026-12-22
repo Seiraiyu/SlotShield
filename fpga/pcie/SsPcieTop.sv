@@ -1,0 +1,232 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
+// SsPcieTop: env 2.B's PF_PCIE regeneration top level for the MPF300-SPLASH-KIT
+// (design 1537). Ours; the Microchip parts are the *_C0 components Libero generates
+// at build time from components/*.tcl (core facts and every port name below:
+// CORES.md, core-probe build 807). Clocking follows the scheme DG0756 §1.3.2.1
+// describes (read, not copied):
+//   PCIe REFCLK 100 MHz -> PF_XCVR_REF_CLK -> PF_TX_PLL -> PF_PCIE lanes; the TX PLL's
+//   125 MHz is the TL clock once PCIE_INIT_DONE, PF_OSC 160 MHz / 2 = 80 MHz before
+//   (PF_NGMUX). The AXI clock is PF_CCC's 100 MHz from the board's 50 MHz, so the
+//   responder and its reset run with or without a host.
+// The x4 link is PF_PCIE's controller PCIE_1 (x4 does not generate on PCIE_0 in
+// 2.0.121, builds 802-806), so its ports are PCIE_1_* and PCIESS_AXI_1_M_*.
+// Pins and their sources: constraints/pcie.pdc.
+`default_nettype none
+module SsPcieTop (
+  input var logic i_clk_50mhz, // H7: on-board 50 MHz oscillator Y2
+  input var logic i_refclk_p, // R20: XCVR_0A_REFCLK_P, PCIe edge REFCLK (100 MHz)
+  input var logic i_refclk_n, // XCVR_0A_REFCLK_N
+  input var logic i_perst_n, // T3: PCIE0_PERSTn from the edge connector
+  input var logic [3:0] i_rxd_p, // XCVR_0 lanes 0-3 receive (placed by the PDC)
+  input var logic [3:0] i_rxd_n,
+  output var logic [3:0] o_txd_p, // XCVR_0 lanes 0-3 transmit
+  output var logic [3:0] o_txd_n
+);
+  // Device init and the PCIe init flag (PF_INIT_MONITOR, defaults as fpga/bringup).
+  // Its other status outputs are unused and left open.
+  logic init_done;
+  logic pcie_init_done;
+  PF_INIT_MONITOR_C0 u_init (
+    .DEVICE_INIT_DONE(init_done),
+    .PCIE_INIT_DONE(pcie_init_done)
+  );
+
+  // AXI clock: 100 MHz from the board's 50 MHz. The PLL is never powered down.
+  logic axi_clk;
+  logic ccc_lock;
+  PF_CCC_C0 u_ccc (
+    .REF_CLK_0(i_clk_50mhz),
+    .PLL_POWERDOWN_N_0(1'b1),
+    .OUT0_FABCLK_0(axi_clk),
+    .PLL_LOCK_0(ccc_lock)
+  );
+
+  // AXI reset: asserted until device init and the CCC lock, released synchronously.
+  logic [1:0] rst_sync;
+  logic axi_rst_n;
+  always_ff @(posedge axi_clk, negedge init_done) begin
+    if (!init_done) rst_sync <= 2'b00;
+    else if (ccc_lock) rst_sync <= {rst_sync[0], 1'b1};
+    else rst_sync <= 2'b00;
+  end
+  assign axi_rst_n = rst_sync[1];
+
+  // Transceiver reference and TX PLL: 100 MHz in; the 5.0 Gbps bit clock, the lane
+  // reference, the lock and 125 MHz out. PLL_LOCK (the fabric copy) is unused.
+  logic refclk;
+  logic txpll_bit_clk;
+  logic txpll_ref_to_lane;
+  logic txpll_lock;
+  logic tl_clk_125;
+  PF_XCVR_REF_CLK_C0 u_refclk (
+    .REF_CLK_PAD_P(i_refclk_p),
+    .REF_CLK_PAD_N(i_refclk_n),
+    .REF_CLK(refclk)
+  );
+  PF_TX_PLL_C0 u_txpll (
+    .REF_CLK(refclk),
+    .BIT_CLK(txpll_bit_clk),
+    .REF_CLK_TO_LANE(txpll_ref_to_lane),
+    .LOCK(txpll_lock),
+    .PLL_LOCK(),
+    .CLK_125(tl_clk_125)
+  );
+
+  // TL clock: 80 MHz (160 MHz / 2) until PCIE_INIT_DONE, then the TX PLL's 125 MHz.
+  logic osc_160;
+  logic clk_80;
+  logic tl_clk;
+  PF_OSC_C0 u_osc (
+    .RCOSC_160MHZ_CLK_DIV(osc_160)
+  );
+  PF_CLK_DIV_C0 u_div (
+    .CLK_IN(osc_160),
+    .CLK_OUT(clk_80)
+  );
+  PF_NGMUX_C0 u_tlmux (
+    .CLK0(clk_80),
+    .CLK1(tl_clk_125),
+    .SEL(pcie_init_done),
+    .CLK_OUT(tl_clk)
+  );
+
+  // The endpoint. BAR0's AXI master drives SsPcieAxiResp. Its A*SIZE is 2 bits wide
+  // (CORES.md), so the responder's 3-bit size is zero-extended.
+  logic m_awvalid;
+  logic m_awready;
+  logic m_wvalid;
+  logic m_wready;
+  logic m_wlast;
+  logic m_bvalid;
+  logic m_bready;
+  logic m_arvalid;
+  logic m_arready;
+  logic m_rvalid;
+  logic m_rready;
+  logic m_rlast;
+  logic [3:0] m_awid;
+  logic [3:0] m_bid;
+  logic [3:0] m_arid;
+  logic [3:0] m_rid;
+  logic [31:0] m_awaddr;
+  logic [31:0] m_araddr;
+  logic [7:0] m_awlen;
+  logic [7:0] m_arlen;
+  logic [1:0] m_awsize;
+  logic [1:0] m_arsize;
+  logic [1:0] m_awburst;
+  logic [1:0] m_arburst;
+  logic [1:0] m_bresp;
+  logic [1:0] m_rresp;
+  logic [63:0] m_wdata;
+  logic [63:0] m_rdata;
+  logic [7:0] m_wstrb;
+  PF_PCIE_C0 u_pcie (
+    // Clocks and reset.
+    .AXI_CLK(axi_clk),
+    .AXI_CLK_STABLE(ccc_lock),
+    .PCIE_1_TL_CLK_125MHz(tl_clk),
+    .PCIE_1_TX_BIT_CLK(txpll_bit_clk),
+    .PCIE_1_TX_PLL_REF_CLK(txpll_ref_to_lane),
+    .PCIE_1_TX_PLL_LOCK(txpll_lock),
+    .PCIESS_LANE0_CDR_REF_CLK_0(refclk),
+    .PCIESS_LANE1_CDR_REF_CLK_0(refclk),
+    .PCIESS_LANE2_CDR_REF_CLK_0(refclk),
+    .PCIESS_LANE3_CDR_REF_CLK_0(refclk),
+    .PCIE_1_PERST_N(i_perst_n),
+    // Lane pads.
+    .PCIESS_LANE_RXD0_P(i_rxd_p[0]),
+    .PCIESS_LANE_RXD0_N(i_rxd_n[0]),
+    .PCIESS_LANE_RXD1_P(i_rxd_p[1]),
+    .PCIESS_LANE_RXD1_N(i_rxd_n[1]),
+    .PCIESS_LANE_RXD2_P(i_rxd_p[2]),
+    .PCIESS_LANE_RXD2_N(i_rxd_n[2]),
+    .PCIESS_LANE_RXD3_P(i_rxd_p[3]),
+    .PCIESS_LANE_RXD3_N(i_rxd_n[3]),
+    .PCIESS_LANE_TXD0_P(o_txd_p[0]),
+    .PCIESS_LANE_TXD0_N(o_txd_n[0]),
+    .PCIESS_LANE_TXD1_P(o_txd_p[1]),
+    .PCIESS_LANE_TXD1_N(o_txd_n[1]),
+    .PCIESS_LANE_TXD2_P(o_txd_p[2]),
+    .PCIESS_LANE_TXD2_N(o_txd_n[2]),
+    .PCIESS_LANE_TXD3_P(o_txd_p[3]),
+    .PCIESS_LANE_TXD3_N(o_txd_n[3]),
+    // No interrupts and no error injection from the fabric in env 2.
+    .PCIE_1_INTERRUPT(8'h00),
+    .PCIE_1_M_RDERR(1'b0),
+    .PCIE_1_S_WDERR(1'b0),
+    // Status outputs: unused in env 2 (ss 4 reads LTSSM and link-up).
+    .PCIE_1_LTSSM(),
+    .PCIE_1_DLUP_EXIT(),
+    .PCIE_1_HOT_RST_EXIT(),
+    .PCIE_1_INTERRUPT_OUT(),
+    .PCIE_1_M_WDERR(),
+    .PCIE_1_S_RDERR(),
+    // BAR0 AXI master.
+    .PCIESS_AXI_1_M_AWVALID(m_awvalid),
+    .PCIESS_AXI_1_M_AWREADY(m_awready),
+    .PCIESS_AXI_1_M_AWID(m_awid),
+    .PCIESS_AXI_1_M_AWADDR(m_awaddr),
+    .PCIESS_AXI_1_M_AWLEN(m_awlen),
+    .PCIESS_AXI_1_M_AWSIZE(m_awsize),
+    .PCIESS_AXI_1_M_AWBURST(m_awburst),
+    .PCIESS_AXI_1_M_WVALID(m_wvalid),
+    .PCIESS_AXI_1_M_WREADY(m_wready),
+    .PCIESS_AXI_1_M_WDATA(m_wdata),
+    .PCIESS_AXI_1_M_WSTRB(m_wstrb),
+    .PCIESS_AXI_1_M_WLAST(m_wlast),
+    .PCIESS_AXI_1_M_BVALID(m_bvalid),
+    .PCIESS_AXI_1_M_BREADY(m_bready),
+    .PCIESS_AXI_1_M_BID(m_bid),
+    .PCIESS_AXI_1_M_BRESP(m_bresp),
+    .PCIESS_AXI_1_M_ARVALID(m_arvalid),
+    .PCIESS_AXI_1_M_ARREADY(m_arready),
+    .PCIESS_AXI_1_M_ARID(m_arid),
+    .PCIESS_AXI_1_M_ARADDR(m_araddr),
+    .PCIESS_AXI_1_M_ARLEN(m_arlen),
+    .PCIESS_AXI_1_M_ARSIZE(m_arsize),
+    .PCIESS_AXI_1_M_ARBURST(m_arburst),
+    .PCIESS_AXI_1_M_RVALID(m_rvalid),
+    .PCIESS_AXI_1_M_RREADY(m_rready),
+    .PCIESS_AXI_1_M_RID(m_rid),
+    .PCIESS_AXI_1_M_RDATA(m_rdata),
+    .PCIESS_AXI_1_M_RRESP(m_rresp),
+    .PCIESS_AXI_1_M_RLAST(m_rlast)
+  );
+
+  SsPcieAxiResp #(.ADDR_W(32), .DATA_W(64), .ID_W(4)) u_resp (
+    .i_clk(axi_clk),
+    .i_rst_n(axi_rst_n),
+    .i_awvalid(m_awvalid),
+    .o_awready(m_awready),
+    .i_awid(m_awid),
+    .i_awaddr(m_awaddr),
+    .i_awlen(m_awlen),
+    .i_awsize({1'b0, m_awsize}),
+    .i_awburst(m_awburst),
+    .i_wvalid(m_wvalid),
+    .o_wready(m_wready),
+    .i_wdata(m_wdata),
+    .i_wstrb(m_wstrb),
+    .i_wlast(m_wlast),
+    .o_bvalid(m_bvalid),
+    .i_bready(m_bready),
+    .o_bid(m_bid),
+    .o_bresp(m_bresp),
+    .i_arvalid(m_arvalid),
+    .o_arready(m_arready),
+    .i_arid(m_arid),
+    .i_araddr(m_araddr),
+    .i_arlen(m_arlen),
+    .i_arsize({1'b0, m_arsize}),
+    .i_arburst(m_arburst),
+    .o_rvalid(m_rvalid),
+    .i_rready(m_rready),
+    .o_rid(m_rid),
+    .o_rdata(m_rdata),
+    .o_rresp(m_rresp),
+    .o_rlast(m_rlast)
+  );
+endmodule
+`default_nettype wire
