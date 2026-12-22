@@ -25,6 +25,28 @@ static void to_sv(svBitVecVal *v, const uint8_t *b, size_t n) {
   for (size_t i = 0; i < n; i++) v[i / 4] |= (svBitVecVal)b[i] << (8 * (i % 4));
 }
 
+/* A polynomial is 256 coefficients of 12 bits, coefficient i at bits [12i+11:12i]: 96 words. */
+#define SS_POLY_WORDS 96
+#define SS_XOF_MAX    1344 /* ss_golden_pkg::SS_XOF_MAX */
+
+static void poly_from_sv(ss_poly *f, const svBitVecVal *v) {
+  for (unsigned i = 0; i < SS_MLKEM_N; i++) {
+    unsigned bit = 12 * i, w = bit / 32, s = bit % 32;
+    uint64_t pair = (uint64_t)v[w] | (w + 1 < SS_POLY_WORDS ? (uint64_t)v[w + 1] << 32 : 0);
+    f->c[i] = (uint16_t)((pair >> s) & 0xfffu);
+  }
+}
+
+static void poly_to_sv(svBitVecVal *v, const ss_poly *f) {
+  for (unsigned w = 0; w < SS_POLY_WORDS; w++) v[w] = 0;
+  for (unsigned i = 0; i < SS_MLKEM_N; i++) {
+    unsigned bit = 12 * i, w = bit / 32, s = bit % 32;
+    uint64_t x = (uint64_t)(f->c[i] & 0xfffu) << s;
+    v[w] |= (svBitVecVal)x;
+    if (w + 1 < SS_POLY_WORDS) v[w + 1] |= (svBitVecVal)(x >> 32);
+  }
+}
+
 /* SHA3-256 of the empty string (FIPS 202 example value). The magic proves the C
  * is linked; a wrong digest (returns 1) points at Keccak before any ML-KEM case. */
 int ss_golden_selftest(void) {
@@ -82,4 +104,64 @@ int ss_golden_mlkem768_dk_check(const svBitVecVal *dk) {
   uint8_t bdk[SS_MLKEM768_DK_BYTES];
   from_sv(bdk, dk, sizeof bdk);
   return ss_mlkem768_dk_check(bdk);
+}
+
+/* ss 3 (design 1629, plan 3.A): the building blocks the polynomial RTL is checked against. */
+void ss_golden_ntt(const svBitVecVal *f, svBitVecVal *fh) {
+  ss_poly p;
+  poly_from_sv(&p, f);
+  ss_mlkem_ntt(&p);
+  poly_to_sv(fh, &p);
+}
+
+void ss_golden_ntt_inv(const svBitVecVal *fh, svBitVecVal *f) {
+  ss_poly p;
+  poly_from_sv(&p, fh);
+  ss_mlkem_ntt_inv(&p);
+  poly_to_sv(f, &p);
+}
+
+void ss_golden_basemul(const svBitVecVal *fh, const svBitVecVal *gh, svBitVecVal *hh) {
+  ss_poly a, b, c;
+  poly_from_sv(&a, fh);
+  poly_from_sv(&b, gh);
+  ss_mlkem_multiply_ntts(&c, &a, &b);
+  poly_to_sv(hh, &c);
+}
+
+int ss_golden_compress(int x, int d) { return ss_mlkem_compress((uint16_t)x, (unsigned)d); }
+
+int ss_golden_decompress(int y, int d) { return ss_mlkem_decompress((uint16_t)y, (unsigned)d); }
+
+void ss_golden_cbd2(const svBitVecVal *b, svBitVecVal *f) {
+  uint8_t bb[128];
+  ss_poly p;
+  from_sv(bb, b, sizeof bb);
+  ss_mlkem_sample_cbd2(&p, bb);
+  poly_to_sv(f, &p);
+}
+
+int ss_golden_sample_ntt_stream(const svBitVecVal *b, int n, svBitVecVal *a) {
+  static uint8_t bb[SS_XOF_MAX];
+  ss_poly p;
+  size_t used = 0;
+  memset(&p, 0, sizeof p);
+  from_sv(bb, b, sizeof bb);
+  if (n > 0 && n <= SS_XOF_MAX) used = ss_mlkem_sample_ntt_stream(&p, bb, (size_t)n);
+  poly_to_sv(a, &p);
+  return (int)used;
+}
+
+int ss_golden_sample_ntt_seed(const svBitVecVal *seed, svBitVecVal *stream, svBitVecVal *a) {
+  static uint8_t bb[SS_XOF_MAX];
+  uint8_t s[34];
+  ss_poly p;
+  size_t used;
+  memset(&p, 0, sizeof p);
+  from_sv(s, seed, sizeof s);
+  ss_shake128(bb, sizeof bb, s, sizeof s);
+  used = ss_mlkem_sample_ntt_stream(&p, bb, sizeof bb);
+  to_sv(stream, bb, sizeof bb);
+  poly_to_sv(a, &p);
+  return (int)used;
 }
