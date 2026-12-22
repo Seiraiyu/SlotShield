@@ -3,4 +3,3 @@
 # Builds 799/800 settled the lane count (x4), the lane and CDR ports, CLK_125 and the
 # 160 MHz oscillator's divider output; this asks what the lane-rate values are called.
 PF_PCIE UI_PCIE_0_LANE_RATE|Gen2 \(|Gen1 \(|LANE_RATE[^_]|PCIESS_LANE_TXD[0-3]_P|TX_PLL_(LOCK|REF_CLK)|PERST
-PF_PCIE pcie_lanes|NUMBER_OF_LANES ==|"x4"|x4\b

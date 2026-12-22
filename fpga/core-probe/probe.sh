@@ -111,6 +111,13 @@ if [ -f components.txt ]; then
         c=$(basename "$t" .tcl)
         if [ -s "out/comp_$c.export.tcl" ]; then
           log "components: $c configured as:"; sed 's/^/configured: /' "out/comp_$c.export.tcl" | tee -a "$OUTF"
+          cv=$(find "prj_comp_$tag" -name "$c.v" | head -n 1)
+          if [ -n "$cv" ]; then
+            log "components: $c ports as configured ($cv):"
+            grep -E '^[[:space:]]*(input|output|inout)[[:space:]]' "$cv" | sed 's/^/port: /' | tee -a "$OUTF"
+          else
+            log "components: $c: no $c.v"; fail=1
+          fi
         else
           log "components: $c: no export (see out/libero_comp_$tag.log)"; fail=1
         fi
