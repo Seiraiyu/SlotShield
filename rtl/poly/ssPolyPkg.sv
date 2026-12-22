@@ -17,8 +17,8 @@ package ssPolyPkg;
   // exactly *_CYCLES cycles after the cycle in which i_start was high.
   localparam int unsigned MUL_LAT       = 4;                                 // SsModMul, operands to product
   localparam int unsigned RD_LAT        = 1;                                 // SsPolyRam, address to data
-  localparam int unsigned ELEM_LAT      = 3;                                 // SsPolyElem datapath
-  localparam int unsigned ELEM_CYCLES   = N_WORD + RD_LAT + ELEM_LAT + 1;    // 133
+  localparam int unsigned ELEM_LAT      = 4;                                 // SsPolyElem datapath
+  localparam int unsigned ELEM_CYCLES   = N_WORD + RD_LAT + ELEM_LAT + 1;    // 134
   localparam int unsigned CBD_CYCLES    = N_WORD + 3;                        // 131, plus one per input stall
   localparam int unsigned SNTT_CYCLES_C = 3;                                 // SampleNTT: groups consumed + 3
   localparam int unsigned BF_LAT        = 6;                                 // SsNttBf, operands to results

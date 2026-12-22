@@ -9,7 +9,7 @@ ss 3's polynomial units for the ML-KEM-768 engine (design 1629): our own SystemV
 | `ssPolyPkg.sv` | q, widths, op codes, latencies; the branch-free helpers `f_csubq`, `f_addq`, `f_subq`, `f_cbd2` |
 | `SsModMul.sv` | a·b mod q, Barrett reduction, `MUL_LAT` = 4 |
 | `SsPolyRam.sv` | one polynomial bank: 128 words of 24 bits (word i = {c[2i+1], c[2i]}), one write and one read port |
-| `SsPolyElemCtrl.sv`, `SsPolyElem.sv` | add, sub, Compress_d, Decompress_d (d = 1, 4, 10) over a polynomial, 133 cycles |
+| `SsPolyElemCtrl.sv`, `SsPolyElem.sv` | add, sub, Compress_d, Decompress_d (d = 1, 4, 10) over a polynomial, 134 cycles |
 | `SsPolyCbdCtrl.sv`, `SsPolyCbd.sv` | SamplePolyCBD_2 from 128 bytes of SHAKE256 output, 131 cycles plus input stalls |
 | `SsPolySampleNtt.sv` | SampleNTT from a SHAKE128 stream. **Public data only, variable time** |
 | `SsNttZetaRom.sv` | ζ^BitRev7(i) mod q, FIPS 203 Appendix A's first table in its order; output registered `RD_LAT` times |
