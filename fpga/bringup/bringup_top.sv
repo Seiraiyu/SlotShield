@@ -4,7 +4,12 @@
 // (design 1537). Ours; the only Microchip part is PF_INIT_MONITOR_C0, which
 // Libero generates at build time from components/PF_INIT_MONITOR_C0.tcl.
 // Pins and their sources: constraints/bringup.pdc. Logic: rtl/SsBringupCore.sv.
-module bringup_top (
+module bringup_top #(
+  // The short commit this image is built from, printed on every status line. It must
+  // come from the build, never be typed in: until Subaya's generated flow can pass a
+  // build-time value (subaya-platform #1097), it stays 0, meaning "no build id".
+  parameter logic [31:0] BUILD_ID = 32'h0000_0000
+) (
   input  logic CLK_50MHZ,   // H7: on-board 50 MHz oscillator Y2
   input  logic UART_RX,     // R5: FT4232H channel C TXD
   output logic UART_TX,     // R4: FT4232H channel C RXD
@@ -25,7 +30,7 @@ module bringup_top (
     .DEVICE_INIT_DONE(init_done)
   );
 
-  SsBringupCore u_core (
+  SsBringupCore #(.BUILD_ID(BUILD_ID)) u_core (
     .i_clk(CLK_50MHZ), .i_init_done(init_done), .i_uart_rx(UART_RX),
     .o_uart_tx(UART_TX), .o_led(led)
   );
