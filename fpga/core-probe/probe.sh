@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # core-probe (libero-cmd lane, design 1537): for each core in cores.txt, which
 # versions does the Libero vault on the build runner hold, and what ports does
 # Libero generate for the newest with default parameters? Output: out/probe.txt

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # ci/lib/libero_test.sh: tests ci/run's Libero lanes (env 2, design 1537) against
 # a stub suya. Nothing reaches Subaya or GitHub: ci/run runs in a throwaway repo
 # whose origin is a local bare repo, with SUYA pointing at the stub below.

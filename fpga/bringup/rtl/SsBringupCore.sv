@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // SsBringupCore: everything in the env 2 bring-up image except the Microchip
 // init monitor (design 1537). Ours; no Microchip RTL. bringup_top wires it to pins.
 //   - reset: held while i_init_done is low, released two clocks after it rises

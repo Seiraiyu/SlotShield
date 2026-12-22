@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // SsUartRx: 8N1 UART receiver (env 2 bring-up, design 1537). Ours; no Microchip RTL.
 // Synchronises i_rx, finds a start bit's falling edge, checks the start bit at its
 // middle, samples 8 data bits LSB first at their middles, and pulses o_valid for one

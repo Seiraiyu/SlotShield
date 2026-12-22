@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // SsUartTx: 8N1 UART transmitter (env 2 bring-up, design 1537). Ours; no Microchip RTL.
 // Accepts a byte when i_valid && o_ready, then sends start (0), 8 data bits
 // LSB first, stop (1), each CLKS_PER_BIT clocks. The line idles high.

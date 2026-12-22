@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_bringup_tb: the env 2 bring-up image's plain-SV self-check (design 1537).
 // Checks SsBringupCore with shrunken timing: every UART frame's bit timing, the
 // banner bytes, the echo, the LED mapping and the 1 Hz heartbeat's half period.
