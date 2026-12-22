@@ -110,7 +110,8 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | `golden-kat-keygen`, placeholder model | sim 11651 | c4458bb | red as planned: `checks=53 errors=50`; self-test and the 19,200-bit DPI echo pass | `55766d3bf450b8be10f29588625d00e913e79085f88bb3ff33abac7f9361dc9a` |
 | `plain-smoke` with the `dpi` key in ci/run | sim 11650 | c4458bb | `checks=310 errors=0` | `fd7a655ac529e4412dd79dc725eb23bd100c48bac0a759e8b0d71731722b77cb` |
 | `golden-kat-keygen` | sim 11652 | ea910f7 | **green**: `checks=53 errors=0`, all 25 keyGen cases | `7349131e544ac0325219ea748b633adecc75e98af2cd7d3daf605696a5a0d090` |
-| `golden-kat-encaps` | sim 11653 | b7f900a | not run: never placed on `runner-home1` (subaya-platform #1045), cancelled at the 15 min job timeout | — |
+| `golden-kat-encaps` | sim 11653 | b7f900a | not run: never placed on a saturated `runner-home1` (subaya-platform #1080 capacity; #1084 reads it as `running`), cancelled unplaced at the 15 min job timeout | — |
+| `golden-kat-encaps` | sim 11705 | c8b184e | not run: unplaced again (#1080, #1084), cancelled at 15 min; re-run once after about 30 min | — |
 | `golden-kat-decaps`, `-ekcheck`, `-dkcheck` | — | — | waiting for `runner-home1` | — |
 | `neg-golden-kat-corrupt`, `neg-golden-kat-novectors` | — | — | waiting for `runner-home1` | — |
 | `ci/run --set pr` | — | — | waiting | — |
@@ -124,6 +125,8 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | subaya-platform #1043 | UVM jobs can't be PR checks yet (1.B) |
 | subaya-platform #1028 | ci/run checks the reported RyuSim version against the pin |
 | subaya-platform #1021 | every sim writes an FST trace |
+| subaya-platform #1080 | `runner-home1` has 7 sim slots; with about 30 runs pending, a run can wait past `ci/run`'s 15 min job timeout and be cancelled unplaced. We re-run such a job once, about 30 min later, serially (coxswain, 2026-12-22). Job timeouts are not raised to hide it |
+| subaya-platform #1084 | an unplaced run reads `running` with no `started_at` (filed from sim 11586) |
 | subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
 | RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
