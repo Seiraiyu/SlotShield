@@ -28,6 +28,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
 | `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
 | `ci/host/secrets.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256; default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
+| `ci/host/kat-regen.sh` | the `kat-regen` job | fetches the ACVP-Server files pinned in `verif/kat/tools/acvp2hex.py`, re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
 | `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set; `--check` reports drift |
 
 ## Subaya commands this seam uses
