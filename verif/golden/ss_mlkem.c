@@ -7,6 +7,7 @@
  * branches on data), not hardened, never shipped in the driver, library or
  * provider. Written from FIPS 203; not copied from any implementation.
  * */
+#include <stdlib.h>
 #include <string.h>
 #include "ss_fips202.h"
 #include "ss_mlkem.h"
@@ -82,21 +83,45 @@ uint16_t ss_mlkem_decompress(uint16_t y, unsigned d) {
   return (uint16_t)(((uint32_t)Q * y + (1u << (d - 1))) >> d);
 }
 
-/* Algorithm 7: SampleNTT(B), B = rho || j || i, rejection sampling from SHAKE128. */
-void ss_mlkem_sample_ntt(ss_poly *a, const uint8_t b[34]) {
-  ss_keccak_ctx xof;
-  uint8_t c[3];
+/* Algorithm 7's loop with the XOF replaced by the bytes b[0..n): returns the bytes consumed
+ * (a multiple of 3), or 0 if b ran out before 256 coefficients were accepted. */
+size_t ss_mlkem_sample_ntt_stream(ss_poly *a, const uint8_t *b, size_t n) {
   unsigned j = 0;
-  ss_keccak_init(&xof, 168);
-  ss_keccak_absorb(&xof, b, 34);
-  ss_keccak_finish(&xof, 0x1F);
+  size_t p = 0;
   while (j < N) {
-    ss_keccak_squeeze(&xof, c, 3);
-    uint16_t d1 = (uint16_t)(c[0] + 256u * (c[1] & 15u));
-    uint16_t d2 = (uint16_t)((c[1] >> 4) + 16u * c[2]);
+    if (p + 3 > n) return 0;
+    uint16_t d1 = (uint16_t)(b[p] + 256u * (b[p + 1] & 15u));
+    uint16_t d2 = (uint16_t)((b[p + 1] >> 4) + 16u * b[p + 2]);
+    p += 3;
     if (d1 < Q) a->c[j++] = d1;
     if (d2 < Q && j < N) a->c[j++] = d2;
   }
+  return p;
+}
+
+/* 24 SHAKE128 blocks, 2688 candidates. 256 accepts at p = 3329/4096 need about 315 of them, so
+ * running out here is not a practical possibility; if it ever happened, a would be incomplete. */
+#define SAMPLE_NTT_MAX (24u * 168u)
+
+/* Algorithm 7: SampleNTT(B), B = rho || j || i. SHAKE128 is squeezed one block at a time
+ * until the stream sampler has enough bytes. Squeezing is a stream, so this equals the
+ * standard's three bytes per loop iteration. */
+void ss_mlkem_sample_ntt(ss_poly *a, const uint8_t b[34]) {
+  static uint8_t buf[SAMPLE_NTT_MAX];
+  ss_keccak_ctx xof;
+  size_t have = 0;
+  ss_keccak_init(&xof, 168);
+  ss_keccak_absorb(&xof, b, 34);
+  ss_keccak_finish(&xof, 0x1F);
+  size_t used;
+  do {
+    ss_keccak_squeeze(&xof, buf + have, 168);
+    have += 168;
+    used = ss_mlkem_sample_ntt_stream(a, buf, have);
+  } while (used == 0 && have < SAMPLE_NTT_MAX);
+  /* 24 blocks give 2688 candidates for 256 coefficients; running out has probability far below
+   * 2^-200. If it ever happens, a is incomplete, so stop rather than return a wrong model. */
+  if (used == 0) abort();
 }
 
 /* Algorithm 8: SamplePolyCBD_eta for eta = 2: f[i] = (b[4i] + b[4i+1]) - (b[4i+2] + b[4i+3]). */

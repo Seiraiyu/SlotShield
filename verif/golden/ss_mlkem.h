@@ -8,6 +8,7 @@
 #ifndef SS_MLKEM_H
 #define SS_MLKEM_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define SS_MLKEM_N 256
@@ -26,6 +27,7 @@ void     ss_mlkem_byte_decode(ss_poly *f, const uint8_t *b, unsigned d);  /* Alg
 uint16_t ss_mlkem_compress(uint16_t x, unsigned d);                       /* §4.2.1, (4.7) */
 uint16_t ss_mlkem_decompress(uint16_t y, unsigned d);                     /* §4.2.1, (4.8) */
 void     ss_mlkem_sample_ntt(ss_poly *a, const uint8_t b[34]);            /* Algorithm 7 */
+size_t   ss_mlkem_sample_ntt_stream(ss_poly *a, const uint8_t *b, size_t n); /* Algorithm 7's loop on b[0..n) */
 void     ss_mlkem_sample_cbd2(ss_poly *f, const uint8_t b[128]);          /* Algorithm 8, eta = 2 */
 void     ss_mlkem_ntt(ss_poly *f);                                        /* Algorithm 9 */
 void     ss_mlkem_ntt_inv(ss_poly *f);                                    /* Algorithm 10 */

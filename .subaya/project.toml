@@ -1,7 +1,7 @@
 # Subaya project config — https://subaya-dev.com/docs/project-toml
 # Libero Apps on the Splash Kit: libero-smoke (lane proof), core-probe (vault probe),
-# bringup (env 2's image) and pcie-regen (env 2.B's PF_PCIE build; registered by plan
-# 1636 Task 10, on the coxswain's go). Apps don't sync from this file yet (subaya-platform
+# bringup (env 2's image), pcie-regen (env 2.B's PF_PCIE build; registered by plan
+# 1636 Task 10, on the coxswain's go) and poly-synth (ss 3, Subaya App 1435). Apps don't sync from this file yet (subaya-platform
 # #1091): each was registered with suya app add, and this copy is kept by hand to match.
 
 [project]
@@ -50,3 +50,11 @@ slug = "pcie-regen"
 path = "fpga/pcie"
 device = "splash"
 top = "SsPcieTop"
+
+# ss 3: the polynomial-arithmetic synthesis App (registered by ss-3, Subaya App 1435).
+[[apps]]
+name = "poly-synth"
+slug = "poly-synth"
+path = "fpga/poly-synth"
+device = "splash"
+top = "SsPolySynthTop"
