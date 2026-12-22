@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_smoke_tb: env 1's plain SystemVerilog smoke test (design 1536). Checks
 // SsSmokeCounter against a model in the bench. +test= picks the scenario:
 //   count       the green job (plain-smoke): reset, 300 counts (wraps at 256), hold, clear

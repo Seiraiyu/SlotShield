@@ -59,10 +59,19 @@ SlotShield also serves as a real-world proving ground for Subaya and RyuSim.
 ## Repository layout
 
 ```
-docs/contest/   contest proposal, block diagram, portal submission, official rules
+rtl/            synthesisable product RTL (SystemVerilog)
+verif/          simulation: result contracts, UVM envs, golden model, KAT vectors, vendored uvm-core
+fpga/           Libero Tcl, IP configuration, constraints, programming scripts
+ci/             the Subaya seam: ci/run, ci/jobs.toml (see ci/README.md)
+sw/driver/      Linux kernel driver (GPL-2.0-only OR Apache-2.0)
+sw/lib/         userspace library
+sw/provider/    OpenSSL 3 provider
+docs/           contest documents (as submitted), hardware notes, coding standard
 ```
 
-Planned: `rtl/`, `verif/`, `fpga/`, `sw/driver/`, `sw/lib/`, `sw/provider/`.
+Each directory's README says what belongs there. Contributing:
+[`CONTRIBUTING.md`](CONTRIBUTING.md). Third-party material:
+[`THIRD_PARTY.md`](THIRD_PARTY.md) and [`NOTICE`](NOTICE).
 
 ## AI disclosure
 

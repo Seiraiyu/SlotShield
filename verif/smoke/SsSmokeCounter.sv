@@ -1,5 +1,8 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // SsSmokeCounter: an up-counter with enable and synchronous clear, for the
 // env 1 smoke test only (design 1536). Not product RTL.
+`default_nettype none
 module SsSmokeCounter #(
   parameter int unsigned WIDTH = 8
 ) (
@@ -15,3 +18,4 @@ module SsSmokeCounter #(
     else if (i_en)   o_count <= o_count + 1'b1;
   end
 endmodule
+`default_nettype wire

@@ -1,4 +1,27 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # ci/run's per-job results (logs, waves, result.json): Subaya run ids are the record (design 1536)
 /ci/out/
 # machine-local Subaya CLI config; ci/subaya.project is the committed binding
 /.subaya/config.toml
+
+# --- Never commit: the repo goes public (env 4) ---
+# Licence files and licence-server settings (Libero Silver licence, FlexLM)
+*.lic
+/fpga/**/*.dat
+/fpga/**/License*.txt
+# Credentials and keys
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+# Libero project output and bitstreams: rebuilt by Subaya, never committed
+/fpga/**/designer/
+/fpga/**/synthesis/
+/fpga/**/*.prjx.lock
+*.job
+*.stp
+# Microchip-generated IP output: committed as generator config, regenerated at build time
+/fpga/**/component/work/

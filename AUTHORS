@@ -1,0 +1,18 @@
+The SlotShield authors
+
+"The SlotShield authors", as named in every SPDX-FileCopyrightText line and in
+NOTICE, are the registered team members of SlotShield, entry PFDCT3-17 in the
+Microchip PolarFire FPGA Design Contest 2026:
+
+  David Stonely
+  Tige Kinsey
+
+They hold the copyright in SlotShield's own work. Git history is the record of
+who contributed what. This list names copyright holders, not roles.
+
+Claude (Anthropic), used through Claude Code, is an AI tool the team used. It
+is not an author or a copyright holder. Its use is disclosed at project level
+under contest rule §13: see README.md, "AI disclosure".
+
+Third-party material in this repository keeps its own copyright notices: see
+THIRD_PARTY.md and NOTICE.

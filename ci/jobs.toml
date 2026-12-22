@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # ci/jobs.toml: SlotShield's job catalogue, read at the commit under test by
 # ci/run and by Subaya's PR checks (subaya-connector). See ci/README.md.
 # Subset of TOML read by ci/lib/toml.sh: [job."<name>"] headers, one

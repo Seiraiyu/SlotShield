@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_tb_watchdog: every testbench instantiates one (design 1536). A hang ends
 // with TB_RESULT and $fatal("WATCHDOG ...") long before the job timeout or
 // runner-home1's ~13 min limit.

@@ -1,0 +1,48 @@
+# REUSE.toml: licence and copyright for files that carry no SPDX header
+# (REUSE 3.3; design 1597 "Licensing"). Source files carry their own header.
+# The last matching annotation wins, so general entries come first.
+version = 1
+
+# Our documentation, and the files that define the authors and notices
+[[annotations]]
+path = ["**/*.md", "AUTHORS", "NOTICE"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 The SlotShield authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Plain-value and tool-written files that must not carry comments:
+# ci/run reads the first two with cat; Subaya and suya rewrite the other two.
+[[annotations]]
+path = ["ci/subaya.project", "ci/suya.version", ".subaya/project.toml", ".suya/toolchain.lock"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The SlotShield authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Our contest submission documents (proposal, block diagram, portal text): ours
+[[annotations]]
+path = ["docs/contest/SlotShield_*"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The SlotShield authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# The contest's official rules: Microchip's, kept for reference (env 4 checks redistribution)
+[[annotations]]
+path = ["docs/contest/PolarFire_Contest_2026_Official_Rules.*"]
+precedence = "override"
+SPDX-FileCopyrightText = "Microchip Technology Inc."
+SPDX-License-Identifier = "LicenseRef-Microchip-Contest-Rules"
+
+# The kernel driver is dual-licensed (design 1597, decided 2026-12-22)
+[[annotations]]
+path = ["sw/driver/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 The SlotShield authors"
+SPDX-License-Identifier = "GPL-2.0-only OR Apache-2.0"
+
+# Accellera uvm-core 2020.3.1, vendored unmodified (see its VENDOR.md and NOTICE.txt).
+# aggregate: each file's own upstream copyright lines are kept and this adds the licence.
+[[annotations]]
+path = ["verif/third_party/uvm-core/src/**", "verif/third_party/uvm-core/NOTICE.txt"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Accellera Systems Initiative and other contributors (see NOTICE.txt)"
+SPDX-License-Identifier = "Apache-2.0"
