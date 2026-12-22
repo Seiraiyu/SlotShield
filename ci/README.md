@@ -210,6 +210,10 @@ Every lint run is svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `ci/run 
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
 | subaya-platform #930, #879 | fixed 2026-12-22 by #1087: svlint runs on the hosted pool; `lint-sv` is a PR check since env 5 |
 | dalance/svlint #293, #322 | `module_identifier_matches_filename` fails on whitespace after the module name; the rule is off in `.svlint.toml` and review checks file names (design 1622, Q2324) |
+| subaya-platform #1093 | lint runs stamp RyuSim as their toolchain (lint runs 11907, 11937, 11982); `ci/run` reads `tool`/`tool_version` instead |
+| subaya-platform #1094 | `ran_digest` is `null` on lint runs, so a cited lint run doesn't pin the image digest |
+| subaya-platform #1095 | the waiting `suya lint` prints no run id; `ci/run` submits with `--no-wait` and waits with `suya sim report --wait` |
+| subaya-platform #1096 | `--oneline` lint output gives svlint's hint, not the rule name |
 | subaya-platform #1091 | Subaya's manifest write-back pushes `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset lets that app bypass (plan 3.B, Decision 5); we asked there for sync through a PR, and what a refused push does |
 | subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
 | RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |
