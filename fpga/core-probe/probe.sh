@@ -118,6 +118,12 @@ if [ -f components.txt ]; then
     else
       log "components: Libero failed on $cdir; the last lines of out/libero_comp_$tag.log:"
       tail -n 40 "out/libero_comp_$tag.log" 2>/dev/null | tee -a "$OUTF" || true
+      # A generator's reason is often only in its own log under the project (build 802).
+      log "components: error, warning and info lines in out/libero_comp_$tag.log (first 120):"
+      grep -n -i -E 'error|warn|info' "out/libero_comp_$tag.log" 2>/dev/null | head -n 120 | tee -a "$OUTF" || true
+      for g in $(find "prj_comp_$tag" -name '*.log' -o -name '*.rpt' 2>/dev/null | sort); do
+        log "---- components: $g (last 60 lines)"; tail -n 60 "$g" | tee -a "$OUTF"
+      done
       fail=1
     fi
   done
