@@ -7,8 +7,10 @@
 module bringup_top #(
   // The short commit this image is built from, printed on every status line. It must
   // come from the build, never be typed in: until Subaya's generated flow can pass a
-  // build-time value (subaya-platform #1097), it stays 0, meaning "no build id".
-  parameter logic [31:0] BUILD_ID = 32'h0000_0000
+  // build-time value (subaya-platform #1097), it stays at the sentinel DEADBEEF,
+  // meaning "no build id": hardware prints "build DEADBEEF" until then. Keep it
+  // equal to SsBringupCore's default (ss_bringup_tb checks that one).
+  parameter logic [31:0] BUILD_ID = 32'hDEAD_BEEF
 ) (
   input  logic CLK_50MHZ,   // H7: on-board 50 MHz oscillator Y2
   input  logic UART_RX,     // R5: FT4232H channel C TXD

@@ -19,8 +19,8 @@ module SsBringupCore #(
   parameter int unsigned BANNER_PERIOD  = 50_000_000,   // 1 s
   parameter int unsigned HEARTBEAT_HALF = 25_000_000,   // 0.5 s: LED1 blinks at 1 Hz
   // Set at build time to the short commit the image is built from (bringup_top);
-  // the default only marks an image built without one.
-  parameter logic [31:0] BUILD_ID       = 32'h0000_0000
+  // the default, DEADBEEF, is a sentinel meaning "no build id", never a real commit.
+  parameter logic [31:0] BUILD_ID       = 32'hDEAD_BEEF
 ) (
   input  logic       i_clk,
   input  logic       i_init_done,   // PF_INIT_MONITOR DEVICE_INIT_DONE: asynchronous

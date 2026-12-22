@@ -6,7 +6,10 @@
 // mapping and the 1 Hz heartbeat's half period.
 // +test= picks the scenario (one ci job each):
 //   banner              the banner once, then three status lines "count <n> build <id>"
-//                       with n = 0, 1, 2 and id = BUILD_ID; LED1 heartbeat; LED2-LED8 dark
+//                       with n = 0, 1, 2 and id = BUILD_ID, each starting exactly
+//                       BANNER_PERIOD clocks after the last; LED1 heartbeat; LED2-LED8
+//                       dark; and an instance left at its defaults carries the
+//                       DEADBEEF sentinel (what hardware prints until #1097)
 //   echo                after the banner, an 8-byte random nonce comes back and the
 //                       periodic output stops; LED2-LED8 show the last byte
 //   echo_during_banner  bytes sent mid-banner: the banner finishes intact, then the echo
@@ -27,15 +30,26 @@ module ss_bringup_tb;
   logic         tx_line;            // DUT -> tb
   logic [7:0]   led;
   byte unsigned got[$];             // every byte the DUT sent, in order
+  longint unsigned t_got[$];        // the clock count at each byte's start bit
+  longint unsigned cyc = 0;
   string        test;
   string        banner = "SLOTSHIELD BRINGUP v1\015\n";  // \015 = CR: 1800-2017 Table 5-1 has no \r
 
   always #5 clk = ~clk;
+  always @(negedge clk) cyc++;
 
   SsBringupCore #(.CLKS_PER_BIT(CPB), .BANNER_PERIOD(PERIOD), .HEARTBEAT_HALF(HB),
                 .BUILD_ID(BUILD_ID)) u_dut (
     .i_clk(clk), .i_init_done(init_done), .i_uart_rx(rx_line), .o_uart_tx(tx_line), .o_led(led)
   );
+  // BUILD_ID left at its default: the value the hardware image carries until the
+  // generated flow can pass the commit in (subaya-platform #1097).
+  logic       dflt_tx;
+  logic [7:0] dflt_led;
+  SsBringupCore #(.CLKS_PER_BIT(CPB), .BANNER_PERIOD(PERIOD), .HEARTBEAT_HALF(HB)) u_dflt (
+    .i_clk(clk), .i_init_done(init_done), .i_uart_rx(1'b1), .o_uart_tx(dflt_tx), .o_led(dflt_led)
+  );
+
   ss_tb_watchdog #(.MAX_CYCLES(50_000)) u_wd (.i_clk(clk));
 
   a_dark_until_init: assert property (@(posedge clk) !init_done |=> led == 8'h00)
@@ -50,6 +64,7 @@ module ss_bringup_tb;
     forever begin
       @(negedge clk);
       if (tx_line === 1'b0) begin
+        t_got.push_back(cyc);
         for (int b = 0; b < 10; b++) begin
           frame[b] = tx_line;
           stable   = 1'b1;
@@ -130,6 +145,11 @@ module ss_bringup_tb;
         wait_bytes(banner.len() + 3 * STATUS_LEN);
         check_banner(0);
         for (int k = 0; k < 3; k++) check_status(banner.len() + k * STATUS_LEN, k);
+        for (int k = 1; k < 3; k++)
+          `SS_CHECK_EQ(t_got[banner.len() + k * STATUS_LEN] - t_got[banner.len() + (k - 1) * STATUS_LEN],
+                       longint'(PERIOD), $sformatf("status line %0d starts one BANNER_PERIOD after line %0d", k, k - 1))
+        `SS_CHECK_EQ(t_got[banner.len()] - t_got[0], longint'(PERIOD), "status line 0 starts one BANNER_PERIOD after the banner")
+        `SS_CHECK_EQ(u_dflt.BUILD_ID, 32'hDEAD_BEEF, "BUILD_ID defaults to the DEADBEEF sentinel")
         check_heartbeat();
         `SS_CHECK_EQ(led[7:1], 7'h00, "nothing received: LED2-LED8 dark")
       end
