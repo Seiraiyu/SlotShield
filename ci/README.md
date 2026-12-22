@@ -10,6 +10,7 @@ Seiraiyu/fpga-llm's `ci/README.md`.
     ci/run <job>             # one job; results in ci/out/<job>/ (result.json, log.txt, wave.fst)
     ci/run --set pr          # every job in a set (what the PR checks run)
     CI_SEED=7 ci/run <job>   # replay with a given seed
+    CI_WAIT=60m ci/run <job> # wait up to 60m instead of the job's timeout (runner-home1 queues for capacity: subaya-platform #1080)
 
 `ci/run` uploads from **HEAD** and refuses uncommitted changes to tracked
 files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
