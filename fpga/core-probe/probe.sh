@@ -90,15 +90,24 @@ EOF
 done
 # Core definitions (env 2.B): the vault's own description of each core named in
 # coredefs.txt -- parameter choices and port conditions -- so a value we set or a
-# port we connect is read from the vault, not guessed. Lines: <core> <regex>.
+# port we connect is read from the vault, not guessed. Lines: <core> <regex>. The
+# vault keeps them in zips nested in zips (pkg/*.zip, build 799): unpack the newest
+# version's to a scratch directory (never into out/), then grep every file.
 if [ -f coredefs.txt ]; then
   grep -v '^#' coredefs.txt | sed '/^ *$/d' | while read -r core re; do
-    z=$(find $ROOTS -path "*/$core/*/pkg/core_xml.zip" 2>/dev/null | sort -V | tail -n 1)
-    if [ -z "$z" ]; then log "coredef: $core: no pkg/core_xml.zip"; continue; fi
-    log "coredef: $core: $z holds:"
-    unzip -l "$z" | tee -a "$OUTF"
-    log "coredef: $core: lines matching /$re/ (with 2 lines of context, first 400):"
-    unzip -p "$z" 2>/dev/null | tr '>' '\n' | grep -n -E -B2 -A2 "$re" | head -n 400 | sed 's/^/coredef: /' | tee -a "$OUTF" || true
+    vd=$(find $ROOTS -type d -path "*/$core/*" -name pkg 2>/dev/null | sort -V | tail -n 1)
+    if [ -z "$vd" ]; then log "coredef: $core: no pkg directory in the vault"; continue; fi
+    x="coredef_$core"; rm -rf "$x"; mkdir -p "$x"
+    cp "$vd"/*.zip "$x"/ 2>/dev/null || true
+    for pass in 1 2 3; do
+      for z in $(find "$x" -name '*.zip' | sort); do
+        unzip -qo "$z" -d "${z%.zip}.d" >/dev/null 2>&1 || true; rm -f "$z"
+      done
+    done
+    log "coredef: $core: unpacked from $vd (first 80 files):"
+    find "$x" -type f | sort | head -n 80 | tee -a "$OUTF"
+    log "coredef: $core: lines matching /$re/ (first 400, long lines cut at 400 chars):"
+    grep -rn -E "$re" "$x" 2>/dev/null | cut -c1-400 | head -n 400 | sed 's/^/coredef: /' | tee -a "$OUTF" || true
   done
 fi
 exit "$fail"
