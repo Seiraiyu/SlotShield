@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # ci/run's per-job results (logs, waves, result.json): Subaya run ids are the record (design 1536)
 /ci/out/
 # machine-local Subaya CLI config; ci/subaya.project is the committed binding
