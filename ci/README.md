@@ -28,6 +28,10 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
 | `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
+| `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
+| `ci/host/secrets.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256; default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
+| `ci/host/kat-regen.sh` | the `kat-regen` job | fetches the ACVP-Server files pinned in `verif/kat/tools/acvp2hex.py`, re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
+| `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set; `--check` reports drift |
 
 ## Subaya commands this seam uses
 
@@ -37,6 +41,10 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `suya sim report <id> --json` | poll to a terminal state |
 | `suya sim fetch <id> --kind log\|wave --out <file>` | `log.txt`, `wave.fst` |
 | `suya sim cancel <id>` | job timeout, interrupt, or a cluster that never claims the run |
+| `suya host run --job <job> --no-wait --json` | submit a `ci/jobs.toml` host job exactly as its PR check runs it |
+| `suya host run --no-wait --json [--cache <c>] -- '<command>'` | submit a `ci/jobs.negative.toml` host job (`--job` reads `ci/jobs.toml` only) |
+| `suya host fetch <id> --kind log -o <file>` | a host run's `log.txt`; `sim report` and `sim cancel` take host run ids too |
+| `suya lint --job <job> --no-cache` | svlint (blocked: subaya-platform #930/#879) |
 | `suya tools set ryusim <version> --mode exact` | change the RyuSim pin (writes `.suya/toolchain.lock`) |
 
 ## Lanes
@@ -44,6 +52,8 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | Lane | Where | Notes |
 |---|---|---|
 | `sim` | RyuSim 2.4.0-8545bd4 on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; runs are killed at about 13 min; every run writes an FST trace (#1021) |
+| `host` | Subaya's hosted host lane (`subaya/host`: Python 3.11, uv, curl; public HTTPS; at most 2 h) | tracked files are uploaded as on disk, with no `.git`; a `ci/jobs.toml` job runs through `suya host run --job`, exactly as its PR check does; a `ci/jobs.negative.toml` job is sent with flags. Passes only on status `succeeded`, exit 0 and `REPO_CHECK name=<job> result=pass`. Runs queue 1–4 min before starting, so the claim check waits the whole timeout |
+| `lint` | svlint 0.9.3 through `suya lint --job` | **blocked on subaya-platform #930/#879**: `lint-sv` is in `pending` and `ci/run lint-sv` reports Subaya's "could not run" message; env 5 makes it a check |
 | `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | see "Libero lanes" below |
 
 To add a lane: one `run_<lane>()` function and one arm in `run_job()`'s
@@ -149,27 +159,31 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 |---|---|
 | REUSE, before | host run 11713 at e493aa4: not compliant (`Files with copyright information: 0 / 29`, `Missing licenses: Apache-2.0`) |
 | REUSE, after | host run 11715 at c684e57: compliant with REUSE 3.3, 43 / 43 files (`reuse` 6.3.0, run ad hoc with `uvx --from "reuse[charset-normalizer]==6.3.0" reuse lint`; env 3.B makes it the pinned `reuse-lint` check) |
-| `plain-smoke` after the headers | **pending on subaya-platform #1080.** `ci/run --set pr` (sim 11717) was never placed: `runner-home1` was full ("0/14 nodes are available"), and `ci/run` cancelled it at 900 s. The env 3.A PR's `plain-smoke` check stands in for it, in the same queue |
-| Negatives after the headers | **pending on #1080:** `neg-sim-fail-check` and `neg-sim-bad-assert`, run through `ci/run` one at a time once capacity is back; run ids in the PR |
+| `plain-smoke` after the headers | sim 11732 at 44ee6b2 (PR #8's `plain-smoke` check, job 12700): `TB_RESULT tb=ss_smoke_tb test=count seed=1 checks=310 errors=0`, RyuSim 2.4.0-8545bd4. It stands in for `ci/run --set pr` (sim 11717), which was never placed while `runner-home1` was full (subaya-platform #1080) and was cancelled at 900 s |
+| Negatives after the headers | `neg-sim-fail-check` sim 11730, uploaded from e6180df (its `result.json` says 44ee6b2: SlotShield #9, fixed in env 3.B), log sha256 `2bd85a504cfecb71c56ff9df2b23229dbff9e91c147677c0456bfe1847b24e82`, `CHECK FAILED ss_smoke_tb.sv:63`. `neg-sim-bad-assert` sim 11740 at 44ee6b2, log sha256 `817a3462450a818fb3ea6637bda1b5e5d98dad7b1b27ba6df83cb7d13e3dfb77`: Subaya `succeeded` (RyuSimAlt #888), `ci/run`'s backstop failed it. Both red as expected, run with `CI_WAIT=60m` |
 | svlint | not run: subaya-platform #930/#879 (`suya lint` reproduces #930 on project 360, 2026-12-22). env 5 proves `.svlint.toml` |
+
 ## ss 1.A results (golden model vs NIST ACVP ML-KEM-768)
 
 Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VENDOR.md`). Golden model: `verif/golden/` (design 1595), called through DPI-C with packed bit vectors. Every run is on RyuSim 2.4.0-8545bd4. Commits are the uploaded HEAD, taken from `ci/run`'s start line.
 
-**Final evidence, at af21e58** (the PR's head after the rebase onto env 3.A and the licence headers). `ci/run --set pr` exit 0, then the negatives, one run at a time with `CI_WAIT=60m` (subaya-platform #1080):
+**Final evidence, at af21e58** (the PR's head after the rebase onto env 3.A and the licence headers).
 
-| Job | Sim run | Result | Log sha256 |
-|---|---|---|---|
-| `plain-smoke` | sim 11767 | `checks=310 errors=0` | `6e160890c9192f6d097cfc6cf5dcbf0e197410a5ca2fc91b2cc43f404cd48a64` |
-| `golden-kat-keygen` | sim 11768 | `checks=53 errors=0`: all 25 keyGen cases | `1a5567487d2aa23b8c0df76bbc43cfc800713d79bbe92ce45acb495f95cc4532` |
-| `golden-kat-encaps` | sim 11770 | `checks=103 errors=0`: all 50 encapsulation cases | `286e7fa278a4caaa1aa473ca01b774308fcc67d6812929207b0c62cc4a09d229` |
-| `golden-kat-decaps` | sim 11771 | `checks=70 errors=0`: all 52 decapsulation cases, implicit rejection and 15 seed-format keys included | `3ba5b813570cad136914e2dc5a2b2d3e7771b883c8bfbd4318fef8baa3a0026f` |
-| `golden-kat-ekcheck` | sim 11774 | `checks=23 errors=0`: all 20 encapsulation-key checks (FIPS 203 §7.2) | `5d9012e1ec6c236f11f74919ceb5c9237399dc08ad98f59bfea9a7a72f8d4748` |
-| `golden-kat-dkcheck` | sim 11778 | `checks=23 errors=0`: all 20 decapsulation-key checks (§7.3) | `0fafc7a7707734d603fdf3d396689daf49441a89e7b35252453d0c0fb9a346fd` |
-| `neg-golden-kat-corrupt` | sim 11779 | red as expected: one `CHECK FAILED … tcId=26 field=k`, `checks=103 errors=1` | `ef727e04dfe754b6981a3a85ff76604b6479f7ff561d10c4a72ef241673e0939` |
-| `neg-golden-kat-novectors` | sim 11782 | red as expected: `vector file not loaded: cannot open /src/verif/kat/vectors/missing.hex` | `abc64e702f64245bf63013df86a7c79ce518ac31a041844d548351aeda78acc2` |
-| `reuse lint` (host lane) | host run 11766 | compliant with REUSE 3.3, 58 / 58 files, `NIST-Software` among the licences | — |
-| PR checks | see the PR | `subaya-connector`: `plain-smoke` and the five `golden-kat-*` | — |
+PR #11 was squash-merged as 94cc9b5, so the commits below are not on `main`. Two tags keep them reachable: `evidence/ss-1a-final` (11d4785, the PR's last head; af21e58 is its parent) and `evidence/ss-1a-pre-rebase` (9489ee7, the head before the rebase; its history holds every commit in **How we got there**). Fetch them with `git fetch origin 'refs/tags/evidence/*:refs/tags/evidence/*'`.
+ `ci/run --set pr` exit 0, then the negatives, one run at a time with `CI_WAIT=60m` (subaya-platform #1080):
+
+| Job | Sim run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `plain-smoke` | sim 11767 | af21e58 | `checks=310 errors=0` | `6e160890c9192f6d097cfc6cf5dcbf0e197410a5ca2fc91b2cc43f404cd48a64` |
+| `golden-kat-keygen` | sim 11768 | af21e58 | `checks=53 errors=0`: all 25 keyGen cases | `1a5567487d2aa23b8c0df76bbc43cfc800713d79bbe92ce45acb495f95cc4532` |
+| `golden-kat-encaps` | sim 11770 | af21e58 | `checks=103 errors=0`: all 50 encapsulation cases | `286e7fa278a4caaa1aa473ca01b774308fcc67d6812929207b0c62cc4a09d229` |
+| `golden-kat-decaps` | sim 11771 | af21e58 | `checks=70 errors=0`: all 52 decapsulation cases, implicit rejection and 15 seed-format keys included | `3ba5b813570cad136914e2dc5a2b2d3e7771b883c8bfbd4318fef8baa3a0026f` |
+| `golden-kat-ekcheck` | sim 11774 | af21e58 | `checks=23 errors=0`: all 20 encapsulation-key checks (FIPS 203 §7.2) | `5d9012e1ec6c236f11f74919ceb5c9237399dc08ad98f59bfea9a7a72f8d4748` |
+| `golden-kat-dkcheck` | sim 11778 | af21e58 | `checks=23 errors=0`: all 20 decapsulation-key checks (§7.3) | `0fafc7a7707734d603fdf3d396689daf49441a89e7b35252453d0c0fb9a346fd` |
+| `neg-golden-kat-corrupt` | sim 11779 | af21e58 | red as expected: one `CHECK FAILED … tcId=26 field=k`, `checks=103 errors=1` | `ef727e04dfe754b6981a3a85ff76604b6479f7ff561d10c4a72ef241673e0939` |
+| `neg-golden-kat-novectors` | sim 11782 | af21e58 | red as expected: `vector file not loaded: cannot open /src/verif/kat/vectors/missing.hex` | `abc64e702f64245bf63013df86a7c79ce518ac31a041844d548351aeda78acc2` |
+| `reuse lint` (host lane) | host run 11766 | af21e58 | compliant with REUSE 3.3, 58 / 58 files, `NIST-Software` among the licences | — |
+| PR checks (PR #11) | [12757](https://subaya-dev.com/fpga-llm/projects/360/jobs/12757) `plain-smoke`, [12758](https://subaya-dev.com/fpga-llm/projects/360/jobs/12758) keygen, [12760](https://subaya-dev.com/fpga-llm/projects/360/jobs/12760) encaps, [12761](https://subaya-dev.com/fpga-llm/projects/360/jobs/12761) decaps, [12762](https://subaya-dev.com/fpga-llm/projects/360/jobs/12762) ekcheck, [12763](https://subaya-dev.com/fpga-llm/projects/360/jobs/12763) dkcheck | 11d4785 | all six `subaya-connector` checks pass | — |
 
 **How we got there** (the test-first order the plan prescribed, and Subaya's capacity on 2026-12-22):
 
@@ -183,7 +197,31 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | encaps, decaps, ekcheck, dkcheck, both negatives, first pass | sims 11725, 11733, 11734, 11735, 11736, 11737 | 2f23bca (11725), ccbbfaf (11733)\*, 9489ee7 (the rest) | all green or red as expected | see the PR |
 | `ci/run --set pr` before the rebase | sims 11744–11761 | 9489ee7 | 6 passed | — |
 
-\* Sim 11733's `result.json` says 9489ee7: it stamps the commit at write time, and a README-only commit landed while the run was in flight (env 3 reported this; a fix comes in its own PR). The run uploaded ccbbfaf.
+\* Sim 11733's `result.json` says 9489ee7: it stamps the commit at write time, and a README-only commit landed while the run was in flight (SlotShield #9, fixed in env 3.B, PR #12: `ci/run` now reads the commit once per job). The run uploaded ccbbfaf.
+
+## env 3.B results
+
+| Check | Result |
+|---|---|
+| `reuse-lint` via `ci/run` | green: host run 11780 at d33307e; red (unlabelled file, never pushed): host run 11781 |
+| `secret-scan` via `ci/run` | green: host run 11785 at 0d8c7f4; red (default and our rules, never pushed): host run 11788 |
+| Host-lane backstop | `neg-host-no-check` host run 11773 at f8cb83c: exit 0 with no `REPO_CHECK` line, failed by `ci/run` |
+| SlotShield #9 | host run 11793: uploaded 0d8c7f4, an empty commit (b60474b, never pushed) was made mid-run, and `result.json` names 0d8c7f4 |
+| After rebasing onto ss 1.A (NIST vectors, `LICENSES/NIST-Software.txt`) | `reuse-lint` host run 11807: compliant, 64 / 64 files. `secret-scan` host run 11808: one false positive, `generic-api-key` on a public ACVP sha256 pin in `verif/kat/tools/acvp2hex.py`; a rule-, file- and value-scoped allowlist in `ci/host/gitleaks.toml` fixes it (host run 11811 green at 9c06e9d), and the red probe still fires every rule (host run 11812). The hex vectors trip nothing |
+| Review round 1 (PR #12) | `licence-server-var` missed Tcl `set env(LM_LICENSE_FILE) …` and csh `setenv …` (host run 11831); fixed in 75cc64f, the red probe catches all five licence lines (host run 11834), green at 75cc64f (`secret-scan` 11838, `reuse-lint` 11840) |
+| `lint-sv` | blocked: `ci/run lint-sv` at 595aef6 exits 1 with #930's "no backend image configured for tool_slug=svlint" |
+| PR checks | PR #12: all 8 `pr`-set checks green at 75cc64f (merged as 3016825). Throwaway PR #13 (a file with no licence and a canary): `reuse-lint` red, naming `docs/red-check.txt` (host run 11878); `secret-scan` red, rule `slotshield-canary`, value redacted (host run 11879); closed unmerged |
+| Ruleset | ruleset 30237390 created by `ci/protect` from 3016825; `ci/protect --check` exits 0. Drift test (`lint-sv` put in `pr` in a copy of the catalogue): a `+ lint-sv` diff and exit 1. `gh pr merge 13` refused: "the base branch policy prohibits the merge". A direct push of an empty commit to `main` refused: `GH013 … Changes must be made through a pull request`. This PR is the first to merge through it |
+
+## ss 1.B results
+
+`kat-regen` (SlotShield #10, plan ss 1.B Tasks 4–5) on the host lane. It fetches NIST ACVP-Server 3adf0837, re-runs `acvp2hex.py` and compares the output with the committed vectors:
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `kat-regen` before the script existed | host run 11905 | 1581a2d | red as planned: `sh: 0: cannot open ci/host/kat-regen.sh`, no `REPO_CHECK` line | — |
+| `kat-regen` | host run 11911 | c211359 | pass: all five files `identical`, sha256s as in `verif/kat/vectors/VENDOR.md` | `d723cd8932741fe4676baee3eee20d2b3af95c4712729a2aa06327fdfe795b85` |
+| `kat-regen`, one byte of `mlkem768_encaps.hex` flipped (local throwaway commit 1fc0515, never pushed) | host run 11912 | 1fc0515 | fail as expected: `mlkem768_encaps.hex: DIFFERS at byte 886`, the other four `identical` | `baa5b501ac031870efe7ec0ad02b1f2c251ef5372dbea437a1b50215161b9640` |
 
 ## 2.A results (env 2, design 1537)
 
@@ -216,4 +254,6 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
 | subaya-platform #930, #879 | no svlint on Subaya: `.svlint.toml` is unproven and `lint-sv` waits in `pending` (env 3.B adds the job; env 5 makes it a check) |
+| subaya-platform #1091 | Subaya's manifest write-back pushes `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset lets that app bypass (plan 3.B, Decision 5); we asked there for sync through a PR, and what a refused push does |
+| subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
 | RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |

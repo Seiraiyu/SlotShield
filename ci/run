@@ -14,7 +14,8 @@
 # Shape from Seiraiyu/fpga-llm's ci/run.
 # Exit: 0 pass, 1 a job failed, 2 refused, 3 a Libero build is still running (follow it).
 #
-# Lanes: sim (RyuSim on runner-home1); libero and libero-cmd (Libero SoC on
+# Lanes: sim (RyuSim on runner-home1), host (Subaya's hosted host lane),
+# lint (svlint; subaya-platform #930/#879), libero and libero-cmd (Libero SoC on
 # cox-fpga-1, env 2, design 1537). THE LANE SEAM: a new lane is one
 # run_<lane>() function plus one arm in run_job()'s case "$lane"; read its keys
 # with job_get. ci/lib/toml.sh knows nothing about lanes.
@@ -86,7 +87,7 @@ stage() { # stage <dir> <repo-path>...: copy repo paths from HEAD into <dir>, re
   dir=$1; shift
   tarf=$(mktemp "${TMPDIR:-/tmp}/ci-stage.XXXXXX")
   # Not a pipe: a path missing from HEAD must stop the job before anything is submitted.
-  if ! git -C "$ROOT" archive --format=tar -o "$tarf" HEAD -- "$@" 2> "$OUT/stage.err"; then
+  if ! git -C "$ROOT" archive --format=tar -o "$tarf" "$COMMIT" -- "$@" 2> "$OUT/stage.err"; then
     rm -f "$tarf"; return 1
   fi
   tar -x -C "$dir" -f "$tarf"
@@ -98,7 +99,7 @@ write_result() { # write_result job lane run-id status verdict detail
   logsha=""; if [ -s "$OUT/log.txt" ]; then logsha=$(sha256 "$OUT/log.txt"); fi
   jq -n --arg job "$1" --arg lane "$2" --arg id "$3" --arg status "$4" \
         --arg verdict "$5" --arg detail "$6" \
-        --arg commit "$(git -C "$ROOT" rev-parse HEAD)" --arg pin "$(if [ "$2" = sim ]; then ryusim_pin; fi)" \
+        --arg commit "$COMMIT" --arg pin "$(if [ "$2" = sim ]; then ryusim_pin; fi)" \
         --arg logsha "$logsha" --slurpfile report "$OUT/report.json" \
     '{job: $job, lane: $lane, run_id: $id, status: $status, verdict: $verdict,
       detail: $detail, commit: $commit, ryusim_pin: (if $pin == "" then null else $pin end),
@@ -129,9 +130,9 @@ poll() { # poll <id>: refresh $OUT/report.json until terminal; 1 (and POLL_WHY) 
       *) claimed=1 ;;
     esac
     el=$(( $(date +%s) - start ))
-    if [ "$claimed" -eq 0 ] && [ "$el" -ge 300 ]; then
+    if [ "$claimed" -eq 0 ] && [ "$el" -ge "${CLAIM_MAX:-300}" ]; then
       cs=$("$SUYA" runner clusters --json 2>/dev/null | jq -r ".items[]? | select(.name==\"$CLUSTER\") | .status" 2>/dev/null || true)
-      POLL_WHY="$CLUSTER did not claim run $id within 5 min (run '$s', cluster '${cs:-unknown}')"
+      POLL_WHY="$CLUSTER did not claim run $id within ${CLAIM_MAX:-300}s (run '$s', cluster '${cs:-unknown}')"
       return 1
     fi
     if [ "$el" -ge "$TIMEOUT" ]; then POLL_WHY="no terminal state within ${TIMEOUT}s (run '$s')"; return 1; fi
@@ -223,6 +224,84 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   [ "$verdict" = pass ]
 }
 
+run_host() { # a lane = "host" job: a committed command on Subaya's hosted host lane (design 1597)
+  job=$1
+  cmd=$(job_get "$job" command) || { write_result "$job" host "" refused fail "'command' missing"; say "$job: 'command' missing"; return 2; }
+  # The host lane queues for capacity and doesn't charge for it: don't give up on the claim early.
+  CLAIM_MAX=$TIMEOUT
+  # A ci/jobs.toml job goes through --job, so a hand run is exactly the S1 check. suya reads
+  # --job from ci/jobs.toml only, so a ci/jobs.negative.toml job passes its keys as flags.
+  if [ "$(job_file "$job")" = jobs ]; then
+    set -- host run --job "$job" --no-wait --json
+  else
+    # No --timeout: suya takes it only with --runner (hosted runs keep Subaya's deadline);
+    # this script's poll enforces the job's timeout and cancels the run.
+    set -- host run --no-wait --json
+    for c in $(job_get "$job" caches || true); do set -- "$@" --cache "$c"; done
+    set -- "$@" -- "$cmd"
+  fi
+  ( cd "$ROOT" && "$SUYA" "$@" ) > "$OUT/submit.json" 2> "$OUT/submit.err" || true
+  id=$(jq -r '.item.id // empty' "$OUT/submit.json" 2>/dev/null || true)
+  if [ -z "$id" ]; then
+    why=$(cat "$OUT/submit.err" "$OUT/submit.json" 2>/dev/null)
+    write_result "$job" host "" refused fail "refused at submit: $why"
+    say "$job: Subaya refused the submit: $why"
+    return 1
+  fi
+  RUN_ID=$id
+  say "$job: host run $id (hosted); follow with: $SUYA sim report $id"
+
+  if ! poll "$id"; then
+    "$SUYA" sim cancel "$id" >/dev/null 2>&1 || true
+    RUN_ID=
+    "$SUYA" host fetch "$id" --kind log -o "$OUT/log.txt" >/dev/null 2>&1 || true
+    write_result "$job" host "$id" timeout fail "$POLL_WHY; host run $id cancelled"
+    say "$job: $POLL_WHY; host run $id cancelled"
+    return 1
+  fi
+  RUN_ID=
+
+  status=$(jq -r '.item.status' "$OUT/report.json")
+  code=$(jq -r '.item.result.exit_code // empty' "$OUT/report.json")
+  "$SUYA" host fetch "$id" --kind log -o "$OUT/log.txt" >/dev/null 2>&1 || true
+  check=$(grep -m 1 "^REPO_CHECK name=$job " "$OUT/log.txt" 2>/dev/null || true)
+
+  verdict=pass detail=$check
+  if [ "$status" != succeeded ] || [ "$code" != 0 ]; then
+    verdict=fail detail="status=$status exit=${code:-none}${check:+ | $check}"
+  elif [ -z "$check" ]; then
+    verdict=fail detail="no REPO_CHECK line for $job: a host check must end by printing 'REPO_CHECK name=$job result=...'"
+  elif ! printf '%s\n' "$check" | grep -q ' result=pass$'; then
+    verdict=fail
+  fi
+  write_result "$job" host "$id" "$status" "$verdict" "$detail"
+  say "$job: host run $id $status, $verdict: $detail"
+  [ "$verdict" = pass ]
+}
+
+run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (blocked: subaya-platform #930/#879)
+  job=$1
+  if ( cd "$ROOT" && "$SUYA" lint --job "$job" --no-cache ) > "$OUT/log.txt" 2>&1; then
+    write_result "$job" lint "" succeeded pass "svlint: no violations"
+    say "$job: svlint passed"
+    return 0
+  fi
+  if grep -q 'could not run' "$OUT/log.txt"; then
+    detail="svlint did not run on Subaya: $(grep -m 1 'could not run' "$OUT/log.txt") (subaya-platform #930/#879)"
+    write_result "$job" lint "" error fail "$detail"
+  elif grep -qE '^[[:space:]]*Fail[[:space:]:|]' "$OUT/log.txt"; then
+    # svlint's own result lines start "Fail". env 5, the first real run, confirms the format.
+    detail="svlint reported violations: see $OUT/log.txt"
+    write_result "$job" lint "" failed fail "$detail"
+  else
+    # No svlint result in the output: auth, network, a refusal. Never call that a violation.
+    detail="suya lint failed without a svlint result: $(grep -m 1 . "$OUT/log.txt")"
+    write_result "$job" lint "" error fail "$detail"
+  fi
+  say "$job: $detail"
+  return 1
+}
+
 # ── Libero lanes (env 2, design 1537) ─────────────────────────────────────────
 # lane = "libero" (Subaya's generated flow) and "libero-cmd" (the App's command),
 # both on cox-fpga-1 through `suya ci run`. Rules this enforces, not merely documents:
@@ -294,7 +373,7 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
   refuse() { write_result "$job" "$lane" "" refused fail "$1"; say "$job: refused: $1"; }
   app=$(job_get "$job" app) || { refuse "'app' missing"; return 2; }
   if [ "$lane" = libero-cmd ]; then job_get "$job" command >/dev/null || { refuse "'command' missing"; return 2; }; fi
-  sha=$(git -C "$ROOT" rev-parse HEAD)
+  sha=$COMMIT
   head_pushed || { refuse "HEAD $(git -C "$ROOT" rev-parse --short HEAD) is not the tip of any branch on origin: push it first (Subaya builds what GitHub has)"; return 2; }
   busy=$(inflight)
   if [ -n "$busy" ]; then
@@ -344,6 +423,7 @@ follow() { # follow <build id>: wait for a Libero build ci/run started, then jud
   [ -n "$job" ] || die "build $id (App dir '$dir') matches no Libero job's path in ci/jobs.toml"
   lane=$(job_get "$job" lane)
   OUT="$OUTROOT/$job"; mkdir -p "$OUT"
+  COMMIT=$(git -C "$ROOT" rev-parse HEAD)   # the build report names no commit: record the checkout that follows it
   limit=$(seconds "$(job_get "$job" timeout || echo 2h)") start=$(date +%s)
   while :; do
     st=$(build_status "$id")
@@ -360,11 +440,19 @@ run_job() {
   OUT="$OUTROOT/$job"; rm -rf "$OUT"; mkdir -p "$OUT"; echo '{}' > "$OUT/report.json"
   TIMEOUT=$(seconds "${CI_WAIT:-$(job_get "$job" timeout || echo 15m)}")
   STAGE=$(mktemp -d "${TMPDIR:-/tmp}/ci-run.XXXXXX")
-  say "$job: lane $lane, commit $(git -C "$ROOT" rev-parse --short HEAD)"
+  # One commit per job, read once: the upload, this line and result.json all name it,
+  # even if someone commits while the run is in flight (SlotShield #9).
+  COMMIT=$(git -C "$ROOT" rev-parse HEAD)
+  say "$job: lane $lane, commit $(printf '%.7s' "$COMMIT")"
+  # The claim check's limit is per job: run_host raises it, and a sim job after it in a
+  # --set loop must get the 300 s "cluster never claimed it" check back.
+  CLAIM_MAX=300
   rc=0
   # The lane seam: one arm per lane, each a run_<lane> function.
   case $lane in
     sim)               run_sim "$job" || rc=$? ;;
+    host)              run_host "$job" || rc=$? ;;
+    lint)              run_lint "$job" || rc=$? ;;
     libero|libero-cmd) run_libero "$job" "$lane" || rc=$? ;;
     *)   write_result "$job" "$lane" "" refused fail "lane $lane has no runner in ci/run"
          say "$job: lane '$lane' has no runner in ci/run"

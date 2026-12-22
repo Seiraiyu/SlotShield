@@ -81,3 +81,13 @@ sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fi
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=keygen", "+vectors=/src/verif/kat/vectors/missing.hex", "+cases=25"]
+
+# The host lane's backstop: a command that exits 0 without its REPO_CHECK line must fail
+# (design 1597, "ci/run: host and lint lanes"). Submitted with flags: --job reads ci/jobs.toml only.
+[job."neg-host-no-check"]
+lane       = "host"
+sets       = ["manual"]
+timeout    = "10m"
+command    = "echo exits 0 and checks nothing"
+expect     = "fail"
+expect_log = "no REPO_CHECK line for neg-host-no-check"

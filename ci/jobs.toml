@@ -7,12 +7,17 @@
 # no commas or '#' inside strings.
 #
 # lane: sim     (RyuSim on runner-home1; ci/run and S1)
+#       host    (Subaya's hosted host lane: a committed command; ci/run and S1)
+#       lint    (svlint on Subaya; blocked on subaya-platform #930/#879)
 #       libero  (Subaya's generated Libero flow on cox-fpga-1; env 2)
 #       libero-cmd (the App's committed command on cox-fpga-1; env 2)
 # sets: pr | nightly | manual | pending (pending = run by no set; by name only)
 # sim keys: top, tb, sources (files and dirs uploaded; every .sv/.v is compiled),
 #           include (-I dirs, also listed in sources), dpi (C files compiled as
 #           DPI-C sources; not also listed in sources), plusargs. One job per +test=.
+# host keys: command ("sh ci/host/<check>.sh"; prints REPO_CHECK name=<job> result=...),
+#           caches (cargo pip hf), timeout (at most 2h). No other keys: S1 refuses unknown ones.
+# lint keys: files (globs), config (.svlint.toml).
 # libero keys: app (its slug in .subaya/project.toml), path (the App dir). libero-cmd
 #              adds command and artifact_glob. ci/README.md "Libero lanes".
 # Libero jobs stay in "manual": P&R is not part of public CI (CLAUDE.md).
@@ -144,3 +149,35 @@ sets    = ["manual"]
 timeout = "2h"
 app     = "bringup"
 path    = "fpga/bringup"
+
+# svlint over RTL, plus the two smoke DUTs as canaries (design 1597, "svlint config").
+# sets = ["pending"] until subaya-platform #930/#879 ship ("no backend image configured
+# for tool_slug=svlint"). env 5 proves it red first, then green, then moves it to "pr".
+[job."lint-sv"]
+lane    = "lint"
+sets    = ["pending"]
+timeout = "10m"
+files   = ["rtl/**/*.sv", "verif/smoke/Ss*.sv"]
+config  = ".svlint.toml"
+
+# REUSE 3.3: every file states its licence and copyright (design 1597, "REUSE check").
+[job."reuse-lint"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "10m"
+command = "sh ci/host/reuse.sh"
+
+# No secrets, tokens or licence material in the tree (design 1597, "Secret scan"). The history is env 4's.
+[job."secret-scan"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "10m"
+command = "sh ci/host/secrets.sh"
+
+# SlotShield #10: re-run the converter on the pinned NIST inputs and compare with the
+# committed vectors byte for byte (design 1595 "Vector files"; plan ss 1.B Task 4).
+[job."kat-regen"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "10m"
+command = "sh ci/host/kat-regen.sh"

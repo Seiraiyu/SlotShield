@@ -57,9 +57,9 @@ tool locally, no hand-patching output, no skipping the job.
 ## Adding a job
 
 See `ci/README.md`, "Adding a sim job". One job per test scenario, named as in
-the coding standard. Jobs live in `ci/jobs.toml`; there is no CI YAML. Once
-plan env 3.B has landed: after changing the `pr` set, run `ci/protect` so
-branch protection requires the new check.
+the coding standard. Jobs live in `ci/jobs.toml`; there is no CI YAML.
+After changing the `pr` set, run `ci/protect` (it needs repo admin) so the
+`main` ruleset requires exactly that set, and `ci/protect --check` to confirm.
 
 ## Constant-time by construction
 
