@@ -175,6 +175,15 @@ timeout = "2h"
 app     = "bringup"
 path    = "fpga/bringup"
 
+# env 2.B: PF_PCIE Gen2 x4 endpoint plus its clocking, regenerated at build time by the
+# generated flow (design 1537, "PF_PCIE regeneration"). Built, never programmed in env 2.
+[job."pcie-regen"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "pcie-regen"
+path    = "fpga/pcie"
+
 # svlint over our RTL: rtl/, every App's fpga/<app>/rtl/ and top level (they ship in the
 # bitstream; SlotShield #21), plus the smoke DUT as a canary (design 1597 "svlint config",
 # design 1622). Proven red, then green, in env 5. A required check: after changing the pr set, run ci/protect.

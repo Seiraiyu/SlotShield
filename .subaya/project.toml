@@ -1,6 +1,7 @@
 # Subaya project config — https://subaya-dev.com/docs/project-toml
-# Libero Apps on the Splash Kit: libero-smoke (lane proof), core-probe (vault probe)
-# and bringup (env 2's image). Apps don't sync from this file yet (subaya-platform
+# Libero Apps on the Splash Kit: libero-smoke (lane proof), core-probe (vault probe),
+# bringup (env 2's image) and pcie-regen (env 2.B's PF_PCIE build; registered by plan
+# 1636 Task 10, on the coxswain's go). Apps don't sync from this file yet (subaya-platform
 # #1091): each was registered with suya app add, and this copy is kept by hand to match.
 
 [project]
@@ -41,3 +42,11 @@ slug = "bringup"
 path = "fpga/bringup"
 device = "splash"
 top = "bringup_top"
+
+# env 2.B: PF_PCIE Gen2 x4 endpoint and its clocking (design 1537). Generated flow.
+[[apps]]
+name = "pcie-regen"
+slug = "pcie-regen"
+path = "fpga/pcie"
+device = "splash"
+top = "SsPcieTop"
