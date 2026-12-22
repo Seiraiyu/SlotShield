@@ -171,6 +171,16 @@ PR #11 was squash-merged as 94cc9b5, so the commits below are not on `main`. Two
 | PR checks | PR #12: all 8 `pr`-set checks green at 75cc64f (merged as 3016825). Throwaway PR #13 (a file with no licence and a canary): `reuse-lint` red, naming `docs/red-check.txt` (host run 11878); `secret-scan` red, rule `slotshield-canary`, value redacted (host run 11879); closed unmerged |
 | Ruleset | ruleset 30237390 created by `ci/protect` from 3016825; `ci/protect --check` exits 0. Drift test (`lint-sv` put in `pr` in a copy of the catalogue): a `+ lint-sv` diff and exit 1. `gh pr merge 13` refused: "the base branch policy prohibits the merge". A direct push of an empty commit to `main` refused: `GH013 … Changes must be made through a pull request`. This PR is the first to merge through it |
 
+## ss 1.B results
+
+`kat-regen` (SlotShield #10, plan ss 1.B Tasks 4–5) on the host lane. It fetches NIST ACVP-Server 3adf0837, re-runs `acvp2hex.py` and compares the output with the committed vectors:
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `kat-regen` before the script existed | host run 11905 | 1581a2d | red as planned: `sh: 0: cannot open ci/host/kat-regen.sh`, no `REPO_CHECK` line | — |
+| `kat-regen` | host run 11911 | c211359 | pass: all five files `identical`, sha256s as in `verif/kat/vectors/VENDOR.md` | `d723cd8932741fe4676baee3eee20d2b3af95c4712729a2aa06327fdfe795b85` |
+| `kat-regen`, one byte of `mlkem768_encaps.hex` flipped (local throwaway commit 1fc0515, never pushed) | host run 11912 | 1fc0515 | fail as expected: `mlkem768_encaps.hex: DIFFERS at byte 886`, the other four `identical` | `baa5b501ac031870efe7ec0ad02b1f2c251ef5372dbea437a1b50215161b9640` |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
