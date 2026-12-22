@@ -1,0 +1,129 @@
+#!/bin/sh
+# ci/lib/libero_test.sh: tests ci/run's Libero lanes (env 2, design 1537) against
+# a stub suya. Nothing reaches Subaya or GitHub: ci/run runs in a throwaway repo
+# whose origin is a local bare repo, with SUYA pointing at the stub below.
+#   sh ci/lib/libero_test.sh      prints ok/FAIL per case; exit 1 on any FAIL
+# The throwaway repo gets the WORKING TREE's ci/ (committed there), so this runs before you commit.
+set -eu
+ROOT=$(git rev-parse --show-toplevel)
+T=$(mktemp -d "${TMPDIR:-/tmp}/libero-test.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+STUB=$T/stub; mkdir -p "$STUB" "$T/bin"; export STUB
+
+# ── the stub suya: canned answers from $STUB, every call logged to $STUB/calls ──
+cat > "$T/bin/suya" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$STUB/calls"
+[ "${1:-}" = --json ] && shift
+case $1 in
+  version) echo "suya 0.35.0 (stub)" ;;
+  auth)    echo '{"item":{}}' ;;
+  ci)      touch "$STUB/ci_started"
+           if [ -f "$STUB/ci_sleep" ]; then sleep "$(cat "$STUB/ci_sleep")"; fi
+           cat "$STUB/suite.json" ;;
+  build)
+    case $2 in
+      list)   if [ -f "$STUB/ci_started" ] && [ -f "$STUB/list_after.json" ]; then cat "$STUB/list_after.json"; else cat "$STUB/list.json"; fi ;;
+      report) n=$(cat "$STUB/report_n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB/report_n"
+              if [ -f "$STUB/report.$n.json" ]; then cp "$STUB/report.$n.json" "$STUB/report.last"; fi
+              cat "$STUB/report.last" ;;
+      fetch)  out=; while [ $# -gt 0 ]; do [ "$1" = --out ] && out=$2; shift; done
+              echo "stub artifact" > "$out" ;;
+    esac ;;
+  *) echo "stub suya: unexpected call: $*" >&2; exit 9 ;;
+esac
+EOF
+chmod +x "$T/bin/suya"
+
+# ── the throwaway repo: HEAD plus the working tree's ci/, with two test jobs ──
+# From git archive, not git clone: worker checkouts can be partial clones.
+mkdir -p "$T/repo"
+git -C "$ROOT" archive --format=tar HEAD | tar -x -C "$T/repo"
+rm -rf "$T/repo/ci"; cp -R "$ROOT/ci" "$T/repo/ci"; rm -rf "$T/repo/ci/out"
+git -C "$T/repo" init -q
+cat >> "$T/repo/ci/jobs.toml" <<'EOF'
+
+[job."t-gen"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "t-gen"
+path    = "fpga/t-gen"
+
+[job."t-cmd"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "1h"
+app           = "t-cmd"
+path          = "fpga/t-cmd"
+command       = "sh probe.sh"
+artifact_glob = "out/probe.txt"
+EOF
+git -C "$T/repo" add -A
+git -C "$T/repo" -c user.name=test -c user.email=test@invalid commit -q -m "test: HEAD plus the working tree's ci/ and two test jobs"
+git init -q --bare "$T/origin.git"
+git -C "$T/repo" remote add origin "$T/origin.git"
+git -C "$T/repo" push -q origin HEAD:refs/heads/test
+
+export SUYA="$T/bin/suya" SUBAYA_PROJECT=360 CI_LIBERO_POLL=1 CI_LIBERO_WAIT=4
+fails=0
+
+# stub state helpers
+reset_stub() { rm -rf "$STUB"; mkdir -p "$STUB"; echo '{"data":[]}' > "$STUB/list.json"; }
+suite() { # suite <job> <conclusion> <build id>
+  printf '{"item":{"id":"s1","finished":true,"checks":[{"job_name":"%s","lane":"x","status":"completed","conclusion":"%s","run_id":"%s"}]}}\n' "$1" "$2" "$3" > "$STUB/suite.json"
+}
+report() { # report <n> <status> <timing> <files json> [<dir>]
+  printf '{"item":{"id":"9","status":"%s","recipe":{"dir":"%s"},"result":{"files":%s,"summary":{"timing":"%s","worst_slack_ns":1.5,"clock":"clk_50m"}}}}\n' \
+    "$2" "${5:-fpga/t-gen}" "$4" "$3" > "$STUB/report.$1.json"
+}
+# expect <name> <exit> <pattern in ci/run's output> -- <ci/run args>
+expect() {
+  name=$1 want=$2 pat=$3; shift 4
+  got=0; (cd "$T/repo" && sh ci/run "$@") > "$T/out.txt" 2>&1 || got=$?
+  if [ "$got" -eq "$want" ] && grep -qF -- "$pat" "$T/out.txt"; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name: exit $got (want $want), pattern '$pat'"; sed 's/^/     | /' "$T/out.txt"; fails=$((fails + 1))
+  fi
+}
+
+reset_stub; suite t-gen success 901; report 1 succeeded met '["out/top.job"]'
+expect "timing met passes"                0 "timing met, worst slack 1.5 ns"     -- t-gen
+
+reset_stub; suite t-gen failure 902; report 1 succeeded unknown '["out/top.job"]'
+expect "timing unknown fails"             1 "only 'met' passes"                  -- t-gen
+
+reset_stub; suite t-gen success 903; report 1 succeeded failed '["out/top.job"]'
+expect "timing failed fails, even when the check says success" 1 "timing is 'failed'" -- t-gen
+
+reset_stub; suite t-gen success 904; report 1 succeeded met '[]'
+expect "no .job fails"                    1 "produced no artifact"               -- t-gen
+
+reset_stub; suite t-gen failure 905; report 1 succeeded met '["out/top.job"]'
+expect "check and report disagree fails"  1 "Subaya's check concluded 'failure'" -- t-gen
+
+reset_stub; suite t-cmd success 906; report 1 succeeded none '["out/probe.txt"]' fpga/t-cmd
+expect "libero-cmd needs no timing"       0 "artifact: out/probe.txt"            -- t-cmd
+
+reset_stub; echo '{"data":[{"id":"900","status":"running"}]}' > "$STUB/list.json"
+expect "a build in flight refuses"        2 "Libero build 900"                   -- t-gen
+if grep -q '^--json ci run' "$STUB/calls"; then echo "FAIL busy seat still called suya ci run"; fails=$((fails + 1)); fi
+
+reset_stub; echo 30 > "$STUB/ci_sleep"; echo '{}' > "$STUB/suite.json"
+echo '{"data":[{"id":"907","status":"running"}]}' > "$STUB/list_after.json"
+report 1 running none '[]'
+expect "the wait cap exits 3 with the build id" 3 "ci/run --follow 907"          -- t-gen
+
+reset_stub; report 1 running none '[]'; report 2 running none '[]'; report 3 succeeded met '["out/top.job"]'
+expect "--follow waits, then judges"      0 "build 908 succeeded, pass"          -- --follow 908
+
+reset_stub; report 1 succeeded met '["x"]' fpga/nowhere
+expect "--follow refuses an unknown App"  2 "matches no Libero job"              -- --follow 909
+
+reset_stub; suite t-gen success 910; report 1 succeeded met '["out/top.job"]'
+git -C "$T/repo" -c user.name=test -c user.email=test@invalid commit -q --allow-empty -m "test: unpushed"
+expect "unpushed HEAD refuses"            2 "push it first"                      -- t-gen
+
+if [ "$fails" -ne 0 ]; then echo "libero_test: $fails case(s) failed"; exit 1; fi
+echo "libero_test: all cases passed"
