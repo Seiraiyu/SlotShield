@@ -10,7 +10,9 @@ simulator.
 | `uvm_common/` | the UVM result contract: `ss_uvm_pkg` (base test, fatal catcher), from env 1.B |
 | `smoke/` | env 1's smoke DUTs and benches. Not product RTL |
 | `third_party/` | vendored verification libraries, **unmodified**, each with a `VENDOR.md` (uvm-core) |
-| `<block>/` | a block's UVM env and tests, named as its `rtl/<block>/` (ss 1 onwards: `kat/`, `golden/`, ...) |
+| `golden/` | the golden model: our own C implementation of FIPS 203 and FIPS 202 behind DPI-C (`ss_golden_pkg`), verification only, never shipped (ss 1, design 1595) |
+| `kat/` | the KAT harness: NIST ACVP ML-KEM-768 vectors and their converter (`vectors/`, `tools/`), the plain-SV golden-model bench (`tb/`); ss 1.B adds the shared vector reader (`common/`) and the UVM KAT environment (`uvm/`) |
+| `<block>/` | a block's UVM env and tests, named as its `rtl/<block>/` (ss 2 onwards) |
 
 Rules:
 
@@ -23,3 +25,4 @@ Rules:
   commit with its `VENDOR.md`, `THIRD_PARTY.md` and `NOTICE` updated
   ([`CONTRIBUTING.md`](../CONTRIBUTING.md), "Bringing in third-party material").
 - Simulation logs are not committed. Subaya run ids are the record.
+- Every source file carries the SPDX header (`CONTRIBUTING.md`). Some files get their licence from `REUSE.toml` annotations instead: Markdown (`**/*.md`, including `VENDOR.md` files), and NIST's vendored `kat/vectors/*.hex` and `NOTICE-NIST.txt`. `reuse lint` checks both.
