@@ -121,4 +121,9 @@ re_required_genvar = true
 # so "module SsFoo #(" fails in SsFoo.sv (dalance/svlint #293, #322; design 1622, Q2324).
 # Review checks module file names until a fixed svlint image ships; then turn this back on.
 module_identifier_matches_filename = false
-package_identifier_matches_filename = true
+# Off: svlint 0.9.3 (through master) checks every PackageIdentifier node, so it also fires on
+# `import pkg::*` and `pkg::name` references, not only on package declarations
+# (src/syntaxrules/package_identifier_matches_filename.rs): every file that uses a package fails.
+# Found in ss 3.A (lint run 12849); approved on the same footing as Q2324. Review checks package
+# file names, as it does module names. Turn back on once a fixed svlint image ships.
+package_identifier_matches_filename = false
