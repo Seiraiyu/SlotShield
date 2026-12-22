@@ -195,8 +195,8 @@ The branch was rebased onto `main` c020dcc (ss 1.B) after these runs. The upload
 | Config error (never pushed) | lint run 11979 at probe 99e0dfe, log sha256 `6b9cd5c88e4792d481f7121a1a4391caade8dbc44c85bc840d2a3453393fa191`: `case_defualt` is a TOML parse error (`unknown field`), exit 2, `status: error`, no violations |
 | Green | lint run 11982 at f1bc0dc, log sha256 `76aa52a61b90fb324483368cb05b118b14975f2765f040ade838293afc540d41`: 0 violations in 1 file |
 | Green, rebased | lint run 11989 at 82f735e, log sha256 `61a20795fc731080a47cf5dcdeb8dfb29c1984da5d347917a0bdd959c73b63ab`: 0 violations in 1 file |
-| PR checks | PR <n>: `lint-sv` green from `subaya-connector` (Task 13); throwaway PR <m>: `lint-sv` red, merge refused (Task 15) |
-| Ruleset | `ci/protect` updated ruleset 30237390 with `lint-sv`; `ci/protect --check` clean (Task 14) |
+| PR checks | PR #17: all 10 `pr`-set checks green; `lint-sv` posted by `subaya-connector` (app 3943508) as lint run 11998 (job 12972, svlint 0.9.3-cd4e620, exit 0), the first lint-lane check S1 has posted; merged as 0839238. Throwaway PR #18 (`i_en` → `en` in the DUT and the bench's named connection): only `lint-sv` red, lint run 12036 (job 13011), one `prefix_input` violation at `SsSmokeCounter.sv:11`, log sha256 `800c2e1f7375588571ad66061a967a1f7c471f441f2af337582e3c681fc957a6`; `gh pr merge 18` refused: "the base branch policy prohibits the merge"; closed unmerged |
+| Ruleset | from `main` 0839238: `ci/protect --check` exit 1 with only `+ lint-sv`; `ci/protect` updated ruleset 30237390; `ci/protect --check` exit 0. Required: the 10 `pr`-set jobs, `lint-sv` included. Bypass actors unchanged (`subaya-connector` only). This PR is the first to merge with `lint-sv` required |
 
 ## Subaya and RyuSim issues
 
