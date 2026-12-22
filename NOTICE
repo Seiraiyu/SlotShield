@@ -1,0 +1,20 @@
+SlotShield
+Copyright 2026 The SlotShield authors
+
+"The SlotShield authors" are the registered team members of SlotShield, entry
+PFDCT3-17 in the Microchip PolarFire FPGA Design Contest 2026, listed in
+AUTHORS. Claude (Anthropic) was used as an AI tool; it is not an author or a
+copyright holder (README.md, "AI disclosure").
+
+SlotShield is licensed under the Apache License, Version 2.0 (LICENSE). The
+Linux kernel driver in sw/driver/ is licensed under GPL-2.0-only OR Apache-2.0,
+at the recipient's choice. Each file's terms are in its SPDX header or in
+REUSE.toml; licence texts are in LICENSES/.
+
+By entering the contest, the authors granted Microchip Technology Inc. and
+DigiKey an irrevocable, worldwide, royalty-free, perpetual licence to the
+Submitted Materials (Official Rules section 11). That grant is separate from
+the open-source licences above, and those licences do not limit it.
+
+Third-party material is listed in THIRD_PARTY.md. Notices that its licences
+require follow.
