@@ -1,6 +1,7 @@
 # Subaya project config — https://subaya-dev.com/docs/project-toml
-# First cut (subaya-platform build 7.B acceptance): a Libero smoke App only.
-# Real RTL lands under rtl/, verif/ and fpga/ as SlotShield's work starts.
+# Libero Apps on the Splash Kit: libero-smoke (lane proof), core-probe (vault probe)
+# and bringup (env 2's image). Apps don't sync from this file yet (subaya-platform
+# #1091): each was registered with suya app add, and this copy is kept by hand to match.
 
 [project]
 src = "."
