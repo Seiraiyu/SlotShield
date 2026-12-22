@@ -6,7 +6,7 @@
 //   ntt        NTT from X: all 0, all q-1, the 256 unit impulses, 1000 random; golden NTT, in Y
 //   intt       INTT from X: the same inputs; golden NTT^-1, in Y
 //   roundtrip  200 random f: NTT from X into Y, then INTT from Y into X; X = f (no golden model)
-// Every transform: the result, every coefficient below q, latency = NTT_CYCLES (498), 192 cycles
+// Every transform: the result, every coefficient below q, latency = NTT_CYCLES (505), 192 cycles
 // writing the source bank and 256 writing the other; on every cycle, the parity contract.
 `include "ss_tb_defs.svh"
 
@@ -16,7 +16,7 @@ module ss_poly_ntt_tb;
   import ss_poly_tb_pkg::*;
   import ssPolyPkg::*;
 
-  localparam int unsigned CYCLES = 498;   // ssPolyPkg::NTT_CYCLES, written out
+  localparam int unsigned CYCLES = 505;   // ssPolyPkg::NTT_CYCLES, written out
 
   logic        clk = 1'b0;
   logic        rst_n = 1'b0;
