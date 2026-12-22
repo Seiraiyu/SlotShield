@@ -112,8 +112,8 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 |---|---|
 | REUSE, before | host run 11713 at e493aa4: not compliant (`Files with copyright information: 0 / 29`, `Missing licenses: Apache-2.0`) |
 | REUSE, after | host run 11715 at c684e57: compliant with REUSE 3.3, 43 / 43 files (`reuse` 6.3.0, run ad hoc with `uvx --from "reuse[charset-normalizer]==6.3.0" reuse lint`; env 3.B makes it the pinned `reuse-lint` check) |
-| `plain-smoke` after the headers | **pending on subaya-platform #1080.** `ci/run --set pr` (sim 11717) was never placed: `runner-home1` was full ("0/14 nodes are available"), and `ci/run` cancelled it at 900 s. The env 3.A PR's `plain-smoke` check stands in for it, in the same queue |
-| Negatives after the headers | **pending on #1080:** `neg-sim-fail-check` and `neg-sim-bad-assert`, run through `ci/run` one at a time once capacity is back; run ids in the PR |
+| `plain-smoke` after the headers | sim 11732 at 44ee6b2 (PR #8's `plain-smoke` check, job 12700): `TB_RESULT tb=ss_smoke_tb test=count seed=1 checks=310 errors=0`, RyuSim 2.4.0-8545bd4. It stands in for `ci/run --set pr` (sim 11717), which was never placed while `runner-home1` was full (subaya-platform #1080) and was cancelled at 900 s |
+| Negatives after the headers | `neg-sim-fail-check` sim 11730, uploaded from e6180df (its `result.json` says 44ee6b2: SlotShield #9, fixed in env 3.B), log sha256 `2bd85a504cfecb71c56ff9df2b23229dbff9e91c147677c0456bfe1847b24e82`, `CHECK FAILED ss_smoke_tb.sv:63`. `neg-sim-bad-assert` sim 11740 at 44ee6b2, log sha256 `817a3462450a818fb3ea6637bda1b5e5d98dad7b1b27ba6df83cb7d13e3dfb77`: Subaya `succeeded` (RyuSimAlt #888), `ci/run`'s backstop failed it. Both red as expected, run with `CI_WAIT=60m` |
 | svlint | not run: subaya-platform #930/#879 (`suya lint` reproduces #930 on project 360, 2026-12-22). env 5 proves `.svlint.toml` |
 ## ss 1.A results (golden model vs NIST ACVP ML-KEM-768)
 
@@ -147,6 +147,18 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | `ci/run --set pr` before the rebase | sims 11744–11761 | 9489ee7 | 6 passed | — |
 
 \* Sim 11733's `result.json` says 9489ee7: it stamps the commit at write time, and a README-only commit landed while the run was in flight (env 3 reported this; a fix comes in its own PR). The run uploaded ccbbfaf.
+
+## env 3.B results
+
+| Check | Result |
+|---|---|
+| `reuse-lint` via `ci/run` | green: host run 11780 at d33307e; red (unlabelled file, never pushed): host run 11781 |
+| `secret-scan` via `ci/run` | green: host run 11785 at 0d8c7f4; red (default and our rules, never pushed): host run 11788 |
+| Host-lane backstop | `neg-host-no-check` host run 11773 at f8cb83c: exit 0 with no `REPO_CHECK` line, failed by `ci/run` |
+| SlotShield #9 | host run 11793: uploaded 0d8c7f4, an empty commit (b60474b, never pushed) was made mid-run, and `result.json` names 0d8c7f4 |
+| `lint-sv` | blocked: `ci/run lint-sv` at 595aef6 exits 1 with #930's "no backend image configured for tool_slug=svlint" |
+| PR checks | PR <n>: `plain-smoke`, `reuse-lint`, `secret-scan` green; throwaway PR <m>: `reuse-lint` and `secret-scan` red, closed unmerged |
+| Ruleset | `ci/protect --check` clean; red merge refused on PR <m>; direct push to `main` refused (GH013) |
 
 ## Subaya and RyuSim issues
 
