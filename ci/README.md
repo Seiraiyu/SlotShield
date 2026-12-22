@@ -263,6 +263,24 @@ The branch was rebased onto `main` c020dcc (ss 1.B) after these runs. The upload
 | PR checks | PR #17: all 10 `pr`-set checks green; `lint-sv` posted by `subaya-connector` (app 3943508) as lint run 11998 (job 12972, svlint 0.9.3-cd4e620, exit 0), the first lint-lane check S1 has posted; merged as 0839238. Throwaway PR #18 (`i_en` → `en` in the DUT and the bench's named connection): only `lint-sv` red, lint run 12036 (job 13011), one `prefix_input` violation at `SsSmokeCounter.sv:11`, log sha256 `800c2e1f7375588571ad66061a967a1f7c471f441f2af337582e3c681fc957a6`; `gh pr merge 18` refused: "the base branch policy prohibits the merge"; closed unmerged |
 | Ruleset | from `main` 0839238: `ci/protect --check` exit 1 with only `+ lint-sv`; `ci/protect` updated ruleset 30237390; `ci/protect --check` exit 0. Required: the 10 `pr`-set jobs, `lint-sv` included. Bypass actors unchanged (`subaya-connector` only). This PR is the first to merge with `lint-sv` required |
 
+## ss 3.A results
+
+Polynomial units (design 1629, plan 3.A). Every run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a time (`CI_WAIT=60m`, and `CI_CLAIM_WAIT=3600` once PR #22 merged). Commits are the uploaded HEAD. The branch was rebased onto `main` c3c4621 (PR #22) after the `golden-poly-*` green runs: 21e8b6b became 635512b with identical files under test.
+
+| Check | Sim run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `golden-poly-roundtrip` — red as planned: FATAL DPI import ss_golden_ntt not linked | sim 12765 | 1c7bca2 | fail | `9866389df80ffe31195d92e504c100911989e6978992c19bc13ca78c1a9caac6` |
+| `golden-poly-roundtrip` | sim 12772 | 21e8b6b | pass | `c46e87c551de569556287414c756d8b40548f7b41e4bb7f5ffb0bc3646b78822` |
+| `golden-poly-schoolbook` | sim 12784 | 21e8b6b | pass | `b2f235497b247a129379ab0ba9016652dab63ff182440d42d63c8a031925b865` |
+| `golden-poly-compress` | sim 12799 | 21e8b6b | pass | `00c1f7b18da23c2a73f770933c3d3e9f0955f3fdafafb5ee5947cd7ae797ea84` |
+| `golden-poly-cbd` | sim 12801 | 21e8b6b | pass | `024d6f385dff1ebd725d53fc5182dc96a34932516042112f3871012233c0e7da` |
+| `golden-poly-sample` | sim 12805 | 21e8b6b | pass | `1d9236c67ad39091a4be735bc858385652d9291223099ffc43034c1ed3d4ab3b` |
+| `golden-kat-keygen` — re-proven on split SampleNTT | sim 12807 | 635512b | pass | `5b5ce870415c7750fcfe614cb61a13b663284931c32cdc3be6189e4c57fedf0e` |
+| `golden-kat-encaps` — re-proven on split SampleNTT | sim 12808 | 635512b | pass | `6326390aab8ce4b05a29a15f37e1f561e18ff7771118284749696ff02bdb884d` |
+| `golden-kat-decaps` — re-proven on split SampleNTT | sim 12809 | 635512b | pass | `5d8c5fbba6bb535a45d27990d96840292a9f0ce63d4535e65da3aa729ec95cc6` |
+| `golden-kat-ekcheck` — re-proven on split SampleNTT | sim 12810 | 635512b | pass | `4ea206bfbddca123658b3aa108daa20e5adb1f22bdbfb5a9ddedb48b39eb8c38` |
+| `golden-kat-dkcheck` — re-proven on split SampleNTT | sim 12811 | 635512b | pass | `e7b70f8485e52074e90cb505419979a02c40b1d94a8b954d9b5584576e0fbb5b` |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
