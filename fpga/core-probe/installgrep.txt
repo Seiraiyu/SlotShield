@@ -1,6 +1,5 @@
 # core-probe: grep Libero's install for a constraint form (<find -name glob> <regex>).
 # Build 808: PDCPF-13, the 50 MHz pin H7 (CCC_SW_CLKIN_W_2) can't reach where PF_CCC's
-# PLL was placed. How does a PDC place a CCC/PLL?
-*.pdc set_location|assign_ccc|place_ccc|CCC_SW|CCC_NW
-*.htm* set_location|PDCPF-13|CCC_SW
-*.tcl set_location -inst_name|CCC_SW_PLL
+# PLL was placed. Build 810: the PDC form is set_location -inst_name <i> -fixed true
+# -x <n> -y <n> (Libero help, PDC commands). Where is CCC_SW's PLL0 on the MPF300T die?
+* CCC_SW|CCC_SW_PLL0|PLL_SW|SW_PLL
