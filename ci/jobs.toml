@@ -144,6 +144,18 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=sample"]
 
+# ss 3 RTL unit benches (design 1629, plan 3.A): plain SV against the golden model and the bench's own arithmetic.
+[job."poly-modaddsub"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_modaddsub_tb"
+tb       = "verif/poly/tb/ss_poly_modaddsub_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=all"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]
