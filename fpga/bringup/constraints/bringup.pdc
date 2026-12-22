@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 The SlotShield authors
 # SPDX-License-Identifier: Apache-2.0
-# bringup.pdc: I/O for bringup_top on the MPF300-SPLASH-KIT (design 1537).
+# bringup.pdc: I/O for SsBringupTop on the MPF300-SPLASH-KIT (design 1537).
 # Written fresh for SlotShield: nothing here is copied from a Microchip PDC.
 # Every pin cites its source:
 #   [SCH n] MPF300-SPLASH-KIT schematic DVP-100-000496-004 rev 4

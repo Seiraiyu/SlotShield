@@ -97,7 +97,7 @@ app     = "libero-smoke"
 path    = "fpga/smoke"
 
 # env 2 bring-up image (design 1537): SsBringupCore on RyuSim, one job per +test=.
-# Only fpga/bringup/rtl is uploaded: bringup_top needs Microchip's PF_INIT_MONITOR,
+# Only fpga/bringup/rtl is uploaded: SsBringupTop needs Microchip's PF_INIT_MONITOR,
 # which exists only inside a Libero build.
 [job."bringup-banner"]
 lane     = "sim"
@@ -191,7 +191,7 @@ path    = "fpga/pcie"
 lane    = "lint"
 sets    = ["pr"]
 timeout = "10m"
-files   = ["rtl/**/*.sv", "fpga/*/rtl/**/*.sv", "fpga/*/Ss*.sv", "fpga/bringup/bringup_top.sv", "verif/smoke/Ss*.sv"]
+files   = ["rtl/**/*.sv", "fpga/*/rtl/**/*.sv", "fpga/*/Ss*.sv", "verif/smoke/Ss*.sv"]
 config  = ".svlint.toml"
 
 # REUSE 3.3: every file states its licence and copyright (design 1597, "REUSE check").

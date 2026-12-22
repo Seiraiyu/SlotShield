@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
-// bringup_top: the env 2 bring-up image's top level for the MPF300-SPLASH-KIT
+// SsBringupTop: the env 2 bring-up image's top level for the MPF300-SPLASH-KIT
 // (design 1537). Ours; the only Microchip part is PF_INIT_MONITOR_C0, which
 // Libero generates at build time from components/PF_INIT_MONITOR_C0.tcl.
 // Pins and their sources: constraints/bringup.pdc. Logic: rtl/SsBringupCore.sv.
@@ -8,7 +8,7 @@
 // (subaya-platform #1097), SsBringupCore's own default, the DEADBEEF sentinel that
 // ss_bringup_tb checks on the wire, is the only source. #1097 adds the parameter back.
 `default_nettype none
-module bringup_top (
+module SsBringupTop (
   input  var logic i_clk_50mhz,   // H7: on-board 50 MHz oscillator Y2
   input  var logic i_uart_rx,     // R5: FT4232H channel C TXD
   output var logic o_uart_tx,     // R4: FT4232H channel C RXD

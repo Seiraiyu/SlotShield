@@ -41,7 +41,7 @@ name = "bringup"
 slug = "bringup"
 path = "fpga/bringup"
 device = "splash"
-top = "bringup_top"
+top = "SsBringupTop"
 
 # env 2.B: PF_PCIE Gen2 x4 endpoint and its clocking (design 1537). Generated flow.
 [[apps]]

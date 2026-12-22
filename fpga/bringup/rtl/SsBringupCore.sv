@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
 // SsBringupCore: everything in the env 2 bring-up image except the Microchip
-// init monitor (design 1537). Ours; no Microchip RTL. bringup_top wires it to pins.
+// init monitor (design 1537). Ours; no Microchip RTL. SsBringupTop wires it to pins.
 //   - reset: held while i_init_done is low, released two clocks after it rises
 //   - LED1 (o_led[0]): heartbeat, toggles every HEARTBEAT_HALF clocks (1 Hz at 50 MHz)
 //   - UART 8N1: "SLOTSHIELD BRINGUP v1\r\n" straight after reset, then every
@@ -19,7 +19,7 @@ module SsBringupCore #(
   parameter int unsigned CLKS_PER_BIT   = 434,          // 50 MHz / 115200 baud
   parameter int unsigned BANNER_PERIOD  = 50_000_000,   // 1 s
   parameter int unsigned HEARTBEAT_HALF = 25_000_000,   // 0.5 s: LED1 blinks at 1 Hz
-  // Set at build time to the short commit the image is built from (bringup_top);
+  // Set at build time to the short commit the image is built from (SsBringupTop);
   // the default, DEADBEEF, is a sentinel meaning "no build id", never a real commit.
   parameter bit [31:0]   BUILD_ID       = 32'hDEAD_BEEF
 ) (
