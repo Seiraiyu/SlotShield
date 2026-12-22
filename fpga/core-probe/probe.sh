@@ -88,4 +88,17 @@ EOF
     fail=1
   fi
 done
+# Core definitions (env 2.B): the vault's own description of each core named in
+# coredefs.txt -- parameter choices and port conditions -- so a value we set or a
+# port we connect is read from the vault, not guessed. Lines: <core> <regex>.
+if [ -f coredefs.txt ]; then
+  grep -v '^#' coredefs.txt | sed '/^ *$/d' | while read -r core re; do
+    z=$(find $ROOTS -path "*/$core/*/pkg/core_xml.zip" 2>/dev/null | sort -V | tail -n 1)
+    if [ -z "$z" ]; then log "coredef: $core: no pkg/core_xml.zip"; continue; fi
+    log "coredef: $core: $z holds:"
+    unzip -l "$z" | tee -a "$OUTF"
+    log "coredef: $core: lines matching /$re/ (with 2 lines of context, first 400):"
+    unzip -p "$z" 2>/dev/null | tr '>' '\n' | grep -n -E -B2 -A2 "$re" | head -n 400 | sed 's/^/coredef: /' | tee -a "$OUTF" || true
+  done
+fi
 exit "$fail"
