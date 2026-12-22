@@ -46,7 +46,7 @@ module SsNttBf (
         my     = z1_q;
         p1_sec = s1_sec_q;
       end
-      default: begin   // BF_GS_LAST
+      default: begin // BF_GS_LAST
         mx_sec = d1_sec_q;
         my     = INTT_FZ;
         p1_sec = s1_sec_q;
@@ -68,7 +68,7 @@ module SsNttBf (
         o_a_sec <= p5_sec;
         o_b_sec <= m1_sec;
       end
-      default: begin   // BF_GS_LAST
+      default: begin // BF_GS_LAST
         o_a_sec <= m2_sec;
         o_b_sec <= m1_sec;
       end
