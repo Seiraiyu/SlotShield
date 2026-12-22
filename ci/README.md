@@ -161,9 +161,10 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | Host-lane backstop | `neg-host-no-check` host run 11773 at f8cb83c: exit 0 with no `REPO_CHECK` line, failed by `ci/run` |
 | SlotShield #9 | host run 11793: uploaded 0d8c7f4, an empty commit (b60474b, never pushed) was made mid-run, and `result.json` names 0d8c7f4 |
 | After rebasing onto ss 1.A (NIST vectors, `LICENSES/NIST-Software.txt`) | `reuse-lint` host run 11807: compliant, 64 / 64 files. `secret-scan` host run 11808: one false positive, `generic-api-key` on a public ACVP sha256 pin in `verif/kat/tools/acvp2hex.py`; a rule-, file- and value-scoped allowlist in `ci/host/gitleaks.toml` fixes it (host run 11811 green at 9c06e9d), and the red probe still fires every rule (host run 11812). The hex vectors trip nothing |
+| Review round 1 (PR #12) | `licence-server-var` missed Tcl `set env(LM_LICENSE_FILE) …` and csh `setenv …` (host run 11831); fixed in 75cc64f, the red probe catches all five licence lines (host run 11834), green at 75cc64f (`secret-scan` 11838, `reuse-lint` 11840) |
 | `lint-sv` | blocked: `ci/run lint-sv` at 595aef6 exits 1 with #930's "no backend image configured for tool_slug=svlint" |
-| PR checks | PR <n>: `plain-smoke`, `reuse-lint`, `secret-scan` green; throwaway PR <m>: `reuse-lint` and `secret-scan` red, closed unmerged |
-| Ruleset | `ci/protect --check` clean; red merge refused on PR <m>; direct push to `main` refused (GH013) |
+| PR checks | PR #12: all 8 `pr`-set checks green at 75cc64f (merged as 3016825). Throwaway PR #13 (a file with no licence and a canary): `reuse-lint` red, naming `docs/red-check.txt` (host run 11878); `secret-scan` red, rule `slotshield-canary`, value redacted (host run 11879); closed unmerged |
+| Ruleset | ruleset 30237390 created by `ci/protect` from 3016825; `ci/protect --check` exits 0. Drift test (`lint-sv` put in `pr` in a copy of the catalogue): a `+ lint-sv` diff and exit 1. `gh pr merge 13` refused: "the base branch policy prohibits the merge". A direct push of an empty commit to `main` refused: `GH013 … Changes must be made through a pull request`. This PR is the first to merge through it |
 
 ## Subaya and RyuSim issues
 
@@ -179,4 +180,6 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
 | subaya-platform #930, #879 | no svlint on Subaya: `.svlint.toml` is unproven and `lint-sv` waits in `pending` (env 3.B adds the job; env 5 makes it a check) |
+| subaya-platform #1091 | Subaya's manifest write-back pushes `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset lets that app bypass (plan 3.B, Decision 5); we asked there for sync through a PR, and what a refused push does |
+| subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
 | RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |
