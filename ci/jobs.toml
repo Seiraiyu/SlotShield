@@ -136,3 +136,11 @@ app           = "core-probe"
 path          = "fpga/core-probe"
 command       = "sh probe.sh"
 artifact_glob = "out/probe.txt"
+
+# The env 2 bring-up image (design 1537): built, never programmed in 2.A (question 2172).
+[job."bringup"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "bringup"
+path    = "fpga/bringup"

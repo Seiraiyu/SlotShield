@@ -32,3 +32,11 @@ device = "splash"
 [apps.build]
 command = "sh probe.sh"
 artifact_glob = "out/probe.txt"
+
+# env 2 bring-up image: heartbeat LED, UART banner + echo (design 1537). Generated flow.
+[[apps]]
+name = "bringup"
+slug = "bringup"
+path = "fpga/bringup"
+device = "splash"
+top = "bringup_top"
