@@ -18,7 +18,7 @@ ss 3's polynomial units for the ML-KEM-768 engine (design 1629): our own SystemV
 - No address or index is ever data.
 - Every `if`, `case` and `?:` condition is a control signal; mod-q corrections are mask arithmetic.
 - Every unit except SampleNTT takes a fixed number of cycles.
-- SampleNTT's input is derived from the public ρ only.
+- SampleNTT's input is derived from the public ρ only. **That confinement rests on review, not on the greps:** they see `_sec` names inside `rtl/poly/`, not a port connection that feeds a `_sec` net into `SsPolySampleNtt`'s `i_xof_data`. ss 5 (the single ML-KEM-768 engine), where the unit is first instantiated, must check in review that `i_xof_data` is driven only by the XOF of ρ ‖ j ‖ i.
 - Signals that carry secret data end in `_sec` (card-wide, design 1630).
 
 **The one lint waiver:** `SsPolyRam`'s write enable is the RAM inference template `if (we) mem[a] <= d;` without an `else`, inside `/* svlint off explicit_if_else */`. An `else` that rewrote the old value would add a read port and stop Libero inferring a RAM. No other file may use a waiver without its design saying why.

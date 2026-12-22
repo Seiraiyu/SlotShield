@@ -7,6 +7,7 @@
  * branches on data), not hardened, never shipped in the driver, library or
  * provider. Written from FIPS 203; not copied from any implementation.
  * */
+#include <stdlib.h>
 #include <string.h>
 #include "ss_fips202.h"
 #include "ss_mlkem.h"
@@ -112,10 +113,15 @@ void ss_mlkem_sample_ntt(ss_poly *a, const uint8_t b[34]) {
   ss_keccak_init(&xof, 168);
   ss_keccak_absorb(&xof, b, 34);
   ss_keccak_finish(&xof, 0x1F);
+  size_t used;
   do {
     ss_keccak_squeeze(&xof, buf + have, 168);
     have += 168;
-  } while (ss_mlkem_sample_ntt_stream(a, buf, have) == 0 && have < SAMPLE_NTT_MAX);
+    used = ss_mlkem_sample_ntt_stream(a, buf, have);
+  } while (used == 0 && have < SAMPLE_NTT_MAX);
+  /* 24 blocks give 2688 candidates for 256 coefficients; running out has probability far below
+   * 2^-200. If it ever happens, a is incomplete, so stop rather than return a wrong model. */
+  if (used == 0) abort();
 }
 
 /* Algorithm 8: SamplePolyCBD_eta for eta = 2: f[i] = (b[4i] + b[4i+1]) - (b[4i+2] + b[4i+3]). */
