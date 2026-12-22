@@ -47,3 +47,11 @@ slug = "pcie-regen"
 path = "fpga/pcie"
 device = "splash"
 top = "SsPcieTop"
+
+# ss 3.B: polynomial units, measured at 5.0 ns (design 1629). Generated flow; rtl/poly via sources.
+[[apps]]
+name = "poly-synth"
+slug = "poly-synth"
+path = "fpga/poly-synth"
+device = "splash"
+top = "SsPolySynthTop"
