@@ -265,7 +265,7 @@ The branch was rebased onto `main` c020dcc (ss 1.B) after these runs. The upload
 
 ## ss 3.A results
 
-Polynomial units (design 1629, plan 3.A). Every run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a time (`CI_WAIT=60m`, and `CI_CLAIM_WAIT=3600` once PR #22 merged). Commits are the uploaded HEAD. The branch was rebased onto `main` c3c4621 (PR #22) after the `golden-poly-*` green runs: 21e8b6b became 635512b with identical files under test.
+Polynomial units (design 1629, plan 3.A). Every sim run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a time (`CI_WAIT=60m`, and `CI_CLAIM_WAIT=3600` once PR #22 merged). Commits are the uploaded HEAD. The branch was rebased onto `main` c3c4621 (PR #22) after the `golden-poly-*` green runs: 21e8b6b became 635512b with identical files under test. Before the full `pr` set it was rebased again, onto `main` 0ba3303 (env 2.A, PR #16), which touched no file under test here: every commit cited above the `full pr set` rows is its pre-rebase hash, and the `full pr set` rows (all at b765d07) are the PR's evidence. Lint runs are svlint 0.9.3-cd4e620, host runs are the repo's own checks.
 
 | Check | Sim run | Commit | Result | Log sha256 |
 |---|---|---|---|---|
@@ -311,6 +311,38 @@ Polynomial units (design 1629, plan 3.A). Every run is RyuSim 2.4.0-8545bd4 on r
 | `lint-sv` — 9 files | sim 12887 | b09d7bc | pass | `6c720e013f1beb064bbf4e7b0e94a970950153fae566d773ead675ce0bef1c13` |
 | `neg-poly-corrupt` — red as designed: errors=1, add, case 2, coefficient 0 | sim 12888 | bdd9080 | fail | `205ba0adcecb7a0a6c8fe2299df22fe59a56065e36895c0207d9a327589c5b72` |
 | `neg-poly-latency` — red as designed: errors=105, one per operation | sim 12889 | bdd9080 | fail | `fd571fee414ddf194ce2d0e4eafa34742b372b70b9dffe0598d1da1f8dc98076` |
+| `plain-smoke` — full pr set | sim 12890 | b765d07 | pass | `f61b9f1e5ab96a2c3531e9086573cfcc6336f70bcff035ddf265e4c18f6e6311` |
+| `golden-kat-keygen` — full pr set | sim 12891 | b765d07 | pass | `3c10dd714a1928503ae57df36ca16c9dddaf2b1cccfc2a8e78672ae5a37cc282` |
+| `golden-kat-encaps` — full pr set | sim 12892 | b765d07 | pass | `99535d65d1d6eca018183cc2824805074ae84202763f64d957349df6bc53a836` |
+| `golden-kat-decaps` — full pr set | sim 12893 | b765d07 | pass | `fb2f51aa5e9448cc02667e1c929f459fb21d0bfe1eba81de0282e34fcc8a7e4c` |
+| `golden-kat-ekcheck` — full pr set | sim 12894 | b765d07 | pass | `f95640958dec58fb49d4976c45b1af25cf3e3415cac3d839841630640c6735c3` |
+| `golden-kat-dkcheck` — full pr set | sim 12895 | b765d07 | pass | `e32a0bddffa52915a918047a04e112e09565d2df33e02c3a22f4603d40a177dd` |
+| `golden-poly-roundtrip` — full pr set | sim 12896 | b765d07 | pass | `67d41b175c4eea76ec4fc2ceed3efc1a87c4fdc3b89cf45ac798d677f91e9a0a` |
+| `golden-poly-schoolbook` — full pr set | sim 12897 | b765d07 | pass | `a45b09029a08663f743baa6332242c3f50bb44dea916cc0068892cd439a29145` |
+| `golden-poly-compress` — full pr set | sim 12898 | b765d07 | pass | `aab6b63f8b0f44c6ff493cd16e51b3c620c5c0fa3c579c131d6754d686ef7464` |
+| `golden-poly-cbd` — full pr set | sim 12899 | b765d07 | pass | `01910660581492779d2c633f423fb540e37c5cd8aea2d330f0b9af8dc231d42c` |
+| `golden-poly-sample` — full pr set | sim 12900 | b765d07 | pass | `1c22e9b999921dc096536c6d8bb76b806177b348009c0bc90399c28833bd15b7` |
+| `poly-modaddsub` — full pr set | sim 12901 | b765d07 | pass | `560b5b3901502f755c9ffb7f0f74356b7efabd3ff20401fab874b28fdb31dd53` |
+| `poly-modmul-0` — full pr set | sim 12902 | b765d07 | pass | `7e2857a2eae6b234982e6d04a60d742ef07bfd9c89fc86df722ab3c07c04cbdf` |
+| `poly-modmul-1` — full pr set | sim 12903 | b765d07 | pass | `ec8ef5a7995dae4ddb2f7b4f06aa4257f6d48cf72e7e879570533cf81f4edf60` |
+| `poly-modmul-2` — full pr set | sim 12904 | b765d07 | pass | `7a4fb46b973a7398ee4116dce5cb93de6d5a865c9b390eafdfa2a5dd9643afc2` |
+| `poly-modmul-3` — full pr set | sim 12905 | b765d07 | pass | `9a39a43cd4821f5b1896bec006538685a480059b14bee7debb00c96f93338ae2` |
+| `poly-elem-add` — full pr set | sim 12906 | b765d07 | pass | `87fa4954e7255d62421c8192031d146f20458ed3140b51cb53b8f4ff06429f73` |
+| `poly-elem-sub` — full pr set | sim 12907 | b765d07 | pass | `39ecac885d5010763a5682bce7a06c1a756ab4a18f2b179c19f568f404f62932` |
+| `poly-compress` — full pr set | sim 12908 | b765d07 | pass | `789847900ba5bf184de24a87cf5c4b76fd0c1ca3afc0fcd143a288b48a9e50e6` |
+| `poly-decompress` — full pr set | sim 12910 | b765d07 | pass | `f725a1a33c8066ea57f3a2b2d79ba8b234feec42fb4e2e1deaf82a750aee70e7` |
+| `poly-cbd-bytes` — full pr set | sim 12911 | b765d07 | pass | `77dd07ff2d9c08fa65a85a5b328e03b2306f220f534d232c1568715ae8051120` |
+| `poly-cbd-rand` — full pr set | sim 12913 | b765d07 | pass | `a7cc7f551119b6517aea503973ed2fb7c48297fdd6c6f55540eeaf098e3bd3d6` |
+| `poly-sample-ntt-seed` — full pr set | sim 12914 | b765d07 | pass | `a1dfc39dc49642b86aed4862e3f4525213bb9f14d457f111cb680eec04c5ed47` |
+| `poly-sample-ntt-stall` — full pr set | sim 12916 | b765d07 | pass | `e5701273784f834b3b5ffaf644ba0248e44b7bd2bca9736a825364fee71a0d2e` |
+| `poly-sample-ntt-reject` — full pr set | sim 12917 | b765d07 | pass | `eea38b5ee83716aaf140a33dd414f34f2ab15d2a2c070cf3c88f4054e899590d` |
+| `bringup-banner` — full pr set | sim 12918 | b765d07 | pass | `27c6ae023b24f9cf28979740f3e3d32c3b1bcb4e9cfc9d76fd8f22233a3213fa` |
+| `bringup-echo` — full pr set | sim 12946 | b765d07 | pass | `54807460d273fa9c07c7083e7359d48893839e76ae3b4773ea2769488b6ae2bf` |
+| `bringup-echo-during-banner` — full pr set | sim 12964 | b765d07 | pass | `afc0e453c5dc59bc488e7fa725f386ed88146fe4b24b9c406877e0edc20948a1` |
+| `lint-sv` — full pr set | sim 12967 | b765d07 | pass | `1a9d800932ab8eb121894c61adc716878b434327949609e6be6b77b82c1cbe6e` |
+| `reuse-lint` — full pr set | sim 12969 | b765d07 | pass | `63e74ab3ef9560398bc316dcc3d4d28c44c4a43dc14941a0497327df4332b1f8` |
+| `secret-scan` — full pr set | sim 12970 | b765d07 | pass | `682e2d3b4b872f4d246271001256d4daca61a47d5133aaf986a768b19437b08d` |
+| `kat-regen` — full pr set | sim 12971 | b765d07 | pass | `93b4db788631aa70854929b6fdadbc233d2878df18f49aca42a2f196278876b0` |
 
 ## Subaya and RyuSim issues
 
