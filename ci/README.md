@@ -265,84 +265,88 @@ The branch was rebased onto `main` c020dcc (ss 1.B) after these runs. The upload
 
 ## ss 3.A results
 
-Polynomial units (design 1629, plan 3.A). Every sim run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a time (`CI_WAIT=60m`, and `CI_CLAIM_WAIT=3600` once PR #22 merged). Commits are the uploaded HEAD. The branch was rebased onto `main` c3c4621 (PR #22) after the `golden-poly-*` green runs: 21e8b6b became 635512b with identical files under test. Before the full `pr` set it was rebased again, onto `main` 0ba3303 (env 2.A, PR #16), which touched no file under test here: every commit cited above the `full pr set` rows is its pre-rebase hash, and the `full pr set` rows (all at b765d07) are the PR's evidence. Lint runs are svlint 0.9.3-cd4e620, host runs are the repo's own checks.
+Polynomial units (design 1629, plan 3.A). Every sim run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a time (`CI_WAIT=60m`, and `CI_CLAIM_WAIT=3600` once PR #22 merged). Lint runs are svlint 0.9.3-cd4e620, and host runs are the repo's own checks. Commits are the uploaded HEAD.
 
-| Check | Sim run | Commit | Result | Log sha256 |
+**Rebases and reachable evidence.** The branch was rebased onto `main` three times: c3c4621 (PR #22), 0ba3303 (env 2.A, PR #16) and be8f94b (subaya-connector's `.subaya/project.toml` commits). Each run's original commit is kept reachable by a tag on the history it was made on: `evidence/ss-3a-pre-rebase-1` (21e8b6b), `-2` (3c9bf36) and `-3` (8361527). The **Commit** column gives `run commit → commit on the PR branch`. Each pair differs only in files `main` changed (the bring-up, Subaya and `ci/run` files, plus main's own rows in `ci/jobs.toml` and this file). The two negatives were re-run at ad5ad9e, a commit on the branch, so the proof that the checks can fail sits on a reachable commit.
+
+| Check | Run | Commit | Result | Log sha256 |
 |---|---|---|---|---|
-| `golden-poly-roundtrip` — red as planned: FATAL DPI import ss_golden_ntt not linked | sim 12765 | 1c7bca2 | fail | `9866389df80ffe31195d92e504c100911989e6978992c19bc13ca78c1a9caac6` |
-| `golden-poly-roundtrip` | sim 12772 | 21e8b6b | pass | `c46e87c551de569556287414c756d8b40548f7b41e4bb7f5ffb0bc3646b78822` |
-| `golden-poly-schoolbook` | sim 12784 | 21e8b6b | pass | `b2f235497b247a129379ab0ba9016652dab63ff182440d42d63c8a031925b865` |
-| `golden-poly-compress` | sim 12799 | 21e8b6b | pass | `00c1f7b18da23c2a73f770933c3d3e9f0955f3fdafafb5ee5947cd7ae797ea84` |
-| `golden-poly-cbd` | sim 12801 | 21e8b6b | pass | `024d6f385dff1ebd725d53fc5182dc96a34932516042112f3871012233c0e7da` |
-| `golden-poly-sample` | sim 12805 | 21e8b6b | pass | `1d9236c67ad39091a4be735bc858385652d9291223099ffc43034c1ed3d4ab3b` |
-| `golden-kat-keygen` — re-proven on split SampleNTT | sim 12807 | 635512b | pass | `5b5ce870415c7750fcfe614cb61a13b663284931c32cdc3be6189e4c57fedf0e` |
-| `golden-kat-encaps` — re-proven on split SampleNTT | sim 12808 | 635512b | pass | `6326390aab8ce4b05a29a15f37e1f561e18ff7771118284749696ff02bdb884d` |
-| `golden-kat-decaps` — re-proven on split SampleNTT | sim 12809 | 635512b | pass | `5d8c5fbba6bb535a45d27990d96840292a9f0ce63d4535e65da3aa729ec95cc6` |
-| `golden-kat-ekcheck` — re-proven on split SampleNTT | sim 12810 | 635512b | pass | `4ea206bfbddca123658b3aa108daa20e5adb1f22bdbfb5a9ddedb48b39eb8c38` |
-| `golden-kat-dkcheck` — re-proven on split SampleNTT | sim 12811 | 635512b | pass | `e7b70f8485e52074e90cb505419979a02c40b1d94a8b954d9b5584576e0fbb5b` |
-| `poly-modaddsub` — red as planned: no ssPolyPkg | sim 12812 | 136ee18 | fail | `bfa89d42245e083b170873894034b88b1cc09a33b72542021075ec1574f1f509` |
-| `poly-modaddsub` | sim 12813 | 74ae136 | pass | `125359e58e883f71c2ccf1ee7ca2b6682ca0768e90402045c5451f79ce67c215` |
-| `lint-sv` | sim 12814 | 74ae136 | pass | `4ad289f1a717a361bbbb0dfcca10d60203243be2165770cbfb744652e5e98cb6` |
-| `poly-modmul-0` — red as planned: no SsModMul | sim 12815 | e0aa80a | fail | `a83d7af0a6e21b76558c78db43978b9b68d1f531ce6c7bb0e53b57da0b4d12e0` |
-| `poly-modmul-0` | sim 12816 | fb0a92f | pass | `ce88289ff1b7f6d3f64e18dc02d18b290084216c24f23a599415df0cb433c88a` |
-| `poly-modmul-1` | sim 12817 | fb0a92f | pass | `915b395498ecd3258a74854564904715b0b228dc38ad3389f4c69c125d08c93b` |
-| `poly-modmul-2` | sim 12818 | fb0a92f | pass | `a16048965b82486b2fe2107a990c546889910982e2f293a7fc31d7c516508491` |
-| `poly-modmul-3` | sim 12834 | fb0a92f | pass | `fee01f9bec1424fff6ad4b2c19857b028826376d96c98f62614ad4845efcb526` |
-| `lint-sv` — red: svlint package_identifier_matches_filename on `import ssPolyPkg::*;` (SsModMul.sv:18) | sim 12849 | fb0a92f | fail | `04b14e49e42a65762133201d7c7e223764e102494001c0ba403d8087a3cadc90` |
-| `lint-sv` — red: package rule, plus two `begin : l_lat*` labels in SsPolyRam (style_keyword_maybelabel) | sim 12851 | 76a1324 | fail | `d20dcb1e7335f40b8a10fea6b2e129cc7c4b3b21445d39c2a3836274045b71ca` |
-| `lint-sv` — package rule off, labels fixed: green | sim 12853 | a823950 | pass | `d6b6dc13682bbe1ec9af4e289efc9ec0d093544295656b8f646b96d85d801c7c` |
-| `poly-elem-add` — red as planned: no SsPolyElem | sim 12855 | 0341d08 | fail | `4b44a37a5545118787ea2d7398c6d5997eee1479523bb0732ebfe04e9f56fe88` |
-| `poly-elem-add` | sim 12857 | 365fca8 | pass | `bae07836a0a8a8fed88679526cdca51656a43cf388a9f1b60707c284de1ac9e5` |
-| `poly-elem-sub` | sim 12860 | 365fca8 | pass | `cf051c728d3530204e090449affddaad194a1248816b33370bcbc375d6a3ec8c` |
-| `poly-compress` | sim 12862 | 365fca8 | pass | `12af9344368e2fc5d59f88e2ba8f45f7eaf9faa9c160eb52ade9e83a28db2aa5` |
-| `poly-decompress` | sim 12865 | 365fca8 | pass | `5a90152669d42ce398c45d95d79686569119263e830702faa913285001a7c437` |
-| `lint-sv` | sim 12867 | 365fca8 | pass | `38fa47d15660c7810263aac765467575c5133b8ed87bec56ad3b4dce6c9c889d` |
-| `poly-cbd-bytes` — red as planned: no SsPolyCbd | sim 12870 | 1443869 | fail | `bcf4d410416a69a0ccd334d0fff9b62d639118c4d5dbac9e93a0552708b8c43c` |
-| `poly-cbd-bytes` | sim 12872 | 7f0863b | pass | `a11030f515fecdb0a0880e53ba17821a1d07408df08e2609b925355f6c59cee9` |
-| `poly-cbd-rand` | sim 12873 | 7f0863b | pass | `ccf6abf2641741a6d42262fc1e9e6105567ac3cf2ff15298204b6bd6290568d7` |
-| `lint-sv` | sim 12875 | 7f0863b | pass | `a1f35cda591233a3701f43f95052d2602d9fcec99649e93587abbf9a3b7d822c` |
-| `poly-sample-ntt-seed` — red as planned: no SsPolySampleNtt | sim 12877 | 76516ea | fail | `9255791796b44a9e1be6c18d65b3ea7a8ac905f292c2103a9487660b74ce800f` |
-| `poly-sample-ntt-seed` — results matched (errors=0) but the bench hold assertion fired on the abandoned end-of-job beat; fixed in b09d7bc | sim 12879 | 41c6e29 | fail | `b1b5c4f3e0236806344f52027cca6a85c72f6666ee185b0a4e11a6ce521cea47` |
-| `poly-sample-ntt-stall` — results matched (errors=0) but the bench hold assertion fired on the abandoned end-of-job beat; fixed in b09d7bc | sim 12881 | 41c6e29 | fail | `e1ca6d15742e42ac94ffbe42f2849a823879ab982b8d2879a7dee681f80df1a3` |
-| `poly-sample-ntt-reject` — results matched (errors=0) but the bench hold assertion fired on the abandoned end-of-job beat; fixed in b09d7bc | sim 12883 | 41c6e29 | fail | `d9381b08e7e39af98ee7ecb26383be4843e41bf43adccc448a5caa1e0fba2191` |
-| `poly-sample-ntt-seed` — green after the bench hold-assertion fix | sim 12884 | b09d7bc | pass | `d3e4ddec3dfde7767aac0b20c45f214e13f4df7a3b61370f3fa7fae92823c20a` |
-| `poly-sample-ntt-stall` — green after the bench hold-assertion fix | sim 12885 | b09d7bc | pass | `b3df4b520b35e12b5cf86062ebc65999db464e34124f85610adba48be1c51079` |
-| `poly-sample-ntt-reject` — green after the bench hold-assertion fix | sim 12886 | b09d7bc | pass | `78bce0edd2920cd7ec097ea1d9ed01fee6c971c39b87387ecab83294a20fe22f` |
-| `lint-sv` — 9 files | sim 12887 | b09d7bc | pass | `6c720e013f1beb064bbf4e7b0e94a970950153fae566d773ead675ce0bef1c13` |
-| `neg-poly-corrupt` — red as designed: errors=1, add, case 2, coefficient 0 | sim 12888 | bdd9080 | fail | `205ba0adcecb7a0a6c8fe2299df22fe59a56065e36895c0207d9a327589c5b72` |
-| `neg-poly-latency` — red as designed: errors=105, one per operation | sim 12889 | bdd9080 | fail | `fd571fee414ddf194ce2d0e4eafa34742b372b70b9dffe0598d1da1f8dc98076` |
-| `plain-smoke` — full pr set | sim 12890 | b765d07 | pass | `f61b9f1e5ab96a2c3531e9086573cfcc6336f70bcff035ddf265e4c18f6e6311` |
-| `golden-kat-keygen` — full pr set | sim 12891 | b765d07 | pass | `3c10dd714a1928503ae57df36ca16c9dddaf2b1cccfc2a8e78672ae5a37cc282` |
-| `golden-kat-encaps` — full pr set | sim 12892 | b765d07 | pass | `99535d65d1d6eca018183cc2824805074ae84202763f64d957349df6bc53a836` |
-| `golden-kat-decaps` — full pr set | sim 12893 | b765d07 | pass | `fb2f51aa5e9448cc02667e1c929f459fb21d0bfe1eba81de0282e34fcc8a7e4c` |
-| `golden-kat-ekcheck` — full pr set | sim 12894 | b765d07 | pass | `f95640958dec58fb49d4976c45b1af25cf3e3415cac3d839841630640c6735c3` |
-| `golden-kat-dkcheck` — full pr set | sim 12895 | b765d07 | pass | `e32a0bddffa52915a918047a04e112e09565d2df33e02c3a22f4603d40a177dd` |
-| `golden-poly-roundtrip` — full pr set | sim 12896 | b765d07 | pass | `67d41b175c4eea76ec4fc2ceed3efc1a87c4fdc3b89cf45ac798d677f91e9a0a` |
-| `golden-poly-schoolbook` — full pr set | sim 12897 | b765d07 | pass | `a45b09029a08663f743baa6332242c3f50bb44dea916cc0068892cd439a29145` |
-| `golden-poly-compress` — full pr set | sim 12898 | b765d07 | pass | `aab6b63f8b0f44c6ff493cd16e51b3c620c5c0fa3c579c131d6754d686ef7464` |
-| `golden-poly-cbd` — full pr set | sim 12899 | b765d07 | pass | `01910660581492779d2c633f423fb540e37c5cd8aea2d330f0b9af8dc231d42c` |
-| `golden-poly-sample` — full pr set | sim 12900 | b765d07 | pass | `1c22e9b999921dc096536c6d8bb76b806177b348009c0bc90399c28833bd15b7` |
-| `poly-modaddsub` — full pr set | sim 12901 | b765d07 | pass | `560b5b3901502f755c9ffb7f0f74356b7efabd3ff20401fab874b28fdb31dd53` |
-| `poly-modmul-0` — full pr set | sim 12902 | b765d07 | pass | `7e2857a2eae6b234982e6d04a60d742ef07bfd9c89fc86df722ab3c07c04cbdf` |
-| `poly-modmul-1` — full pr set | sim 12903 | b765d07 | pass | `ec8ef5a7995dae4ddb2f7b4f06aa4257f6d48cf72e7e879570533cf81f4edf60` |
-| `poly-modmul-2` — full pr set | sim 12904 | b765d07 | pass | `7a4fb46b973a7398ee4116dce5cb93de6d5a865c9b390eafdfa2a5dd9643afc2` |
-| `poly-modmul-3` — full pr set | sim 12905 | b765d07 | pass | `9a39a43cd4821f5b1896bec006538685a480059b14bee7debb00c96f93338ae2` |
-| `poly-elem-add` — full pr set | sim 12906 | b765d07 | pass | `87fa4954e7255d62421c8192031d146f20458ed3140b51cb53b8f4ff06429f73` |
-| `poly-elem-sub` — full pr set | sim 12907 | b765d07 | pass | `39ecac885d5010763a5682bce7a06c1a756ab4a18f2b179c19f568f404f62932` |
-| `poly-compress` — full pr set | sim 12908 | b765d07 | pass | `789847900ba5bf184de24a87cf5c4b76fd0c1ca3afc0fcd143a288b48a9e50e6` |
-| `poly-decompress` — full pr set | sim 12910 | b765d07 | pass | `f725a1a33c8066ea57f3a2b2d79ba8b234feec42fb4e2e1deaf82a750aee70e7` |
-| `poly-cbd-bytes` — full pr set | sim 12911 | b765d07 | pass | `77dd07ff2d9c08fa65a85a5b328e03b2306f220f534d232c1568715ae8051120` |
-| `poly-cbd-rand` — full pr set | sim 12913 | b765d07 | pass | `a7cc7f551119b6517aea503973ed2fb7c48297fdd6c6f55540eeaf098e3bd3d6` |
-| `poly-sample-ntt-seed` — full pr set | sim 12914 | b765d07 | pass | `a1dfc39dc49642b86aed4862e3f4525213bb9f14d457f111cb680eec04c5ed47` |
-| `poly-sample-ntt-stall` — full pr set | sim 12916 | b765d07 | pass | `e5701273784f834b3b5ffaf644ba0248e44b7bd2bca9736a825364fee71a0d2e` |
-| `poly-sample-ntt-reject` — full pr set | sim 12917 | b765d07 | pass | `eea38b5ee83716aaf140a33dd414f34f2ab15d2a2c070cf3c88f4054e899590d` |
-| `bringup-banner` — full pr set | sim 12918 | b765d07 | pass | `27c6ae023b24f9cf28979740f3e3d32c3b1bcb4e9cfc9d76fd8f22233a3213fa` |
-| `bringup-echo` — full pr set | sim 12946 | b765d07 | pass | `54807460d273fa9c07c7083e7359d48893839e76ae3b4773ea2769488b6ae2bf` |
-| `bringup-echo-during-banner` — full pr set | sim 12964 | b765d07 | pass | `afc0e453c5dc59bc488e7fa725f386ed88146fe4b24b9c406877e0edc20948a1` |
-| `lint-sv` — full pr set | sim 12967 | b765d07 | pass | `1a9d800932ab8eb121894c61adc716878b434327949609e6be6b77b82c1cbe6e` |
-| `reuse-lint` — full pr set | sim 12969 | b765d07 | pass | `63e74ab3ef9560398bc316dcc3d4d28c44c4a43dc14941a0497327df4332b1f8` |
-| `secret-scan` — full pr set | sim 12970 | b765d07 | pass | `682e2d3b4b872f4d246271001256d4daca61a47d5133aaf986a768b19437b08d` |
-| `kat-regen` — full pr set | sim 12971 | b765d07 | pass | `93b4db788631aa70854929b6fdadbc233d2878df18f49aca42a2f196278876b0` |
+| `golden-poly-roundtrip` — red as planned: FATAL DPI import ss_golden_ntt not linked | sim 12765 | 1c7bca2 → 38cde01 | fail | `9866389df80ffe31195d92e504c100911989e6978992c19bc13ca78c1a9caac6` |
+| `golden-poly-roundtrip` | sim 12772 | 21e8b6b → 9a2f479 | pass | `c46e87c551de569556287414c756d8b40548f7b41e4bb7f5ffb0bc3646b78822` |
+| `golden-poly-schoolbook` | sim 12784 | 21e8b6b → 9a2f479 | pass | `b2f235497b247a129379ab0ba9016652dab63ff182440d42d63c8a031925b865` |
+| `golden-poly-compress` | sim 12799 | 21e8b6b → 9a2f479 | pass | `00c1f7b18da23c2a73f770933c3d3e9f0955f3fdafafb5ee5947cd7ae797ea84` |
+| `golden-poly-cbd` | sim 12801 | 21e8b6b → 9a2f479 | pass | `024d6f385dff1ebd725d53fc5182dc96a34932516042112f3871012233c0e7da` |
+| `golden-poly-sample` | sim 12805 | 21e8b6b → 9a2f479 | pass | `1d9236c67ad39091a4be735bc858385652d9291223099ffc43034c1ed3d4ab3b` |
+| `golden-kat-keygen` — re-proven on split SampleNTT | sim 12807 | 635512b → 9a2f479 | pass | `5b5ce870415c7750fcfe614cb61a13b663284931c32cdc3be6189e4c57fedf0e` |
+| `golden-kat-encaps` — re-proven on split SampleNTT | sim 12808 | 635512b → 9a2f479 | pass | `6326390aab8ce4b05a29a15f37e1f561e18ff7771118284749696ff02bdb884d` |
+| `golden-kat-decaps` — re-proven on split SampleNTT | sim 12809 | 635512b → 9a2f479 | pass | `5d8c5fbba6bb535a45d27990d96840292a9f0ce63d4535e65da3aa729ec95cc6` |
+| `golden-kat-ekcheck` — re-proven on split SampleNTT | sim 12810 | 635512b → 9a2f479 | pass | `4ea206bfbddca123658b3aa108daa20e5adb1f22bdbfb5a9ddedb48b39eb8c38` |
+| `golden-kat-dkcheck` — re-proven on split SampleNTT | sim 12811 | 635512b → 9a2f479 | pass | `e7b70f8485e52074e90cb505419979a02c40b1d94a8b954d9b5584576e0fbb5b` |
+| `poly-modaddsub` — red as planned: no ssPolyPkg | sim 12812 | 136ee18 → 326e1a5 | fail | `bfa89d42245e083b170873894034b88b1cc09a33b72542021075ec1574f1f509` |
+| `poly-modaddsub` | sim 12813 | 74ae136 → 93fc324 | pass | `125359e58e883f71c2ccf1ee7ca2b6682ca0768e90402045c5451f79ce67c215` |
+| `lint-sv` | lint 12814 | 74ae136 → 93fc324 | pass | `4ad289f1a717a361bbbb0dfcca10d60203243be2165770cbfb744652e5e98cb6` |
+| `poly-modmul-0` — red as planned: no SsModMul | sim 12815 | e0aa80a → b00fadc | fail | `a83d7af0a6e21b76558c78db43978b9b68d1f531ce6c7bb0e53b57da0b4d12e0` |
+| `poly-modmul-0` | sim 12816 | fb0a92f → 178475a | pass | `ce88289ff1b7f6d3f64e18dc02d18b290084216c24f23a599415df0cb433c88a` |
+| `poly-modmul-1` | sim 12817 | fb0a92f → 178475a | pass | `915b395498ecd3258a74854564904715b0b228dc38ad3389f4c69c125d08c93b` |
+| `poly-modmul-2` | sim 12818 | fb0a92f → 178475a | pass | `a16048965b82486b2fe2107a990c546889910982e2f293a7fc31d7c516508491` |
+| `poly-modmul-3` | sim 12834 | fb0a92f → 178475a | pass | `fee01f9bec1424fff6ad4b2c19857b028826376d96c98f62614ad4845efcb526` |
+| `lint-sv` — red: svlint package_identifier_matches_filename on `import ssPolyPkg::*;` (SsModMul.sv:18) | lint 12849 | fb0a92f → 178475a | fail | `04b14e49e42a65762133201d7c7e223764e102494001c0ba403d8087a3cadc90` |
+| `lint-sv` — red: package rule, plus two `begin : l_lat*` labels in SsPolyRam (style_keyword_maybelabel) | lint 12851 | 76a1324 → 8a90e4e | fail | `d20dcb1e7335f40b8a10fea6b2e129cc7c4b3b21445d39c2a3836274045b71ca` |
+| `lint-sv` — package rule off, labels fixed: green | lint 12853 | a823950 → e1eb22f | pass | `d6b6dc13682bbe1ec9af4e289efc9ec0d093544295656b8f646b96d85d801c7c` |
+| `poly-elem-add` — red as planned: no SsPolyElem | sim 12855 | 0341d08 → e625af4 | fail | `4b44a37a5545118787ea2d7398c6d5997eee1479523bb0732ebfe04e9f56fe88` |
+| `poly-elem-add` | sim 12857 | 365fca8 → 3452b3c | pass | `bae07836a0a8a8fed88679526cdca51656a43cf388a9f1b60707c284de1ac9e5` |
+| `poly-elem-sub` | sim 12860 | 365fca8 → 3452b3c | pass | `cf051c728d3530204e090449affddaad194a1248816b33370bcbc375d6a3ec8c` |
+| `poly-compress` | sim 12862 | 365fca8 → 3452b3c | pass | `12af9344368e2fc5d59f88e2ba8f45f7eaf9faa9c160eb52ade9e83a28db2aa5` |
+| `poly-decompress` | sim 12865 | 365fca8 → 3452b3c | pass | `5a90152669d42ce398c45d95d79686569119263e830702faa913285001a7c437` |
+| `lint-sv` | lint 12867 | 365fca8 → 3452b3c | pass | `38fa47d15660c7810263aac765467575c5133b8ed87bec56ad3b4dce6c9c889d` |
+| `poly-cbd-bytes` — red as planned: no SsPolyCbd | sim 12870 | 1443869 → 04659ca | fail | `bcf4d410416a69a0ccd334d0fff9b62d639118c4d5dbac9e93a0552708b8c43c` |
+| `poly-cbd-bytes` | sim 12872 | 7f0863b → d9e56a1 | pass | `a11030f515fecdb0a0880e53ba17821a1d07408df08e2609b925355f6c59cee9` |
+| `poly-cbd-rand` | sim 12873 | 7f0863b → d9e56a1 | pass | `ccf6abf2641741a6d42262fc1e9e6105567ac3cf2ff15298204b6bd6290568d7` |
+| `lint-sv` | lint 12875 | 7f0863b → d9e56a1 | pass | `a1f35cda591233a3701f43f95052d2602d9fcec99649e93587abbf9a3b7d822c` |
+| `poly-sample-ntt-seed` — red as planned: no SsPolySampleNtt | sim 12877 | 76516ea → 959ce44 | fail | `9255791796b44a9e1be6c18d65b3ea7a8ac905f292c2103a9487660b74ce800f` |
+| `poly-sample-ntt-seed` — results matched (errors=0) but the bench hold assertion fired on the abandoned end-of-job beat; fixed in b09d7bc | sim 12879 | 41c6e29 → 2fb5c7a | fail | `b1b5c4f3e0236806344f52027cca6a85c72f6666ee185b0a4e11a6ce521cea47` |
+| `poly-sample-ntt-stall` — results matched (errors=0) but the bench hold assertion fired on the abandoned end-of-job beat; fixed in b09d7bc | sim 12881 | 41c6e29 → 2fb5c7a | fail | `e1ca6d15742e42ac94ffbe42f2849a823879ab982b8d2879a7dee681f80df1a3` |
+| `poly-sample-ntt-reject` — results matched (errors=0) but the bench hold assertion fired on the abandoned end-of-job beat; fixed in b09d7bc | sim 12883 | 41c6e29 → 2fb5c7a | fail | `d9381b08e7e39af98ee7ecb26383be4843e41bf43adccc448a5caa1e0fba2191` |
+| `poly-sample-ntt-seed` — green after the bench hold-assertion fix | sim 12884 | b09d7bc → 17cce26 | pass | `d3e4ddec3dfde7767aac0b20c45f214e13f4df7a3b61370f3fa7fae92823c20a` |
+| `poly-sample-ntt-stall` — green after the bench hold-assertion fix | sim 12885 | b09d7bc → 17cce26 | pass | `b3df4b520b35e12b5cf86062ebc65999db464e34124f85610adba48be1c51079` |
+| `poly-sample-ntt-reject` — green after the bench hold-assertion fix | sim 12886 | b09d7bc → 17cce26 | pass | `78bce0edd2920cd7ec097ea1d9ed01fee6c971c39b87387ecab83294a20fe22f` |
+| `lint-sv` — 9 files | lint 12887 | b09d7bc → 17cce26 | pass | `6c720e013f1beb064bbf4e7b0e94a970950153fae566d773ead675ce0bef1c13` |
+| `neg-poly-corrupt` — red as designed: errors=1, add, case 2, coefficient 0 | sim 12888 | bdd9080 → f26e5cf | fail | `205ba0adcecb7a0a6c8fe2299df22fe59a56065e36895c0207d9a327589c5b72` |
+| `neg-poly-latency` — red as designed: errors=105, one per operation | sim 12889 | bdd9080 → f26e5cf | fail | `fd571fee414ddf194ce2d0e4eafa34742b372b70b9dffe0598d1da1f8dc98076` |
+| `plain-smoke` — full pr set | sim 12890 | b765d07 → 4a78fa8 | pass | `f61b9f1e5ab96a2c3531e9086573cfcc6336f70bcff035ddf265e4c18f6e6311` |
+| `golden-kat-keygen` — full pr set | sim 12891 | b765d07 → 4a78fa8 | pass | `3c10dd714a1928503ae57df36ca16c9dddaf2b1cccfc2a8e78672ae5a37cc282` |
+| `golden-kat-encaps` — full pr set | sim 12892 | b765d07 → 4a78fa8 | pass | `99535d65d1d6eca018183cc2824805074ae84202763f64d957349df6bc53a836` |
+| `golden-kat-decaps` — full pr set | sim 12893 | b765d07 → 4a78fa8 | pass | `fb2f51aa5e9448cc02667e1c929f459fb21d0bfe1eba81de0282e34fcc8a7e4c` |
+| `golden-kat-ekcheck` — full pr set | sim 12894 | b765d07 → 4a78fa8 | pass | `f95640958dec58fb49d4976c45b1af25cf3e3415cac3d839841630640c6735c3` |
+| `golden-kat-dkcheck` — full pr set | sim 12895 | b765d07 → 4a78fa8 | pass | `e32a0bddffa52915a918047a04e112e09565d2df33e02c3a22f4603d40a177dd` |
+| `golden-poly-roundtrip` — full pr set | sim 12896 | b765d07 → 4a78fa8 | pass | `67d41b175c4eea76ec4fc2ceed3efc1a87c4fdc3b89cf45ac798d677f91e9a0a` |
+| `golden-poly-schoolbook` — full pr set | sim 12897 | b765d07 → 4a78fa8 | pass | `a45b09029a08663f743baa6332242c3f50bb44dea916cc0068892cd439a29145` |
+| `golden-poly-compress` — full pr set | sim 12898 | b765d07 → 4a78fa8 | pass | `aab6b63f8b0f44c6ff493cd16e51b3c620c5c0fa3c579c131d6754d686ef7464` |
+| `golden-poly-cbd` — full pr set | sim 12899 | b765d07 → 4a78fa8 | pass | `01910660581492779d2c633f423fb540e37c5cd8aea2d330f0b9af8dc231d42c` |
+| `golden-poly-sample` — full pr set | sim 12900 | b765d07 → 4a78fa8 | pass | `1c22e9b999921dc096536c6d8bb76b806177b348009c0bc90399c28833bd15b7` |
+| `poly-modaddsub` — full pr set | sim 12901 | b765d07 → 4a78fa8 | pass | `560b5b3901502f755c9ffb7f0f74356b7efabd3ff20401fab874b28fdb31dd53` |
+| `poly-modmul-0` — full pr set | sim 12902 | b765d07 → 4a78fa8 | pass | `7e2857a2eae6b234982e6d04a60d742ef07bfd9c89fc86df722ab3c07c04cbdf` |
+| `poly-modmul-1` — full pr set | sim 12903 | b765d07 → 4a78fa8 | pass | `ec8ef5a7995dae4ddb2f7b4f06aa4257f6d48cf72e7e879570533cf81f4edf60` |
+| `poly-modmul-2` — full pr set | sim 12904 | b765d07 → 4a78fa8 | pass | `7a4fb46b973a7398ee4116dce5cb93de6d5a865c9b390eafdfa2a5dd9643afc2` |
+| `poly-modmul-3` — full pr set | sim 12905 | b765d07 → 4a78fa8 | pass | `9a39a43cd4821f5b1896bec006538685a480059b14bee7debb00c96f93338ae2` |
+| `poly-elem-add` — full pr set | sim 12906 | b765d07 → 4a78fa8 | pass | `87fa4954e7255d62421c8192031d146f20458ed3140b51cb53b8f4ff06429f73` |
+| `poly-elem-sub` — full pr set | sim 12907 | b765d07 → 4a78fa8 | pass | `39ecac885d5010763a5682bce7a06c1a756ab4a18f2b179c19f568f404f62932` |
+| `poly-compress` — full pr set | sim 12908 | b765d07 → 4a78fa8 | pass | `789847900ba5bf184de24a87cf5c4b76fd0c1ca3afc0fcd143a288b48a9e50e6` |
+| `poly-decompress` — full pr set | sim 12910 | b765d07 → 4a78fa8 | pass | `f725a1a33c8066ea57f3a2b2d79ba8b234feec42fb4e2e1deaf82a750aee70e7` |
+| `poly-cbd-bytes` — full pr set | sim 12911 | b765d07 → 4a78fa8 | pass | `77dd07ff2d9c08fa65a85a5b328e03b2306f220f534d232c1568715ae8051120` |
+| `poly-cbd-rand` — full pr set | sim 12913 | b765d07 → 4a78fa8 | pass | `a7cc7f551119b6517aea503973ed2fb7c48297fdd6c6f55540eeaf098e3bd3d6` |
+| `poly-sample-ntt-seed` — full pr set | sim 12914 | b765d07 → 4a78fa8 | pass | `a1dfc39dc49642b86aed4862e3f4525213bb9f14d457f111cb680eec04c5ed47` |
+| `poly-sample-ntt-stall` — full pr set | sim 12916 | b765d07 → 4a78fa8 | pass | `e5701273784f834b3b5ffaf644ba0248e44b7bd2bca9736a825364fee71a0d2e` |
+| `poly-sample-ntt-reject` — full pr set | sim 12917 | b765d07 → 4a78fa8 | pass | `eea38b5ee83716aaf140a33dd414f34f2ab15d2a2c070cf3c88f4054e899590d` |
+| `bringup-banner` — full pr set | sim 12918 | b765d07 → 4a78fa8 | pass | `27c6ae023b24f9cf28979740f3e3d32c3b1bcb4e9cfc9d76fd8f22233a3213fa` |
+| `bringup-echo` — full pr set | sim 12946 | b765d07 → 4a78fa8 | pass | `54807460d273fa9c07c7083e7359d48893839e76ae3b4773ea2769488b6ae2bf` |
+| `bringup-echo-during-banner` — full pr set | sim 12964 | b765d07 → 4a78fa8 | pass | `afc0e453c5dc59bc488e7fa725f386ed88146fe4b24b9c406877e0edc20948a1` |
+| `lint-sv` — full pr set | lint 12967 | b765d07 → 4a78fa8 | pass | `1a9d800932ab8eb121894c61adc716878b434327949609e6be6b77b82c1cbe6e` |
+| `reuse-lint` — full pr set | host 12969 | b765d07 → 4a78fa8 | pass | `63e74ab3ef9560398bc316dcc3d4d28c44c4a43dc14941a0497327df4332b1f8` |
+| `secret-scan` — full pr set | host 12970 | b765d07 → 4a78fa8 | pass | `682e2d3b4b872f4d246271001256d4daca61a47d5133aaf986a768b19437b08d` |
+| `kat-regen` — full pr set | host 12971 | b765d07 → 4a78fa8 | pass | `93b4db788631aa70854929b6fdadbc233d2878df18f49aca42a2f196278876b0` |
+| `neg-poly-corrupt` — re-run at the reachable head: red as designed, errors=1, add, case 2 | sim 13023 | ad5ad9e | fail | `c11abab013b495a1278c5cdd2ee1fc507286e82b9f345276ba1c39df44337c74` |
+| `neg-poly-latency` — re-run at the reachable head: red as designed, errors=105 | sim 13042 | ad5ad9e | fail | `31a41032377791be9c69aa7648773268b03b1faa77315af87b0d179be083e5d8` |
 
 ## Subaya and RyuSim issues
 
