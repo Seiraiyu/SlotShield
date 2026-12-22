@@ -51,7 +51,9 @@ needs no change.
 
 Add a `[job."<name>"]` table to `ci/jobs.toml`: `lane = "sim"`, `sets`,
 `timeout`, `top`, `tb`, `sources` (every file or directory the compile
-needs, include directories too), `include`, `plusargs`. One job per `+test=`
+needs, include directories too), `include`, `dpi` (DPI-C `.c` files,
+uploaded and passed to `ryusim compile`; don't also list them in `sources`),
+`plusargs`. One job per `+test=`
 scenario. A negative job goes in `ci/jobs.negative.toml` with
 `expect = "fail"` and `expect_log`. Never write CI YAML.
 

@@ -9,7 +9,8 @@
 #       libero-cmd (the App's committed command on cox-fpga-1; env 2)
 # sets: pr | nightly | manual | pending (pending = run by no set; by name only)
 # sim keys: top, tb, sources (files and dirs uploaded; every .sv/.v is compiled),
-#           include (-I dirs, also listed in sources), plusargs. One job per +test=.
+#           include (-I dirs, also listed in sources), dpi (C files compiled as
+#           DPI-C sources; not also listed in sources), plusargs. One job per +test=.
 # Libero jobs stay in "manual": P&R is not part of public CI (CLAUDE.md).
 # Negative jobs (expect/expect_log) live in ci/jobs.negative.toml (subaya-platform #922).
 
