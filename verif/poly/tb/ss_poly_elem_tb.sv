@@ -15,7 +15,7 @@ module ss_poly_elem_tb;
   import ss_poly_tb_pkg::*;
   import ssPolyPkg::*;
 
-  localparam int unsigned CYCLES = 133;   // ssPolyPkg::ELEM_CYCLES, written out
+  localparam int unsigned CYCLES = 134;   // ssPolyPkg::ELEM_CYCLES, written out
 
   logic        clk = 1'b0;
   logic        rst_n = 1'b0;
