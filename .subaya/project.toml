@@ -29,3 +29,9 @@ name = "core-probe"
 slug = "core-probe"
 path = "fpga/core-probe"
 device = "splash"
+
+[[apps]]
+name = "bringup"
+slug = "bringup"
+path = "fpga/bringup"
+device = "splash"
