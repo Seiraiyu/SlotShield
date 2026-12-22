@@ -76,5 +76,11 @@ package ssPolyPkg;
     return r_sec[11:0];
   endfunction
 
+  // A 24-bit two-way select on a PUBLIC select bit (a bank or half chosen by an address or a
+  // layer), as mask arithmetic, so no secret word ever sits on a line with a ?: (plan 3.B).
+  function automatic logic [23:0] f_sel24(input logic s, input logic [23:0] d0_sec, input logic [23:0] d1_sec);
+    return (d0_sec & {24{~s}}) | (d1_sec & {24{s}});
+  endfunction
+
 endpackage
 `default_nettype wire
