@@ -18,3 +18,15 @@ the open-source licences above, and those licences do not limit it.
 
 Third-party material is listed in THIRD_PARTY.md. Notices that its licences
 require follow.
+
+----------------------------------------------------------------------------
+NIST ACVP-Server ML-KEM test vectors (verif/kat/vectors/)
+
+The ML-KEM-768 test vectors in verif/kat/vectors/ come from the National
+Institute of Standards and Technology (NIST), ACVP-Server,
+https://github.com/usnistgov/ACVP-Server, commit
+3adf0837732eab0f801b387692b2db2166687208. NIST is acknowledged as their
+source. They were changed by SlotShield on 2026-12-22: ML-KEM-768 cases only,
+converted from JSON to fixed-record hex (verif/kat/vectors/VENDOR.md, "What we
+changed"). NIST's notice is kept intact in verif/kat/vectors/NOTICE-NIST.txt
+(SPDX NIST-Software; LICENSES/NIST-Software.txt).

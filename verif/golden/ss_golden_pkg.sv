@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_golden_pkg: the SystemVerilog face of the SlotShield golden model (design 1595).
 // The C is in verif/golden/*.c; a job lists those three files in its `dpi` key.
 // Byte order (the one convention to know): byte i of a FIPS 203 byte array is

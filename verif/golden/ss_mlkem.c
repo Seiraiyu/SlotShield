@@ -1,10 +1,12 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 /* ss_mlkem.c: ML-KEM-768 (FIPS 203, August 2024), one function per algorithm,
  * on plain integers mod q (no Montgomery form, no lazy reduction), so it reads
  * side by side with the standard. SlotShield golden model (design 1595).
  * VERIFICATION ONLY: not constant-time (decaps compares with memcmp, sampling
  * branches on data), not hardened, never shipped in the driver, library or
  * provider. Written from FIPS 203; not copied from any implementation.
- * SPDX-License-Identifier: Apache-2.0 */
+ * */
 #include <string.h>
 #include "ss_fips202.h"
 #include "ss_mlkem.h"

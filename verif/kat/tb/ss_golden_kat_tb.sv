@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_golden_kat_tb: proves the golden model reproduces every NIST ACVP
 // ML-KEM-768 case (design 1595, "Proving the golden model"). Plain SV on the
 // env 1 result contract, no UVM. Plusargs:

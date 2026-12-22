@@ -1,10 +1,12 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 /* ss_golden_dpi.c: the DPI-C face of the SlotShield golden model (design 1595).
  * The only file that includes svdpi.h. Every argument is a packed bit vector
  * (IEEE 1800-2017 Annex H.7.6, svBitVecVal* on this side); unpacked arrays are
  * refused by RyuSim (RyuSimAlt #849) and packed is the design choice (Q2286).
  * Byte order: byte i of a FIPS 203 byte array is bits [8i+7:8i] of the vector,
  * so bits [31:0] (byte 0 lowest) are word 0. Read with shifts, so the host's
- * endianness never matters. VERIFICATION ONLY. SPDX-License-Identifier: Apache-2.0 */
+ * endianness never matters. VERIFICATION ONLY. */
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

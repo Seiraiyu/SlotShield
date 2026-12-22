@@ -46,3 +46,17 @@ path = ["verif/third_party/uvm-core/src/**", "verif/third_party/uvm-core/NOTICE.
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Accellera Systems Initiative and other contributors (see NOTICE.txt)"
 SPDX-License-Identifier = "Apache-2.0"
+
+# NIST ACVP-Server ML-KEM-768 test vectors (ss 1.A, design 1595): converted by
+# verif/kat/tools/acvp2hex.py (ours, with its own header), provenance in
+# verif/kat/vectors/VENDOR.md. They are NIST's work, a US Government work, not
+# subject to copyright protection in the United States (17 U.S.C. 105). They are
+# distributed under NIST's own notice, which is SPDX `NIST-Software` word for
+# word: keep the notice, mark changes, acknowledge NIST. Outside the US, that
+# notice is the licence. The conversion only selects and reformats NIST's data,
+# so these files carry NIST's terms only. NOTICE-NIST.txt is that notice.
+[[annotations]]
+path = ["verif/kat/vectors/*.hex", "verif/kat/vectors/NOTICE-NIST.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "National Institute of Standards and Technology (NIST); US Government work, not subject to copyright in the United States (17 U.S.C. 105)"
+SPDX-License-Identifier = "NIST-Software"

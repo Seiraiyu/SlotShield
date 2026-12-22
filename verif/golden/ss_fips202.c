@@ -1,7 +1,9 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 /* ss_fips202.c: Keccak-f[1600], SHA3-256/512, SHAKE128/256 (FIPS 202).
  * SlotShield golden model (design 1595). VERIFICATION ONLY: not constant-time,
  * not hardened, never shipped. Written from FIPS 202; not copied from any
- * implementation. SPDX-License-Identifier: Apache-2.0 */
+ * implementation. */
 #include <string.h>
 #include "ss_fips202.h"
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 """acvp2hex: NIST ACVP-Server ML-KEM vectors -> SlotShield fixed-record hex files.
 
 Design 1595 ("Vector files"). Standard library only. ML-KEM-768 cases only.

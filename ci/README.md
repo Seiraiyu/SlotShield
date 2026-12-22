@@ -136,7 +136,6 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | subaya-platform #1028 | ci/run checks the reported RyuSim version against the pin |
 | subaya-platform #1021 | every sim writes an FST trace |
 | subaya-platform #1080 | `runner-home1` has 7 sim slots. With about 30 runs pending, a run can wait past `ci/run`'s 15 min job timeout and be cancelled unplaced (sims 11653, 11705). Subaya's agreed workaround until the extra slots are live: `CI_WAIT=60m` raises only `ci/run`'s client wait (a waiting run isn't charged sim time, and Subaya's own capacity wait is 3 h). Job timeouts in `ci/jobs.toml` are unchanged. Runs go serially, one job at a time |
-| subaya-platform #1080 | `runner-home1` has 7 sim slots; with about 30 runs pending, a run can wait past `ci/run`'s 15 min job timeout and be cancelled unplaced. We re-run such a job once, about 30 min later, serially (coxswain, 2026-12-22). Job timeouts are not raised to hide it |
 | subaya-platform #1084 | an unplaced run reads `running` with no `started_at` (filed from sim 11586) |
 | subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
 | RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |

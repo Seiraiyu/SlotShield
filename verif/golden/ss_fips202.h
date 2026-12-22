@@ -1,8 +1,10 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 /* ss_fips202.h: Keccak-f[1600] and the FIPS 202 functions ML-KEM uses.
  * SlotShield golden model (design 1595). VERIFICATION ONLY: not constant-time,
  * not hardened, never shipped in the driver, library or provider.
  * Written from FIPS 202 (August 2015); not copied from any implementation.
- * SPDX-License-Identifier: Apache-2.0 */
+ * */
 #ifndef SS_FIPS202_H
 #define SS_FIPS202_H
 
