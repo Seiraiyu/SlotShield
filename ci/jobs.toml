@@ -129,6 +129,28 @@ sources  = ["verif/common", "fpga/bringup/rtl"]
 include  = ["verif/common"]
 plusargs = ["+test=echo_during_banner"]
 
+# env 2.B: SsPcieAxiResp, the AXI4 slave behind PF_PCIE's BAR (design 1537), on RyuSim.
+# Only fpga/pcie/rtl is uploaded: SsPcieTop needs Microchip's cores, which exist only in a Libero build.
+[job."pcie-resp-regs"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_pcie_resp_tb"
+tb       = "verif/pcie/tb/ss_pcie_resp_tb.sv"
+sources  = ["verif/common", "fpga/pcie/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=regs"]
+
+[job."pcie-resp-bursts"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_pcie_resp_tb"
+tb       = "verif/pcie/tb/ss_pcie_resp_tb.sv"
+sources  = ["verif/common", "fpga/pcie/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=bursts"]
+
 # Which core versions the Libero vault on cox-fpga-1 holds, and the ports Libero
 # generates for each with default parameters (design 1537, "Decisions": core
 # parameters come from a probe build, not memory or a GUI). Read the result in
