@@ -117,3 +117,11 @@ lane    = "host"
 sets    = ["pr"]
 timeout = "10m"
 command = "sh ci/host/secrets.sh"
+
+# SlotShield #10: re-run the converter on the pinned NIST inputs and compare with the
+# committed vectors byte for byte (design 1595 "Vector files"; plan ss 1.B Task 4).
+[job."kat-regen"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "10m"
+command = "sh ci/host/kat-regen.sh"

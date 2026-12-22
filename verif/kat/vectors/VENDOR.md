@@ -60,8 +60,14 @@ On 2026-12-22, `verif/kat/tools/acvp2hex.py` made these changes:
 - **Kept** only the `ML-KEM-768` test groups.
 - **Dropped** the JSON structure and the fields our checks don't use (`deferred`, `reason`, and `ek` where the record doesn't need it). `reason` stays in the `//` comment before each record.
 - **Converted** what's left into fixed-length binary records written as hex, one file per ACVP function, with a header and a trailer. The format is in the converter's docstring.
+- **Zero-filled** `d` and `z` (64 bytes) in decapsulation records whose key is in the expanded format (`keyFormat` other than `seed`: FIPS203 tg5 and FIPS203-tr1 tg4). ACVP gives no seed for those cases, and the record layout is fixed. Their flag byte is 0, and the bench never reads `d` or `z` when it is.
+- **Encoded** two ACVP group or test properties in each record's flag byte:
+  - decapsulation: 1 when the group's `keyFormat` is `seed`, else 0;
+  - the encapsulation- and decapsulation-key checks: ACVP's `testPassed`, 1 for a key expected to pass, else 0.
 
-No input or expected value was altered.
+  Keygen and encapsulation records have flag 0. Decapsulation cases have no pass/fail of their own: every one, implicit rejection included, has an expected `K`.
+
+No input or expected value was altered: every byte NIST published is in the record unchanged, and the only added bytes are the record header and the zero-fill above.
 
 ## Converted files
 
