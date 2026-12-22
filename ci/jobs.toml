@@ -110,3 +110,10 @@ lane    = "host"
 sets    = ["pr"]
 timeout = "10m"
 command = "sh ci/host/reuse.sh"
+
+# No secrets, tokens or licence material in the tree (design 1597, "Secret scan"). The history is env 4's.
+[job."secret-scan"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "10m"
+command = "sh ci/host/secrets.sh"
