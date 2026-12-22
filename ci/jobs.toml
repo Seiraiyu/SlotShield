@@ -64,3 +64,16 @@ tb       = "verif/bringup/tb/ss_bringup_tb.sv"
 sources  = ["verif/common", "fpga/bringup/rtl"]
 include  = ["verif/common"]
 plusargs = ["+test=echo_during_banner"]
+
+# Which core versions the Libero vault on cox-fpga-1 holds, and the ports Libero
+# generates for each with default parameters (design 1537, "Decisions": core
+# parameters come from a probe build, not memory or a GUI). Read the result in
+# ci/out/core-probe/artifact or log.txt.
+[job."core-probe"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "1h"
+app           = "core-probe"
+path          = "fpga/core-probe"
+command       = "sh probe.sh"
+artifact_glob = "out/probe.txt"

@@ -22,3 +22,13 @@ slug = "libero-smoke"
 path = "fpga/smoke"
 device = "splash"
 top = "counter"
+
+# Libero vault probe (env 2.A, libero-cmd lane): no RTL, no bitstream.
+[[apps]]
+name = "core-probe"
+slug = "core-probe"
+path = "fpga/core-probe"
+device = "splash"
+[apps.build]
+command = "sh probe.sh"
+artifact_glob = "out/probe.txt"
