@@ -81,19 +81,19 @@ module SsPolySynthTop (
   end
 
   SsPolyBank2 u_x (.i_clk(i_clk), .i_rd_addr_a(nt_rd_a), .i_rd_addr_b(nt_rd_b), .o_rd_data_a_sec(xq_a_sec),
-                   .o_rd_data_b_sec(xq_b_sec), .i_wr_en_a(nt_x_we || fill_q), .i_wr_addr_a(x_wr_a),
-                   .i_wr_data_a_sec(x_wd_a_sec), .i_wr_en_b(nt_x_we), .i_wr_addr_b(nt_wr_b),
-                   .i_wr_data_b_sec(nt_wd_b_sec));
+                    .o_rd_data_b_sec(xq_b_sec), .i_wr_en_a(nt_x_we || fill_q), .i_wr_addr_a(x_wr_a),
+                    .i_wr_data_a_sec(x_wd_a_sec), .i_wr_en_b(nt_x_we), .i_wr_addr_b(nt_wr_b),
+                    .i_wr_data_b_sec(nt_wd_b_sec));
   SsPolyBank2 u_y (.i_clk(i_clk), .i_rd_addr_a(nt_rd_a), .i_rd_addr_b(nt_rd_b), .o_rd_data_a_sec(yq_a_sec),
-                   .o_rd_data_b_sec(yq_b_sec), .i_wr_en_a(nt_y_we), .i_wr_addr_a(nt_wr_a),
-                   .i_wr_data_a_sec(nt_wd_a_sec), .i_wr_en_b(nt_y_we), .i_wr_addr_b(nt_wr_b),
-                   .i_wr_data_b_sec(nt_wd_b_sec));
+                    .o_rd_data_b_sec(yq_b_sec), .i_wr_en_a(nt_y_we), .i_wr_addr_a(nt_wr_a),
+                    .i_wr_data_a_sec(nt_wd_a_sec), .i_wr_en_b(nt_y_we), .i_wr_addr_b(nt_wr_b),
+                    .i_wr_data_b_sec(nt_wd_b_sec));
   SsNttCore u_ntt (.i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start_q), .i_inv(tog_q), .i_src(1'b0),
-                   .o_busy(nt_busy), .o_done(nt_done), .o_rd_addr_a(nt_rd_a), .o_rd_addr_b(nt_rd_b),
-                   .i_x_rd_data_a_sec(xq_a_sec), .i_x_rd_data_b_sec(xq_b_sec),
-                   .i_y_rd_data_a_sec(yq_a_sec), .i_y_rd_data_b_sec(yq_b_sec),
-                   .o_x_wr_en(nt_x_we), .o_y_wr_en(nt_y_we), .o_wr_addr_a(nt_wr_a), .o_wr_addr_b(nt_wr_b),
-                   .o_wr_data_a_sec(nt_wd_a_sec), .o_wr_data_b_sec(nt_wd_b_sec));
+                    .o_busy(nt_busy), .o_done(nt_done), .o_rd_addr_a(nt_rd_a), .o_rd_addr_b(nt_rd_b),
+                    .i_x_rd_data_a_sec(xq_a_sec), .i_x_rd_data_b_sec(xq_b_sec),
+                    .i_y_rd_data_a_sec(yq_a_sec), .i_y_rd_data_b_sec(yq_b_sec),
+                    .o_x_wr_en(nt_x_we), .o_y_wr_en(nt_y_we), .o_wr_addr_a(nt_wr_a), .o_wr_addr_b(nt_wr_b),
+                    .o_wr_data_a_sec(nt_wd_a_sec), .o_wr_data_b_sec(nt_wd_b_sec));
 
   SsPolyRam u_bf (.i_clk(i_clk), .i_wr_en(fill_q), .i_wr_addr(fcnt_q), .i_wr_data_sec(fill_sec),
                   .i_rd_addr(bm_rd), .o_rd_data_sec(bf_sec));
@@ -110,8 +110,8 @@ module SsPolySynthTop (
   SsPolyRam u_eg (.i_clk(i_clk), .i_wr_en(fill_q), .i_wr_addr(fcnt_q), .i_wr_data_sec(~lfsr_q[31:8]),
                   .i_rd_addr(el_rd), .o_rd_data_sec(eg_sec));
   SsPolyElem u_el (.i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start_q), .i_op(el_op), .o_busy(el_busy),
-                   .o_done(el_done), .o_rd_addr(el_rd), .i_f_data_sec(ef_sec), .i_g_data_sec(eg_sec),
-                   .o_wr_en(el_we), .o_wr_addr(el_wa), .o_wr_data_sec(el_wd_sec));
+                    .o_done(el_done), .o_rd_addr(el_rd), .i_f_data_sec(ef_sec), .i_g_data_sec(eg_sec),
+                    .o_wr_en(el_we), .o_wr_addr(el_wa), .o_wr_data_sec(el_wd_sec));
 
   SsPolyCbd u_cb (.i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start_q), .o_busy(cb_busy), .o_done(cb_done),
                   .i_xof_valid(lfsr_q[0]), .i_xof_data_sec({lfsr_q, ~lfsr_q}), .o_xof_ready(cb_rdy),
