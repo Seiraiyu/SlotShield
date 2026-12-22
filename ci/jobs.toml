@@ -87,6 +87,74 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=dkcheck", "+vectors=/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+cases=20"]
 
+# The golden model's FIPS 202 code against NIST's SHA-3/SHAKE vectors, and its DPI
+# permutation and call recorder (design 1630, plan ss 2.A); counts from VENDOR.md.
+[job."golden-kat-sha3-256"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_fips202_tb"
+tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_sha3_256.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=sha3_256", "+vectors=/src/verif/kat/vectors/fips202_sha3_256.hex", "+cases=151"]
+
+[job."golden-kat-sha3-512"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_fips202_tb"
+tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_sha3_512.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=sha3_512", "+vectors=/src/verif/kat/vectors/fips202_sha3_512.hex", "+cases=86"]
+
+[job."golden-kat-shake128"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_fips202_tb"
+tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_shake128.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=shake128", "+vectors=/src/verif/kat/vectors/fips202_shake128.hex", "+cases=505"]
+
+[job."golden-kat-shake256"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_fips202_tb"
+tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_shake256.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=shake256", "+vectors=/src/verif/kat/vectors/fips202_shake256.hex", "+cases=251"]
+
+[job."golden-kat-f1600"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_fips202_tb"
+tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=f1600"]
+
+[job."golden-kat-trace"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_fips202_tb"
+tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=trace", "+trace_rand=8", "+seed=1"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]
