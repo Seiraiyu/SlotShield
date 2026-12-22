@@ -98,6 +98,16 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | PR check green / red | PR #6: `plain-smoke` green (sim 7783, [job 8700](https://subaya-dev.com/fpga-llm/projects/360/jobs/8700)); draft PR #7 (`+test=fail_check`): red (sim 7784, [job 8701](https://subaya-dev.com/fpga-llm/projects/360/jobs/8701), `CHECK FAILED`), closed unmerged. The check summary names the sim run and links its log |
 | `ci/run --set pr` | exit 0 at 73d0cf2: sim 7785, `checks=310 errors=0` |
 
+## env 3.A results
+
+| Check | Result |
+|---|---|
+| REUSE, before | host run 11713 at e493aa4: not compliant (`Files with copyright information: 0 / 29`, `Missing licenses: Apache-2.0`) |
+| REUSE, after | host run 11715 at c684e57: compliant with REUSE 3.3, 43 / 43 files (`reuse` 6.3.0, run ad hoc with `uvx --from "reuse[charset-normalizer]==6.3.0" reuse lint`; env 3.B makes it the pinned `reuse-lint` check) |
+| `plain-smoke` after the headers | **pending on subaya-platform #1080.** `ci/run --set pr` (sim 11717) was never placed: `runner-home1` was full ("0/14 nodes are available"), and `ci/run` cancelled it at 900 s. The env 3.A PR's `plain-smoke` check stands in for it, in the same queue |
+| Negatives after the headers | **pending on #1080:** `neg-sim-fail-check` and `neg-sim-bad-assert`, run through `ci/run` one at a time once capacity is back; run ids in the PR |
+| svlint | not run: subaya-platform #930/#879 (`suya lint` reproduces #930 on project 360, 2026-12-22). env 5 proves `.svlint.toml` |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
@@ -109,3 +119,5 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
 | RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
+| subaya-platform #930, #879 | no svlint on Subaya: `.svlint.toml` is unproven and `lint-sv` waits in `pending` (env 3.B adds the job; env 5 makes it a check) |
+| subaya-platform #1080 | another project's large check set fills `sim-batch`, so a one-job SlotShield sim waits unplaced past `ci/run`'s 900 s timeout (sim 11717) |
