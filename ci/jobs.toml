@@ -150,13 +150,14 @@ timeout = "2h"
 app     = "bringup"
 path    = "fpga/bringup"
 
-# svlint over RTL, plus the smoke DUTs as canaries (design 1597 "svlint config", design 1622).
-# Proven red, then green, in env 5. A required check: after changing the pr set, run ci/protect.
+# svlint over our RTL: rtl/, every App's fpga/<app>/rtl/ and top level (they ship in the
+# bitstream; SlotShield #21), plus the smoke DUT as a canary (design 1597 "svlint config",
+# design 1622). Proven red, then green, in env 5. A required check: after changing the pr set, run ci/protect.
 [job."lint-sv"]
 lane    = "lint"
 sets    = ["pr"]
 timeout = "10m"
-files   = ["rtl/**/*.sv", "verif/smoke/Ss*.sv"]
+files   = ["rtl/**/*.sv", "fpga/*/rtl/**/*.sv", "fpga/*/Ss*.sv", "fpga/bringup/bringup_top.sv", "verif/smoke/Ss*.sv"]
 config  = ".svlint.toml"
 
 # REUSE 3.3: every file states its licence and copyright (design 1597, "REUSE check").
