@@ -146,13 +146,14 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   tb=$(job_get "$job" tb)   || { write_result "$job" sim "" refused fail "'tb' missing"; say "$job: 'tb' missing"; return 2; }
   srcs=$(job_get "$job" sources || true)
   incs=$(job_get "$job" include || true)
+  dpis=$(job_get "$job" dpi || true)
   pargs=$(job_get "$job" plusargs || true)
   seed=${CI_SEED:-1}
   pin=$(ryusim_pin)
 
   # Only the listed files are uploaded; the shim compiles every .sv/.v under /src.
   # shellcheck disable=SC2086  # repo paths contain no spaces; splitting is intended
-  if ! stage "$STAGE" $srcs "$tb"; then
+  if ! stage "$STAGE" $srcs "$tb" $dpis; then
     why="a listed path is not in HEAD: $(cat "$OUT/stage.err")"
     write_result "$job" sim "" refused fail "$why"; say "$job: refused: $why"; return 2
   fi
@@ -160,6 +161,8 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   # The shim compiles from /tmp, so include dirs are absolute /src paths.
   set -- --tool ryusim --cluster "$CLUSTER" --source "$STAGE" --tb "$tb" --top "$top" --no-cache --json
   for i in $incs;  do set -- "$@" --arg "-I/src/$i"; done
+  # DPI-C sources go to ryusim compile as positional /src paths, as Subaya's catalogue `dpi` key does.
+  for d in $dpis;  do set -- "$@" --arg "/src/$d"; done
   for p in $pargs; do set -- "$@" --arg "$p"; done
   set -- "$@" --arg "+seed=$seed" --arg "+ryusim_seed=$seed"
 

@@ -22,6 +22,12 @@ third-party RTL**, our own commitment (Proposal §11, "Third-party content"). Th
 |------|---------|----------|--------|---------|------|------------|----------|--------|
 | uvm-core (Accellera UVM reference library, IEEE 1800.2) | 2020.3.1 | https://github.com/accellera-official/uvm-core | `78c06547a2a0a29b3dc9dcafae62b75b2ff61544` | Apache-2.0 | `verif/third_party/uvm-core/` (`src/`, `LICENSE.txt`, `NOTICE.txt`, unmodified) | `VENDOR.md` there: tarball sha256 `f55bdbc02cc500d4a2f41b31bad127653289eb2073f806ce156fb82662b362b8`, tree sha256 `bb6645be9184ea026de0a61af12bcf40ce57b78e4fe9e718efe1cf3c387049b6` | UVM testbenches on RyuSim only. Used with written permission, its Apache-2.0 licence (rules §8 closing paragraph, §12(iii)), and disclosed here under §8 | lands with env 1.B (branch cox/env-1b, vendoring commit 064e682) |
 
+## Test vectors and data in this repository (vendored)
+
+| Name | Version | Upstream | Commit | Licence | Path | Provenance | Used for | Status |
+|------|---------|----------|--------|---------|------|------------|----------|--------|
+| NIST ACVP-Server ML-KEM test vectors (FIPS 203), ML-KEM-768 subset | ACVP-Server `master`, 2026-12-21 (after release v1.1.0.44: the ML-KEM decap hotfix that regenerated the FIPS203-tr1 cases) | https://github.com/usnistgov/ACVP-Server (`gen-val/json-files/ML-KEM-{keyGen-FIPS203,encapDecap-FIPS203,encapDecap-FIPS203-tr1}`) | `3adf0837732eab0f801b387692b2db2166687208` | `NIST-Software`: a US Government work, not subject to copyright in the US (17 U.S.C. 105), under NIST's notice (keep it, mark changes, acknowledge NIST) | `verif/kat/vectors/` (five `.hex` files, `NOTICE-NIST.txt`) | `VENDOR.md` there: the upstream sha256s, 167 cases by group, the converted files' sha256s, what we changed and when. Converted, not copied: ML-KEM-768 cases only, reformatted by `verif/kat/tools/acvp2hex.py` | The known-answer tests every ML-KEM check runs against: the golden model now (`golden-kat-*`), the RTL from ss 2/3/5. Verification only; never in the bitstream, driver or provider | lands with ss 1.A |
+
 ## Open-source software we depend on but don't ship
 
 | Name | Version / pin | Licence | Used for |

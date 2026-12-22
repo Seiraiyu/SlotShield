@@ -11,7 +11,8 @@
 #       libero-cmd (the App's committed command on cox-fpga-1; env 2)
 # sets: pr | nightly | manual | pending (pending = run by no set; by name only)
 # sim keys: top, tb, sources (files and dirs uploaded; every .sv/.v is compiled),
-#           include (-I dirs, also listed in sources), plusargs. One job per +test=.
+#           include (-I dirs, also listed in sources), dpi (C files compiled as
+#           DPI-C sources; not also listed in sources), plusargs. One job per +test=.
 # Libero jobs stay in "manual": P&R is not part of public CI (CLAUDE.md).
 # Negative jobs (expect/expect_log) live in ci/jobs.negative.toml (subaya-platform #922).
 
@@ -24,6 +25,62 @@ tb       = "verif/smoke/tb/ss_smoke_tb.sv"
 sources  = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
 include  = ["verif/common"]
 plusargs = ["+test=count"]
+
+# The golden model against every NIST ACVP ML-KEM-768 case (design 1595); counts from verif/kat/vectors/VENDOR.md.
+[job."golden-kat-keygen"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_kat_tb"
+tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_keygen.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=keygen", "+vectors=/src/verif/kat/vectors/mlkem768_keygen.hex", "+cases=25"]
+
+[job."golden-kat-encaps"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_kat_tb"
+tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_encaps.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=encaps", "+vectors=/src/verif/kat/vectors/mlkem768_encaps.hex", "+cases=50"]
+
+[job."golden-kat-decaps"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_kat_tb"
+tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=decaps", "+vectors=/src/verif/kat/vectors/mlkem768_decaps.hex", "+cases=52"]
+
+[job."golden-kat-ekcheck"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_kat_tb"
+tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_ekcheck.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=ekcheck", "+vectors=/src/verif/kat/vectors/mlkem768_ekcheck.hex", "+cases=20"]
+
+[job."golden-kat-dkcheck"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_golden_kat_tb"
+tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=dkcheck", "+vectors=/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+cases=20"]
 
 [job."libero-smoke"]
 lane    = "libero"
