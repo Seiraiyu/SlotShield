@@ -26,6 +26,9 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/jobs.extra.toml` | ci/run only | extra keys Subaya rejects (1.B: `uvm_dpi`, until #1043) |
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
+| `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
+| `ci/host/secrets.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256; default rules plus Subaya token, FlexLM, licence-server and canary rules |
+| `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set; `--check` reports drift |
 
 ## Subaya commands this seam uses
 
@@ -42,6 +45,8 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | Lane | Where | Notes |
 |---|---|---|
 | `sim` | RyuSim 2.4.0-8545bd4 on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; runs are killed at about 13 min; every run writes an FST trace (#1021) |
+| `host` | Subaya's hosted host lane (`subaya/host`: Python 3.11, uv, curl; public HTTPS; at most 2 h) | tracked files are uploaded as on disk, with no `.git`; a `ci/jobs.toml` job runs through `suya host run --job`, exactly as its PR check does; a `ci/jobs.negative.toml` job is sent with flags. Passes only on status `succeeded`, exit 0 and `REPO_CHECK name=<job> result=pass`. Runs queue 1–4 min before starting, so the claim check waits the whole timeout |
+| `lint` | svlint 0.9.3 through `suya lint --job` | **blocked on subaya-platform #930/#879**: `lint-sv` is in `pending` and `ci/run lint-sv` reports Subaya's "could not run" message; env 5 makes it a check |
 | `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | not in `ci/run` (env 2 owns them): run with `suya ci run --job <name> --ref <pushed branch>`; `ci/run <job>` refuses with exit 2 |
 
 To add a lane: one `run_<lane>()` function and one arm in `run_job()`'s

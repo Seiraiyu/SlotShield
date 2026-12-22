@@ -35,7 +35,8 @@ third-party RTL**, our own commitment (Proposal §11, "Third-party content"). Th
 | Linux kernel | the bench host's kernel | GPL-2.0 | the driver's target (`sw/driver/`, ss 6) |
 | OpenSSL 3 | the host's OpenSSL 3 | Apache-2.0 | the provider's host (`sw/provider/`, ss 8); X25519 stays in its software |
 | svlint | 0.9.3 (Subaya's lint lane) | MIT | RTL lint with `.svlint.toml` (job `lint-sv`, pending subaya-platform #930/#879) |
-| reuse | 6.3.0 | GPL-3.0-or-later (tool only; run on Subaya, not shipped) | checking licence and copyright information (`reuse lint`) |
+| reuse | 6.3.0, hash-locked with its dependencies in `ci/host/reuse.lock` | GPL-3.0-or-later (tool only; run on Subaya, not shipped) | the `reuse-lint` PR check |
+| gitleaks | 8.30.1 (linux x64 release, sha256 pinned in `ci/host/secrets.sh`) | MIT (tool only; downloaded on each run on Subaya, not shipped) | the `secret-scan` PR check |
 
 ## Tools
 
