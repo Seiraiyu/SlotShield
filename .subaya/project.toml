@@ -47,3 +47,9 @@ slug = "pcie-regen"
 path = "fpga/pcie"
 device = "splash"
 top = "SsPcieTop"
+
+[[apps]]
+name = "poly-synth"
+slug = "poly-synth"
+path = "fpga/poly-synth"
+device = "splash"
