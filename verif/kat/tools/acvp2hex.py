@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""acvp2hex: NIST ACVP-Server ML-KEM vectors -> SlotShield fixed-record hex files.
+
+Design 1595 ("Vector files"). Standard library only. ML-KEM-768 cases only.
+
+usage: python3 -I verif/kat/tools/acvp2hex.py <json-files-dir> <out-dir>
+
+<json-files-dir> holds <ACVP dir>/internalProjection.json for the three
+directories in SOURCES, fetched from ACVP-Server at PIN. Each file's sha256 must
+match SOURCES, or nothing is written.
+
+Output: one file per ACVP function, read by $readmemh (IEEE 1800-2017 21.4):
+  header   16 bytes: "SSKV", version 1, function code, 0, 0,
+                     case count (u32 LE), record length (u32 LE)
+  records  count x record length bytes, each preceded by a // comment
+  trailer  "END!"
+  record   tcId (u32 LE), tgId (u16 LE), revision (0 FIPS203, 1 FIPS203-tr1),
+           flag (decaps: 1 = seed key format; ek/dk checks: 1 = expected to pass),
+           then the fields in FIELDS order, FIPS 203 byte order.
+"""
+import hashlib
+import json
+import os
+import struct
+import sys
+
+PIN = "3adf0837732eab0f801b387692b2db2166687208"
+SOURCES = {
+    "ML-KEM-keyGen-FIPS203": "1708c2d54d17a53577cd56694c002ef7a6687baaf05d567a077fee770a56d713",
+    "ML-KEM-encapDecap-FIPS203": "42d4cf0816c9998fd43259ffd28773944be096a94dff2140346fa3f6de75f055",
+    "ML-KEM-encapDecap-FIPS203-tr1": "3458d9c7418d450bda9a739453c3d2cfcb420998892d35dde1777ddcf2febbcd",
+}
+PARAM = "ML-KEM-768"
+REVISION = {"FIPS203": 0, "FIPS203-tr1": 1}
+SEED, EK, DK, CT, SS = 32, 1184, 2400, 1088, 32
+# function -> (code, ACVP function name, fields as (json key, bytes))
+FUNCS = {
+    "keygen":  (1, None, [("d", SEED), ("z", SEED), ("ek", EK), ("dk", DK)]),
+    "encaps":  (2, "encapsulation", [("ek", EK), ("m", SEED), ("c", CT), ("k", SS)]),
+    "decaps":  (3, "decapsulation", [("d", SEED), ("z", SEED), ("dk", DK), ("c", CT), ("k", SS)]),
+    "ekcheck": (4, "encapsulationKeyCheck", [("ek", EK)]),
+    "dkcheck": (5, "decapsulationKeyCheck", [("dk", DK)]),
+}
+
+
+def die(msg):
+    sys.exit("acvp2hex: " + msg)
+
+
+def load(src_dir, name):
+    path = os.path.join(src_dir, name, "internalProjection.json")
+    with open(path, "rb") as f:
+        raw = f.read()
+    got = hashlib.sha256(raw).hexdigest()
+    if got != SOURCES[name]:
+        die(f"{path}: sha256 {got}, expected {SOURCES[name]} (ACVP-Server {PIN})")
+    j = json.loads(raw)
+    if j.get("revision") not in REVISION:
+        die(f"{path}: unknown revision {j.get('revision')!r}")
+    return j
+
+
+def field(test, key, n, optional):
+    if key not in test:
+        if optional:
+            return bytes(n)
+        die(f"tcId {test['tcId']}: no field {key!r}")
+    b = bytes.fromhex(test[key])
+    if len(b) != n:
+        die(f"tcId {test['tcId']}: {key} is {len(b)} bytes, expected {n}")
+    return b
+
+
+def records(docs, fn):
+    code, acvp_fn, fields = FUNCS[fn]
+    for j in docs:
+        if (fn == "keygen") != (j["mode"] == "keyGen"):
+            continue
+        rev = REVISION[j["revision"]]
+        for g in j["testGroups"]:
+            if g["parameterSet"] != PARAM or g.get("function") != acvp_fn:
+                continue
+            fmt = g.get("keyFormat", "none")
+            for t in g["tests"]:
+                if t.get("deferred"):
+                    die(f"tcId {t['tcId']}: deferred test, no expected values")
+                if fn == "decaps":
+                    flag = 1 if fmt == "seed" else 0
+                elif fn in ("ekcheck", "dkcheck"):
+                    flag = 1 if t["testPassed"] else 0
+                else:
+                    flag = 0
+                body = struct.pack("<IHBB", t["tcId"], g["tgId"], rev, flag)
+                for key, n in fields:
+                    # d and z exist only for tr1 decaps; FIPS203 decaps uses the expanded key
+                    body += field(t, key, n, optional=(fn == "decaps" and key in ("d", "z") and flag == 0))
+                note = (f"tcId={t['tcId']} tgId={g['tgId']} rev={j['revision']} {g['testType']} "
+                        f"{acvp_fn or 'keyGen'} keyFormat={fmt} reason={t.get('reason', '-')}")
+                yield (j["revision"], g["tgId"], fmt), t["tcId"], note, body
+
+
+def hexlines(b):
+    return [" ".join(f"{x:02x}" for x in b[i:i + 32]) for i in range(0, len(b), 32)]
+
+
+def main():
+    if len(sys.argv) != 3:
+        die("usage: acvp2hex.py <json-files-dir> <out-dir>")
+    src_dir, out_dir = sys.argv[1], sys.argv[2]
+    docs = [load(src_dir, name) for name in SOURCES]
+    os.makedirs(out_dir, exist_ok=True)
+    for fn, (code, _, fields) in FUNCS.items():
+        reclen = 8 + sum(n for _, n in fields)
+        recs = list(records(docs, fn))
+        ids = [tc for _, tc, _, _ in recs]
+        if len(set(ids)) != len(ids):
+            die(f"{fn}: duplicate tcId")
+        if not recs:
+            die(f"{fn}: no {PARAM} cases")
+        lines = [f"// SlotShield ML-KEM-768 vectors: {fn} (design 1595). Generated by",
+                 f"// verif/kat/tools/acvp2hex.py from NIST ACVP-Server {PIN}; see VENDOR.md.",
+                 "// header"]
+        lines += hexlines(b"SSKV" + struct.pack("<BBxxII", 1, code, len(recs), reclen))
+        groups = {}
+        for grp, _, note, body in recs:
+            assert len(body) == reclen
+            groups[grp] = groups.get(grp, 0) + 1
+            lines.append("// " + note)
+            lines += hexlines(body)
+        lines.append("// trailer")
+        lines += hexlines(b"END!")
+        path = os.path.join(out_dir, f"mlkem768_{fn}.hex")
+        with open(path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        print(f"{path}: {len(recs)} cases, {reclen}-byte records")
+        for (rev, tg, fmt), n in groups.items():
+            print(f"  {rev} tgId={tg} keyFormat={fmt}: {n}")
+
+
+if __name__ == "__main__":
+    main()
