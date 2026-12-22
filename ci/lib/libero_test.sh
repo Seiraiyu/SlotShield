@@ -123,6 +123,23 @@ expect "the wait cap exits 3 with the build id" 3 "ci/run --follow 907"         
 reset_stub; report 1 running none '[]'; report 2 running none '[]'; report 3 succeeded met '["out/top.job"]'
 expect "--follow waits, then judges"      0 "build 908 succeeded, pass"          -- --follow 908
 
+# The record names the commit the build was submitted at, not the follower's HEAD.
+# 908 above had no submit record of its own (the last one is 907's): commit null.
+if [ "$(jq -r '.commit' "$T/repo/ci/out/t-gen/result.json")" != null ]; then
+  echo "FAIL --follow without its submit record must record commit null"; fails=$((fails + 1))
+else echo "ok   --follow without its submit record records commit null"; fi
+reset_stub; echo 30 > "$STUB/ci_sleep"; echo '{}' > "$STUB/suite.json"
+echo '{"data":[{"id":"911","status":"running"}]}' > "$STUB/list_after.json"
+report 1 running none '[]'
+expect "exit 3 at commit A"               3 "ci/run --follow 911"                -- t-gen
+A=$(git -C "$T/repo" rev-parse HEAD)
+git -C "$T/repo" -c user.name=test -c user.email=test@invalid commit -q --allow-empty -m "test: B, checked out while 911 builds"
+reset_stub; report 1 succeeded met '["out/top.job"]'
+expect "--follow from commit B"           0 "build 911 succeeded, pass"          -- --follow 911
+got=$(jq -r '.commit' "$T/repo/ci/out/t-gen/result.json")
+if [ "$got" = "$A" ]; then echo "ok   --follow records the submitted commit A, not HEAD B"
+else echo "FAIL --follow recorded commit $got, want A $A"; fails=$((fails + 1)); fi
+
 reset_stub; report 1 succeeded met '["x"]' fpga/nowhere
 expect "--follow refuses an unknown App"  2 "matches no Libero job"              -- --follow 909
 

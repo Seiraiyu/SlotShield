@@ -105,7 +105,7 @@ write_result() { # write_result job lane run-id status verdict detail
         --arg commit "$COMMIT" --arg pin "$(if [ "$2" = sim ]; then ryusim_pin; fi)" \
         --arg logsha "$logsha" --slurpfile report "$OUT/report.json" \
     '{job: $job, lane: $lane, run_id: $id, status: $status, verdict: $verdict,
-      detail: $detail, commit: $commit, ryusim_pin: (if $pin == "" then null else $pin end),
+      detail: $detail, commit: (if $commit == "" then null else $commit end), ryusim_pin: (if $pin == "" then null else $pin end),
       tool_version: ($report[0].item.tool_version // null),
       toolchain: ($report[0].item.toolchain // null),
       log_sha256: (if $logsha == "" then null else $logsha end),
@@ -401,6 +401,7 @@ libero_judge() { # libero_judge <job> <lane> <build id> [<check conclusion>]: fe
   art=$OUT/artifact; [ "$lane" = libero ] && art=$OUT/bitstream.job
   "$SUYA" build fetch "$id" --kind elf --out "$art" >/dev/null 2>&1 || true
   if [ -s "$art" ]; then detail="$detail, ${art##*/} sha256 $(sha256 "$art")"; fi
+  if [ -n "${COMMIT_WHY:-}" ]; then detail="$detail; $COMMIT_WHY"; fi
   write_result "$job" "$lane" "$id" "$status" "$verdict" "$detail"
   say "$job: build $id $status, $verdict: $detail"
   [ "$verdict" = pass ]
@@ -461,7 +462,18 @@ follow() { # follow <build id>: wait for a Libero build ci/run started, then jud
   [ -n "$job" ] || die "build $id (App dir '$dir') matches no Libero job's path in ci/jobs.toml"
   lane=$(job_get "$job" lane)
   OUT="$OUTROOT/$job"; mkdir -p "$OUT"
-  COMMIT=$(git -C "$ROOT" rev-parse HEAD)   # the build report names no commit: record the checkout that follows it
+  # The commit is the one the build was SUBMITTED at, never the follower's HEAD (the
+  # checkout may have moved on; SlotShield #9's bug class). A build report names no
+  # commit, so take it from the exit-3 result.json run_libero wrote for this build;
+  # without one, record null and say why.
+  COMMIT= COMMIT_WHY=
+  prev=$(jq -r --arg id "$id" 'select(.run_id == $id) | .commit // empty' "$OUT/result.json" 2>/dev/null || true)
+  if [ -n "$prev" ]; then
+    COMMIT=$prev
+  else
+    COMMIT_WHY="no ci/out/$job/result.json from the submit names build $id, so its commit is unknown"
+    say "$job: $COMMIT_WHY; result.json records commit null"
+  fi
   limit=$(seconds "$(job_get "$job" timeout || echo 2h)") start=$(date +%s)
   while :; do
     st=$(build_status "$id")
