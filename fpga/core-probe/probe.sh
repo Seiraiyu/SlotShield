@@ -12,6 +12,8 @@ OUTF=out/probe.txt
 : > "$OUTF"
 log() { printf '%s\n' "$*" | tee -a "$OUTF"; }
 log "core-probe: $(date -u +%Y-%m-%dT%H:%M:%SZ), libero at $(command -v libero || echo 'NOT ON PATH')"
+# The build's view of the repo: core-probe runs in src/fpga/core-probe (2.A, build 789).
+log "siblings of the App directory: $(ls -1 .. | tr '\n' ' ')"
 # Where Libero vaults live: the shared box vault (subaya-platform #1083's fix puts it at
 # /usr/local/microchip/common/vault), the install, and the runner's home.
 ROOTS="/usr/local/microchip $HOME /opt/microchip"
@@ -19,7 +21,7 @@ fail=0
 for core in $(grep -v '^#' cores.txt | sed '/^ *$/d'); do
   # The vault keeps <vendor>/<library>/<core>/<version>/.
   dirs=$(find $ROOTS -type d -name "$core" 2>/dev/null | sort || true)
-  ver= vlnv=
+  ver= vlnv= vdir=
   for d in $dirs; do
     vs=$(ls -1 "$d" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tr '\n' ' ')
     [ -n "$vs" ] || continue
@@ -27,7 +29,7 @@ for core in $(grep -v '^#' cores.txt | sed '/^ *$/d'); do
     log "$core: $d holds versions: $vs"
     v=$(printf '%s\n' $vs | tail -n 1)
     if [ -z "$ver" ] || [ "$(printf '%s\n%s\n' "$ver" "$v" | sort -V | tail -n 1)" = "$v" ]; then
-      ver=$v vlnv="$ven:$lib:$core:$v"
+      ver=$v vlnv="$ven:$lib:$core:$v" vdir=$d
     fi
   done
   if [ -z "$vlnv" ]; then
@@ -51,6 +53,9 @@ for core in $(grep -v '^#' cores.txt | sed '/^ *$/d'); do
   cat > "probe_$core.tcl" <<EOF
 new_project -location {./prj_$core} -name {probe_$core} -hdl {VERILOG} -family {PolarFire} -die {MPF300T} -package {FCG484} -speed {-1} -die_voltage {1.0} -part_range {EXT}
 create_and_configure_core -core_vlnv {$vlnv} -component_name {${core}_C0}
+if {[catch {export_component_to_tcl -component {${core}_C0} -file {./out/${core}_C0.export.tcl}} err]} {
+  puts "core-probe: export_component_to_tcl ${core}_C0 failed: \$err"
+}
 save_project
 EOF
   if libero "SCRIPT:probe_$core.tcl" "LOGFILE:out/libero_$core.log"; then
@@ -58,6 +63,22 @@ EOF
     if [ -n "$v" ]; then
       log "$core: ports of ${core}_C0 with default parameters ($v):"
       grep -E '^[[:space:]]*(input|output|inout)[[:space:]]' "$v" | tee -a "$OUTF"
+      # The configuration, from more than one source: the files Libero wrote, any
+      # manifest, .cxf or .sdc among them, the exported Tcl, and the vault's copy.
+      d=$(dirname "$v")
+      log "$core: files Libero wrote for ${core}_C0 ($d):"
+      find "$d" -maxdepth 2 -type f | sort | tee -a "$OUTF"
+      for f in $(find "$d" -maxdepth 2 -type f \( -name '*manifest*' -o -name '*.cxf' -o -name '*.sdc' \) | sort); do
+        log "---- $core: $f"; head -n 300 "$f" | tee -a "$OUTF"
+      done
+      if [ -s "out/${core}_C0.export.tcl" ]; then
+        log "$core: export: out/${core}_C0.export.tcl (the configuration Libero records for the defaults):"
+        sed 's/^/export: /' "out/${core}_C0.export.tcl" | tee -a "$OUTF"
+      else
+        log "$core: export: none (see out/libero_$core.log for export_component_to_tcl)"
+      fi
+      log "$core: vault files for $ver ($vdir/$ver, depth 2):"
+      find "$vdir/$ver" -maxdepth 2 2>/dev/null | sort | head -n 60 | tee -a "$OUTF" || true
     else
       log "$core: Libero ran but wrote no ${core}_C0.v"; fail=1
     fi
