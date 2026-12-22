@@ -119,24 +119,28 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | `plain-smoke` after the headers | sim 11732 at 44ee6b2 (PR #8's `plain-smoke` check, job 12700): `TB_RESULT tb=ss_smoke_tb test=count seed=1 checks=310 errors=0`, RyuSim 2.4.0-8545bd4. It stands in for `ci/run --set pr` (sim 11717), which was never placed while `runner-home1` was full (subaya-platform #1080) and was cancelled at 900 s |
 | Negatives after the headers | `neg-sim-fail-check` sim 11730, uploaded from e6180df (its `result.json` says 44ee6b2: SlotShield #9, fixed in env 3.B), log sha256 `2bd85a504cfecb71c56ff9df2b23229dbff9e91c147677c0456bfe1847b24e82`, `CHECK FAILED ss_smoke_tb.sv:63`. `neg-sim-bad-assert` sim 11740 at 44ee6b2, log sha256 `817a3462450a818fb3ea6637bda1b5e5d98dad7b1b27ba6df83cb7d13e3dfb77`: Subaya `succeeded` (RyuSimAlt #888), `ci/run`'s backstop failed it. Both red as expected, run with `CI_WAIT=60m` |
 | svlint | not run: subaya-platform #930/#879 (`suya lint` reproduces #930 on project 360, 2026-12-22). env 5 proves `.svlint.toml` |
+
 ## ss 1.A results (golden model vs NIST ACVP ML-KEM-768)
 
 Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VENDOR.md`). Golden model: `verif/golden/` (design 1595), called through DPI-C with packed bit vectors. Every run is on RyuSim 2.4.0-8545bd4. Commits are the uploaded HEAD, taken from `ci/run`'s start line.
 
-**Final evidence, at af21e58** (the PR's head after the rebase onto env 3.A and the licence headers). `ci/run --set pr` exit 0, then the negatives, one run at a time with `CI_WAIT=60m` (subaya-platform #1080):
+**Final evidence, at af21e58** (the PR's head after the rebase onto env 3.A and the licence headers).
 
-| Job | Sim run | Result | Log sha256 |
-|---|---|---|---|
-| `plain-smoke` | sim 11767 | `checks=310 errors=0` | `6e160890c9192f6d097cfc6cf5dcbf0e197410a5ca2fc91b2cc43f404cd48a64` |
-| `golden-kat-keygen` | sim 11768 | `checks=53 errors=0`: all 25 keyGen cases | `1a5567487d2aa23b8c0df76bbc43cfc800713d79bbe92ce45acb495f95cc4532` |
-| `golden-kat-encaps` | sim 11770 | `checks=103 errors=0`: all 50 encapsulation cases | `286e7fa278a4caaa1aa473ca01b774308fcc67d6812929207b0c62cc4a09d229` |
-| `golden-kat-decaps` | sim 11771 | `checks=70 errors=0`: all 52 decapsulation cases, implicit rejection and 15 seed-format keys included | `3ba5b813570cad136914e2dc5a2b2d3e7771b883c8bfbd4318fef8baa3a0026f` |
-| `golden-kat-ekcheck` | sim 11774 | `checks=23 errors=0`: all 20 encapsulation-key checks (FIPS 203 §7.2) | `5d9012e1ec6c236f11f74919ceb5c9237399dc08ad98f59bfea9a7a72f8d4748` |
-| `golden-kat-dkcheck` | sim 11778 | `checks=23 errors=0`: all 20 decapsulation-key checks (§7.3) | `0fafc7a7707734d603fdf3d396689daf49441a89e7b35252453d0c0fb9a346fd` |
-| `neg-golden-kat-corrupt` | sim 11779 | red as expected: one `CHECK FAILED … tcId=26 field=k`, `checks=103 errors=1` | `ef727e04dfe754b6981a3a85ff76604b6479f7ff561d10c4a72ef241673e0939` |
-| `neg-golden-kat-novectors` | sim 11782 | red as expected: `vector file not loaded: cannot open /src/verif/kat/vectors/missing.hex` | `abc64e702f64245bf63013df86a7c79ce518ac31a041844d548351aeda78acc2` |
-| `reuse lint` (host lane) | host run 11766 | compliant with REUSE 3.3, 58 / 58 files, `NIST-Software` among the licences | — |
-| PR checks | see the PR | `subaya-connector`: `plain-smoke` and the five `golden-kat-*` | — |
+PR #11 was squash-merged as 94cc9b5, so the commits below are not on `main`. Two tags keep them reachable: `evidence/ss-1a-final` (11d4785, the PR's last head; af21e58 is its parent) and `evidence/ss-1a-pre-rebase` (9489ee7, the head before the rebase; its history holds every commit in **How we got there**). Fetch them with `git fetch origin 'refs/tags/evidence/*:refs/tags/evidence/*'`.
+ `ci/run --set pr` exit 0, then the negatives, one run at a time with `CI_WAIT=60m` (subaya-platform #1080):
+
+| Job | Sim run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `plain-smoke` | sim 11767 | af21e58 | `checks=310 errors=0` | `6e160890c9192f6d097cfc6cf5dcbf0e197410a5ca2fc91b2cc43f404cd48a64` |
+| `golden-kat-keygen` | sim 11768 | af21e58 | `checks=53 errors=0`: all 25 keyGen cases | `1a5567487d2aa23b8c0df76bbc43cfc800713d79bbe92ce45acb495f95cc4532` |
+| `golden-kat-encaps` | sim 11770 | af21e58 | `checks=103 errors=0`: all 50 encapsulation cases | `286e7fa278a4caaa1aa473ca01b774308fcc67d6812929207b0c62cc4a09d229` |
+| `golden-kat-decaps` | sim 11771 | af21e58 | `checks=70 errors=0`: all 52 decapsulation cases, implicit rejection and 15 seed-format keys included | `3ba5b813570cad136914e2dc5a2b2d3e7771b883c8bfbd4318fef8baa3a0026f` |
+| `golden-kat-ekcheck` | sim 11774 | af21e58 | `checks=23 errors=0`: all 20 encapsulation-key checks (FIPS 203 §7.2) | `5d9012e1ec6c236f11f74919ceb5c9237399dc08ad98f59bfea9a7a72f8d4748` |
+| `golden-kat-dkcheck` | sim 11778 | af21e58 | `checks=23 errors=0`: all 20 decapsulation-key checks (§7.3) | `0fafc7a7707734d603fdf3d396689daf49441a89e7b35252453d0c0fb9a346fd` |
+| `neg-golden-kat-corrupt` | sim 11779 | af21e58 | red as expected: one `CHECK FAILED … tcId=26 field=k`, `checks=103 errors=1` | `ef727e04dfe754b6981a3a85ff76604b6479f7ff561d10c4a72ef241673e0939` |
+| `neg-golden-kat-novectors` | sim 11782 | af21e58 | red as expected: `vector file not loaded: cannot open /src/verif/kat/vectors/missing.hex` | `abc64e702f64245bf63013df86a7c79ce518ac31a041844d548351aeda78acc2` |
+| `reuse lint` (host lane) | host run 11766 | af21e58 | compliant with REUSE 3.3, 58 / 58 files, `NIST-Software` among the licences | — |
+| PR checks (PR #11) | [12757](https://subaya-dev.com/fpga-llm/projects/360/jobs/12757) `plain-smoke`, [12758](https://subaya-dev.com/fpga-llm/projects/360/jobs/12758) keygen, [12760](https://subaya-dev.com/fpga-llm/projects/360/jobs/12760) encaps, [12761](https://subaya-dev.com/fpga-llm/projects/360/jobs/12761) decaps, [12762](https://subaya-dev.com/fpga-llm/projects/360/jobs/12762) ekcheck, [12763](https://subaya-dev.com/fpga-llm/projects/360/jobs/12763) dkcheck | 11d4785 | all six `subaya-connector` checks pass | — |
 
 **How we got there** (the test-first order the plan prescribed, and Subaya's capacity on 2026-12-22):
 
