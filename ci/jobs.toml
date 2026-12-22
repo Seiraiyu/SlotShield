@@ -373,6 +373,17 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=trace", "+trace_rand=8", "+seed=1"]
 
+# ss 3.B (design 1629, plan 3.B): twiddle tables, the two-port bank, NTT/INTT and basemul.
+[job."poly-rom"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_rom_tb"
+tb       = "verif/poly/tb/ss_poly_rom_tb.sv"
+sources  = ["verif/common", "rtl/poly"]
+include  = ["verif/common"]
+plusargs = ["+test=all"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]
