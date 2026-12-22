@@ -100,6 +100,22 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | PR check green / red | PR #6: `plain-smoke` green (sim 7783, [job 8700](https://subaya-dev.com/fpga-llm/projects/360/jobs/8700)); draft PR #7 (`+test=fail_check`): red (sim 7784, [job 8701](https://subaya-dev.com/fpga-llm/projects/360/jobs/8701), `CHECK FAILED`), closed unmerged. The check summary names the sim run and links its log |
 | `ci/run --set pr` | exit 0 at 73d0cf2: sim 7785, `checks=310 errors=0` |
 
+## ss 1.A results (golden model vs NIST ACVP ML-KEM-768)
+
+Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VENDOR.md`). Golden model: `verif/golden/` (design 1595), called through DPI-C with packed bit vectors. All runs on RyuSim 2.4.0-8545bd4.
+
+| Job | Sim run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `golden-kat-keygen` before the `dpi` key | sim 11601 | 8d3b6de | red as planned: RyuSim stops with `FATAL: DPI import 'ss_golden_selftest' … was called, but no C definition … is linked`. That is a clear runtime error, not RyuSimAlt #512's silent stub | `f58880d9366134a63a4db3c7b8d675764cd26b14a7a7f0814a6a3d81c10a1fca` |
+| `golden-kat-keygen`, placeholder model | sim 11651 | c4458bb | red as planned: `checks=53 errors=50`; self-test and the 19,200-bit DPI echo pass | `55766d3bf450b8be10f29588625d00e913e79085f88bb3ff33abac7f9361dc9a` |
+| `plain-smoke` with the `dpi` key in ci/run | sim 11650 | c4458bb | `checks=310 errors=0` | `fd7a655ac529e4412dd79dc725eb23bd100c48bac0a759e8b0d71731722b77cb` |
+| `golden-kat-keygen` | sim 11652 | ea910f7 | **green**: `checks=53 errors=0`, all 25 keyGen cases | `7349131e544ac0325219ea748b633adecc75e98af2cd7d3daf605696a5a0d090` |
+| `golden-kat-encaps` | sim 11653 | b7f900a | not run: never placed on `runner-home1` (subaya-platform #1045), cancelled at the 15 min job timeout | — |
+| `golden-kat-decaps`, `-ekcheck`, `-dkcheck` | — | — | waiting for `runner-home1` | — |
+| `neg-golden-kat-corrupt`, `neg-golden-kat-novectors` | — | — | waiting for `runner-home1` | — |
+| `ci/run --set pr` | — | — | waiting | — |
+| PR checks | — | — | waiting | — |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
@@ -111,3 +127,4 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
 | RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
+| RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |
