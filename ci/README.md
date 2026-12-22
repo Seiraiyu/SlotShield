@@ -185,6 +185,8 @@ PR #11 was squash-merged as 94cc9b5, so the commits below are not on `main`. Two
 
 Every lint run is svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `ci/run lint-sv`. Commits are the uploaded HEAD. Probe commits were never pushed.
 
+The branch was rebased onto `main` c020dcc (ss 1.B) after these runs. The uploaded commits map to the pushed ones; the linted and simulated files and the `lint-sv` and `plain-smoke` jobs are identical, and they differ only by ss 1.B's changes from `main`: ec4c8a9 → d3ba5f2, e5f7a81 → 5e41165, f1bc0dc → 3fd4929. The rebased head was rerun, see "Green, rebased".
+
 | Check | Result |
 |---|---|
 | Lane, before the fixes | lint run 11937 at ec4c8a9, log sha256 `de67b0cc6debbdf05799aeca90699e9b654109ddd462536544c9e921c69840e7`: 8 violations in `SsSmokeCounter.sv` (7 breaches of the standard, 1 svlint bug), `status: failed` |
@@ -192,6 +194,7 @@ Every lint run is svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `ci/run 
 | Red on a break (never pushed) | lint run 11953 at probe 6e0bab5, log sha256 `0392e9d1d3a728fb4f4490a7974af341f866b4c90c98eac89d827f8f1b988f0b`: one `prefix_input` violation (`i_en` → `en`). The first attempt, lint run 11943 at probe f287b43, also caught `style_keyword_newline` on an aligned `else`, fixed in f1bc0dc |
 | Config error (never pushed) | lint run 11979 at probe 99e0dfe, log sha256 `6b9cd5c88e4792d481f7121a1a4391caade8dbc44c85bc840d2a3453393fa191`: `case_defualt` is a TOML parse error (`unknown field`), exit 2, `status: error`, no violations |
 | Green | lint run 11982 at f1bc0dc, log sha256 `76aa52a61b90fb324483368cb05b118b14975f2765f040ade838293afc540d41`: 0 violations in 1 file |
+| Green, rebased | lint run 11989 at 82f735e, log sha256 `61a20795fc731080a47cf5dcdeb8dfb29c1984da5d347917a0bdd959c73b63ab`: 0 violations in 1 file |
 | PR checks | PR <n>: `lint-sv` green from `subaya-connector` (Task 13); throwaway PR <m>: `lint-sv` red, merge refused (Task 15) |
 | Ruleset | `ci/protect` updated ruleset 30237390 with `lint-sv`; `ci/protect --check` clean (Task 14) |
 
