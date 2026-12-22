@@ -10,10 +10,13 @@ OUTF=out/probe.txt
 : > "$OUTF"
 log() { printf '%s\n' "$*" | tee -a "$OUTF"; }
 log "core-probe: $(date -u +%Y-%m-%dT%H:%M:%SZ), libero at $(command -v libero || echo 'NOT ON PATH')"
+# Where Libero vaults live: the shared box vault (subaya-platform #1083's fix puts it at
+# /usr/local/microchip/common/vault), the install, and the runner's home.
+ROOTS="/usr/local/microchip $HOME /opt/microchip"
 fail=0
 for core in $(grep -v '^#' cores.txt | sed '/^ *$/d'); do
-  # The vault keeps <vendor>/<library>/<core>/<version>/; search the runner's home and the install.
-  dirs=$(find "$HOME" /opt/microchip -type d -name "$core" 2>/dev/null | sort || true)
+  # The vault keeps <vendor>/<library>/<core>/<version>/.
+  dirs=$(find $ROOTS -type d -name "$core" 2>/dev/null | sort || true)
   ver= vlnv=
   for d in $dirs; do
     vs=$(ls -1 "$d" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tr '\n' ' ')
@@ -26,19 +29,19 @@ for core in $(grep -v '^#' cores.txt | sed '/^ *$/d'); do
     fi
   done
   if [ -z "$vlnv" ]; then
-    log "$core: NOT FOUND as <vendor>/<library>/$core/<version>/ under \$HOME or /opt/microchip"
+    log "$core: NOT FOUND as <vendor>/<library>/$core/<version>/ under $ROOTS"
     # Say where it might be instead: any file or directory named after the core, and
     # the vault-looking directories, so the next step is a fact, not a guess.
     log "$core: anything named *$core* (first 40):"
-    find "$HOME" /opt/microchip -iname "*$core*" 2>/dev/null | head -n 40 | tee -a "$OUTF" || true
+    find $ROOTS -iname "*$core*" 2>/dev/null | head -n 40 | tee -a "$OUTF" || true
     log "vault-looking directories (first 20):"
-    for v in $(find "$HOME" /opt/microchip -maxdepth 6 -type d -iname '*vault*' 2>/dev/null | head -n 20); do
+    for v in $(find $ROOTS -maxdepth 6 -type d -iname '*vault*' 2>/dev/null | head -n 20); do
       log "vault $v (to depth 4, first 60):"
       find "$v" -maxdepth 4 2>/dev/null | head -n 60 | tee -a "$OUTF" || true
     done
     # VLNVs any installed Tcl names for this core: a lead for which version to fetch, not a fact about the vault.
     log "$core: VLNVs named by installed Tcl (first 10):"
-    find /opt/microchip -name '*.tcl' 2>/dev/null | xargs grep -ho "[A-Za-z]*:[A-Za-z]*:$core:[0-9.]*" 2>/dev/null | sort -u | head -n 10 | tee -a "$OUTF" || true
+    find $ROOTS -name '*.tcl' 2>/dev/null | xargs grep -ho "[A-Za-z]*:[A-Za-z]*:$core:[0-9.]*" 2>/dev/null | sort -u | head -n 10 | tee -a "$OUTF" || true
     fail=1; continue
   fi
   log "$core: newest VLNV $vlnv"
