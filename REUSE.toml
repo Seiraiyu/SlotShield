@@ -11,7 +11,7 @@ SPDX-FileCopyrightText = "2026 The SlotShield authors"
 SPDX-License-Identifier = "Apache-2.0"
 
 # Plain-value and tool-written files that must not carry comments:
-# ci/run reads the first two with cat; Subaya and suya rewrite the other two.
+# ci/run reads the first two with cat; Subaya and suya rewrite the next two; uv writes reuse.lock.
 [[annotations]]
 path = ["ci/subaya.project", "ci/suya.version", ".subaya/project.toml", ".suya/toolchain.lock", "ci/host/reuse.lock"]
 precedence = "override"
