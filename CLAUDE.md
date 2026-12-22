@@ -105,10 +105,10 @@ After milestone 0, follow proposal §7. First get Keccak and NTT KAT-green and p
 
 - **§13 AI:** Claude is the only AI tool, and the final submission must disclose it and the nature of its contribution. Describe the submission as AI-generated *and* engineering-validated, never as "100% AI-generated". Microchip may ask the team to show they understand the design.
 - **§8 final submission:** a project document of at most 10 pages, source, a README with build and programming instructions, a 3–5 minute video, and disclosure of third-party IP, OSS and AI tools. Submit a frozen git tag, because submitted files must not change after the deadline.
-- **§10/§11:** the work must be original, with no third-party RTL. Submitted material becomes non-confidential and Microchip and DigiKey get a perpetual commercial licence to it. That is fine, since the project is Apache-2.0 open source.
+- **§10/§11:** the work must be original, with no third-party RTL. Submitted material becomes non-confidential and Microchip and DigiKey get a perpetual commercial licence to it. That is fine, since the project is Apache-2.0 open source (the kernel driver in `sw/driver/` is `GPL-2.0-only OR Apache-2.0`; design 1597). The copyright holder is "The SlotShield authors", the registered team members listed in `AUTHORS`, and no outside code is merged before the submission tag (§11/§12).
 
 ## Repo
 
 - Commit as `David Stonely <david.stonely@seiraiyu.com>` (GitHub `stonelyd`). Worker boxes may have no git identity, so set it repo-local.
 - The repo is private for now and planned to go public. Keep secrets, licence files and tokens out of it from the start.
-- Planned layout, created as work starts: `rtl/` (SystemVerilog), `verif/` (UVM env, tests, golden model, KAT vectors), `fpga/` (Libero TCL, IP config, constraints), `ci/` (the Subaya seam, as in fpga-llm), `sw/driver/`, `sw/lib/`, `sw/provider/`, `docs/`.
+- Layout: `rtl/`, `verif/`, `fpga/`, `ci/`, `sw/driver/`, `sw/lib/`, `sw/provider/`, `docs/`. Each has a README. Naming rules (the `ss_` prefix is the rule, no longer provisional): `docs/coding-standard.md`. Contributor rules, licence headers and third-party intake: `CONTRIBUTING.md`. Disclosure: `NOTICE`, `THIRD_PARTY.md`, `REUSE.toml`.
