@@ -3,14 +3,15 @@
 #   ci/run <job>              run one job from ci/jobs.toml or ci/jobs.negative.toml
 #   ci/run --set <set>        run every job whose sets include <set>, in file order
 #   ci/run --list             print each job with its lane, catalogue and sets
+#   ci/run --follow <build>   wait for a Libero build that outlived ci/run's wait, then judge it
 #   CI_SEED=<n> ci/run <job>  replay a sim job with seed n (default 1)
-# Shape from Seiraiyu/fpga-llm's ci/run. Exit: 0 pass, 1 a job failed, 2 refused.
+# Shape from Seiraiyu/fpga-llm's ci/run.
+# Exit: 0 pass, 1 a job failed, 2 refused, 3 a Libero build is still running (follow it).
 #
-# Lanes: sim (RyuSim on runner-home1). THE LANE SEAM: a new lane is one
+# Lanes: sim (RyuSim on runner-home1); libero and libero-cmd (Libero SoC on
+# cox-fpga-1, env 2, design 1537). THE LANE SEAM: a new lane is one
 # run_<lane>() function plus one arm in run_job()'s case "$lane"; read its keys
-# with job_get. ci/lib/toml.sh knows nothing about lanes. The Libero lanes belong
-# to env 2 (design 1536, Q2166); until then a Libero job runs with
-# `suya ci run --job <name> --ref <branch>`.
+# with job_get. ci/lib/toml.sh knows nothing about lanes.
 #
 # When Subaya refuses, hangs or answers wrongly, ci/run reports it and stops:
 # it never retries or resubmits (design 1536, Subaya-blocked rule).
@@ -104,6 +105,10 @@ write_result() { # write_result job lane run-id status verdict detail
 RUN_ID=
 on_signal() {
   if [ -n "$RUN_ID" ]; then say "interrupted: cancelling sim run $RUN_ID"; "$SUYA" sim cancel "$RUN_ID" >/dev/null 2>&1 || true; fi
+  if [ -n "${CI_PID:-}" ]; then
+    kill "$CI_PID" 2>/dev/null || true
+    say "interrupted: a Libero build may carry on; find it with '$SUYA build list <app>', then ci/run --follow <id> or '$SUYA build cancel <id>'"
+  fi
   exit 130
 }
 
@@ -318,6 +323,27 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
   libero_judge "$job" "$lane" "$id" "$concl"
 }
 
+follow() { # follow <build id>: wait for a Libero build ci/run started, then judge it like run_libero
+  id=$1
+  "$SUYA" build report "$id" --json > "${TMPDIR:-/tmp}/ci-follow.$$" 2>/dev/null || die "no build $id on Subaya"
+  dir=$(jq -r '.item.recipe.dir // empty' "${TMPDIR:-/tmp}/ci-follow.$$"); rm -f "${TMPDIR:-/tmp}/ci-follow.$$"
+  job=
+  for j in $(jobs_all); do
+    if is_libero_lane "$(job_get "$j" lane)" && [ "$(job_get "$j" path)" = "$dir" ]; then job=$j; break; fi
+  done
+  [ -n "$job" ] || die "build $id (App dir '$dir') matches no Libero job's path in ci/jobs.toml"
+  lane=$(job_get "$job" lane)
+  OUT="$OUTROOT/$job"; mkdir -p "$OUT"
+  limit=$(seconds "$(job_get "$job" timeout || echo 2h)") start=$(date +%s)
+  while :; do
+    st=$(build_status "$id")
+    terminal "$st" && break
+    if [ $(( $(date +%s) - start )) -ge "$limit" ]; then say "$job: build $id still $st after the job's ${limit}s timeout"; return 3; fi
+    say "$job: build $id $st"; sleep "$LIBERO_POLL"
+  done
+  libero_judge "$job" "$lane" "$id"
+}
+
 run_job() {
   job=$1
   lane=$(job_get "$job" lane) || die "no job '$job' in ci/jobs.toml or ci/jobs.negative.toml"
@@ -347,13 +373,17 @@ run_job() {
     fi
   fi
   rm -rf "$STAGE"
-  if [ "$rc" -eq 0 ]; then say "$job: PASS ($OUT)"; else say "$job: FAIL ($OUT/result.json)"; fi
+  case $rc in
+    0) say "$job: PASS ($OUT)" ;;
+    3) say "$job: STILL RUNNING ($OUT/result.json)" ;;
+    *) say "$job: FAIL ($OUT/result.json)" ;;
+  esac
   return "$rc"
 }
 
 main() {
   trap on_signal INT TERM
-  [ $# -ge 1 ] || die "usage: ci/run <job> | --set <set> | --list"
+  [ $# -ge 1 ] || die "usage: ci/run <job> | --set <set> | --follow <build> | --list"
   case $1 in
     --list)
       for j in $(jobs_all); do
@@ -362,15 +392,23 @@ main() {
     --set)
       [ $# -eq 2 ] || die "usage: ci/run --set <set>"
       preflight
-      fails=0 n=0
+      fails=0 n=0 running=0
       for j in $(jobs_all); do
         if job_get "$j" sets | grep -qxF -- "$2"; then
-          n=$((n + 1)); run_job "$j" || fails=$((fails + 1))
+          n=$((n + 1)); r=0; run_job "$j" || r=$?
+          case $r in 0) ;; 3) running=$((running + 1)) ;; *) fails=$((fails + 1)) ;; esac
         fi
       done
       [ "$n" -gt 0 ] || die "no job is in set '$2'"
       if [ "$fails" -ne 0 ]; then say "$fails of $n job(s) failed in set '$2'"; exit 1; fi
+      if [ "$running" -ne 0 ]; then say "set '$2': $running Libero build(s) still running; follow with ci/run --follow <id>"; exit 3; fi
       say "set '$2': $n job(s) passed" ;;
+    --follow)
+      [ $# -eq 2 ] || die "usage: ci/run --follow <build id>"
+      command -v jq >/dev/null 2>&1 || die "jq is required"
+      "$SUYA" auth whoami --json >/dev/null 2>&1 || die "subaya login missing or expired: run '$SUYA auth login'"
+      rc=0; follow "$2" || rc=$?
+      exit "$rc" ;;
     -*) die "unknown option $1" ;;
     *)  [ $# -eq 1 ] || die "usage: ci/run <job>"
         preflight
