@@ -16,7 +16,7 @@ module SsSmokeCounter #(
     if (!i_rst_n)    o_count <= '0;
     else if (i_clr)  o_count <= '0;
     else if (i_en)   o_count <= o_count + 1'b1;
-    else             o_count <= o_count;
+    else o_count <= o_count;
   end
 endmodule
 `default_nettype wire
