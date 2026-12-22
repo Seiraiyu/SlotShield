@@ -48,16 +48,16 @@ module SsPcieAxiResp #(
   output var logic [1:0]          o_rresp,
   output var logic                o_rlast
 );
-  localparam logic [63:0] ID_VALUE    = 64'h5353_5043_0000_0001;
-  localparam logic [1:0]  RESP_OKAY   = 2'b00;
-  localparam logic [1:0]  BURST_FIXED = 2'b00;
-  localparam logic [8:0]  IDX_ID      = 9'd0;
-  localparam logic [8:0]  IDX_SCRATCH = 9'd1;
-  localparam logic [1:0]  W_ADDR      = 2'd0;
-  localparam logic [1:0]  W_DATA      = 2'd1;
-  localparam logic [1:0]  W_RESP      = 2'd2;
-  localparam logic        R_ADDR      = 1'b0;
-  localparam logic        R_DATA      = 1'b1;
+  localparam bit [63:0] ID_VALUE = 64'h5353_5043_0000_0001;
+  localparam bit [1:0] RESP_OKAY = 2'b00;
+  localparam bit [1:0] BURST_FIXED = 2'b00;
+  localparam bit [8:0] IDX_ID = 9'd0;
+  localparam bit [8:0] IDX_SCRATCH = 9'd1;
+  localparam bit [1:0] W_ADDR = 2'd0;
+  localparam bit [1:0] W_DATA = 2'd1;
+  localparam bit [1:0] W_RESP = 2'd2;
+  localparam bit R_ADDR = 1'b0;
+  localparam bit R_DATA = 1'b1;
 
   logic [DATA_W-1:0] scratch;
 
@@ -71,11 +71,20 @@ module SsPcieAxiResp #(
   endfunction
 
   // The next beat's address: +2^size for INCR (and WRAP), unchanged for FIXED.
-  function automatic logic [ADDR_W-1:0] f_next(input logic [ADDR_W-1:0] a, input logic [2:0] size,
-                                               input logic [1:0] burst);
+  function automatic logic [ADDR_W-1:0] f_next(
+    input logic [ADDR_W-1:0] a, input logic [2:0] size, input logic [1:0] burst
+  );
     if (burst == BURST_FIXED) f_next = a;
     else f_next = a + (ADDR_W'(1) << size);
   endfunction
+
+  // WSTRB widened to a bit mask: byte b of the word is written when strobe b is set.
+  function automatic logic [DATA_W-1:0] f_mask(input logic [DATA_W/8-1:0] strb);
+    for (int b = 0; b < DATA_W / 8; b++) f_mask[8*b +: 8] = {8{strb[b]}};
+  endfunction
+
+  logic [DATA_W-1:0] wmask;
+  assign wmask = f_mask(i_wstrb);
 
   // ── write channel ──────────────────────────────────────────────────────────
   logic [1:0]        wstate;
@@ -111,10 +120,8 @@ module SsPcieAxiResp #(
         end
         W_DATA: begin
           if (i_wvalid) begin
-            for (int b = 0; b < DATA_W / 8; b++) begin
-              if ((waddr[11:3] == IDX_SCRATCH) && i_wstrb[b]) scratch[8*b +: 8] <= i_wdata[8*b +: 8];
-              else scratch[8*b +: 8] <= scratch[8*b +: 8];
-            end
+            if (waddr[11:3] == IDX_SCRATCH) scratch <= (scratch & ~wmask) | (i_wdata & wmask);
+            else scratch <= scratch;
             waddr <= f_next(waddr, wsize, wburst);
             if (i_wlast) wstate <= W_RESP;
             else wstate <= W_DATA;

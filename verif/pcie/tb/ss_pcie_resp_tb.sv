@@ -106,14 +106,14 @@ module ss_pcie_resp_tb;
         `SS_CHECK_EQ(one(q, 0), 64'h0123_4567_89AB_CDEF, "SCRATCH full write")
         axi_write(32'h0000_0008, 4'h7, 2'b01, '{64'hAAAA_BBBB_CCCC_DDDD}, '{8'b0000_0110});
         axi_read(32'h0000_0008, 4'h8, 1, 2'b01, q);
-        `SS_CHECK_EQ(one(q, 0), 64'h0123_4567_89BB_CCEF, "SCRATCH byte strobes 1 and 2 only")
+        `SS_CHECK_EQ(one(q, 0), 64'h0123_4567_89CC_DDEF, "SCRATCH byte strobes 1 and 2 only")
         axi_read(32'h0000_0010, 4'h9, 1, 2'b01, q);
         `SS_CHECK_EQ(one(q, 0), 64'h0, "unmapped offset reads 0")
         axi_write(32'h0000_0FF8, 4'hA, 2'b01, '{64'hDEAD}, '{8'hFF});
         axi_read(32'h0000_0FF8, 4'hB, 1, 2'b01, q);
         `SS_CHECK_EQ(one(q, 0), 64'h0, "unmapped write dropped")
         axi_read(32'h0000_1008, 4'hC, 1, 2'b01, q);
-        `SS_CHECK_EQ(one(q, 0), 64'h0123_4567_89BB_CCEF, "the 4 KiB window aliases (0x1008 is SCRATCH)")
+        `SS_CHECK_EQ(one(q, 0), 64'h0123_4567_89CC_DDEF, "the 4 KiB window aliases (0x1008 is SCRATCH)")
       end
       "bursts": begin
         stalls = 1'b1;
