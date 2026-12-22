@@ -16,7 +16,9 @@ create_clock -name {refclk_100m} -period 10 [get_ports {i_refclk_p}]
 create_generated_clock -name {clk_axi_100m} -multiply_by 2 -divide_by 1 -source [get_pins {u_ccc/PF_CCC_C0_0/pll_inst_0/REF_CLK_0}] [get_pins {u_ccc/PF_CCC_C0_0/pll_inst_0/OUT0}]
 #   PF_TX_PLL: create_clock on txpll_isnt_0/DIV_CLK at period 8 (the 125 MHz CLK_125).
 create_clock -name {clk_tl_125m} -period 8 [get_pins {u_txpll/PF_TX_PLL_C0_0/txpll_isnt_0/DIV_CLK}]
-#   PF_OSC has no constraint file in build 798, and PF_CLK_DIV's divide-by-2 generated
-#   clock (I_CD/A -> I_CD/Y_DIV) needs a source clock on the oscillator's output. That
-#   pin's name is not in any probe output, so the 160 MHz and 80 MHz clocks are left
-#   to plan 1636 Task 11's constraint-coverage report rather than guessed.
+#   PF_OSC: the 160 MHz RC oscillator. It has no constraint file of its own (build 798),
+#   and build 808's clocklist.txt names its clock pin u_osc/PF_OSC_C0_0/I_OSC_160:CLK.
+create_clock -name {clk_osc_160m} -period 6.25 [get_pins {u_osc/PF_OSC_C0_0/I_OSC_160/CLK}]
+#   PF_CLK_DIV: divide by 2 from I_CD/A to I_CD/Y_DIV (its own SDC, build 798): 80 MHz, the
+#   TL clock until PCIE_INIT_DONE.
+create_generated_clock -name {clk_tl_80m} -divide_by 2 -source [get_pins {u_div/PF_CLK_DIV_C0_0/I_CD/A}] [get_pins {u_div/PF_CLK_DIV_C0_0/I_CD/Y_DIV}]
