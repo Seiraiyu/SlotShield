@@ -13,7 +13,7 @@
 # Shape from Seiraiyu/fpga-llm's ci/run. Exit: 0 pass, 1 a job failed, 2 refused.
 #
 # Lanes: sim (RyuSim on runner-home1), host (Subaya's hosted host lane),
-# lint (svlint; subaya-platform #930/#879). THE LANE SEAM: a new lane is one
+# lint (svlint on Subaya's hosted pool). THE LANE SEAM: a new lane is one
 # run_<lane>() function plus one arm in run_job()'s case "$lane"; read its keys
 # with job_get. ci/lib/toml.sh knows nothing about lanes. The Libero lanes belong
 # to env 2 (design 1536, Q2166); until then a Libero job runs with
@@ -30,6 +30,9 @@ EXTRA="$ROOT/ci/jobs.extra.toml"     # extra keys S1 rejects: ci/run only (1.B: 
 LOCK="$ROOT/.suya/toolchain.lock"
 OUTROOT="$ROOT/ci/out"
 CLUSTER=runner-home1
+# The one svlint ci/run accepts (design 1622). A new image changes what lint-sv means:
+# bump this in a PR that reruns lint-sv green.
+SVLINT_PIN=0.9.3-cd4e620
 SUYA=${SUYA:-$(command -v suya 2>/dev/null || printf '%s' "$HOME/.local/bin/suya")}
 SUBAYA_PROJECT=${SUBAYA_PROJECT:-$(cat "$ROOT/ci/subaya.project")}
 export SUBAYA_PROJECT
@@ -274,27 +277,62 @@ run_host() { # a lane = "host" job: a committed command on Subaya's hosted host 
   [ "$verdict" = pass ]
 }
 
-run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (blocked: subaya-platform #930/#879)
+run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (design 1622)
   job=$1
-  if ( cd "$ROOT" && "$SUYA" lint --job "$job" --no-cache ) > "$OUT/log.txt" 2>&1; then
-    write_result "$job" lint "" succeeded pass "svlint: no violations"
-    say "$job: svlint passed"
-    return 0
+  config=$(job_get "$job" config || echo .svlint.toml)
+  # The hosted pool claims a lint run at once, but give it the job's whole timeout, as for host.
+  CLAIM_MAX=$TIMEOUT
+  # --job reads files and config from ci/jobs.toml, so this lints exactly what the S1 check lints.
+  ( cd "$ROOT" && "$SUYA" lint --job "$job" --no-cache --no-wait ) > "$OUT/submit.txt" 2>&1 || true
+  id=$(sed -n 's/^lint run \([0-9][0-9]*\) submitted.*/\1/p' "$OUT/submit.txt" | head -n 1)
+  nfiles=$(sed -n 's/^lint run [0-9][0-9]* submitted (\([0-9][0-9]*\) files\{0,1\}).*/\1/p' "$OUT/submit.txt" | head -n 1)
+  if [ -z "$id" ]; then
+    why=$(cat "$OUT/submit.txt")
+    write_result "$job" lint "" error fail "suya lint gave no run id: $why"
+    say "$job: Subaya refused the submit: $why"
+    return 1
   fi
-  if grep -q 'could not run' "$OUT/log.txt"; then
-    detail="svlint did not run on Subaya: $(grep -m 1 'could not run' "$OUT/log.txt") (subaya-platform #930/#879)"
-    write_result "$job" lint "" error fail "$detail"
-  elif grep -qE '^[[:space:]]*Fail[[:space:]:|]' "$OUT/log.txt"; then
-    # svlint's own result lines start "Fail". env 5, the first real run, confirms the format.
-    detail="svlint reported violations: see $OUT/log.txt"
-    write_result "$job" lint "" failed fail "$detail"
+  RUN_ID=$id
+  say "$job: lint run $id (${nfiles:-?} file(s)); follow with: $SUYA sim report $id"
+
+  if ! poll "$id"; then
+    "$SUYA" sim cancel "$id" >/dev/null 2>&1 || true
+    RUN_ID=
+    "$SUYA" sim fetch "$id" --kind log --out "$OUT/log.txt" >/dev/null 2>&1 || true
+    write_result "$job" lint "$id" timeout fail "$POLL_WHY; lint run $id cancelled"
+    say "$job: $POLL_WHY; lint run $id cancelled"
+    return 1
+  fi
+  RUN_ID=
+
+  "$SUYA" sim fetch "$id" --kind log --out "$OUT/log.txt" >/dev/null 2>&1 || true
+  rstatus=$(jq -r '.item.status // "unknown"' "$OUT/report.json")
+  code=$(jq -r '.item.result.exit_code // empty' "$OUT/report.json")
+  tool=$(jq -r '.item.tool // empty' "$OUT/report.json")
+  ver=$(jq -r '.item.tool_version // empty' "$OUT/report.json")
+  nviol=$(grep -c '^Fail' "$OUT/log.txt" 2>/dev/null || true)
+
+  # Backstops first: a result only counts if svlint really ran, with our config and pin, on files.
+  verdict=fail
+  if ! grep -qF -- "svlint --oneline -c '$config'" "$OUT/log.txt" 2>/dev/null; then
+    status=error
+    detail="svlint did not run with -c '$config' (run $rstatus, exit ${code:-none}): $(jq -r '.item.result.error // empty' "$OUT/report.json") $(grep -m 1 -v '^\[byo-shim\]' "$OUT/log.txt" 2>/dev/null)"
+  elif [ "$tool" != svlint ] || [ "$ver" != "$SVLINT_PIN" ]; then
+    status=error detail="svlint version mismatch: the run reports '$tool $ver', ci/run pins '$SVLINT_PIN'"
+  elif [ "${nfiles:-0}" -lt 1 ]; then
+    status=error detail="lint run $id linted no files: check the job's files globs"
+  elif [ "$nviol" -gt 0 ]; then
+    status=failed detail="svlint reported $nviol violation(s) in $nfiles file(s): see $OUT/log.txt"
+  elif [ "$rstatus" = succeeded ] && [ "$code" = 0 ]; then
+    status=succeeded verdict=pass detail="svlint $ver: 0 violations in $nfiles file(s)"
   else
-    # No svlint result in the output: auth, network, a refusal. Never call that a violation.
-    detail="suya lint failed without a svlint result: $(grep -m 1 . "$OUT/log.txt")"
-    write_result "$job" lint "" error fail "$detail"
+    # svlint ran but printed no Fail line and didn't pass: a config parse error, a crash.
+    status=error
+    detail="svlint failed without violations (run $rstatus, exit ${code:-none}): $(grep -v '^\[byo-shim\]' "$OUT/log.txt" | grep -v '^{' | head -n 3 | tr '\n' ' ')"
   fi
-  say "$job: $detail"
-  return 1
+  write_result "$job" lint "$id" "$status" "$verdict" "$detail"
+  say "$job: lint run $id $rstatus, $verdict: $detail"
+  [ "$verdict" = pass ]
 }
 
 run_job() {
