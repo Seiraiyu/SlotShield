@@ -12,7 +12,7 @@ simulator.
 | `third_party/` | vendored verification libraries, **unmodified**, each with a `VENDOR.md` (uvm-core) |
 | `golden/` | the golden model: our own C implementation of FIPS 203 and FIPS 202 behind DPI-C (`ss_golden_pkg`), verification only, never shipped (ss 1, design 1595) |
 | `kat/` | the KAT harness: NIST ACVP ML-KEM-768 vectors and their converter (`vectors/`, `tools/`), the plain-SV golden-model bench (`tb/`); ss 1.B adds the shared vector reader (`common/`) and the UVM KAT environment (`uvm/`) |
-| `poly/` | ss 3's polynomial unit benches (`tb/`): plain SV against the golden model through DPI, exhaustive where the input space allows, with exact latency checks (design 1629) |
+| `poly/` | ss 3's polynomial unit benches (`tb/`): plain SV against the golden model through DPI, exhaustive where the input space allows, with exact latency checks (design 1629): 3.A's arithmetic, elementwise and sampler benches, and 3.B's `ss_poly_rom_tb`, `ss_poly_bank2_tb`, `ss_poly_ntt_tb` and `ss_poly_basemul_tb` |
 | `<block>/` | a block's UVM env and tests, named as its `rtl/<block>/` (ss 2 onwards) |
 
 Rules:
