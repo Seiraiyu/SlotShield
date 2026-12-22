@@ -229,7 +229,9 @@ run_host() { # a lane = "host" job: a committed command on Subaya's hosted host 
   if [ "$(job_file "$job")" = jobs ]; then
     set -- host run --job "$job" --no-wait --json
   else
-    set -- host run --no-wait --json --timeout "${TIMEOUT}s"
+    # No --timeout: suya takes it only with --runner (hosted runs keep Subaya's deadline);
+    # this script's poll enforces the job's timeout and cancels the run.
+    set -- host run --no-wait --json
     for c in $(job_get "$job" caches || true); do set -- "$@" --cache "$c"; done
     set -- "$@" -- "$cmd"
   fi
