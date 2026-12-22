@@ -38,6 +38,10 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `suya sim report <id> --json` | poll to a terminal state |
 | `suya sim fetch <id> --kind log\|wave --out <file>` | `log.txt`, `wave.fst` |
 | `suya sim cancel <id>` | job timeout, interrupt, or a cluster that never claims the run |
+| `suya host run --job <job> --no-wait --json` | submit a `ci/jobs.toml` host job exactly as its PR check runs it |
+| `suya host run --no-wait --json [--cache <c>] -- '<command>'` | submit a `ci/jobs.negative.toml` host job (`--job` reads `ci/jobs.toml` only) |
+| `suya host fetch <id> --kind log -o <file>` | a host run's `log.txt`; `sim report` and `sim cancel` take host run ids too |
+| `suya lint --job <job> --no-cache` | svlint (blocked: subaya-platform #930/#879) |
 | `suya tools set ryusim <version> --mode exact` | change the RyuSim pin (writes `.suya/toolchain.lock`) |
 
 ## Lanes
@@ -146,7 +150,7 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | encaps, decaps, ekcheck, dkcheck, both negatives, first pass | sims 11725, 11733, 11734, 11735, 11736, 11737 | 2f23bca (11725), ccbbfaf (11733)\*, 9489ee7 (the rest) | all green or red as expected | see the PR |
 | `ci/run --set pr` before the rebase | sims 11744–11761 | 9489ee7 | 6 passed | — |
 
-\* Sim 11733's `result.json` says 9489ee7: it stamps the commit at write time, and a README-only commit landed while the run was in flight (env 3 reported this; a fix comes in its own PR). The run uploaded ccbbfaf.
+\* Sim 11733's `result.json` says 9489ee7: it stamps the commit at write time, and a README-only commit landed while the run was in flight (SlotShield #9, fixed in env 3.B, PR #12: `ci/run` now reads the commit once per job). The run uploaded ccbbfaf.
 
 ## env 3.B results
 

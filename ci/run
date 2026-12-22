@@ -284,9 +284,14 @@ run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (bl
   if grep -q 'could not run' "$OUT/log.txt"; then
     detail="svlint did not run on Subaya: $(grep -m 1 'could not run' "$OUT/log.txt") (subaya-platform #930/#879)"
     write_result "$job" lint "" error fail "$detail"
-  else
+  elif grep -qE '^[[:space:]]*Fail[[:space:]:|]' "$OUT/log.txt"; then
+    # svlint's own result lines start "Fail". env 5, the first real run, confirms the format.
     detail="svlint reported violations: see $OUT/log.txt"
     write_result "$job" lint "" failed fail "$detail"
+  else
+    # No svlint result in the output: auth, network, a refusal. Never call that a violation.
+    detail="suya lint failed without a svlint result: $(grep -m 1 . "$OUT/log.txt")"
+    write_result "$job" lint "" error fail "$detail"
   fi
   say "$job: $detail"
   return 1
@@ -302,6 +307,9 @@ run_job() {
   # even if someone commits while the run is in flight (SlotShield #9).
   COMMIT=$(git -C "$ROOT" rev-parse HEAD)
   say "$job: lane $lane, commit $(printf '%.7s' "$COMMIT")"
+  # The claim check's limit is per job: run_host raises it, and a sim job after it in a
+  # --set loop must get the 300 s "cluster never claimed it" check back.
+  CLAIM_MAX=300
   rc=0
   # The lane seam: one arm per lane, each a run_<lane> function (env 2 adds libero, libero-cmd).
   case $lane in

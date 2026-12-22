@@ -55,24 +55,34 @@ NORM='{enforcement, include: .conditions.ref_name.include,
   strict: ([.rules[] | select(.type == "required_status_checks") | .parameters.strict_required_status_checks_policy][0]),
   approvals: ([.rules[] | select(.type == "pull_request") | .parameters.required_approving_review_count][0])}'
 
-live_id() { gh api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$NAME\") | .id" 2>/dev/null | head -n 1; }
+# A gh failure (login, network, permissions) is exit 2, never "no ruleset" or drift:
+# apply must not fall through to creating a second ruleset because a list failed.
+live_id() {
+  ids=$(gh api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$NAME\") | .id") ||
+    die "cannot list the rulesets on $REPO (gh api failed: is gh logged in, with admin on the repo?)"
+  printf '%s\n' "$ids" | head -n 1
+}
 
-want=$(mktemp); have=$(mktemp); trap 'rm -f "$want" "$have"' EXIT
+want=$(mktemp); have=$(mktemp); trap 'rm -f "$want" "$have" "$have.raw"' EXIT
 case ${1:-apply} in
   --print) ruleset ;;
   --check)
-    id=$(live_id); [ -n "$id" ] || { echo "ci/protect: no ruleset named '$NAME' on $REPO"; exit 1; }
+    id=$(live_id) || exit 2
+    [ -n "$id" ] || { echo "ci/protect: no ruleset named '$NAME' on $REPO"; exit 1; }
     ruleset | jq -S "$NORM" > "$want"
-    gh api "repos/$REPO/rulesets/$id" | jq -S "$NORM" > "$have" || die "cannot read ruleset $id"
+    gh api "repos/$REPO/rulesets/$id" > "$have.raw" || die "cannot read ruleset $id on $REPO"
+    jq -S "$NORM" "$have.raw" > "$have" || die "cannot parse ruleset $id"
     if diff -u "$have" "$want"; then echo "ci/protect: ruleset $id matches the pr set"; exit 0; fi
     echo "ci/protect: ruleset $id has drifted from ci/jobs.toml (- live, + wanted): run ci/protect"; exit 1 ;;
   apply)
     ruleset > "$want"
-    id=$(live_id)
+    id=$(live_id) || exit 2
     if [ -n "$id" ]; then
-      gh api -X PUT "repos/$REPO/rulesets/$id" --input "$want" >/dev/null && echo "ci/protect: updated ruleset $id"
+      gh api -X PUT "repos/$REPO/rulesets/$id" --input "$want" >/dev/null || die "updating ruleset $id failed"
+      echo "ci/protect: updated ruleset $id"
     else
-      gh api -X POST "repos/$REPO/rulesets" --input "$want" --jq '"ci/protect: created ruleset \(.id)"'
+      gh api -X POST "repos/$REPO/rulesets" --input "$want" --jq '"ci/protect: created ruleset \(.id)"' ||
+        die "creating the ruleset failed"
     fi ;;
   *) die "usage: ci/protect [--check | --print]" ;;
 esac

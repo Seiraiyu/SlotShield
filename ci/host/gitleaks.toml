@@ -22,11 +22,13 @@ description = "FlexLM licence file content (Libero licence)"
 regex = '''(?im)\bSIGN2?="?[0-9A-F]{4}(?:[ \t\\\r\n]+[0-9A-F]{4}){3,}|^SERVER[ \t]+\S+[ \t]+(?:[0-9A-F]{12}|ID=\S+)'''
 keywords = ["sign=", "sign2=", "server"]
 
-# A licence server address in a script or config (CLAUDE.md: never print or commit licence variables)
+# A licence server address in a script or config (CLAUDE.md: never print or commit licence variables).
+# Shell/env (LM_LICENSE_FILE=1702@host), Tcl (set env(LM_LICENSE_FILE) 1702@host, as a Libero
+# script would), csh (setenv LM_LICENSE_FILE 1702@host); the port is optional (FlexLM takes @host).
 [[rules]]
 id = "licence-server-var"
 description = "Licence server address assigned in a script or config"
-regex = '''(?i)\b[A-Z_]*LICENSE_FILE\s*[=:]\s*["']?\d{2,5}@[A-Za-z0-9.-]+'''
+regex = '''(?i)\b[A-Z_]*LICENSE_FILE\)?[ \t]*[=: \t][ \t]*["']?\d{0,5}@[A-Za-z0-9.-]+'''
 keywords = ["license_file"]
 
 # Proves the PR check red without putting a secret-shaped string where GitHub keeps it
