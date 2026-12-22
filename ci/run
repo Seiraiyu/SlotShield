@@ -6,8 +6,10 @@
 #   ci/run --set <set>        run every job whose sets include <set>, in file order
 #   ci/run --list             print each job with its lane, catalogue and sets
 #   CI_SEED=<n> ci/run <job>  replay a sim job with seed n (default 1)
-#   CI_WAIT=60m ci/run <job>  wait up to 60m for the job instead of its timeout key:
-#                             runner-home1 can queue a run for capacity (subaya-platform #1080)
+#   CI_WAIT=<dur> ci/run <job>  how long ci/run waits for the run (default: the job's
+#                             timeout); client side only, Subaya's PR checks never read it.
+#                             For a saturated runner-home1, whose capacity wait is up to
+#                             3 h (subaya-platform #1080): CI_WAIT=60m
 # Shape from Seiraiyu/fpga-llm's ci/run. Exit: 0 pass, 1 a job failed, 2 refused.
 #
 # Lanes: sim (RyuSim on runner-home1). THE LANE SEAM: a new lane is one
@@ -217,9 +219,6 @@ run_job() {
   job=$1
   lane=$(job_get "$job" lane) || die "no job '$job' in ci/jobs.toml or ci/jobs.negative.toml"
   OUT="$OUTROOT/$job"; rm -rf "$OUT"; mkdir -p "$OUT"; echo '{}' > "$OUT/report.json"
-  # CI_WAIT overrides the job's timeout as ci/run's client wait. A run queued for
-  # capacity on runner-home1 isn't charged sim time and reads 'running' while it
-  # waits, so a busy cluster can outlast a 15m timeout (subaya-platform #1080).
   TIMEOUT=$(seconds "${CI_WAIT:-$(job_get "$job" timeout || echo 15m)}")
   STAGE=$(mktemp -d "${TMPDIR:-/tmp}/ci-run.XXXXXX")
   say "$job: lane $lane, commit $(git -C "$ROOT" rev-parse --short HEAD)"
