@@ -2,5 +2,7 @@
 # Build 808: PDCPF-13, the 50 MHz pin H7 (CCC_SW_CLKIN_W_2) can't reach where PF_CCC's
 # PLL was placed. Build 810: the PDC form is set_location -inst_name <i> -fixed true
 # -x <n> -y <n> (Libero help). Build 811: placement_rules.ddf ties PLL_SW_0 to the west
-# CLKIN pads, and ips_mapping.ddf lists PLL sites with numbers. The MPF300T's, with header:
-ips_mapping.ddf ^#|^[A-Za-z]|PLL_
+# CLKIN pads. Build 812: ips_mapping.ddf gives each site two coordinate pairs. Its PLL
+# and CCC rows, and ip_xy.csv's header and PLL rows (which pair set_location takes):
+ips_mapping.ddf PLL|CCC
+ip_xy.csv ^[^0-9]|PLL|CCC
