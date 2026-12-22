@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# ci/host/gitleaks.toml: rules for the secret-scan check (design 1597, "Secret scan").
+# gitleaks' default rules plus SlotShield's own. Proven on Subaya in host run 11748.
+title = "SlotShield gitleaks rules"
+
+[extend]
+useDefault = true
+
+# SUBAYA_API_KEY values: stk_ + 43 characters of [A-Za-z0-9_]
+[[rules]]
+id = "subaya-api-token"
+description = "Subaya API token (SUBAYA_API_KEY)"
+regex = '''\bstk_[A-Za-z0-9_]{40,}'''
+keywords = ["stk_"]
+
+# A Libero (FlexLM) licence file pasted into the tree: a SIGN= signature or a SERVER host line
+[[rules]]
+id = "flexlm-licence"
+description = "FlexLM licence file content (Libero licence)"
+regex = '''(?im)\bSIGN2?="?[0-9A-F]{4}(?:[ \t\\\r\n]+[0-9A-F]{4}){3,}|^SERVER[ \t]+\S+[ \t]+(?:[0-9A-F]{12}|ID=\S+)'''
+keywords = ["sign=", "sign2=", "server"]
+
+# A licence server address in a script or config (CLAUDE.md: never print or commit licence variables)
+[[rules]]
+id = "licence-server-var"
+description = "Licence server address assigned in a script or config"
+regex = '''(?i)\b[A-Z_]*LICENSE_FILE\s*[=:]\s*["']?\d{2,5}@[A-Za-z0-9.-]+'''
+keywords = ["license_file"]
+
+# Proves the PR check red without putting a secret-shaped string where GitHub keeps it
+[[rules]]
+id = "slotshield-canary"
+description = "SlotShield test canary (not a secret)"
+regex = '''SLOTSHIELD-SECRET-CANARY-[0-9a-f]{32}'''
+keywords = ["slotshield-secret-canary-"]
+
+[allowlist]
+description = "this file holds patterns, not values; vendored code is never edited (a hit there goes upstream)"
+paths = ['''(^|/)ci/host/gitleaks\.toml$''', '''(^|/)verif/third_party/''']
