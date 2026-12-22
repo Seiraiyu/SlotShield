@@ -2,7 +2,9 @@
 # (env 2.B): a parameter that didn't take shows here, not 20 minutes into a build.
 # The job's `sources` key ships fpga/pcie/components to _shared/ in this directory.
 _shared/fpga/pcie/components
-# Bisection trials for build 802/803's PF_PCIE_C0 failure (removed once settled):
+# Bisection trials for builds 802-805's PF_PCIE_C0 failure at x4 (removed once settled).
+# Build 805: x1 at Gen2 configures; x4 fails at Gen1 and Gen2, with or without LANE*_IS_USED.
 trial/x4-gen1
-trial/x1-gen2
-trial/x4-gen2-nolanes
+trial/x4-pcie1
+trial/x2-pcie0
+trial/x4-configured
