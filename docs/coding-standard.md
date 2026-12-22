@@ -20,7 +20,7 @@ Enforced by svlint ([`.svlint.toml`](../.svlint.toml); job `lint-sv`).
 
 | Thing | Rule | Example |
 |-------|------|---------|
-| Module | `Ss` + UpperCamelCase; one per file; file named as the module | `SsKeccakRound` in `SsKeccakRound.sv` |
+| Module | `Ss` + UpperCamelCase; one per file; file named as the module (checked by review: svlint's rule is off, dalance/svlint #293) | `SsKeccakRound` in `SsKeccakRound.sv` |
 | Package | `ss` + UpperCamelCase + `Pkg`; one per file | `ssMlkemPkg` in `ssMlkemPkg.sv` |
 | Ports | `i_` input, `o_` output, `io_` inout; ANSI style; `input var`/`output var logic` | `i_valid`, `o_ready` |
 | Clock and reset | `i_clk`; active-low asynchronous reset `i_rst_n` | |
@@ -31,7 +31,8 @@ Enforced by svlint ([`.svlint.toml`](../.svlint.toml); job `lint-sv`).
 | Functions | `automatic`; short lower-case name, or `f_` + name | `f_barrett` |
 | Genvars | 1–3 lower-case letters, declared in the loop | `for (genvar gi = 0; ...)` |
 | Interfaces | none: ports are plain signals | |
-| Processes | `always_ff`, `always_comb`, `always_latch` only; nonblocking in `always_ff`, blocking in `always_comb` | |
+| Processes | `always_ff`, `always_comb`, `always_latch` only; nonblocking in `always_ff`, blocking in `always_comb`; event lists use `,`, not `or` | `always_ff @(posedge i_clk, negedge i_rst_n)` |
+| `if` | every `if` has an `else`, even one that holds the value | `else o_count <= o_count;` |
 | `case` | always a `default` | |
 | Files | start with `` `default_nettype none `` and end with `` `default_nettype wire `` | |
 

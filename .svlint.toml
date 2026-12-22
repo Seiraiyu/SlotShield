@@ -3,9 +3,9 @@
 #
 # .svlint.toml: svlint 0.9.3 rules for SlotShield RTL (docs/coding-standard.md,
 # design 1597 "svlint config"). Based on Seiraiyu/fpga-llm's rule set. Run only
-# through Subaya: job lint-sv (lane "lint"), files rtl/**/*.sv plus the
-# verif/smoke/Ss*.sv canaries. Testbenches are not linted.
-# Unproven until subaya-platform #930/#879 ship; env 5 proves it red, then green.
+# through Subaya: job lint-sv (lane "lint", a required PR check since env 5),
+# files rtl/**/*.sv plus the verif/smoke/Ss*.sv canaries. Testbenches are not linted.
+# A misspelt rule name is a parse error, so lint-sv goes red rather than skip it.
 
 [option]
 textwidth = 120
@@ -117,5 +117,8 @@ re_required_function = true
 re_required_genvar = true
 
 # One module or package per file, named as the file
-module_identifier_matches_filename = true
+# Off: svlint 0.9.3 (and 0.9.5) compares the module name with its trailing whitespace,
+# so "module SsFoo #(" fails in SsFoo.sv (dalance/svlint #293, #322; design 1622, Q2324).
+# Review checks module file names until a fixed svlint image ships; then turn this back on.
+module_identifier_matches_filename = false
 package_identifier_matches_filename = true
