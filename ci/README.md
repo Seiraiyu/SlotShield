@@ -10,11 +10,12 @@ Seiraiyu/fpga-llm's `ci/README.md`.
     ci/run <job>             # one job; results in ci/out/<job>/ (result.json, log.txt, wave.fst)
     ci/run --set pr          # every job in a set (what the PR checks run)
     CI_SEED=7 ci/run <job>   # replay with a given seed
+    ci/run --follow <build>  # a Libero build that outlived ci/run's wait
 
 `ci/run` uploads from **HEAD** and refuses uncommitted changes to tracked
 files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 `.subaya/config.toml` is machine-local. Exit status: 0 pass, 1 a job failed,
-2 refused before anything ran.
+2 refused before anything ran, 3 a Libero build is still running (follow it).
 
 ## Files
 
@@ -25,6 +26,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/jobs.extra.toml` | ci/run only | extra keys Subaya rejects (1.B: `uvm_dpi`, until #1043) |
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
+| `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
 
 ## Subaya commands this seam uses
 
@@ -41,7 +43,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | Lane | Where | Notes |
 |---|---|---|
 | `sim` | RyuSim 2.4.0-8545bd4 on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; runs are killed at about 13 min; every run writes an FST trace (#1021) |
-| `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | not in `ci/run` (env 2 owns them): run with `suya ci run --job <name> --ref <pushed branch>`; `ci/run <job>` refuses with exit 2 |
+| `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | see "Libero lanes" below |
 
 To add a lane: one `run_<lane>()` function and one arm in `run_job()`'s
 `case "$lane"` in `ci/run`; read its keys with `job_get`. `ci/lib/toml.sh`
@@ -73,6 +75,46 @@ failed; the reported RyuSim version matches the pin; no `ERROR: Assertion '`
 in the log; no non-zero `UVM_ERROR`/`UVM_FATAL` summary count; a `TB_RESULT`
 line ending `errors=0`. A run killed by a signal is reported as "simulator
 killed", not as a test failure.
+
+## Libero lanes (env 2, design 1537)
+
+    git push -u origin HEAD          # Subaya builds the commit GitHub has
+    ci/run bringup                   # one Libero job
+    ci/run --follow <build id>       # a build that outlived ci/run's wait
+
+| Lane | What Subaya runs on `cox-fpga-1` | `ci/run` passes it when |
+|---|---|---|
+| `libero` | the generated flow, from the App directory: `components/*.tcl` sourced in sorted order, every `.v`/`.sv` outside `components/` and `constraints/`, `constraints/*.sdc` (synthesis, P&R, timing) and `constraints/*.pdc` (P&R) | the build succeeded, produced a `.job`, **and** timing is `met`. `unknown` and `failed` are red even when Libero exited 0 (build 578 is one) |
+| `libero-cmd` | the job's `command`, in the App directory | the build succeeded and `artifact_glob` matched |
+
+Keys: `lane`, `sets` (always `manual`: P&R stays off public CI), `timeout` (the
+build's deadline on the runner), `app` (its slug in `.subaya/project.toml`),
+`path` (the App directory; `--follow` finds a build's job by it), plus
+`command` and `artifact_glob` for `libero-cmd`.
+
+What `ci/run` enforces:
+- **Push first.** HEAD must be the tip of a branch on `origin`. `ci/run` passes
+  HEAD's full SHA as `suya ci run --ref`, so the build is exactly the commit in
+  `result.json`.
+- **One build at a time.** It refuses (exit 2) while any App a Libero job names
+  has a build queued or running. The seat is shared with everyone on
+  `cox-fpga-1`; a clash with someone else shows up as a licence denial on
+  Subaya's side, but we never cause one. `--set manual` runs Libero jobs one
+  after another.
+- **The wait is capped.** `suya ci run` gives up at 15 minutes
+  (subaya-platform #908), so `ci/run` stops waiting at 840 s
+  (`CI_LIBERO_WAIT`). The build carries on: `ci/run` prints its id and exits 3,
+  and `ci/run --follow <id>` waits it out (up to the job's `timeout`) and
+  judges it the same way. An interrupt never cancels a build.
+- **Timing passes only at `met`.** `ci/run` reads `summary.timing` from
+  `suya build report` itself, and also fails a build whose Subaya check
+  disagrees with the report.
+
+Results in `ci/out/<job>/`: `result.json` (`run_id` is the build id; `detail`
+has the timing, worst slack, clock and the `.job`'s sha256), `report.json`,
+`log.txt`, `reports.tar.gz`, and `bitstream.job` (`libero`) or `artifact`
+(`libero-cmd`). Subaya labels the bitstream `firmware.elf` (subaya-platform
+#898): it is the `.job`.
 
 ## When Subaya or RyuSim gets in the way
 

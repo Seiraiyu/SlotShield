@@ -10,6 +10,8 @@
 # sets: pr | nightly | manual | pending (pending = run by no set; by name only)
 # sim keys: top, tb, sources (files and dirs uploaded; every .sv/.v is compiled),
 #           include (-I dirs, also listed in sources), plusargs. One job per +test=.
+# libero keys: app (its slug in .subaya/project.toml), path (the App dir). libero-cmd
+#              adds command and artifact_glob. ci/README.md "Libero lanes".
 # Libero jobs stay in "manual": P&R is not part of public CI (CLAUDE.md).
 # Negative jobs (expect/expect_log) live in ci/jobs.negative.toml (subaya-platform #922).
 
