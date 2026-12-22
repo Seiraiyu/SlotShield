@@ -32,7 +32,13 @@ for core in $(grep -v '^#' cores.txt | sed '/^ *$/d'); do
     log "$core: anything named *$core* (first 40):"
     find "$HOME" /opt/microchip -iname "*$core*" 2>/dev/null | head -n 40 | tee -a "$OUTF" || true
     log "vault-looking directories (first 20):"
-    find "$HOME" /opt/microchip -maxdepth 6 -type d -iname '*vault*' 2>/dev/null | head -n 20 | tee -a "$OUTF" || true
+    for v in $(find "$HOME" /opt/microchip -maxdepth 6 -type d -iname '*vault*' 2>/dev/null | head -n 20); do
+      log "vault $v (to depth 4, first 60):"
+      find "$v" -maxdepth 4 2>/dev/null | head -n 60 | tee -a "$OUTF" || true
+    done
+    # VLNVs any installed Tcl names for this core: a lead for which version to fetch, not a fact about the vault.
+    log "$core: VLNVs named by installed Tcl (first 10):"
+    find /opt/microchip -name '*.tcl' 2>/dev/null | xargs grep -ho "[A-Za-z]*:[A-Za-z]*:$core:[0-9.]*" 2>/dev/null | sort -u | head -n 10 | tee -a "$OUTF" || true
     fail=1; continue
   fi
   log "$core: newest VLNV $vlnv"
