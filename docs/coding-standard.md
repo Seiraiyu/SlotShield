@@ -21,7 +21,7 @@ Enforced by svlint ([`.svlint.toml`](../.svlint.toml); job `lint-sv`).
 | Thing | Rule | Example |
 |-------|------|---------|
 | Module | `Ss` + UpperCamelCase; one per file; file named as the module (checked by review: svlint's rule is off, dalance/svlint #293) | `SsKeccakRound` in `SsKeccakRound.sv` |
-| Package | `ss` + UpperCamelCase + `Pkg`; one per file | `ssMlkemPkg` in `ssMlkemPkg.sv` |
+| Package | `ss` + UpperCamelCase + `Pkg`; one per file; file named as the package (checked by review: svlint's rule is off, it fires on every `import`; ss 3.A) | `ssMlkemPkg` in `ssMlkemPkg.sv` |
 | Ports | `i_` input, `o_` output, `io_` inout; ANSI style; `input var`/`output var logic` | `i_valid`, `o_ready` |
 | Clock and reset | `i_clk`; active-low asynchronous reset `i_rst_n` | |
 | Active-low signals | end in `_n` | `i_rst_n` |
@@ -38,6 +38,8 @@ Enforced by svlint ([`.svlint.toml`](../.svlint.toml); job `lint-sv`).
 
 Testbench constructs (classes, tasks, properties, sequences, checkers) don't
 belong in RTL. svlint forbids them there.
+
+**Lint waivers.** One is allowed by this standard: a RAM's write enable is written as the inference template `if (we) mem[a] <= d;` with no `else`, inside `/* svlint off explicit_if_else */ … /* svlint on explicit_if_else */`. An `else` that rewrote the old value would add a read port and stop Libero inferring a RAM. It is used in `rtl/poly/SsPolyRam.sv` (design 1629, plan ss 3.A decision 2). Any other waiver needs an approved design that names it and says why, and is then added here.
 
 **Constant-time by construction (engine RTL):** no branch, FSM transition or
 memory address depends on secret data. svlint can't check that. Reviewers do,
