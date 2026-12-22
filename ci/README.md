@@ -120,7 +120,9 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 | `golden-kat-keygen` | sim 11652 | ea910f7 | **green**: `checks=53 errors=0`, all 25 keyGen cases | `7349131e544ac0325219ea748b633adecc75e98af2cd7d3daf605696a5a0d090` |
 | `golden-kat-encaps` | sim 11653 | b7f900a | not run: never placed on a saturated `runner-home1` (subaya-platform #1080 capacity; #1084 reads it as `running`), cancelled unplaced at the 15 min job timeout | — |
 | `golden-kat-encaps` | sim 11705 | c8b184e | not run: unplaced again (#1080, #1084), cancelled at 15 min; re-run once after about 30 min | — |
-| `golden-kat-decaps`, `-ekcheck`, `-dkcheck` | — | — | waiting for `runner-home1` | — |
+| `golden-kat-encaps` | sim 11725 | 2f23bca | **green** on its one re-run: `checks=103 errors=0`, all 50 encaps cases | `959451442d15d3e2d48c41ef9213be99baa5ca71cc0552c5b9204be468f4985b` |
+| `golden-kat-decaps` | sim 11727 | 2f23bca | not run: unplaced (#1080, #1084), cancelled at the 15 min wait; re-run once with `CI_WAIT=60m` | — |
+| `golden-kat-decaps` (re-run), `-ekcheck`, `-dkcheck` | — | — | waiting for `runner-home1` | — |
 | `neg-golden-kat-corrupt`, `neg-golden-kat-novectors` | — | — | waiting for `runner-home1` | — |
 | `ci/run --set pr` | — | — | waiting | — |
 | PR checks | — | — | waiting | — |
