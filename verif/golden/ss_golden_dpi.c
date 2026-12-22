@@ -83,3 +83,103 @@ int ss_golden_mlkem768_dk_check(const svBitVecVal *dk) {
   from_sv(bdk, dk, sizeof bdk);
   return ss_mlkem768_dk_check(bdk);
 }
+
+/* ---- FIPS 202 entry points (design 1630, "Golden model additions"; plan ss 2.A) ----
+ * Narrow arguments only: int, and packed bit [63:0] or [1599:0] (Annex H.7.6). A
+ * 64-bit word is two svBitVecVal, bits [31:0] first; byte j is bits [8j+7:8j]. */
+
+static const unsigned MODE_RATE[4] = {136, 72, 168, 136}; /* SHA3-256, SHA3-512, SHAKE128, SHAKE256 */
+static const uint8_t MODE_PAD[4] = {0x06, 0x06, 0x1F, 0x1F};
+
+/* Keccak-f[1600] on a packed state: lane L = x + 5y is bits [64L+63:64L],
+ * which is svBitVecVal words 2L (low half) and 2L+1 (high half). */
+void ss_golden_keccak_f1600(const svBitVecVal *s_in, svBitVecVal *s_out) {
+  uint64_t a[25];
+  for (int l = 0; l < 25; l++) a[l] = (uint64_t)s_in[2 * l] | (uint64_t)s_in[2 * l + 1] << 32;
+  ss_keccak_f1600(a);
+  for (int l = 0; l < 25; l++) {
+    s_out[2 * l] = (svBitVecVal)a[l];
+    s_out[2 * l + 1] = (svBitVecVal)(a[l] >> 32);
+  }
+}
+
+/* A small table of streaming sponges, fed one 64-bit word at a time: the same
+ * loop feeds this model and the DUT. A handle is an index; -1 means none. */
+#define SS_SPONGES 8
+static ss_keccak_ctx sponge_ctx[SS_SPONGES];
+static uint8_t sponge_pad[SS_SPONGES];
+static int sponge_used[SS_SPONGES];
+
+static ss_keccak_ctx *sponge_of(int h) {
+  return (h >= 0 && h < SS_SPONGES && sponge_used[h]) ? &sponge_ctx[h] : NULL;
+}
+
+int ss_golden_sponge_new(int mode) {
+  if (mode < 0 || mode > 3) return -1;
+  for (int h = 0; h < SS_SPONGES; h++)
+    if (!sponge_used[h]) {
+      sponge_used[h] = 1;
+      sponge_pad[h] = MODE_PAD[mode];
+      ss_keccak_init(&sponge_ctx[h], MODE_RATE[mode]);
+      return h;
+    }
+  return -1;
+}
+
+/* Absorb the low nbytes (0..8) of w; out-of-range arguments do nothing. */
+void ss_golden_sponge_absorb(int h, const svBitVecVal *w, int nbytes) {
+  ss_keccak_ctx *c = sponge_of(h);
+  uint8_t b[8];
+  if (!c || nbytes < 0 || nbytes > 8) return;
+  from_sv(b, w, 8);
+  ss_keccak_absorb(c, b, (size_t)nbytes);
+}
+
+void ss_golden_sponge_finish(int h) {
+  ss_keccak_ctx *c = sponge_of(h);
+  if (c) ss_keccak_finish(c, sponge_pad[h]);
+}
+
+/* The next 8 output bytes; zero for a bad handle. */
+void ss_golden_sponge_squeeze(int h, svBitVecVal *w) {
+  ss_keccak_ctx *c = sponge_of(h);
+  uint8_t b[8] = {0};
+  if (c) ss_keccak_squeeze(c, b, 8);
+  to_sv(w, b, 8);
+}
+
+void ss_golden_sponge_free(int h) {
+  if (h >= 0 && h < SS_SPONGES) sponge_used[h] = 0;
+}
+
+/* The call recorder (ss_fips202.c), read back one word at a time. */
+void ss_golden_trace_begin(void) { ss_trace_begin(); }
+
+int ss_golden_trace_end(void) { return ss_trace_end(); }
+
+void ss_golden_trace_call(int i, int *mode, int *in_bytes, int *out_bytes) {
+  const ss_trace_call *t = ss_trace_get(i);
+  *mode = t ? t->mode : -1;
+  *in_bytes = t ? (int)t->in_n : 0;
+  *out_bytes = t ? (int)t->out_n : 0;
+}
+
+/* Word k of buf (n bytes), zero past the end. */
+static void trace_word(const uint8_t *buf, unsigned n, int k, svBitVecVal *w) {
+  uint8_t b[8] = {0};
+  for (unsigned i = 0; k >= 0 && i < 8; i++) {
+    unsigned at = 8u * (unsigned)k + i;
+    if (buf && at < n) b[i] = buf[at];
+  }
+  to_sv(w, b, 8);
+}
+
+void ss_golden_trace_in_word(int i, int k, svBitVecVal *w) {
+  const ss_trace_call *t = ss_trace_get(i);
+  trace_word(t ? t->in : NULL, t ? t->in_n : 0, k, w);
+}
+
+void ss_golden_trace_out_word(int i, int k, svBitVecVal *w) {
+  const ss_trace_call *t = ss_trace_get(i);
+  trace_word(t ? t->out : NULL, t ? t->out_n : 0, k, w);
+}
