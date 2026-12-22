@@ -111,21 +111,37 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | Negatives after the headers | **pending on #1080:** `neg-sim-fail-check` and `neg-sim-bad-assert`, run through `ci/run` one at a time once capacity is back; run ids in the PR |
 | svlint | not run: subaya-platform #930/#879 (`suya lint` reproduces #930 on project 360, 2026-12-22). env 5 proves `.svlint.toml` |
 ## ss 1.A results (golden model vs NIST ACVP ML-KEM-768)
-Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VENDOR.md`). Golden model: `verif/golden/` (design 1595), called through DPI-C with packed bit vectors. All runs on RyuSim 2.4.0-8545bd4.
-| Job | Sim run | Commit | Result | Log sha256 |
+
+Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VENDOR.md`). Golden model: `verif/golden/` (design 1595), called through DPI-C with packed bit vectors. Every run is on RyuSim 2.4.0-8545bd4. Commits are the uploaded HEAD, taken from `ci/run`'s start line.
+
+**Final evidence, at af21e58** (the PR's head after the rebase onto env 3.A and the licence headers). `ci/run --set pr` exit 0, then the negatives, one run at a time with `CI_WAIT=60m` (subaya-platform #1080):
+
+| Job | Sim run | Result | Log sha256 |
+|---|---|---|---|
+| `plain-smoke` | sim 11767 | `checks=310 errors=0` | `6e160890c9192f6d097cfc6cf5dcbf0e197410a5ca2fc91b2cc43f404cd48a64` |
+| `golden-kat-keygen` | sim 11768 | `checks=53 errors=0`: all 25 keyGen cases | `1a5567487d2aa23b8c0df76bbc43cfc800713d79bbe92ce45acb495f95cc4532` |
+| `golden-kat-encaps` | sim 11770 | `checks=103 errors=0`: all 50 encapsulation cases | `286e7fa278a4caaa1aa473ca01b774308fcc67d6812929207b0c62cc4a09d229` |
+| `golden-kat-decaps` | sim 11771 | `checks=70 errors=0`: all 52 decapsulation cases, implicit rejection and 15 seed-format keys included | `3ba5b813570cad136914e2dc5a2b2d3e7771b883c8bfbd4318fef8baa3a0026f` |
+| `golden-kat-ekcheck` | sim 11774 | `checks=23 errors=0`: all 20 encapsulation-key checks (FIPS 203 §7.2) | `5d9012e1ec6c236f11f74919ceb5c9237399dc08ad98f59bfea9a7a72f8d4748` |
+| `golden-kat-dkcheck` | sim 11778 | `checks=23 errors=0`: all 20 decapsulation-key checks (§7.3) | `0fafc7a7707734d603fdf3d396689daf49441a89e7b35252453d0c0fb9a346fd` |
+| `neg-golden-kat-corrupt` | sim 11779 | red as expected: one `CHECK FAILED … tcId=26 field=k`, `checks=103 errors=1` | `ef727e04dfe754b6981a3a85ff76604b6479f7ff561d10c4a72ef241673e0939` |
+| `neg-golden-kat-novectors` | sim 11782 | red as expected: `vector file not loaded: cannot open /src/verif/kat/vectors/missing.hex` | `abc64e702f64245bf63013df86a7c79ce518ac31a041844d548351aeda78acc2` |
+| `reuse lint` (host lane) | host run 11766 | compliant with REUSE 3.3, 58 / 58 files, `NIST-Software` among the licences | — |
+| PR checks | see the PR | `subaya-connector`: `plain-smoke` and the five `golden-kat-*` | — |
+
+**How we got there** (the test-first order the plan prescribed, and Subaya's capacity on 2026-12-22):
+
+| Step | Sim run | Commit | Result | Log sha256 |
 |---|---|---|---|---|
-| `golden-kat-keygen` before the `dpi` key | sim 11601 | 8d3b6de | red as planned: RyuSim stops with `FATAL: DPI import 'ss_golden_selftest' … was called, but no C definition … is linked`. That is a clear runtime error, not RyuSimAlt #512's silent stub | `f58880d9366134a63a4db3c7b8d675764cd26b14a7a7f0814a6a3d81c10a1fca` |
-| `golden-kat-keygen`, placeholder model | sim 11651 | c4458bb | red as planned: `checks=53 errors=50`; self-test and the 19,200-bit DPI echo pass | `55766d3bf450b8be10f29588625d00e913e79085f88bb3ff33abac7f9361dc9a` |
-| `plain-smoke` with the `dpi` key in ci/run | sim 11650 | c4458bb | `checks=310 errors=0` | `fd7a655ac529e4412dd79dc725eb23bd100c48bac0a759e8b0d71731722b77cb` |
-| `golden-kat-keygen` | sim 11652 | ea910f7 | **green**: `checks=53 errors=0`, all 25 keyGen cases | `7349131e544ac0325219ea748b633adecc75e98af2cd7d3daf605696a5a0d090` |
-| `golden-kat-encaps` | sim 11653 | b7f900a | not run: never placed on a saturated `runner-home1` (subaya-platform #1080 capacity; #1084 reads it as `running`), cancelled unplaced at the 15 min job timeout | — |
-| `golden-kat-encaps` | sim 11705 | c8b184e | not run: unplaced again (#1080, #1084), cancelled at 15 min; re-run once after about 30 min | — |
-| `golden-kat-encaps` | sim 11725 | 2f23bca | **green** on its one re-run: `checks=103 errors=0`, all 50 encaps cases | `959451442d15d3e2d48c41ef9213be99baa5ca71cc0552c5b9204be468f4985b` |
-| `golden-kat-decaps` | sim 11727 | 2f23bca | not run: unplaced (#1080, #1084), cancelled at the 15 min wait; re-run once with `CI_WAIT=60m` | — |
-| `golden-kat-decaps` (re-run), `-ekcheck`, `-dkcheck` | — | — | waiting for `runner-home1` | — |
-| `neg-golden-kat-corrupt`, `neg-golden-kat-novectors` | — | — | waiting for `runner-home1` | — |
-| `ci/run --set pr` | — | — | waiting | — |
-| PR checks | — | — | waiting | — |
+| `golden-kat-keygen` before `ci/run` passed DPI files | sim 11601 | 8d3b6de | red as planned: RyuSim stops with `FATAL: DPI import 'ss_golden_selftest' … was called, but no C definition … is linked`, a clear runtime error and not RyuSimAlt #512's silent stub | `f58880d9366134a63a4db3c7b8d675764cd26b14a7a7f0814a6a3d81c10a1fca` |
+| `golden-kat-keygen`, placeholder model | sim 11651 | c4458bb | red as planned: `checks=53 errors=50`. The self-test and the 19,200-bit DPI echo pass, so marshalling and byte order are right | `55766d3bf450b8be10f29588625d00e913e79085f88bb3ff33abac7f9361dc9a` |
+| `plain-smoke` with the `dpi` key | sim 11650 | c4458bb | `checks=310 errors=0` | `fd7a655ac529e4412dd79dc725eb23bd100c48bac0a759e8b0d71731722b77cb` |
+| `golden-kat-keygen`, real model | sim 11652 | ea910f7 | green on the model's first run | `7349131e544ac0325219ea748b633adecc75e98af2cd7d3daf605696a5a0d090` |
+| Unplaced, cancelled at the 15 min wait | sims 11653, 11705, 11727 | b7f900a, c8b184e, 2f23bca | never claimed on a saturated `runner-home1` (#1080; #1084 shows them as `running`). Each job was re-run once | — |
+| encaps, decaps, ekcheck, dkcheck, both negatives, first pass | sims 11725, 11733, 11734, 11735, 11736, 11737 | 2f23bca (11725), ccbbfaf (11733)\*, 9489ee7 (the rest) | all green or red as expected | see the PR |
+| `ci/run --set pr` before the rebase | sims 11744–11761 | 9489ee7 | 6 passed | — |
+
+\* Sim 11733's `result.json` says 9489ee7: it stamps the commit at write time, and a README-only commit landed while the run was in flight (env 3 reported this; a fix comes in its own PR). The run uploaded ccbbfaf.
 
 ## Subaya and RyuSim issues
 
