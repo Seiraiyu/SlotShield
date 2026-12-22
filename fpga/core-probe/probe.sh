@@ -1,0 +1,70 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# core-probe (libero-cmd lane, design 1537): for each core in cores.txt, which
+# versions does the Libero vault on the build runner hold, and what ports does
+# Libero generate for the newest with default parameters? Output: out/probe.txt
+# (the artifact) and the build log. Component Tcl is written from this, never from
+# memory or a GUI. Nothing here is committed output of Microchip's generators.
+set -eu
+mkdir -p out
+OUTF=out/probe.txt
+: > "$OUTF"
+log() { printf '%s\n' "$*" | tee -a "$OUTF"; }
+log "core-probe: $(date -u +%Y-%m-%dT%H:%M:%SZ), libero at $(command -v libero || echo 'NOT ON PATH')"
+# Where Libero vaults live: the shared box vault (subaya-platform #1083's fix puts it at
+# /usr/local/microchip/common/vault), the install, and the runner's home.
+ROOTS="/usr/local/microchip $HOME /opt/microchip"
+fail=0
+for core in $(grep -v '^#' cores.txt | sed '/^ *$/d'); do
+  # The vault keeps <vendor>/<library>/<core>/<version>/.
+  dirs=$(find $ROOTS -type d -name "$core" 2>/dev/null | sort || true)
+  ver= vlnv=
+  for d in $dirs; do
+    vs=$(ls -1 "$d" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tr '\n' ' ')
+    [ -n "$vs" ] || continue
+    lib=$(basename "$(dirname "$d")"); ven=$(basename "$(dirname "$(dirname "$d")")")
+    log "$core: $d holds versions: $vs"
+    v=$(printf '%s\n' $vs | tail -n 1)
+    if [ -z "$ver" ] || [ "$(printf '%s\n%s\n' "$ver" "$v" | sort -V | tail -n 1)" = "$v" ]; then
+      ver=$v vlnv="$ven:$lib:$core:$v"
+    fi
+  done
+  if [ -z "$vlnv" ]; then
+    log "$core: NOT FOUND as <vendor>/<library>/$core/<version>/ under $ROOTS"
+    # Say where it might be instead: any file or directory named after the core, and
+    # the vault-looking directories, so the next step is a fact, not a guess.
+    log "$core: anything named *$core* (first 40):"
+    find $ROOTS -iname "*$core*" 2>/dev/null | head -n 40 | tee -a "$OUTF" || true
+    log "vault-looking directories (first 20):"
+    for v in $(find $ROOTS -maxdepth 6 -type d -iname '*vault*' 2>/dev/null | head -n 20); do
+      log "vault $v (to depth 4, first 60):"
+      find "$v" -maxdepth 4 2>/dev/null | head -n 60 | tee -a "$OUTF" || true
+    done
+    # VLNVs any installed Tcl names for this core: a lead for which version to fetch, not a fact about the vault.
+    log "$core: VLNVs named by installed Tcl (first 10):"
+    find $ROOTS -name '*.tcl' 2>/dev/null | xargs grep -ho "[A-Za-z]*:[A-Za-z]*:$core:[0-9.]*" 2>/dev/null | sort -u | head -n 10 | tee -a "$OUTF" || true
+    fail=1; continue
+  fi
+  log "$core: newest VLNV $vlnv"
+  rm -rf "prj_$core"
+  cat > "probe_$core.tcl" <<EOF
+new_project -location {./prj_$core} -name {probe_$core} -hdl {VERILOG} -family {PolarFire} -die {MPF300T} -package {FCG484} -speed {-1} -die_voltage {1.0} -part_range {EXT}
+create_and_configure_core -core_vlnv {$vlnv} -component_name {${core}_C0}
+save_project
+EOF
+  if libero "SCRIPT:probe_$core.tcl" "LOGFILE:out/libero_$core.log"; then
+    v=$(find "prj_$core" -name "${core}_C0.v" | head -n 1)
+    if [ -n "$v" ]; then
+      log "$core: ports of ${core}_C0 with default parameters ($v):"
+      grep -E '^[[:space:]]*(input|output|inout)[[:space:]]' "$v" | tee -a "$OUTF"
+    else
+      log "$core: Libero ran but wrote no ${core}_C0.v"; fail=1
+    fi
+  else
+    log "$core: Libero failed; the last lines of out/libero_$core.log:"
+    tail -n 40 "out/libero_$core.log" 2>/dev/null | tee -a "$OUTF" || true
+    fail=1
+  fi
+done
+exit "$fail"

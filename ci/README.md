@@ -10,13 +10,14 @@ Seiraiyu/fpga-llm's `ci/README.md`.
     ci/run <job>             # one job; results in ci/out/<job>/ (result.json, log.txt, wave.fst)
     ci/run --set pr          # every job in a set (what the PR checks run)
     CI_SEED=7 ci/run <job>   # replay with a given seed
+    ci/run --follow <build>  # a Libero build that outlived ci/run's wait
     CI_WAIT=60m ci/run <job> # wait longer for a saturated runner-home1 (subaya-platform #1080); client side only
     CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run <job> # also let a sim job wait up to 1 h to be placed, not 300 s (#1080, until sim 13)
 
 `ci/run` uploads from **HEAD** and refuses uncommitted changes to tracked
 files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 `.subaya/config.toml` is machine-local. Exit status: 0 pass, 1 a job failed,
-2 refused before anything ran.
+2 refused before anything ran, 3 a Libero build is still running (follow it).
 
 ## Files
 
@@ -27,6 +28,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/jobs.extra.toml` | ci/run only | extra keys Subaya rejects (1.B: `uvm_dpi`, until #1043) |
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
+| `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
 | `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
 | `ci/host/secrets.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256; default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches the ACVP-Server files pinned in `verif/kat/tools/acvp2hex.py`, re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
@@ -53,7 +55,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `sim` | RyuSim 2.4.0-8545bd4 on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; runs are killed at about 13 min; every run writes an FST trace (#1021) |
 | `host` | Subaya's hosted host lane (`subaya/host`: Python 3.11, uv, curl; public HTTPS; at most 2 h) | tracked files are uploaded as on disk, with no `.git`; a `ci/jobs.toml` job runs through `suya host run --job`, exactly as its PR check does; a `ci/jobs.negative.toml` job is sent with flags. Passes only on status `succeeded`, exit 0 and `REPO_CHECK name=<job> result=pass`. Runs queue 1–4 min before starting, so the claim check waits the whole timeout |
 | `lint` | svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `suya lint --job` | runs `svlint --oneline -c <config> <files>`; `--oneline` prints hints, not rule names. `ci/run` passes only with exit 0, no `Fail` lines, svlint run with the job's config, the pinned version (`SVLINT_PIN` in `ci/run`), and at least one file linted. A config error is `status: error`, never violations |
-| `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | not in `ci/run` (env 2 owns them): run with `suya ci run --job <name> --ref <pushed branch>`; `ci/run <job>` refuses with exit 2 |
+| `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | see "Libero lanes" below |
 
 To add a lane: one `run_<lane>()` function and one arm in `run_job()`'s
 `case "$lane"` in `ci/run`; read its keys with `job_get`. `ci/lib/toml.sh`
@@ -87,6 +89,46 @@ failed; the reported RyuSim version matches the pin; no `ERROR: Assertion '`
 in the log; no non-zero `UVM_ERROR`/`UVM_FATAL` summary count; a `TB_RESULT`
 line ending `errors=0`. A run killed by a signal is reported as "simulator
 killed", not as a test failure.
+
+## Libero lanes (env 2, design 1537)
+
+    git push -u origin HEAD          # Subaya builds the commit GitHub has
+    ci/run bringup                   # one Libero job
+    ci/run --follow <build id>       # a build that outlived ci/run's wait
+
+| Lane | What Subaya runs on `cox-fpga-1` | `ci/run` passes it when |
+|---|---|---|
+| `libero` | the generated flow, from the App directory: `components/*.tcl` sourced in sorted order, every `.v`/`.sv` outside `components/` and `constraints/`, `constraints/*.sdc` (synthesis, P&R, timing) and `constraints/*.pdc` (P&R) | the build succeeded, produced a `.job`, **and** timing is `met`. `unknown` and `failed` are red even when Libero exited 0 (build 578 is one) |
+| `libero-cmd` | the job's `command`, in the App directory | the build succeeded and `artifact_glob` matched |
+
+Keys: `lane`, `sets` (always `manual`: P&R stays off public CI), `timeout` (the
+build's deadline on the runner), `app` (its slug in `.subaya/project.toml`),
+`path` (the App directory; `--follow` finds a build's job by it), plus
+`command` and `artifact_glob` for `libero-cmd`.
+
+What `ci/run` enforces:
+- **Push first.** HEAD must be the tip of a branch on `origin`. `ci/run` passes
+  HEAD's full SHA as `suya ci run --ref`, so the build is exactly the commit in
+  `result.json`.
+- **One build at a time.** It refuses (exit 2) while any App a Libero job names
+  has a build queued or running. The seat is shared with everyone on
+  `cox-fpga-1`; a clash with someone else shows up as a licence denial on
+  Subaya's side, but we never cause one. `--set manual` runs Libero jobs one
+  after another.
+- **The wait is capped.** `suya ci run` gives up at 15 minutes
+  (subaya-platform #908), so `ci/run` stops waiting at 840 s
+  (`CI_LIBERO_WAIT`). The build carries on: `ci/run` prints its id and exits 3,
+  and `ci/run --follow <id>` waits it out (up to the job's `timeout`) and
+  judges it the same way. An interrupt never cancels a build.
+- **Timing passes only at `met`.** `ci/run` reads `summary.timing` from
+  `suya build report` itself, and also fails a build whose Subaya check
+  disagrees with the report.
+
+Results in `ci/out/<job>/`: `result.json` (`run_id` is the build id; `detail`
+has the timing, worst slack, clock and the `.job`'s sha256), `report.json`,
+`log.txt`, `reports.tar.gz`, and `bitstream.job` (`libero`) or `artifact`
+(`libero-cmd`). Subaya labels the bitstream `firmware.elf` (subaya-platform
+#898): it is the `.job`.
 
 ## When Subaya or RyuSim gets in the way
 
@@ -182,6 +224,28 @@ PR #11 was squash-merged as 94cc9b5, so the commits below are not on `main`. Two
 | `kat-regen` | host run 11911 | c211359 | pass: all five files `identical`, sha256s as in `verif/kat/vectors/VENDOR.md` | `d723cd8932741fe4676baee3eee20d2b3af95c4712729a2aa06327fdfe795b85` |
 | `kat-regen`, one byte of `mlkem768_encaps.hex` flipped (local throwaway commit 1fc0515, never pushed) | host run 11912 | 1fc0515 | fail as expected: `mlkem768_encaps.hex: DIFFERS at byte 886`, the other four `identical` | `baa5b501ac031870efe7ec0ad02b1f2c251ef5372dbea437a1b50215161b9640` |
 
+## 2.A results (env 2, design 1537)
+
+**Amendment (coxswain, 2026-12-22, design 1537 / plan 1551 Task 3).** After the banner, the image prints `count XXXXXXXX build YYYYYYYY` every second: a 32-bit counter and `BUILD_ID`, 8 uppercase hex digits each. Why: Subaya's bench lane is listen-only (#1044; `--uart-send`, #1082, is not scheduled), so in 2.C the board's own output is the acceptance. A fixed banner can't tell a fresh bitstream from a stale one, or a running fabric from a wedged one. **Until subaya-platform #1097 lets the generated flow pass the commit in (scheduled as Subaya "build 10"), `BUILD_ID` stays at its sentinel `DEADBEEF`, so hardware prints `build DEADBEEF`.** 2.C's programming build will be a fresh build carrying the real id.
+
+| Check | Result |
+|---|---|
+| Bring-up sims, red against the stub (Task 1) | `bringup-banner` sim 11525 at 948f016: `WATCHDOG` (checks=2 errors=1) |
+| Bring-up sims, green | at e6989d7, RyuSim 2.4.0-8545bd4: `bringup-banner` sim 11860 (checks=603 errors=0), `bringup-echo` sim 11880 (checks=407 errors=0), `bringup-echo-during-banner` sim 11942 (checks=355 errors=0); log sha256s in the PR. First green before the merge with main: sims 11529/11530/11531 |
+| `ci/run --set pr` after the merge with main | 9 of 9 pass at e6989d7 (sims 11827 to 11880, plus 11942; see the PR for why `bringup-echo-during-banner` was rerun) |
+| Libero lane tests | `sh ci/lib/libero_test.sh`: 12 of 12 pass at e6989d7, and 12 of 12 fail against main's `ci/run` (one case more than the plan's 11, added in 3f92ec7) |
+| `core-probe` (`libero-cmd`) | build 789 at a69b786: `Actel:SgCore:PF_INIT_MONITOR:2.0.308`, the only version in `/usr/local/microchip/common/vault`; `DEVICE_INIT_DONE` among its default ports; its defaults enable calibration status for banks 0/1/2/4 only. Builds 776-778 had found an empty vault (subaya-platform #1083) |
+| `bringup` green, pre-amendment | build 790 at e6989d7: timing met, worst slack 17.789 ns at 20 ns, `.job` sha256 e50ca7023a870e2d9ccacd6ac0ad44bc794d0595536ef1bfeecfbbbd5de763b7; first returned exit 3 (840 s cap, #908), then `ci/run --follow 790` exit 0 |
+| `bringup` red | build 791 at b7ea887 on throwaway branch `cox/env-2-red-timing` (1 ns): Subaya `succeeded`, timing failed, worst slack -1.353 ns, `ci/run` exit 1. Branch deleted |
+| Pins and banks | build 790's `bringup_top_pinrpt_name.rpt`: all 11 ports on their PDC pins, LVCMOS33; H7 (`GPIO239PB5`) is listed as **Bank5**. `bringup_top_bankrpt.rpt`: Bank4 Vddi 3.30v (10 I/Os), Bank5 Vddi 3.30v (1 I/O, of 12), no conflicts. Libero derives each bank's Vddi from the I/O standards we set, so this agrees with the schematic reading (SCH 15: the B5 pins share 3P3V) but does not prove the board's rail on its own |
+| Amendment sims, red | sim 12040 at 185d158 (no `BUILD_ID` parameter yet: elaboration error); sim 12063 at 8759338 (12 errors: the testbench expected lowercase hex, because `%X` prints a-f in lowercase per 1800-2017 Table 21-1; fixed in the testbench) |
+| Amendment sims, green | at c168044: `bringup-banner` sim 12100 (checks=1520 errors=0: banner, then `count` 0/1/2 with `build 1A2B3C4D`, each line exactly one period apart, and the default instance's `BUILD_ID` = `DEADBEEF`), `bringup-echo` sim 12123 (checks=407), `bringup-echo-during-banner` sim 12127 (checks=355) |
+| `bringup` green, sentinel | **build 793** at c168044: timing met, worst slack 16.201 ns at 20 ns, `.job` sha256 600f8fb1e51baafad93c7ebb88689d960f2716ecfe6b9951e390b7ed4ab7d7cb; Synplify's `bringup_top.srr` records `BUILD_ID=32'b11011110101011011011111011101111` (0xDEADBEEF); pins and banks as build 790. Superseded by 796 after review |
+| Review fixes (env-2-review, PR #16) | `ci/run --follow` now records the commit the build was submitted at (from its exit-3 `result.json`) or `null` with a reason, never the follower's HEAD: `libero_test.sh` 16 of 16 pass at 4496b38, and the 2 new cases fail against the old `follow()`. `bringup_top` sets no `BUILD_ID`, so `SsBringupCore`'s default is the only source; the banner test now decodes the default instance's UART and checks it prints `count 00000000 build DEADBEEF` |
+| Review sims | at 4496b38: `bringup-banner` sim 12752 (checks=1690 errors=0), `bringup-echo` sim 12767 (checks=492), `bringup-echo-during-banner` sim 12771 (checks=436); RyuSim 2.4.0-8545bd4 |
+| `bringup` green, sentinel, at review | **build 796** at 33070ca: timing met, worst slack 16.201 ns at 20 ns (as 793), `.job` sha256 477a349ef59c78546d01cf2bbc682548d34a3009c81f4033aa673391e9ec3278; first exit 3, then `--follow` recorded the submitted commit 33070ca. Pins and banks as 790. **The image for 2.C's first PROGRAM** |
+| Programming | none, by decision (question 2172); the first PROGRAM is 2.C's Subaya bench run |
+
 ## env 5 results
 
 Every lint run is svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `ci/run lint-sv`. Commits are the uploaded HEAD. Probe commits were never pushed.
@@ -203,6 +267,10 @@ The branch was rebased onto `main` c020dcc (ss 1.B) after these runs. The upload
 
 | Issue | Effect on us |
 |---|---|
+| subaya-platform #1083 | the Libero vault on `cox-fpga-1` was empty (core-probe builds 776-778); fixed as box state, vault at `/usr/local/microchip/common/vault` |
+| subaya-platform #1091 | Apps don't sync from `.subaya/project.toml`: `core-probe` and `bringup` were registered with `suya app add` (+ `app set --top`), and each call rewrote `main`'s copy (comments, `[apps.build]` dropped; a `Default` app added) |
+| subaya-platform #1097 | the generated Libero flow can't take a build-time value (commit or build id) into the design, so `BUILD_ID` stays at the `DEADBEEF` sentinel until Subaya "build 10" |
+| subaya-platform #908 | `--wait` gives up at 15 min; Libero builds exit 3 and are finished with `ci/run --follow <id>` |
 | subaya-platform #922 | negative jobs live in `ci/jobs.negative.toml` |
 | subaya-platform #1043 | UVM jobs can't be PR checks yet (1.B) |
 | subaya-platform #1028 | ci/run checks the reported RyuSim version against the pin |

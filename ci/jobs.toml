@@ -18,6 +18,8 @@
 # host keys: command ("sh ci/host/<check>.sh"; prints REPO_CHECK name=<job> result=...),
 #           caches (cargo pip hf), timeout (at most 2h). No other keys: S1 refuses unknown ones.
 # lint keys: files (globs), config (.svlint.toml).
+# libero keys: app (its slug in .subaya/project.toml), path (the App dir). libero-cmd
+#              adds command and artifact_glob. ci/README.md "Libero lanes".
 # Libero jobs stay in "manual": P&R is not part of public CI (CLAUDE.md).
 # Negative jobs (expect/expect_log) live in ci/jobs.negative.toml (subaya-platform #922).
 
@@ -93,6 +95,60 @@ sets    = ["manual"]
 timeout = "2h"
 app     = "libero-smoke"
 path    = "fpga/smoke"
+
+# env 2 bring-up image (design 1537): SsBringupCore on RyuSim, one job per +test=.
+# Only fpga/bringup/rtl is uploaded: bringup_top needs Microchip's PF_INIT_MONITOR,
+# which exists only inside a Libero build.
+[job."bringup-banner"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_bringup_tb"
+tb       = "verif/bringup/tb/ss_bringup_tb.sv"
+sources  = ["verif/common", "fpga/bringup/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=banner"]
+
+[job."bringup-echo"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_bringup_tb"
+tb       = "verif/bringup/tb/ss_bringup_tb.sv"
+sources  = ["verif/common", "fpga/bringup/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=echo"]
+
+[job."bringup-echo-during-banner"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_bringup_tb"
+tb       = "verif/bringup/tb/ss_bringup_tb.sv"
+sources  = ["verif/common", "fpga/bringup/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=echo_during_banner"]
+
+# Which core versions the Libero vault on cox-fpga-1 holds, and the ports Libero
+# generates for each with default parameters (design 1537, "Decisions": core
+# parameters come from a probe build, not memory or a GUI). Read the result in
+# ci/out/core-probe/artifact or log.txt.
+[job."core-probe"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "1h"
+app           = "core-probe"
+path          = "fpga/core-probe"
+command       = "sh probe.sh"
+artifact_glob = "out/probe.txt"
+
+# The env 2 bring-up image (design 1537): built, never programmed in 2.A (question 2172).
+[job."bringup"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "bringup"
+path    = "fpga/bringup"
 
 # svlint over RTL, plus the smoke DUTs as canaries (design 1597 "svlint config", design 1622).
 # Proven red, then green, in env 5. A required check: after changing the pr set, run ci/protect.

@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# bringup.pdc: I/O for bringup_top on the MPF300-SPLASH-KIT (design 1537).
+# Written fresh for SlotShield: nothing here is copied from a Microchip PDC.
+# Every pin cites its source:
+#   [SCH n] MPF300-SPLASH-KIT schematic DVP-100-000496-004 rev 4
+#           (POLARFIRE_SPLASH KIT_REV-4_SCH_010423_01.pdf, Coxswain file set
+#           polarfire-splash-docs v2), sheet n
+#   [UG x]  UG0786, the Splash Kit user guide, table or section x
+# Bank voltage: SCH 15 ties VDDI4_1..VDDI4_8 to 3P3V, and the MPF300T-1FCG484E power
+# symbol there has no VDDI5 pin. SCH 8 draws GPIO239PB5 (H7) on the bank-4 symbol
+# ("BANK4-3.3V"). So every pin below is on 3.3 V, H7 included, although its name says
+# bank 5. LVCMOS33 throughout. Libero's I/O report confirms it per build (env 2.A Task 11).
+
+# Clock: Y2 OUTPUT -> R125 0R -> CLK_50MHZ -> H7, GPIO239PB5/CLKIN_W_2 [SCH 8; UG 4.8]
+set_io -port_name {CLK_50MHZ} -pin_name {H7} -fixed true -io_std LVCMOS33 -DIRECTION INPUT
+
+# UART: FT4232H channel C (USB interface 2, /dev/ttyUSB0 on bc2). Net names are the FTDI's view.
+# CD0 = channel C TXD (pin 38) -> R38 0R -> FTDI_UART1_TXD -> R5, GPIO183PB4 [SCH 20; SCH 8]
+set_io -port_name {UART_RX} -pin_name {R5} -fixed true -io_std LVCMOS33 -DIRECTION INPUT
+# CD1 = channel C RXD (pin 39) <- R39 0R <- FTDI_UART1_RXD <- R4, GPIO183NB4 [SCH 20; SCH 8]
+set_io -port_name {UART_TX} -pin_name {R4} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT
+
+# User LEDs, active high: pin -> 330R -> anode, cathode to GND [SCH 11 "USER DEFINED LEDs"].
+# Pins: [SCH 11 "LED CONNECTION" table; UG Table 7]
+set_io -port_name {LED1} -pin_name {P7} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT
+set_io -port_name {LED2} -pin_name {P8} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT
+set_io -port_name {LED3} -pin_name {N7} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT
+set_io -port_name {LED4} -pin_name {N8} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT
+set_io -port_name {LED5} -pin_name {N6} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT
+set_io -port_name {LED6} -pin_name {N5} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT
+set_io -port_name {LED7} -pin_name {M8} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT
+set_io -port_name {LED8} -pin_name {M9} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT

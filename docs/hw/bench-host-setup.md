@@ -12,7 +12,7 @@ This is how the bench host `cox-worker-3` (hostname `bc2`) was set up to program
 |------|-------|
 | FPGA | MPF300T-1FCG484E (package marking MPF300T FCG484 -1, date code 2247). JTAG IDCODE `5F8131CF` |
 | Programmer | Embedded FlashPro5 on the kit's mini-USB J1: USB `1514:2008`, an FTDI FT4232H. FlashPro Express names it `E2008FAH8W` |
-| Serial | `/dev/ttyUSB0` (FT4232H interface 2, `ftdi_sio`), group `dialout`. Silent at 115200 8N1 with the factory image. It's probably the SmartFusion power-monitor link (UG0786 §9), which only answers PowerMonitor's polls |
+| Serial | `/dev/ttyUSB0` = `/dev/serial/by-id/usb-Microsemi_Embedded_FlashPro5_008FAH8W-if02-port0`: FT4232H **channel C** (USB interface 2, `ftdi_sio`), group `dialout`. It is the **FPGA's UART**: schematic sheet 20 wires CD0 (TXD) → `FTDI_UART1_TXD` → FPGA R5 and CD1 (RXD) ← `FTDI_UART1_RXD` ← FPGA R4 (sheet 8). Channel A is the FlashPro JTAG, B is unused, and D goes to the SmartFusion2 power monitor (sheet 20, K12/K16), so the 2026-12-20 guess that this was the power monitor was wrong. Silent with the factory image, which doesn't drive these pins; the env 2 bring-up image prints `SLOTSHIELD BRINGUP v1` here at 115200 8N1, then `count XXXXXXXX build YYYYYYYY` every second (the count moves while the fabric runs; the build id reads `DEADBEEF` until subaya-platform #1097, see ci/README "2.A results") |
 | Power | 12 V jack J2, switch SW1. No hot-swap on the PCIe edge or programming headers (UG0786 §10.1) |
 
 Kit documentation: the Coxswain file set `polarfire-splash-docs`.
