@@ -85,7 +85,7 @@ stage() { # stage <dir> <repo-path>...: copy repo paths from HEAD into <dir>, re
   dir=$1; shift
   tarf=$(mktemp "${TMPDIR:-/tmp}/ci-stage.XXXXXX")
   # Not a pipe: a path missing from HEAD must stop the job before anything is submitted.
-  if ! git -C "$ROOT" archive --format=tar -o "$tarf" HEAD -- "$@" 2> "$OUT/stage.err"; then
+  if ! git -C "$ROOT" archive --format=tar -o "$tarf" "$COMMIT" -- "$@" 2> "$OUT/stage.err"; then
     rm -f "$tarf"; return 1
   fi
   tar -x -C "$dir" -f "$tarf"
@@ -97,7 +97,7 @@ write_result() { # write_result job lane run-id status verdict detail
   logsha=""; if [ -s "$OUT/log.txt" ]; then logsha=$(sha256 "$OUT/log.txt"); fi
   jq -n --arg job "$1" --arg lane "$2" --arg id "$3" --arg status "$4" \
         --arg verdict "$5" --arg detail "$6" \
-        --arg commit "$(git -C "$ROOT" rev-parse HEAD)" --arg pin "$(ryusim_pin)" \
+        --arg commit "$COMMIT" --arg pin "$(ryusim_pin)" \
         --arg logsha "$logsha" --slurpfile report "$OUT/report.json" \
     '{job: $job, lane: $lane, run_id: $id, status: $status, verdict: $verdict,
       detail: $detail, commit: $commit, ryusim_pin: $pin,
@@ -224,7 +224,10 @@ run_job() {
   OUT="$OUTROOT/$job"; rm -rf "$OUT"; mkdir -p "$OUT"; echo '{}' > "$OUT/report.json"
   TIMEOUT=$(seconds "${CI_WAIT:-$(job_get "$job" timeout || echo 15m)}")
   STAGE=$(mktemp -d "${TMPDIR:-/tmp}/ci-run.XXXXXX")
-  say "$job: lane $lane, commit $(git -C "$ROOT" rev-parse --short HEAD)"
+  # One commit per job, read once: the upload, this line and result.json all name it,
+  # even if someone commits while the run is in flight (SlotShield #9).
+  COMMIT=$(git -C "$ROOT" rev-parse HEAD)
+  say "$job: lane $lane, commit $(printf '%.7s' "$COMMIT")"
   rc=0
   # The lane seam: one arm per lane, each a run_<lane> function (env 2 adds libero, libero-cmd).
   case $lane in
