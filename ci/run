@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # ci/run: SlotShield's one local entry point to Subaya (env 1, design 1536).
 #   ci/run <job>              run one job from ci/jobs.toml or ci/jobs.negative.toml
 #   ci/run --set <set>        run every job whose sets include <set>, in file order

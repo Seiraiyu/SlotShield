@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # ci/jobs.negative.toml: negative checks, read ONLY by ci/run. Subaya's
 # catalogue rejects expect/expect_log (subaya-platform #922); fold these into
 # ci/jobs.toml when it accepts them. Same TOML subset as ci/jobs.toml; job

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # ci/lib/toml.sh: read SlotShield's job files (ci/jobs.toml and its side files).
 # Sourced by ci/run. The format is a one-line-per-key TOML subset:
 #   [job."<name>"] headers; key = "string"; key = ["a", "b"] on one line;

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # ci/lib/toml_test.sh: local test of ci/lib/toml.sh (pure shell; no Subaya).
 # Run: sh ci/lib/toml_test.sh  -> prints "toml.sh: ok" and exits 0.
 set -eu
