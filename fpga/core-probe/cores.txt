@@ -1,0 +1,3 @@
+# One Libero core name per line. core-probe reports the vault's versions of each
+# and configures the newest with defaults to print the ports Libero generates.
+PF_INIT_MONITOR
