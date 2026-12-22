@@ -162,6 +162,9 @@ timeout       = "1h"
 app           = "core-probe"
 path          = "fpga/core-probe"
 command       = "sh probe.sh"
+# components.txt reads the PCIe App's component Tcl here: Subaya ships each source to
+# <path>/_shared/<repo path> (subaya-platform materialise.ts quartusTree).
+sources       = ["fpga/pcie/components"]
 artifact_glob = "out/probe.txt"
 
 # The env 2 bring-up image (design 1537): built, never programmed in 2.A (question 2172).

@@ -88,6 +88,40 @@ EOF
     fail=1
   fi
 done
+# Components check (env 2.B): source each App's committed component Tcl into one
+# fresh project and export what Libero configured, so a parameter that didn't take
+# shows here before a 20-minute build. components.txt: one App components dir per line.
+if [ -f components.txt ]; then
+  for cdir in $(grep -v '^#' components.txt | sed '/^ *$/d'); do
+    tcls=$(ls -1 "$cdir"/*.tcl 2>/dev/null | sort)
+    if [ -z "$tcls" ]; then log "components: none in $cdir"; fail=1; continue; fi
+    tag=$(printf '%s' "$cdir" | tr -c 'A-Za-z0-9' '_')
+    rm -rf "prj_comp_$tag"
+    {
+      echo "new_project -location {./prj_comp_$tag} -name {comp_$tag} -hdl {VERILOG} -family {PolarFire} -die {MPF300T} -package {FCG484} -speed {-1} -die_voltage {1.0} -part_range {EXT}"
+      for t in $tcls; do echo "source {$t}"; done
+      for t in $tcls; do
+        c=$(basename "$t" .tcl)
+        echo "if {[catch {export_component_to_tcl -component {$c} -file {./out/comp_$c.export.tcl}} err]} { puts \"core-probe: export $c failed: \$err\" }"
+      done
+      echo "save_project"
+    } > "comp_$tag.tcl"
+    if libero "SCRIPT:comp_$tag.tcl" "LOGFILE:out/libero_comp_$tag.log"; then
+      for t in $tcls; do
+        c=$(basename "$t" .tcl)
+        if [ -s "out/comp_$c.export.tcl" ]; then
+          log "components: $c configured as:"; sed 's/^/configured: /' "out/comp_$c.export.tcl" | tee -a "$OUTF"
+        else
+          log "components: $c: no export (see out/libero_comp_$tag.log)"; fail=1
+        fi
+      done
+    else
+      log "components: Libero failed on $cdir; the last lines of out/libero_comp_$tag.log:"
+      tail -n 40 "out/libero_comp_$tag.log" 2>/dev/null | tee -a "$OUTF" || true
+      fail=1
+    fi
+  done
+fi
 # Core definitions (env 2.B): the vault's own description of each core named in
 # coredefs.txt -- parameter choices and port conditions -- so a value we set or a
 # port we connect is read from the vault, not guessed. Lines: <core> <regex>. The
