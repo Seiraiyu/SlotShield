@@ -2,3 +2,7 @@
 # (env 2.B): a parameter that didn't take shows here, not 20 minutes into a build.
 # The job's `sources` key ships fpga/pcie/components to _shared/ in this directory.
 _shared/fpga/pcie/components
+# Bisection trials for build 802/803's PF_PCIE_C0 failure (removed once settled):
+trial/x4-gen1
+trial/x1-gen2
+trial/x4-gen2-nolanes
