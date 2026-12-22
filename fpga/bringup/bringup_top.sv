@@ -7,18 +7,19 @@
 // No BUILD_ID here on purpose: until Subaya's generated flow can pass the commit in
 // (subaya-platform #1097), SsBringupCore's own default, the DEADBEEF sentinel that
 // ss_bringup_tb checks on the wire, is the only source. #1097 adds the parameter back.
+`default_nettype none
 module bringup_top (
-  input  logic CLK_50MHZ,   // H7: on-board 50 MHz oscillator Y2
-  input  logic UART_RX,     // R5: FT4232H channel C TXD
-  output logic UART_TX,     // R4: FT4232H channel C RXD
-  output logic LED1,        // P7: heartbeat, 1 Hz
-  output logic LED2,        // P8: last byte received, bit 0
-  output logic LED3,        // N7: bit 1
-  output logic LED4,        // N8: bit 2
-  output logic LED5,        // N6: bit 3
-  output logic LED6,        // N5: bit 4
-  output logic LED7,        // M8: bit 5
-  output logic LED8         // M9: bit 6
+  input  var logic i_clk_50mhz,   // H7: on-board 50 MHz oscillator Y2
+  input  var logic i_uart_rx,     // R5: FT4232H channel C TXD
+  output var logic o_uart_tx,     // R4: FT4232H channel C RXD
+  output var logic o_led1,        // P7: heartbeat, 1 Hz
+  output var logic o_led2,        // P8: last byte received, bit 0
+  output var logic o_led3,        // N7: bit 1
+  output var logic o_led4,        // N8: bit 2
+  output var logic o_led5,        // N6: bit 3
+  output var logic o_led6,        // N5: bit 4
+  output var logic o_led7,        // M8: bit 5
+  output var logic o_led8         // M9: bit 6
 );
   logic       init_done;
   logic [7:0] led;
@@ -29,9 +30,10 @@ module bringup_top (
   );
 
   SsBringupCore u_core (
-    .i_clk(CLK_50MHZ), .i_init_done(init_done), .i_uart_rx(UART_RX),
-    .o_uart_tx(UART_TX), .o_led(led)
+    .i_clk(i_clk_50mhz), .i_init_done(init_done), .i_uart_rx(i_uart_rx),
+    .o_uart_tx(o_uart_tx), .o_led(led)
   );
 
-  assign {LED8, LED7, LED6, LED5, LED4, LED3, LED2, LED1} = led;
+  assign {o_led8, o_led7, o_led6, o_led5, o_led4, o_led3, o_led2, o_led1} = led;
 endmodule
+`default_nettype wire
