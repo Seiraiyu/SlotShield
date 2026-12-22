@@ -82,6 +82,33 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=keygen", "+vectors=/src/verif/kat/vectors/missing.hex", "+cases=25"]
 
+# ss 2.A: the golden FIPS 202 bench goes red on one flipped expected bit, and on a missing file.
+[job."neg-golden-kat-sha3-corrupt"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "15m"
+expect     = "fail"
+expect_log = "CHECK FAILED"
+top      = "ss_golden_fips202_tb"
+tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_sha3_256.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=sha3_256", "+vectors=/src/verif/kat/vectors/fips202_sha3_256.hex", "+cases=151", "+corrupt=26"]
+
+[job."neg-golden-kat-sha3-novectors"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "15m"
+expect     = "fail"
+expect_log = "vector file not loaded"
+top      = "ss_golden_fips202_tb"
+tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_sha3_256.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=sha3_256", "+vectors=/src/verif/kat/vectors/missing.hex", "+cases=151"]
+
 # The host lane's backstop: a command that exits 0 without its REPO_CHECK line must fail
 # (design 1597, "ci/run: host and lint lanes"). Submitted with flags: --job reads ci/jobs.toml only.
 [job."neg-host-no-check"]
