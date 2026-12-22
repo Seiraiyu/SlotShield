@@ -1,5 +1,5 @@
 # core-probe: the vault's core definition, grepped per line (<core> <extended regex>),
 # for the parameter choices and port names env 2.B's component Tcl and SsPcieTop use.
-PF_PCIE UI_PCIE_0_(LANE_RATE|NUMBER_OF_LANES)|UI_PCIESS_LANE[0-3]_IS_USED|Gen2|LANE_RXD[0-3]|LANE[0-3]_CDR_REF_CLK|TX_BIT_CLK|TL_CLK_125
-PF_TX_PLL TxPLL_(REF|OUT|CLK_125_EN)|CLK_125|BIT_CLK
-PF_OSC RCOSC_160MHZ_(CLK_DIV|GL|NGMUX)
+# Builds 799/800 settled the lane count (x4), the lane and CDR ports, CLK_125 and the
+# 160 MHz oscillator's divider output; this asks what the lane-rate values are called.
+PF_PCIE UI_PCIE_0_LANE_RATE|Gen2 \(|Gen1 \(|LANE_RATE[^_]|PCIESS_LANE_TXD[0-3]_P|TX_PLL_(LOCK|REF_CLK)|PERST
