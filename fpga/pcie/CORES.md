@@ -12,19 +12,23 @@ parameter names and values. It copies no Microchip text.
 | 798 | `8a10320` | each core's newest VLNV, its ports with default parameters, and `export_component_to_tcl` of the defaults (the *exported* source below) |
 | 800 | `da7b709` | the vault's own core definitions (`pkg/*.zip`, nested), grepped for the parameters and ports below (the *coredef* source) |
 | 801 | `68182e8` | the same, for PF_PCIE's lane-rate values, TX lanes, TX PLL hookup and PERST |
+| 802–806 | `…`–`4521b9e` | components runs: PF_PCIE at x4 on controller PCIE_0 fails to generate ("Unable to generate core", no reason given) at Gen1 or Gen2, with or without the lane-used flags or `UI_IS_CONFIGURED`. x1 Gen2 and x2 on PCIE_0 generate, and so does x4 Gen2 on PCIE_1 |
+| **807** | `cfc9235` | **the components check**: `components/*.tcl` sourced into one fresh project (the job's `sources` ships them to `_shared/`). Every value below under "ours" reads back from the export, and the ports listed are the configured ones |
 
 Where a fact comes from: **exported** means build 798's `export: …` lines (the defaults
 as Libero records them). **ports** means build 798's port list of the generated `_C0.v`.
 **coredef** means the vault's core definition (`<core>.xml` or the core's `ADLTCL` Tcl),
-from builds 800 and 801.
+from builds 800 and 801. **configured** means build 807's export and port list of our
+components. It is the final word, and where it differs from the defaults the PCIe
+names change from `PCIE_0` to `PCIE_1` (see below).
 
 ## Cores
 
 | Core | VLNV | Ports we connect | Parameters we set (name: default → ours, why) |
 |---|---|---|---|
-| PF_PCIE | `Actel:SgCore:PF_PCIE:2.0.121` | AXI master `PCIESS_AXI_0_M_*` (ports); `AXI_CLK`, `AXI_CLK_STABLE` (ports); `PCIE_0_TL_CLK_125MHz`, `PCIE_0_TX_BIT_CLK`, `PCIE_0_TX_PLL_REF_CLK`, `PCIE_0_TX_PLL_LOCK`, `PCIE_0_PERST_N` (ports); lane pads `PCIESS_LANE_RXD{0..3}_P/N`, `PCIESS_LANE_TXD{0..3}_P/N` and CDR references `PCIESS_LANE{0..3}_CDR_REF_CLK_0` (coredef: lanes 1–3 appear at x4); `PCIE_0_INTERRUPT[7:0]`, `PCIE_0_M_RDERR`, `PCIE_0_S_WDERR` inputs tied low; outputs `PCIE_0_LTSSM[4:0]`, `PCIE_0_DLUP_EXIT`, `PCIE_0_HOT_RST_EXIT`, `PCIE_0_INTERRUPT_OUT`, `PCIE_0_M_WDERR`, `PCIE_0_S_RDERR` left open (ports) | `UI_PCIE_0_NUMBER_OF_LANES`: `x1` → `x4` (the card is x4; `x4` is a value the coredef tests). `UI_PCIE_0_LANE_RATE`: `Gen1 (2.5 Gbps)` → `Gen2 (5.0 Gbps)` (Gen2; the coredef's Tcl compares against the string `Gen1 (2.5 Gbps)`, and the Gen2 string is confirmed by Task 8's components export, not assumed). `UI_PCIESS_LANE{1,2,3}_IS_USED`: `false` → `true` (lanes 1–3 in use). Kept at default: `UI_PCIE_0_PORT_TYPE` `End Point`; `UI_PCIE_0_REF_CLK_FREQ` `100`; `UI_PCIE_0_CDR_REF_CLK_SOURCE` `Dedicated`; BAR0 `UI_PCIE_0_MASTER_TYPE_BAR_0_TABLE` `64-bit prefetchable memory`, `UI_PCIE_0_MASTER_SIZE_BAR_0_TABLE` `4 KB` (the responder's 4 KiB window); BARs 1–5 `Disabled`; AXI slave tables `Disabled`; `UI_PCIE_0_VENDOR_ID` `0x11AA` and `UI_PCIE_0_DEVICE_ID` `0x1556` (ss 4 decides the IDs) |
+| PF_PCIE | `Actel:SgCore:PF_PCIE:2.0.121` | (configured) AXI master `PCIESS_AXI_1_M_*` (32-bit address, 64-bit data, 4-bit ID, 8-bit LEN, **2-bit** A*SIZE); `AXI_CLK`, `AXI_CLK_STABLE`; `PCIE_1_TL_CLK_125MHz`, `PCIE_1_TX_BIT_CLK`, `PCIE_1_TX_PLL_REF_CLK`, `PCIE_1_TX_PLL_LOCK`, `PCIE_1_PERST_N`; lane pads `PCIESS_LANE_RXD{0..3}_P/N`, `PCIESS_LANE_TXD{0..3}_P/N`; CDR references `PCIESS_LANE{0..3}_CDR_REF_CLK_0`; inputs `PCIE_1_INTERRUPT[7:0]`, `PCIE_1_M_RDERR`, `PCIE_1_S_WDERR` tied low; outputs `PCIE_1_LTSSM[4:0]`, `PCIE_1_DLUP_EXIT`, `PCIE_1_HOT_RST_EXIT`, `PCIE_1_INTERRUPT_OUT`, `PCIE_1_M_WDERR`, `PCIE_1_S_RDERR` left open | `UI_PCIE_0_CONTROLLER_ENABLED`: `Enabled` → `Disabled` and `UI_PCIE_1_CONTROLLER_ENABLED`: `Disabled` → `Enabled`, because x4 generates only on PCIE_1 (builds 802–807; DG0756's x4 Gen2 endpoint is on PCIE_1 too). `UI_PCIE_1_NUMBER_OF_LANES`: `x1` → `x4` (the card is x4). `UI_PCIE_1_LANE_RATE`: `Gen1 (2.5 Gbps)` → `Gen2 (5.0 Gbps)` (configured: reads back). The `UI_PCIESS_LANE*_IS_USED` flags are not set; they made no difference to generation (builds 805–806). Kept at default (configured): `UI_PCIE_1_PORT_TYPE` `End Point`; `REF_CLK_FREQ` `100`; `CDR_REF_CLK_SOURCE` `Dedicated`; BAR0 `64-bit prefetchable memory`, `4 KB` (the responder's 4 KiB window); BARs 1–5 `Disabled`; AXI slave tables `Disabled`; vendor `0x11AA`, device `0x1556` (ss 4 decides the IDs) |
 | PF_XCVR_REF_CLK | `Actel:SgCore:PF_XCVR_REF_CLK:1.0.103` | `REF_CLK_PAD_P`, `REF_CLK_PAD_N`, `REF_CLK` (ports) | none: `ENABLE_REF_CLK_0` `true`, `REF_CLK_MODE_0` `DIFFERENTIAL` are already what the PCIe edge REFCLK needs (exported) |
-| PF_TX_PLL | `Actel:SgCore:PF_TX_PLL:2.0.304` | `REF_CLK`; `BIT_CLK` → `PCIE_0_TX_BIT_CLK`, `LOCK` → `PCIE_0_TX_PLL_LOCK`, `REF_CLK_TO_LANE` → `PCIE_0_TX_PLL_REF_CLK` (coredef: PF_PCIE's TX PLL bus maps those names); `CLK_125` (coredef: present when `TxPLL_CLK_125_EN` is true); `PLL_LOCK` left open (ports) | `TxPLL_REF`: `200` → `100` (the 100 MHz PCIe REFCLK). `TxPLL_CLK_125_EN`: `false` → `true` (the TL clock after init, DG0756 §1.3.2.1). Kept: `TxPLL_OUT` `5000` (5.0 Gbps); `TxPLL_SOURCE` `DEDICATED` |
+| PF_TX_PLL | `Actel:SgCore:PF_TX_PLL:2.0.304` | `REF_CLK`; `BIT_CLK` → `PCIE_1_TX_BIT_CLK`, `LOCK` → `PCIE_1_TX_PLL_LOCK`, `REF_CLK_TO_LANE` → `PCIE_1_TX_PLL_REF_CLK` (coredef: PF_PCIE's TX PLL bus maps those names); `CLK_125` (coredef: present when `TxPLL_CLK_125_EN` is true); `PLL_LOCK` left open (ports) | `TxPLL_REF`: `200` → `100` (the 100 MHz PCIe REFCLK). `TxPLL_CLK_125_EN`: `false` → `true` (the TL clock after init, DG0756 §1.3.2.1). Kept: `TxPLL_OUT` `5000` (5.0 Gbps); `TxPLL_SOURCE` `DEDICATED` |
 | PF_OSC | `Actel:SgCore:PF_OSC:1.0.102` | `RCOSC_160MHZ_CLK_DIV` (coredef: present when `RCOSC_160MHZ_CLK_DIV_EN` is true) | `RCOSC_160MHZ_CLK_DIV_EN`: `false` → `true` (the oscillator feeds the clock divider). `RCOSC_160MHZ_GL_EN`: `true` → `false` (the global output is unused) |
 | PF_CLK_DIV | `Actel:SgCore:PF_CLK_DIV:1.0.103` | `CLK_IN`, `CLK_OUT` (ports) | none: `DIVIDER` is already `2` (exported) |
 | PF_NGMUX | `Actel:SgCore:PF_NGMUX:1.0.101` | `CLK0`, `CLK1`, `SEL`, `CLK_OUT` (ports) | none (exported: only `ENABLE_NON_TOGGLING_CLK_SWITCH_SUPPORT` `false`) |
@@ -39,10 +43,11 @@ These are from build 798's `.sdc` dumps. They are pin-relative to each component
 - PF_TX_PLL (defaults): clocks on `txpll_isnt_0/REF_CLK_P` (period 5 at the default 200 MHz) and `txpll_isnt_0/DIV_CLK` (period 8, 125 MHz).
 - PF_CLK_DIV: a generated clock, divide by 2, from `I_CD/A` to `I_CD/Y_DIV`.
 - PF_CCC (defaults): base clock on `pll_inst_0/REF_CLK_0` (period 10 at the default 100 MHz) and a generated clock on `pll_inst_0/OUT0`.
-- PF_PCIE: false paths to `PCIE_0/INTERRUPT[*]`, `WAKEREQ` and `MPERST_N`, and from `PCIE_0/TL_CLK`.
+- PF_PCIE (defaults, PCIE_0): false paths to `PCIE_0/INTERRUPT[*]`, `WAKEREQ` and `MPERST_N`, and from `PCIE_0/TL_CLK`. Expect the same on `PCIE_1` once configured.
 
 ## Not shown by the probe
 
 - How Libero places the transceiver lanes and REFCLK (quad, lanes 0–3, R20). That comes from Task 11's first build, as `pcie.pdc` says.
 - PF_PCIE has no DMA parameter in 2.0.121's export, so "DMA off" needs no setting.
-- How a parameter we set takes is checked by Task 8's components run (core-probe with `sources = ["fpga/pcie/components"]`), which exports the configured components.
+- The components check (core-probe with `sources = ["fpga/pcie/components"]`, build 807) exports and lists the configured components. Re-run it after any edit to `components/`.
+- Why PF_PCIE 2.0.121 refuses x4 on PCIE_0. Libero gives no reason. Which lanes of the quad PCIE_1 drives is for Task 11's placement report to show.
