@@ -316,6 +316,16 @@ sources  = ["verif/common", "rtl/poly"]
 include  = ["verif/common"]
 plusargs = ["+test=all"]
 
+[job."poly-bank2"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_bank2_tb"
+tb       = "verif/poly/tb/ss_poly_bank2_tb.sv"
+sources  = ["verif/common", "rtl/poly"]
+include  = ["verif/common"]
+plusargs = ["+test=all"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]
