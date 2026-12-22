@@ -17,7 +17,7 @@ SlotShield is also **dogfood**. The owner's main goal is to prove out Subaya (su
 
 - **Architecture:** `docs/contest/SlotShield_Proposal.md` and `docs/contest/SlotShield_Block_Diagram.pdf`. Deviations from the proposal need David's sign-off (see "Approvals" below).
 - **Contest rules:** `docs/contest/PolarFire_Contest_2026_Official_Rules.txt`. Grep it before answering anything about deadlines, deliverables, AI use, IP or licensing.
-- **Kit documentation:** the Coxswain file set `polarfire-splash-docs` (`cox files pull polarfire-splash-docs`). It holds the Splash Kit user guide UG0786, the QuickStart guide, DG0756 (PCIe endpoint + DDR3/DDR4 data-plane demo, the reference for PCIe bring-up) and DG0796 (JESD204B, the factory demo). The PDFs are Microchip's: read them from the file set and don't commit them. Microchip demo designs are for reference only: §10 forbids third-party RTL, so we don't copy theirs.
+- **Kit documentation:** the Coxswain file set `polarfire-splash-docs` (`cox files pull polarfire-splash-docs`). It holds the Splash Kit user guide UG0786, the QuickStart guide, DG0756 (PCIe endpoint + DDR3/DDR4 data-plane demo, the reference for PCIe bring-up) and DG0796 (JESD204B, the factory demo). The PDFs are Microchip's: read them from the file set and don't commit them. Microchip demo designs are for reference only: we committed to no third-party RTL (Proposal §11), and rules §8/§12 forbid copyrighted material without written permission, so we don't copy theirs.
 - **What we submitted:** `docs/contest/SlotShield_Portal_Submission.md`. Judges scored us on these claims, so keep delivering them.
 
 ## Dates
@@ -47,7 +47,7 @@ Proposal §11 describes the human role (review, approval, all hardware work, ans
 David (2026-12-20) wants to approve **only deviations from the proposal**. A deviation is any change to the architecture in `docs/contest/SlotShield_Proposal.md` or the block diagram, any scope change, or dropping or weakening a claim in `docs/contest/SlotShield_Portal_Submission.md`. The 2026-12-17 crypto pivot (card does ML-KEM-768 only; host does X25519 and supplies randomness) is already approved and is not a new deviation.
 
 Everything that stays within the proposal (designs, plans, reviewed PR merges, evidenced step ticks) is decided by the project's Coxswain coxswain, provided it passes the gates in this file:
-- RTL is KAT-green on RyuSim + UVM, uses no third-party RTL (§10), and engine RTL is constant-time by construction.
+- RTL is KAT-green on RyuSim + UVM, uses no third-party RTL (Proposal §11; rules §8/§12), and engine RTL is constant-time by construction.
 - Merges need Subaya CI green on every `pr`-set job. A timing verdict of `unknown` is not a pass.
 - Designs and plans explain the why well enough for a teammate who didn't watch the work (§13).
 - A step that a human must do or watch on the bench (programming, power, PCIe riser, power measurement) is ticked only after David or Tige confirms it. Other ticks need evidence on the record: a Subaya run or build ID, a committed log, or a member's report naming the result.
@@ -105,7 +105,7 @@ After milestone 0, follow proposal §7. First get Keccak and NTT KAT-green and p
 
 - **§13 AI:** Claude is the only AI tool, and the final submission must disclose it and the nature of its contribution. Describe the submission as AI-generated *and* engineering-validated, never as "100% AI-generated". Microchip may ask the team to show they understand the design.
 - **§8 final submission:** a project document of at most 10 pages, source, a README with build and programming instructions, a 3–5 minute video, and disclosure of third-party IP, OSS and AI tools. Submit a frozen git tag, because submitted files must not change after the deadline.
-- **§10/§11:** the work must be original, with no third-party RTL. Submitted material becomes non-confidential and Microchip and DigiKey get a perpetual commercial licence to it. That is fine, since the project is Apache-2.0 open source (the kernel driver in `sw/driver/` is `GPL-2.0-only OR Apache-2.0`; design 1597). The copyright holder is "The SlotShield authors", the registered team members listed in `AUTHORS`, and no outside code is merged before the submission tag (§11/§12).
+- **§8/§11/§12:** the work must be original, with no copyrighted material used without written permission (§8 closing paragraph, §12), and no third-party RTL (our Proposal §11 commitment). Submitted material becomes non-confidential and Microchip and DigiKey get a perpetual commercial licence to it. That is fine, since the project is Apache-2.0 open source (the kernel driver in `sw/driver/` is `GPL-2.0-only OR Apache-2.0`; design 1597). The copyright holder is "The SlotShield authors", the registered team members listed in `AUTHORS`, and no outside code is merged before the submission tag (§11/§12).
 
 ## Repo
 

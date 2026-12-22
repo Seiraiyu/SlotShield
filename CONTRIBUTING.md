@@ -94,8 +94,9 @@ Anything external that enters the repo or the build gets, **in the same PR**:
    (Apache-2.0 §4(d) does);
 5. a line in the PR description naming it.
 
-Vendored files are never edited. **No third-party RTL** enters `rtl/` (contest
-§10). Microchip IP is committed only as generator configuration.
+Vendored files are never edited. **No third-party RTL** enters `rtl/` (our
+commitment in Proposal §11; rules §8 and §12 allow no copyrighted material
+without express written permission). Microchip IP is committed only as generator configuration.
 
 ## Secrets
 

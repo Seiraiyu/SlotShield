@@ -117,8 +117,8 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | subaya-platform #1043 | UVM jobs can't be PR checks yet (1.B) |
 | subaya-platform #1028 | ci/run checks the reported RyuSim version against the pin |
 | subaya-platform #1021 | every sim writes an FST trace |
+| subaya-platform #1080 | `runner-home1` has 7 sim slots. With about 30 runs pending, a run can wait past `ci/run`'s 15 min job timeout and be cancelled unplaced (sims 11653, 11705). Subaya's agreed workaround until the extra slots are live: `CI_WAIT=60m` raises only `ci/run`'s client wait (a waiting run isn't charged sim time, and Subaya's own capacity wait is 3 h). Job timeouts in `ci/jobs.toml` are unchanged. Runs go serially, one job at a time |
 | subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
 | RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
 | subaya-platform #930, #879 | no svlint on Subaya: `.svlint.toml` is unproven and `lint-sv` waits in `pending` (env 3.B adds the job; env 5 makes it a check) |
-| subaya-platform #1080 | another project's large check set fills `sim-batch`, so a one-job SlotShield sim waits unplaced past `ci/run`'s 900 s timeout (sim 11717) |

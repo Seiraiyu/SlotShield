@@ -9,7 +9,8 @@ Synthesisable SlotShield product RTL, in SystemVerilog, and nothing else.
   [`docs/coding-standard.md`](../docs/coding-standard.md). svlint enforces them
   with [`.svlint.toml`](../.svlint.toml), through Subaya's lint lane: job
   `lint-sv`, which is in the `pending` set until subaya-platform #930/#879 ship.
-- **No third-party RTL** (contest rule §10). Microchip IP is generated from
+- **No third-party RTL** (our commitment in Proposal §11; contest rules §8
+  and §12 allow no copyrighted material without written permission). Microchip IP is generated from
   configuration under `fpga/` at build time, never copied in here.
 - **Engine RTL is constant-time by construction:** no branch, FSM transition or
   memory address depends on secret data.
