@@ -348,6 +348,15 @@ Polynomial units (design 1629, plan 3.A). Every sim run is RyuSim 2.4.0-8545bd4 
 | `neg-poly-corrupt` — re-run at the reachable head: red as designed, errors=1, add, case 2 | sim 13023 | ad5ad9e | fail | `c11abab013b495a1278c5cdd2ee1fc507286e82b9f345276ba1c39df44337c74` |
 | `neg-poly-latency` — re-run at the reachable head: red as designed, errors=105 | sim 13042 | ad5ad9e | fail | `31a41032377791be9c69aa7648773268b03b1faa77315af87b0d179be083e5d8` |
 
+**Required checks (after PR #24 merged as 15db340, 2026-12-22, on the coxswain's go).** From `main` 15db340:
+- `ci/protect --check` exited 1. The drift was exactly the 18 new `pr` jobs, all additions: `golden-poly-{cbd,compress,roundtrip,sample,schoolbook}`, `poly-cbd-{bytes,rand}`, `poly-compress`, `poly-decompress`, `poly-elem-{add,sub}`, `poly-modaddsub`, `poly-modmul-{0..3}` and `poly-sample-ntt-{reject,seed,stall}`.
+- `ci/protect` printed "updated ruleset 30237390" and exited 0.
+- `ci/protect --check` printed "ruleset 30237390 matches the pr set" and exited 0.
+
+PR #24 was squash-merged, so the branch's own commits (ad5ad9e, the `→` commits above) are kept reachable by the tag `evidence/ss-3a-final` (5930878, the merged head).
+
+The ruleset now requires 32 checks. Its bypass actors are unchanged, before and after: subaya-connector only (`actor_id` 3943508, Integration, `always`).
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
