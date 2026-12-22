@@ -25,7 +25,16 @@ for core in $(grep -v '^#' cores.txt | sed '/^ *$/d'); do
       ver=$v vlnv="$ven:$lib:$core:$v"
     fi
   done
-  if [ -z "$vlnv" ]; then log "$core: NOT FOUND in any vault under \$HOME or /opt/microchip"; fail=1; continue; fi
+  if [ -z "$vlnv" ]; then
+    log "$core: NOT FOUND as <vendor>/<library>/$core/<version>/ under \$HOME or /opt/microchip"
+    # Say where it might be instead: any file or directory named after the core, and
+    # the vault-looking directories, so the next step is a fact, not a guess.
+    log "$core: anything named *$core* (first 40):"
+    find "$HOME" /opt/microchip -iname "*$core*" 2>/dev/null | head -n 40 | tee -a "$OUTF" || true
+    log "vault-looking directories (first 20):"
+    find "$HOME" /opt/microchip -maxdepth 6 -type d -iname '*vault*' 2>/dev/null | head -n 20 | tee -a "$OUTF" || true
+    fail=1; continue
+  fi
   log "$core: newest VLNV $vlnv"
   rm -rf "prj_$core"
   cat > "probe_$core.tcl" <<EOF
