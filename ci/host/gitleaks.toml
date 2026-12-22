@@ -36,6 +36,15 @@ description = "SlotShield test canary (not a secret)"
 regex = '''SLOTSHIELD-SECRET-CANARY-[0-9a-f]{32}'''
 keywords = ["slotshield-secret-canary-"]
 
-[allowlist]
+[[allowlists]]
 description = "this file holds patterns, not values; vendored code is never edited (a hit there goes upstream)"
 paths = ['''(^|/)ci/host/gitleaks\.toml$''', '''(^|/)verif/third_party/''']
+
+# acvp2hex.py pins each NIST ACVP source file by its public sha256 (ss 1.A); generic-api-key
+# reads "SOURCES = {name: <hex>}" as a key. Only that rule, only that file, only 64-hex values.
+[[allowlists]]
+description = "public sha256 pins of the NIST ACVP vector files in the KAT converter"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)verif/kat/tools/acvp2hex\.py$''']
+regexes = ['''^[0-9a-f]{64}$''']
