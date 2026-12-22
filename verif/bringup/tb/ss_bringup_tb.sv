@@ -8,8 +8,9 @@
 //   banner              the banner once, then three status lines "count <n> build <id>"
 //                       with n = 0, 1, 2 and id = BUILD_ID, each starting exactly
 //                       BANNER_PERIOD clocks after the last; LED1 heartbeat; LED2-LED8
-//                       dark; and an instance left at its defaults carries the
-//                       DEADBEEF sentinel (what hardware prints until #1097)
+//                       dark; and an instance left at its defaults prints the banner
+//                       then "count 00000000 build DEADBEEF" (what hardware prints
+//                       until #1097, since bringup_top sets no BUILD_ID)
 //   echo                after the banner, an 8-byte random nonce comes back and the
 //                       periodic output stops; LED2-LED8 show the last byte
 //   echo_during_banner  bytes sent mid-banner: the banner finishes intact, then the echo
@@ -101,10 +102,10 @@ module ss_bringup_tb;
   endtask
 
   // The status line the DUT must send for counter value n: upper-case hex, 8 digits each.
-  function automatic string status_line(input logic [31:0] n);
+  function automatic string status_line(input logic [31:0] n, input logic [31:0] id_v = BUILD_ID);
     // %X is %x (1800-2017 Table 21-1) and prints a-f in lower case, so upper-case the
     // digits; "count"/"build" are lower case, so only the hex is built with toupper().
-    string cnt = $sformatf("%08x", n), id = $sformatf("%08x", BUILD_ID);
+    string cnt = $sformatf("%08x", n), id = $sformatf("%08x", id_v);
     return {"count ", cnt.toupper(), " build ", id.toupper(), "\015\n"};
   endfunction
 
@@ -113,6 +114,26 @@ module ss_bringup_tb;
     `SS_CHECK_EQ(want.len(), STATUS_LEN, "status line length")
     for (int i = 0; i < want.len(); i++)
       `SS_CHECK_EQ(got[at + i], want[i], $sformatf("status line %0d byte %0d (sent byte %0d)", n, i, at + i))
+  endtask
+
+  // u_dflt's UART, decoded at mid-bit: what an image built with BUILD_ID at its default,
+  // as bringup_top is until #1097, prints on the wire. Frame timing is checked on u_dut.
+  byte unsigned got_dflt[$];
+  task automatic recv_dflt_loop();
+    logic [7:0] b;
+    forever begin
+      @(negedge clk);
+      if (dflt_tx === 1'b0) begin
+        repeat (CPB / 2) @(negedge clk);
+        for (int i = 0; i < 8; i++) begin
+          repeat (CPB) @(negedge clk);
+          b[i] = dflt_tx;
+        end
+        repeat (CPB) @(negedge clk);   // mid stop bit
+        `SS_CHECK_EQ(dflt_tx, 1'b1, $sformatf("default instance byte %0d stop bit", got_dflt.size()))
+        got_dflt.push_back(b);
+      end
+    end
   endtask
 
   task automatic check_heartbeat();
@@ -133,7 +154,7 @@ module ss_bringup_tb;
     if (!$value$plusargs("test=%s", test)) test = "banner";
     tb_start("ss_bringup_tb", test);
     void'($urandom(tb_seed));
-    fork recv_loop(); join_none
+    fork recv_loop(); recv_dflt_loop(); join_none
 
     repeat (5) @(negedge clk);
     `SS_CHECK_EQ(tx_line, 1'b1, "UART idles high before DEVICE_INIT_DONE")
@@ -150,6 +171,13 @@ module ss_bringup_tb;
                        longint'(PERIOD), $sformatf("status line %0d starts one BANNER_PERIOD after line %0d", k, k - 1))
         `SS_CHECK_EQ(t_got[banner.len()] - t_got[0], longint'(PERIOD), "status line 0 starts one BANNER_PERIOD after the banner")
         `SS_CHECK_EQ(u_dflt.BUILD_ID, 32'hDEAD_BEEF, "BUILD_ID defaults to the DEADBEEF sentinel")
+        // ...and that is what goes on the wire: banner, then "count 00000000 build DEADBEEF".
+        while (got_dflt.size() < banner.len() + STATUS_LEN) @(negedge clk);
+        begin
+          string want = {banner, status_line(0, 32'hDEAD_BEEF)};
+          for (int i = 0; i < want.len(); i++)
+            `SS_CHECK_EQ(got_dflt[i], want[i], $sformatf("default instance byte %0d", i))
+        end
         check_heartbeat();
         `SS_CHECK_EQ(led[7:1], 7'h00, "nothing received: LED2-LED8 dark")
       end

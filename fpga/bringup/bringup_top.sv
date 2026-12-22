@@ -4,14 +4,10 @@
 // (design 1537). Ours; the only Microchip part is PF_INIT_MONITOR_C0, which
 // Libero generates at build time from components/PF_INIT_MONITOR_C0.tcl.
 // Pins and their sources: constraints/bringup.pdc. Logic: rtl/SsBringupCore.sv.
-module bringup_top #(
-  // The short commit this image is built from, printed on every status line. It must
-  // come from the build, never be typed in: until Subaya's generated flow can pass a
-  // build-time value (subaya-platform #1097), it stays at the sentinel DEADBEEF,
-  // meaning "no build id": hardware prints "build DEADBEEF" until then. Keep it
-  // equal to SsBringupCore's default (ss_bringup_tb checks that one).
-  parameter logic [31:0] BUILD_ID = 32'hDEAD_BEEF
-) (
+// No BUILD_ID here on purpose: until Subaya's generated flow can pass the commit in
+// (subaya-platform #1097), SsBringupCore's own default, the DEADBEEF sentinel that
+// ss_bringup_tb checks on the wire, is the only source. #1097 adds the parameter back.
+module bringup_top (
   input  logic CLK_50MHZ,   // H7: on-board 50 MHz oscillator Y2
   input  logic UART_RX,     // R5: FT4232H channel C TXD
   output logic UART_TX,     // R4: FT4232H channel C RXD
@@ -32,7 +28,7 @@ module bringup_top #(
     .DEVICE_INIT_DONE(init_done)
   );
 
-  SsBringupCore #(.BUILD_ID(BUILD_ID)) u_core (
+  SsBringupCore u_core (
     .i_clk(CLK_50MHZ), .i_init_done(init_done), .i_uart_rx(UART_RX),
     .o_uart_tx(UART_TX), .o_led(led)
   );
