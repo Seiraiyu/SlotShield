@@ -289,6 +289,14 @@ Polynomial units (design 1629, plan 3.A). Every run is RyuSim 2.4.0-8545bd4 on r
 | `poly-modmul-2` | sim 12818 | fb0a92f | pass | `a16048965b82486b2fe2107a990c546889910982e2f293a7fc31d7c516508491` |
 | `poly-modmul-3` | sim 12834 | fb0a92f | pass | `fee01f9bec1424fff6ad4b2c19857b028826376d96c98f62614ad4845efcb526` |
 | `lint-sv` | sim 12849 | fb0a92f | fail | `04b14e49e42a65762133201d7c7e223764e102494001c0ba403d8087a3cadc90` |
+| `lint-sv` — SsPolyRam added; package rule only | sim 12851 | 76a1324 | fail | `d20dcb1e7335f40b8a10fea6b2e129cc7c4b3b21445d39c2a3836274045b71ca` |
+| `lint-sv` — package rule off, labels fixed: green | sim 12853 | a823950 | pass | `d6b6dc13682bbe1ec9af4e289efc9ec0d093544295656b8f646b96d85d801c7c` |
+| `poly-elem-add` — red as planned: no SsPolyElem | sim 12855 | 0341d08 | fail | `4b44a37a5545118787ea2d7398c6d5997eee1479523bb0732ebfe04e9f56fe88` |
+| `poly-elem-add` | sim 12857 | 365fca8 | pass | `bae07836a0a8a8fed88679526cdca51656a43cf388a9f1b60707c284de1ac9e5` |
+| `poly-elem-sub` | sim 12860 | 365fca8 | pass | `cf051c728d3530204e090449affddaad194a1248816b33370bcbc375d6a3ec8c` |
+| `poly-compress` | sim 12862 | 365fca8 | pass | `12af9344368e2fc5d59f88e2ba8f45f7eaf9faa9c160eb52ade9e83a28db2aa5` |
+| `poly-decompress` | sim 12865 | 365fca8 | pass | `5a90152669d42ce398c45d95d79686569119263e830702faa913285001a7c437` |
+| `lint-sv` | sim 12867 | 365fca8 | pass | `38fa47d15660c7810263aac765467575c5133b8ed87bec56ad3b4dce6c9c889d` |
 
 ## Subaya and RyuSim issues
 
