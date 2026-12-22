@@ -185,10 +185,27 @@ Vectors: NIST ACVP-Server 3adf0837, 167 ML-KEM-768 cases (`verif/kat/vectors/VEN
 
 \* Sim 11733's `result.json` says 9489ee7: it stamps the commit at write time, and a README-only commit landed while the run was in flight (env 3 reported this; a fix comes in its own PR). The run uploaded ccbbfaf.
 
+## 2.A results (env 2, design 1537)
+
+| Check | Result |
+|---|---|
+| Bring-up sims, red against the stub (Task 1) | `bringup-banner` sim 11525 at 948f016: `WATCHDOG` (checks=2 errors=1) |
+| Bring-up sims, green | at e6989d7, RyuSim 2.4.0-8545bd4: `bringup-banner` sim 11860 (checks=603 errors=0), `bringup-echo` sim 11880 (checks=407 errors=0), `bringup-echo-during-banner` sim 11942 (checks=355 errors=0); log sha256s in the PR. First green before the merge with main: sims 11529/11530/11531 |
+| `ci/run --set pr` after the merge with main | 9 of 9 pass at e6989d7 (sims 11827 to 11880, plus 11942; see the PR for why `bringup-echo-during-banner` was rerun) |
+| Libero lane tests | `sh ci/lib/libero_test.sh`: 12 of 12 pass at e6989d7, and 12 of 12 fail against main's `ci/run` (one case more than the plan's 11, added in 3f92ec7) |
+| `core-probe` (`libero-cmd`) | build 789 at a69b786: `Actel:SgCore:PF_INIT_MONITOR:2.0.308`, the only version in `/usr/local/microchip/common/vault`; `DEVICE_INIT_DONE` among its default ports; its defaults enable calibration status for banks 0/1/2/4 only. Builds 776-778 had found an empty vault (subaya-platform #1083) |
+| `bringup` green | build 790 at e6989d7: timing met, worst slack 17.789 ns at 20 ns, `.job` sha256 e50ca7023a870e2d9ccacd6ac0ad44bc794d0595536ef1bfeecfbbbd5de763b7; first returned exit 3 (840 s cap, #908), then `ci/run --follow 790` exit 0 |
+| `bringup` red | build 791 at b7ea887 on throwaway branch `cox/env-2-red-timing` (1 ns): Subaya `succeeded`, timing failed, worst slack -1.353 ns, `ci/run` exit 1. Branch deleted |
+| Pins and banks | build 790's `bringup_top_pinrpt_name.rpt`: all 11 ports on their PDC pins, LVCMOS33; H7 (`GPIO239PB5`) is listed as **Bank5**. `bringup_top_bankrpt.rpt`: Bank4 Vddi 3.30v (10 I/Os), Bank5 Vddi 3.30v (1 I/O, of 12), no conflicts. Libero derives each bank's Vddi from the I/O standards we set, so this agrees with the schematic reading (SCH 15: the B5 pins share 3P3V) but does not prove the board's rail on its own |
+| Programming | none, by decision (question 2172); the first PROGRAM is 2.C's Subaya bench run |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
 |---|---|
+| subaya-platform #1083 | the Libero vault on `cox-fpga-1` was empty (core-probe builds 776-778); fixed as box state, vault at `/usr/local/microchip/common/vault` |
+| subaya-platform #1091 | Apps don't sync from `.subaya/project.toml`: `core-probe` and `bringup` were registered with `suya app add` (+ `app set --top`), and each call rewrote `main`'s copy (comments, `[apps.build]` dropped; a `Default` app added) |
+| subaya-platform #908 | `--wait` gives up at 15 min; Libero builds exit 3 and are finished with `ci/run --follow <id>` |
 | subaya-platform #922 | negative jobs live in `ci/jobs.negative.toml` |
 | subaya-platform #1043 | UVM jobs can't be PR checks yet (1.B) |
 | subaya-platform #1028 | ci/run checks the reported RyuSim version against the pin |
