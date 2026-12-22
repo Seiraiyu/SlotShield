@@ -91,10 +91,10 @@ write_result() { # write_result job lane run-id status verdict detail
   logsha=""; if [ -s "$OUT/log.txt" ]; then logsha=$(sha256 "$OUT/log.txt"); fi
   jq -n --arg job "$1" --arg lane "$2" --arg id "$3" --arg status "$4" \
         --arg verdict "$5" --arg detail "$6" \
-        --arg commit "$(git -C "$ROOT" rev-parse HEAD)" --arg pin "$(ryusim_pin)" \
+        --arg commit "$(git -C "$ROOT" rev-parse HEAD)" --arg pin "$(if [ "$2" = sim ]; then ryusim_pin; fi)" \
         --arg logsha "$logsha" --slurpfile report "$OUT/report.json" \
     '{job: $job, lane: $lane, run_id: $id, status: $status, verdict: $verdict,
-      detail: $detail, commit: $commit, ryusim_pin: $pin,
+      detail: $detail, commit: $commit, ryusim_pin: (if $pin == "" then null else $pin end),
       tool_version: ($report[0].item.tool_version // null),
       toolchain: ($report[0].item.toolchain // null),
       log_sha256: (if $logsha == "" then null else $logsha end),
@@ -209,6 +209,115 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   [ "$verdict" = pass ]
 }
 
+# ── Libero lanes (env 2, design 1537) ─────────────────────────────────────────
+# lane = "libero" (Subaya's generated flow) and "libero-cmd" (the App's command),
+# both on cox-fpga-1 through `suya ci run`. Rules this enforces, not merely documents:
+#   one Libero build at a time: refuse while any Libero App of ours has a build in flight;
+#   the wait is capped (subaya-platform #908): exit 3 "still running", never pass or fail;
+#   lane libero passes only at timing "met", whatever Libero's exit status.
+LIBERO_WAIT=${CI_LIBERO_WAIT:-840}   # seconds; under #908's 15 min so we stop first, cleanly
+LIBERO_POLL=${CI_LIBERO_POLL:-20}
+CI_PID=
+
+is_libero_lane() { case $1 in libero|libero-cmd) return 0 ;; *) return 1 ;; esac; }
+
+terminal() { case $1 in succeeded|failed|canceled|cancelled|errored|error|cached) return 0 ;; *) return 1 ;; esac; }
+
+libero_apps() { # every App a Libero job names, once each
+  for j in $(jobs_all); do
+    if is_libero_lane "$(job_get "$j" lane)"; then job_get "$j" app; fi
+  done | sort -u
+}
+
+inflight() { # inflight [<app>]: "<build id> <app>" for a queued or running build, newest 10 per App
+  for a in ${1:-$(libero_apps)}; do
+    "$SUYA" build list "$a" --json 2>/dev/null | jq -r --arg a "$a" '
+      [.data[]?][:10][] | select(.status as $s
+        | ["succeeded","failed","canceled","cancelled","errored","error","cached"]
+        | index($s) | not) | "\(.id) \($a)"' 2>/dev/null || true
+  done | head -n 1
+}
+
+build_status() { "$SUYA" build report "$1" --json 2>/dev/null | jq -r '.item.status // "unknown"' 2>/dev/null || echo unknown; }
+
+head_pushed() { # HEAD is the tip of some branch on origin: Subaya builds what GitHub has
+  git -C "$ROOT" ls-remote origin 2>/dev/null | awk '{print $1}' | grep -qx "$(git -C "$ROOT" rev-parse HEAD)"
+}
+
+libero_judge() { # libero_judge <job> <lane> <build id> [<check conclusion>]: fetch, judge, write result.json
+  job=$1 lane=$2 id=$3 concl=${4:-}
+  "$SUYA" build report "$id" --json > "$OUT/report.json" 2>/dev/null || echo '{}' > "$OUT/report.json"
+  status=$(jq -r '.item.status // "unknown"' "$OUT/report.json")
+  "$SUYA" build fetch "$id" --kind log     --out "$OUT/log.txt"         >/dev/null 2>&1 || true
+  "$SUYA" build fetch "$id" --kind reports --out "$OUT/reports.tar.gz"  >/dev/null 2>&1 || true
+  timing=$(jq -r '.item.result.summary.timing // "none"' "$OUT/report.json")
+  slack=$(jq -r '.item.result.summary.worst_slack_ns // "n/a"' "$OUT/report.json")
+  clock=$(jq -r '.item.result.summary.clock // "none"' "$OUT/report.json")
+  nfiles=$(jq -r '[.item.result.files[]?] | length' "$OUT/report.json")
+  files=$(jq -r '[.item.result.files[]?] | join(" ")' "$OUT/report.json")
+  if [ "$lane" = libero ]; then detail="timing $timing, worst slack $slack ns, clock $clock"; else detail="artifact: ${files:-none}"; fi
+  verdict=pass
+  if [ "$status" != succeeded ]; then
+    verdict=fail detail="build $id $status: $detail"
+  elif [ "$nfiles" -lt 1 ]; then
+    verdict=fail detail="build $id produced no artifact: $detail"
+  elif [ "$lane" = libero ] && [ "$timing" != met ]; then
+    verdict=fail detail="timing is '$timing'; only 'met' passes: $detail"
+  elif [ -n "$concl" ] && [ "$concl" != success ]; then
+    verdict=fail detail="Subaya's check concluded '$concl' though the build report reads as a pass (a Subaya disagreement: file it): $detail"
+  fi
+  # The artifact comes back labelled firmware.elf (subaya-platform #898): it is the .job, or the probe's file.
+  art=$OUT/artifact; [ "$lane" = libero ] && art=$OUT/bitstream.job
+  "$SUYA" build fetch "$id" --kind elf --out "$art" >/dev/null 2>&1 || true
+  if [ -s "$art" ]; then detail="$detail, ${art##*/} sha256 $(sha256 "$art")"; fi
+  write_result "$job" "$lane" "$id" "$status" "$verdict" "$detail"
+  say "$job: build $id $status, $verdict: $detail"
+  [ "$verdict" = pass ]
+}
+
+run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya CI
+  job=$1 lane=$2
+  refuse() { write_result "$job" "$lane" "" refused fail "$1"; say "$job: refused: $1"; }
+  app=$(job_get "$job" app) || { refuse "'app' missing"; return 2; }
+  if [ "$lane" = libero-cmd ]; then job_get "$job" command >/dev/null || { refuse "'command' missing"; return 2; }; fi
+  sha=$(git -C "$ROOT" rev-parse HEAD)
+  head_pushed || { refuse "HEAD $(git -C "$ROOT" rev-parse --short HEAD) is not the tip of any branch on origin: push it first (Subaya builds what GitHub has)"; return 2; }
+  busy=$(inflight)
+  if [ -n "$busy" ]; then
+    refuse "Libero build ${busy%% *} (App ${busy#* }) is still in flight: one seat, one build at a time; follow it with ci/run --follow ${busy%% *}"
+    return 2
+  fi
+
+  "$SUYA" --json ci run --job "$job" --ref "$sha" > "$OUT/suite.json" 2> "$OUT/submit.err" &
+  CI_PID=$!
+  waited=0
+  while kill -0 "$CI_PID" 2>/dev/null && [ "$waited" -lt "$LIBERO_WAIT" ]; do
+    sleep "$LIBERO_POLL"; waited=$((waited + LIBERO_POLL))
+  done
+  if kill -0 "$CI_PID" 2>/dev/null; then kill "$CI_PID" 2>/dev/null || true; fi
+  wait "$CI_PID" 2>/dev/null || true
+  CI_PID=
+
+  id=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | .run_id // empty][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
+  concl=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | .conclusion // empty][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
+  if [ -z "$id" ]; then # no suite yet (our cap, or #908): nothing was in flight before, so an in-flight build is ours
+    b=$(inflight "$app"); id=${b%% *}
+  fi
+  if [ -z "$id" ]; then
+    why=$(cat "$OUT/submit.err" "$OUT/suite.json" 2>/dev/null)
+    write_result "$job" "$lane" "" refused fail "Subaya started no build: $why"
+    say "$job: Subaya started no build: $why"
+    return 1
+  fi
+  st=$(build_status "$id")
+  if ! terminal "$st"; then
+    write_result "$job" "$lane" "$id" "$st" running "still running after ${waited}s (subaya-platform #908)"
+    say "$job: build $id still $st after ${waited}s; it carries on. Follow it with: ci/run --follow $id   (or: $SUYA build report $id)"
+    return 3
+  fi
+  libero_judge "$job" "$lane" "$id" "$concl"
+}
+
 run_job() {
   job=$1
   lane=$(job_get "$job" lane) || die "no job '$job' in ci/jobs.toml or ci/jobs.negative.toml"
@@ -217,11 +326,12 @@ run_job() {
   STAGE=$(mktemp -d "${TMPDIR:-/tmp}/ci-run.XXXXXX")
   say "$job: lane $lane, commit $(git -C "$ROOT" rev-parse --short HEAD)"
   rc=0
-  # The lane seam: one arm per lane, each a run_<lane> function (env 2 adds libero, libero-cmd).
+  # The lane seam: one arm per lane, each a run_<lane> function.
   case $lane in
-    sim) run_sim "$job" || rc=$? ;;
+    sim)               run_sim "$job" || rc=$? ;;
+    libero|libero-cmd) run_libero "$job" "$lane" || rc=$? ;;
     *)   write_result "$job" "$lane" "" refused fail "lane $lane has no runner in ci/run"
-         say "$job: lane '$lane' has no runner in ci/run; run it with: $SUYA ci run --job $job --ref <pushed branch>"
+         say "$job: lane '$lane' has no runner in ci/run"
          rc=2 ;;
   esac
   expect=$(job_get "$job" expect || echo pass)
