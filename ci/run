@@ -12,7 +12,8 @@
 #                             3 h (subaya-platform #1080): CI_WAIT=60m
 # Shape from Seiraiyu/fpga-llm's ci/run. Exit: 0 pass, 1 a job failed, 2 refused.
 #
-# Lanes: sim (RyuSim on runner-home1), host (Subaya's hosted host lane), lint (svlint; subaya-platform #930/#879). THE LANE SEAM: a new lane is one
+# Lanes: sim (RyuSim on runner-home1), host (Subaya's hosted host lane),
+# lint (svlint; subaya-platform #930/#879). THE LANE SEAM: a new lane is one
 # run_<lane>() function plus one arm in run_job()'s case "$lane"; read its keys
 # with job_get. ci/lib/toml.sh knows nothing about lanes. The Libero lanes belong
 # to env 2 (design 1536, Q2166); until then a Libero job runs with
@@ -271,6 +272,24 @@ run_host() { # a lane = "host" job: a committed command on Subaya's hosted host 
   [ "$verdict" = pass ]
 }
 
+run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (blocked: subaya-platform #930/#879)
+  job=$1
+  if ( cd "$ROOT" && "$SUYA" lint --job "$job" --no-cache ) > "$OUT/log.txt" 2>&1; then
+    write_result "$job" lint "" succeeded pass "svlint: no violations"
+    say "$job: svlint passed"
+    return 0
+  fi
+  if grep -q 'could not run' "$OUT/log.txt"; then
+    detail="svlint did not run on Subaya: $(grep -m 1 'could not run' "$OUT/log.txt") (subaya-platform #930/#879)"
+    write_result "$job" lint "" error fail "$detail"
+  else
+    detail="svlint reported violations: see $OUT/log.txt"
+    write_result "$job" lint "" failed fail "$detail"
+  fi
+  say "$job: $detail"
+  return 1
+}
+
 run_job() {
   job=$1
   lane=$(job_get "$job" lane) || die "no job '$job' in ci/jobs.toml or ci/jobs.negative.toml"
@@ -286,6 +305,7 @@ run_job() {
   case $lane in
     sim) run_sim "$job" || rc=$? ;;
     host) run_host "$job" || rc=$? ;;
+    lint) run_lint "$job" || rc=$? ;;
     *)   write_result "$job" "$lane" "" refused fail "lane $lane has no runner in ci/run"
          say "$job: lane '$lane' has no runner in ci/run; run it with: $SUYA ci run --job $job --ref <pushed branch>"
          rc=2 ;;
