@@ -8,7 +8,7 @@ Synthesisable SlotShield product RTL, in SystemVerilog, and nothing else.
 - Naming, ports and file layout follow the RTL rules in
   [`docs/coding-standard.md`](../docs/coding-standard.md). svlint enforces them
   with [`.svlint.toml`](../.svlint.toml), through Subaya's lint lane: job
-  `lint-sv`, which is in the `pending` set until subaya-platform #930/#879 ship.
+  `lint-sv`, a required PR check.
 - **No third-party RTL** (our commitment in Proposal §11; contest rules §8
   and §12 allow no copyrighted material without written permission). Microchip IP is generated from
   configuration under `fpga/` at build time, never copied in here.

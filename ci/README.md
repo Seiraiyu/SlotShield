@@ -36,13 +36,13 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | Command | Used for |
 |---|---|
 | `suya sim run --tool ryusim --cluster runner-home1 --source <dir> --tb <tb> --top <top> --no-cache --arg … --json` | submit a RyuSim run; `--no-cache` so every cited run really ran |
-| `suya sim report <id> --json` | poll to a terminal state |
-| `suya sim fetch <id> --kind log\|wave --out <file>` | `log.txt`, `wave.fst` |
+| `suya sim report <id> --json` | poll to a terminal state; lint runs too |
+| `suya sim fetch <id> --kind log\|wave --out <file>` | `log.txt`, `wave.fst`; lint runs too |
 | `suya sim cancel <id>` | job timeout, interrupt, or a cluster that never claims the run |
 | `suya host run --job <job> --no-wait --json` | submit a `ci/jobs.toml` host job exactly as its PR check runs it |
 | `suya host run --no-wait --json [--cache <c>] -- '<command>'` | submit a `ci/jobs.negative.toml` host job (`--job` reads `ci/jobs.toml` only) |
 | `suya host fetch <id> --kind log -o <file>` | a host run's `log.txt`; `sim report` and `sim cancel` take host run ids too |
-| `suya lint --job <job> --no-cache` | svlint (blocked: subaya-platform #930/#879) |
+| `suya lint --job <job> --no-cache --no-wait` | submit a lint job exactly as its PR check runs it; prints `lint run <id> submitted (<n> files)` |
 | `suya tools set ryusim <version> --mode exact` | change the RyuSim pin (writes `.suya/toolchain.lock`) |
 
 ## Lanes
@@ -51,7 +51,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 |---|---|---|
 | `sim` | RyuSim 2.4.0-8545bd4 on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; runs are killed at about 13 min; every run writes an FST trace (#1021) |
 | `host` | Subaya's hosted host lane (`subaya/host`: Python 3.11, uv, curl; public HTTPS; at most 2 h) | tracked files are uploaded as on disk, with no `.git`; a `ci/jobs.toml` job runs through `suya host run --job`, exactly as its PR check does; a `ci/jobs.negative.toml` job is sent with flags. Passes only on status `succeeded`, exit 0 and `REPO_CHECK name=<job> result=pass`. Runs queue 1–4 min before starting, so the claim check waits the whole timeout |
-| `lint` | svlint 0.9.3 through `suya lint --job` | **blocked on subaya-platform #930/#879**: `lint-sv` is in `pending` and `ci/run lint-sv` reports Subaya's "could not run" message; env 5 makes it a check |
+| `lint` | svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `suya lint --job` | runs `svlint --oneline -c <config> <files>`; `--oneline` prints hints, not rule names. `ci/run` passes only with exit 0, no `Fail` lines, svlint run with the job's config, the pinned version (`SVLINT_PIN` in `ci/run`), and at least one file linted. A config error is `status: error`, never violations |
 | `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | not in `ci/run` (env 2 owns them): run with `suya ci run --job <name> --ref <pushed branch>`; `ci/run <job>` refuses with exit 2 |
 
 To add a lane: one `run_<lane>()` function and one arm in `run_job()`'s
@@ -119,7 +119,7 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | REUSE, after | host run 11715 at c684e57: compliant with REUSE 3.3, 43 / 43 files (`reuse` 6.3.0, run ad hoc with `uvx --from "reuse[charset-normalizer]==6.3.0" reuse lint`; env 3.B makes it the pinned `reuse-lint` check) |
 | `plain-smoke` after the headers | sim 11732 at 44ee6b2 (PR #8's `plain-smoke` check, job 12700): `TB_RESULT tb=ss_smoke_tb test=count seed=1 checks=310 errors=0`, RyuSim 2.4.0-8545bd4. It stands in for `ci/run --set pr` (sim 11717), which was never placed while `runner-home1` was full (subaya-platform #1080) and was cancelled at 900 s |
 | Negatives after the headers | `neg-sim-fail-check` sim 11730, uploaded from e6180df (its `result.json` says 44ee6b2: SlotShield #9, fixed in env 3.B), log sha256 `2bd85a504cfecb71c56ff9df2b23229dbff9e91c147677c0456bfe1847b24e82`, `CHECK FAILED ss_smoke_tb.sv:63`. `neg-sim-bad-assert` sim 11740 at 44ee6b2, log sha256 `817a3462450a818fb3ea6637bda1b5e5d98dad7b1b27ba6df83cb7d13e3dfb77`: Subaya `succeeded` (RyuSimAlt #888), `ci/run`'s backstop failed it. Both red as expected, run with `CI_WAIT=60m` |
-| svlint | not run: subaya-platform #930/#879 (`suya lint` reproduces #930 on project 360, 2026-12-22). env 5 proves `.svlint.toml` |
+| svlint | not run then: subaya-platform #930/#879, fixed 2026-12-22 by #1087; see env 5 results |
 
 ## ss 1.A results (golden model vs NIST ACVP ML-KEM-768)
 
@@ -181,6 +181,20 @@ PR #11 was squash-merged as 94cc9b5, so the commits below are not on `main`. Two
 | `kat-regen` | host run 11911 | c211359 | pass: all five files `identical`, sha256s as in `verif/kat/vectors/VENDOR.md` | `d723cd8932741fe4676baee3eee20d2b3af95c4712729a2aa06327fdfe795b85` |
 | `kat-regen`, one byte of `mlkem768_encaps.hex` flipped (local throwaway commit 1fc0515, never pushed) | host run 11912 | 1fc0515 | fail as expected: `mlkem768_encaps.hex: DIFFERS at byte 886`, the other four `identical` | `baa5b501ac031870efe7ec0ad02b1f2c251ef5372dbea437a1b50215161b9640` |
 
+## env 5 results
+
+Every lint run is svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `ci/run lint-sv`. Commits are the uploaded HEAD. Probe commits were never pushed.
+
+| Check | Result |
+|---|---|
+| Lane, before the fixes | lint run 11937 at ec4c8a9, log sha256 `de67b0cc6debbdf05799aeca90699e9b654109ddd462536544c9e921c69840e7`: 8 violations in `SsSmokeCounter.sv` (7 breaches of the standard, 1 svlint bug), `status: failed` |
+| Canary behaviour | `plain-smoke` sim 11938 at e5f7a81 and sim 11983 at f1bc0dc (log sha256 `3b656ec24ca76f40bf4f9f934e861143cfdddd87505a0d75d363f9aa48f1fb95`): `checks=310 errors=0` after `var` ports, the `,` event list and the final `else` |
+| Red on a break (never pushed) | lint run 11953 at probe 6e0bab5, log sha256 `0392e9d1d3a728fb4f4490a7974af341f866b4c90c98eac89d827f8f1b988f0b`: one `prefix_input` violation (`i_en` → `en`). The first attempt, lint run 11943 at probe f287b43, also caught `style_keyword_newline` on an aligned `else`, fixed in f1bc0dc |
+| Config error (never pushed) | lint run 11979 at probe 99e0dfe, log sha256 `6b9cd5c88e4792d481f7121a1a4391caade8dbc44c85bc840d2a3453393fa191`: `case_defualt` is a TOML parse error (`unknown field`), exit 2, `status: error`, no violations |
+| Green | lint run 11982 at f1bc0dc, log sha256 `76aa52a61b90fb324483368cb05b118b14975f2765f040ade838293afc540d41`: 0 violations in 1 file |
+| PR checks | PR <n>: `lint-sv` green from `subaya-connector` (Task 13); throwaway PR <m>: `lint-sv` red, merge refused (Task 15) |
+| Ruleset | `ci/protect` updated ruleset 30237390 with `lint-sv`; `ci/protect --check` clean (Task 14) |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
@@ -194,7 +208,8 @@ PR #11 was squash-merged as 94cc9b5, so the commits below are not on `main`. Two
 | subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
 | RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
-| subaya-platform #930, #879 | no svlint on Subaya: `.svlint.toml` is unproven and `lint-sv` waits in `pending` (env 3.B adds the job; env 5 makes it a check) |
+| subaya-platform #930, #879 | fixed 2026-12-22 by #1087: svlint runs on the hosted pool; `lint-sv` is a PR check since env 5 |
+| dalance/svlint #293, #322 | `module_identifier_matches_filename` fails on whitespace after the module name; the rule is off in `.svlint.toml` and review checks file names (design 1622, Q2324) |
 | subaya-platform #1091 | Subaya's manifest write-back pushes `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset lets that app bypass (plan 3.B, Decision 5); we asked there for sync through a PR, and what a refused push does |
 | subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
 | RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |
