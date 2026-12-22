@@ -29,3 +29,36 @@ sets    = ["manual"]
 timeout = "2h"
 app     = "libero-smoke"
 path    = "fpga/smoke"
+
+# env 2 bring-up image (design 1537): SsBringupCore on RyuSim, one job per +test=.
+# Only fpga/bringup/rtl is uploaded: bringup_top needs Microchip's PF_INIT_MONITOR,
+# which exists only inside a Libero build.
+[job."bringup-banner"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_bringup_tb"
+tb       = "verif/bringup/tb/ss_bringup_tb.sv"
+sources  = ["verif/common", "fpga/bringup/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=banner"]
+
+[job."bringup-echo"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_bringup_tb"
+tb       = "verif/bringup/tb/ss_bringup_tb.sv"
+sources  = ["verif/common", "fpga/bringup/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=echo"]
+
+[job."bringup-echo-during-banner"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_bringup_tb"
+tb       = "verif/bringup/tb/ss_bringup_tb.sv"
+sources  = ["verif/common", "fpga/bringup/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=echo_during_banner"]
