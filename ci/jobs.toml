@@ -8,7 +8,7 @@
 #
 # lane: sim     (RyuSim on runner-home1; ci/run and S1)
 #       host    (Subaya's hosted host lane: a committed command; ci/run and S1)
-#       lint    (svlint on Subaya; blocked on subaya-platform #930/#879)
+#       lint    (svlint on Subaya's hosted pool; ci/run and S1)
 #       libero  (Subaya's generated Libero flow on cox-fpga-1; env 2)
 #       libero-cmd (the App's committed command on cox-fpga-1; env 2)
 # sets: pr | nightly | manual | pending (pending = run by no set; by name only)
@@ -150,12 +150,11 @@ timeout = "2h"
 app     = "bringup"
 path    = "fpga/bringup"
 
-# svlint over RTL, plus the two smoke DUTs as canaries (design 1597, "svlint config").
-# sets = ["pending"] until subaya-platform #930/#879 ship ("no backend image configured
-# for tool_slug=svlint"). env 5 proves it red first, then green, then moves it to "pr".
+# svlint over RTL, plus the smoke DUTs as canaries (design 1597 "svlint config", design 1622).
+# Proven red, then green, in env 5. A required check: after changing the pr set, run ci/protect.
 [job."lint-sv"]
 lane    = "lint"
-sets    = ["pending"]
+sets    = ["pr"]
 timeout = "10m"
 files   = ["rtl/**/*.sv", "verif/smoke/Ss*.sv"]
 config  = ".svlint.toml"
