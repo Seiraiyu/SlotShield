@@ -1,24 +1,31 @@
 # Subaya project config — https://subaya-dev.com/docs/project-toml
-# First cut (subaya-platform build 7.B acceptance): a Libero smoke App only.
-# Real RTL lands under rtl/, verif/ and fpga/ as SlotShield's work starts.
 
 [project]
 src = "."
 
-# The Splash Kit's PolarFire: MPF300T-1FCG484E (Splash Kit Quick Start, Table 1
-# and Hardware Features; UG0786 rev 3.0 replaced the early MPF300TS-1FCG484EES
-# engineering sample with it). Builds on our Silver licence (subaya build 7.A).
+[[devices]]
+name = "Default target"
+arch = "fpga"
+
 [[devices]]
 name = "splash"
-arch = "fpga"
 device = "MPF300T-FCG484"
 ordering_code = "MPF300T-1FCG484E"
 
-# A trivial 8-bit counter that proves the Libero lane end to end on cox-fpga-1:
-# Subaya's generated flow (no command), timing from fpga/smoke/constraints/.
+[[apps]]
+name = "Default"
+slug = "default"
+device = "Default target"
+
 [[apps]]
 name = "libero-smoke"
 slug = "libero-smoke"
 path = "fpga/smoke"
 device = "splash"
 top = "counter"
+
+[[apps]]
+name = "core-probe"
+slug = "core-probe"
+path = "fpga/core-probe"
+device = "splash"
