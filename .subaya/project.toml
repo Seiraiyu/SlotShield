@@ -1,22 +1,38 @@
 # Subaya project config — https://subaya-dev.com/docs/project-toml
+# Libero Apps on the Splash Kit: libero-smoke (lane proof), core-probe (vault probe),
+# bringup (env 2's image), pcie-regen (env 2.B's PF_PCIE build; registered by plan
+# 1636 Task 10, on the coxswain's go), poly-synth (ss 3, Subaya App 1435) and
+# keccak-core (ss 2, App 1448). Each was registered with suya app add (subaya-platform
+# #1091). Since Subaya platform 2, pushes to main reconcile Apps from this file, so an
+# entry dropped here is deleted on merge: keep every App main has unless deleting it is
+# the decision.
 
 [project]
 src = "."
 
+# Subaya's own placeholder device and App, added by its bot to main (#1091). Kept so
+# that this file's merge doesn't delete them; whether to delete them is a separate
+# decision, not env 2.B's.
 [[devices]]
 name = "Default target"
 arch = "fpga"
-
-[[devices]]
-name = "splash"
-device = "MPF300T-FCG484"
-ordering_code = "MPF300T-1FCG484E"
 
 [[apps]]
 name = "Default"
 slug = "default"
 device = "Default target"
 
+# The Splash Kit's PolarFire: MPF300T-1FCG484E (Splash Kit Quick Start, Table 1
+# and Hardware Features; UG0786 rev 3.0 replaced the early MPF300TS-1FCG484EES
+# engineering sample with it). Builds on our Silver licence (subaya build 7.A).
+[[devices]]
+name = "splash"
+arch = "fpga"
+device = "MPF300T-FCG484"
+ordering_code = "MPF300T-1FCG484E"
+
+# A trivial 8-bit counter that proves the Libero lane end to end on cox-fpga-1:
+# Subaya's generated flow (no command), timing from fpga/smoke/constraints/.
 [[apps]]
 name = "libero-smoke"
 slug = "libero-smoke"
@@ -24,16 +40,17 @@ path = "fpga/smoke"
 device = "splash"
 top = "counter"
 
+# Libero vault probe (env 2.A, libero-cmd lane): no RTL, no bitstream.
 [[apps]]
 name = "core-probe"
 slug = "core-probe"
 path = "fpga/core-probe"
 device = "splash"
+[apps.build]
+command = "sh probe.sh"
+artifact_glob = "out/probe.txt"
 
-  [apps.build]
-  command = "sh probe.sh"
-  artifact_glob = "out/probe.txt"
-
+# env 2 bring-up image: heartbeat LED, UART banner + echo (design 1537). Generated flow.
 [[apps]]
 name = "bringup"
 slug = "bringup"
@@ -41,6 +58,7 @@ path = "fpga/bringup"
 device = "splash"
 top = "SsBringupTop"
 
+# env 2.B: PF_PCIE Gen2 x4 endpoint and its clocking (design 1537). Generated flow.
 [[apps]]
 name = "pcie-regen"
 slug = "pcie-regen"
@@ -48,6 +66,7 @@ path = "fpga/pcie"
 device = "splash"
 top = "SsPcieTop"
 
+# ss 3: the polynomial-arithmetic synthesis App (registered by ss-3, Subaya App 1435).
 [[apps]]
 name = "poly-synth"
 slug = "poly-synth"
@@ -55,6 +74,7 @@ path = "fpga/poly-synth"
 device = "splash"
 top = "SsPolySynthTop"
 
+# ss 2: the Keccak core measurement App (registered by ss-2, Subaya App 1448).
 [[apps]]
 name = "keccak-core"
 slug = "keccak-core"

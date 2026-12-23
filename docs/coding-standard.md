@@ -45,6 +45,22 @@ belong in RTL. svlint forbids them there.
 memory address depends on secret data. svlint can't check that. Reviewers do,
 and ss 1's KAT env backs it with a latency check.
 
+**Secret-carrying signals end in `_sec`** (design 1630; card-wide, Q2341).
+- **What gets the suffix.** Any port, wire, register or function argument that can carry secret data has `_sec` in its name (`i_in_data_sec`, `state_sec_q`, `word_sec`). Everything else is public by declaration.
+- **Where it may flow.** A `_sec` signal flows only into another `_sec` signal or a `_sec` output port. It never feeds an `if`, `case` or `?:` condition, an index, or a next-state equation. ANDing in a public mask (`word_sec & mask`) is allowed.
+
+Review checks the rule with these greps over a block's RTL. Each must print nothing:
+
+```sh
+grep -nE '\b(if|case|unique|priority)\b[^;]*_sec' rtl/<block>/*.sv    # a secret in a condition
+grep -nE '_sec[^;?]*\?' rtl/<block>/*.sv                               # a secret before a ?: select
+grep -nE '\[[^]]*_sec[^]]*\]' rtl/<block>/*.sv                         # a secret as an index
+grep -nE '^\s*(assign\s+)?[a-z_][a-z0-9_]*(_q|_d)?\s*(<=|=)[^;]*_sec' rtl/<block>/*.sv \
+  | grep -vE '_sec(_q|_d)?\s*(<=|=)'                                   # a secret into a public name
+```
+
+The greps are a review aid, not a proof. They can't see a `_sec` net connected to an instance port, so a PR's constant-time review traces each of those by hand. A unit that is variable-time on public data by design says so in its header and carries no `_sec`: ss 3's SampleNTT is one, on ρ.
+
 ## Verification code (`verif/`)
 
 Enforced by review. svlint doesn't lint testbenches.
@@ -74,5 +90,4 @@ from.
 
 ## Not covered here
 
-C style for `sw/` (set by ss 6 and ss 8), and any convention for naming
-secret-carrying signals (left to the engine designs).
+C style for `sw/` (set by ss 6 and ss 8).

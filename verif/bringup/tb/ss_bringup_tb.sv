@@ -10,7 +10,7 @@
 //                       BANNER_PERIOD clocks after the last; LED1 heartbeat; LED2-LED8
 //                       dark; and an instance left at its defaults prints the banner
 //                       then "count 00000000 build DEADBEEF" (what hardware prints
-//                       until #1097, since bringup_top sets no BUILD_ID)
+//                       until #1097, since SsBringupTop sets no BUILD_ID)
 //   echo                after the banner, an 8-byte random nonce comes back and the
 //                       periodic output stops; LED2-LED8 show the last byte
 //   echo_during_banner  bytes sent mid-banner: the banner finishes intact, then the echo
@@ -117,7 +117,7 @@ module ss_bringup_tb;
   endtask
 
   // u_dflt's UART, decoded at mid-bit: what an image built with BUILD_ID at its default,
-  // as bringup_top is until #1097, prints on the wire. Frame timing is checked on u_dut.
+  // as SsBringupTop is until #1097, prints on the wire. Frame timing is checked on u_dut.
   byte unsigned got_dflt[$];
   task automatic recv_dflt_loop();
     logic [7:0] b;

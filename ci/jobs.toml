@@ -373,6 +373,185 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=trace", "+trace_rand=8", "+seed=1"]
 
+# ss 2.B (design 1630, plan 2.B): the Keccak permutation and core, plain SV against NIST, the golden
+# model and the cycle formula. Unit-verified, not yet KAT-green (Q2339).
+[job."keccak-perm"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_keccak_f1600_tb"
+tb       = "verif/keccak/tb/ss_keccak_f1600_tb.sv"
+sources  = ["verif/common", "rtl/keccak", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=perm", "+perms=200"]
+
+[job."keccak-sha3-256"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_keccak_core_tb"
+tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
+sources  = ["verif/common", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_sha3_256.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=sha3_256", "+vectors=/src/verif/kat/vectors/fips202_sha3_256.hex", "+cases=151"]
+
+[job."keccak-sha3-512"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_keccak_core_tb"
+tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
+sources  = ["verif/common", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_sha3_512.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=sha3_512", "+vectors=/src/verif/kat/vectors/fips202_sha3_512.hex", "+cases=86"]
+
+[job."keccak-shake128"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_keccak_core_tb"
+tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
+sources  = ["verif/common", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_shake128.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=shake128", "+vectors=/src/verif/kat/vectors/fips202_shake128.hex", "+cases=505"]
+
+[job."keccak-shake256"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_keccak_core_tb"
+tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
+sources  = ["verif/common", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv", "verif/kat/vectors/fips202_shake256.hex"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=shake256", "+vectors=/src/verif/kat/vectors/fips202_shake256.hex", "+cases=251"]
+
+[job."keccak-trace"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_keccak_core_tb"
+tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
+sources  = ["verif/common", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=trace", "+trace_rand=8", "+seed=1"]
+
+[job."keccak-rand"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_keccak_core_tb"
+tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
+sources  = ["verif/common", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common/ss_kat202_vec_pkg.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=rand", "+jobs=400", "+seed=1"]
+
+# ss 3.B (design 1629, plan 3.B): twiddle tables, the two-port bank, NTT/INTT and basemul.
+[job."poly-rom"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_rom_tb"
+tb       = "verif/poly/tb/ss_poly_rom_tb.sv"
+sources  = ["verif/common", "rtl/poly"]
+include  = ["verif/common"]
+plusargs = ["+test=all"]
+
+[job."poly-bank2"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_bank2_tb"
+tb       = "verif/poly/tb/ss_poly_bank2_tb.sv"
+sources  = ["verif/common", "rtl/poly"]
+include  = ["verif/common"]
+plusargs = ["+test=all"]
+
+# poly-ntt and poly-intt are each split in two: 1258 cases, 629 a shard (plan 3.B decision 12: each took
+# about 10-11 minutes unsharded at RD_LAT 2, over the 8-minute rule).
+[job."poly-ntt-0"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=ntt", "+first=0", "+count=629"]
+
+[job."poly-ntt-1"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=ntt", "+first=629", "+count=629"]
+
+[job."poly-intt-0"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=intt", "+first=0", "+count=629"]
+
+[job."poly-intt-1"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=intt", "+first=629", "+count=629"]
+
+[job."poly-ntt-roundtrip"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=roundtrip"]
+
+[job."poly-basemul"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_basemul_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mul"]
+
+[job."poly-basemul-acc"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_basemul_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=acc"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]
@@ -381,7 +560,7 @@ app     = "libero-smoke"
 path    = "fpga/smoke"
 
 # env 2 bring-up image (design 1537): SsBringupCore on RyuSim, one job per +test=.
-# Only fpga/bringup/rtl is uploaded: bringup_top needs Microchip's PF_INIT_MONITOR,
+# Only fpga/bringup/rtl is uploaded: SsBringupTop needs Microchip's PF_INIT_MONITOR,
 # which exists only inside a Libero build.
 [job."bringup-banner"]
 lane     = "sim"
@@ -413,6 +592,28 @@ sources  = ["verif/common", "fpga/bringup/rtl"]
 include  = ["verif/common"]
 plusargs = ["+test=echo_during_banner"]
 
+# env 2.B: SsPcieAxiResp, the AXI4 slave behind PF_PCIE's BAR (design 1537), on RyuSim.
+# Only fpga/pcie/rtl is uploaded: SsPcieTop needs Microchip's cores, which exist only in a Libero build.
+[job."pcie-resp-regs"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_pcie_resp_tb"
+tb       = "verif/pcie/tb/ss_pcie_resp_tb.sv"
+sources  = ["verif/common", "fpga/pcie/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=regs"]
+
+[job."pcie-resp-bursts"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_pcie_resp_tb"
+tb       = "verif/pcie/tb/ss_pcie_resp_tb.sv"
+sources  = ["verif/common", "fpga/pcie/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=bursts"]
+
 # Which core versions the Libero vault on cox-fpga-1 holds, and the ports Libero
 # generates for each with default parameters (design 1537, "Decisions": core
 # parameters come from a probe build, not memory or a GUI). Read the result in
@@ -424,6 +625,9 @@ timeout       = "1h"
 app           = "core-probe"
 path          = "fpga/core-probe"
 command       = "sh probe.sh"
+# components.txt reads the PCIe App's component Tcl here: Subaya ships each source to
+# <path>/_shared/<repo path> (subaya-platform materialise.ts quartusTree).
+sources       = ["fpga/pcie/components"]
 artifact_glob = "out/probe.txt"
 
 # The env 2 bring-up image (design 1537): built, never programmed in 2.A (question 2172).
@@ -434,13 +638,43 @@ timeout = "2h"
 app     = "bringup"
 path    = "fpga/bringup"
 
-# svlint over RTL, plus the smoke DUTs as canaries (design 1597 "svlint config", design 1622).
-# Proven red, then green, in env 5. A required check: after changing the pr set, run ci/protect.
+# ss 2.B: one SsKeccakCore through Libero at 5.0 ns (design 1630 "Measuring area and Fmax on Libero").
+# sources: rtl/keccak is copied into the App's _shared/ and imported in sorted path order.
+[job."libero-keccak-core"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "keccak-core"
+path    = "fpga/keccak-core"
+sources = ["rtl/keccak"]
+
+# env 2.B: PF_PCIE Gen2 x4 endpoint plus its clocking, regenerated at build time by the
+# generated flow (design 1537, "PF_PCIE regeneration"). Built, never programmed in env 2.
+[job."pcie-regen"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "pcie-regen"
+path    = "fpga/pcie"
+
+# ss 3.B: one set of polynomial units through Libero at 5.0 ns (design 1629 "How it is measured").
+# sources: rtl/poly is copied into the App's _shared/ and imported in sorted path order.
+[job."libero-poly-synth"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "poly-synth"
+path    = "fpga/poly-synth"
+sources = ["rtl/poly"]
+
+# svlint over our RTL: rtl/, every App's fpga/<app>/rtl/ and top level (they ship in the
+# bitstream; SlotShield #21), plus the smoke DUT as a canary (design 1597 "svlint config",
+# design 1622). Proven red, then green, in env 5. A required check: after changing the pr set, run ci/protect.
 [job."lint-sv"]
 lane    = "lint"
 sets    = ["pr"]
 timeout = "10m"
-files   = ["rtl/**/*.sv", "verif/smoke/Ss*.sv"]
+files   = ["rtl/**/*.sv", "fpga/*/rtl/**/*.sv", "fpga/*/Ss*.sv", "verif/smoke/Ss*.sv"]
 config  = ".svlint.toml"
 
 # REUSE 3.3: every file states its licence and copyright (design 1597, "REUSE check").

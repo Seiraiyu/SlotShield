@@ -19,4 +19,4 @@ Synthesisable SlotShield product RTL, in SystemVerilog, and nothing else.
 - A change merges only when it is KAT-green on RyuSim + UVM (see
   [`CONTRIBUTING.md`](../CONTRIBUTING.md)).
 
-Blocks: `poly/` (ss 3, design 1629: NTT and polynomial arithmetic).
+Blocks: `keccak/` (ss 2, design 1630: the Keccak-f[1600] permutation and the SHA-3/SHAKE sponge), `poly/` (ss 3, design 1629: NTT and polynomial arithmetic).
