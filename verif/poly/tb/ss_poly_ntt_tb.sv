@@ -10,6 +10,8 @@
 // into shards (plan 3.B decision 12); every shard builds the same list. count = 0 (default) runs to the end.
 // Every transform: the result, every coefficient below q, latency = NTT_CYCLES (512), 192 cycles
 // writing the source bank and 256 writing the other; on every cycle, the parity contract.
+//   trace_ntt  every NTT of +chains=<n> traced ML-KEM chains (ss_poly_tb_pkg::trace_ops; plan ss 3.C)
+//   trace_intt every INTT of the same chains
 `include "ss_tb_defs.svh"
 
 module ss_poly_ntt_tb;
@@ -166,6 +168,13 @@ module ss_poly_ntt_tb;
     end
   endtask
 
+  //   trace_ntt  every NTT of +chains=<n> traced ML-KEM chains (ss_poly_tb_pkg::trace_ops; plan ss 3.C)
+  //   trace_intt every INTT of the same chains
+  ```
+
+- insert before `initial begin`:
+
+
   initial begin
     if (!$value$plusargs("test=%s", test)) test = "ntt";
     if (!$value$plusargs("first=%d", first)) first = 0;
@@ -181,6 +190,8 @@ module ss_poly_ntt_tb;
       "ntt":       t_transform(1'b0);
       "intt":      t_transform(1'b1);
       "roundtrip": t_roundtrip();
+      "trace_ntt":  t_trace(1'b0);
+      "trace_intt": t_trace(1'b1);
       default:     tb_fail($sformatf("unknown +test=%s", test));
     endcase
     tb_done();
