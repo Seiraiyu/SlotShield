@@ -168,12 +168,15 @@ module ss_poly_ntt_tb;
     end
   endtask
 
-  //   trace_ntt  every NTT of +chains=<n> traced ML-KEM chains (ss_poly_tb_pkg::trace_ops; plan ss 3.C)
-  //   trace_intt every INTT of the same chains
-  ```
-
-- insert before `initial begin`:
-
+  // Every traced NTT (inv = 0) or INTT (inv = 1), against the trace's golden output.
+  task automatic t_trace(input bit inv);
+    ptrace_t     ops[$];
+    int unsigned chains;
+    int          kind = inv ? SS_PT_INTT : SS_PT_NTT;
+    trace_ops(32'd1 << kind, ops, chains);
+    `SS_CHECK_EQ(ops.size(), chains * chain_count(kind), "traced transforms replayed")
+    foreach (ops[k]) one(ops[k].origin, inv, ops[k].f, ops[k].out);
+  endtask
 
   initial begin
     if (!$value$plusargs("test=%s", test)) test = "ntt";
