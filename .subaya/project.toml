@@ -57,6 +57,11 @@ slug = "bringup"
 path = "fpga/bringup"
 device = "splash"
 top = "SsBringupTop"
+# Subaya build 10 (#1097): the commit's first 8 hex digits go into SsBringupTop's
+# BUILD_COMMIT, which the UART prints as "build XXXXXXXX" (env 2.C, plan 1661 Task 2).
+# Hand-edited: suya app set has no flag for it yet (subaya-platform #1141).
+[apps.build]
+commit_generic = "BUILD_COMMIT"
 
 # env 2.B: PF_PCIE Gen2 x4 endpoint and its clocking (design 1537). Generated flow.
 [[apps]]
