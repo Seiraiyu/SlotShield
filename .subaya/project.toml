@@ -59,7 +59,7 @@ device = "splash"
 top = "SsBringupTop"
 # Subaya build 10 (#1097): the commit's first 8 hex digits go into SsBringupTop's
 # BUILD_COMMIT, which the UART prints as "build XXXXXXXX" (env 2.C, plan 1661 Task 2).
-# Hand-edited: suya app set has no flag for it yet (subaya-platform #1141).
+# Hand-edited before suya v0.43.0 gave `suya app set --commit-generic` (subaya-platform #1141).
 [apps.build]
 commit_generic = "BUILD_COMMIT"
 
