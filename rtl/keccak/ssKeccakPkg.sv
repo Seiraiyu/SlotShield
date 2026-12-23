@@ -28,6 +28,11 @@ package ssKeccakPkg;
     endcase
   endfunction
 
+  // The most rate lanes any mode has (SHAKE128). Lanes MAX_RATE_LANES..24 are capacity: the core never
+  // absorbs into them or squeezes them out, so its lane logic covers only lanes 0..20 (design 1630
+  // budget finding, build 823).
+  localparam int unsigned MAX_RATE_LANES = 21;
+
   // The first padding byte: the domain bits and pad10*1's first 1, LSB first (FIPS 202 B.2).
   // SHA3: 01 then 1 = 0x06. SHAKE: 1111 then 1 = 0x1F.
   function automatic logic [7:0] f_domain(input mode_e mode);
