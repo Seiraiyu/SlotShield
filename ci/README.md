@@ -437,7 +437,7 @@ Design 1630, plan ss 2.B (doc 1643). The core is `SsKeccakRound`, `SsKeccakF1600
 | — | 68dcc28 | 6beacb7 | Task 11: the 21-lane trim |
 | — | ffd36cf | b8130e7 | Task 12: README rows |
 
-**Runs.** Local probe commits (never pushed) are marked; each proves a check can fail.
+**Runs.** Local probe commits (never pushed) are marked; each proves a check can fail. The rows marked *final* are the full `pr` set and both negatives at 5b1161e, which the PR reaches; the trimmed RTL there is byte-identical to ffd36cf's. The earlier rows stay as the record of how the stage got there.
 
 | Check | Run | Commit | Result | Log sha256 |
 |---|---|---|---|---|
@@ -475,26 +475,54 @@ Design 1630, plan ss 2.B (doc 1643). The core is `SsKeccakRound`, `SsKeccakF1600
 | `neg-keccak-corrupt` | sim 14800 | ffd36cf | red as expected: `record 26 tcId=211 … (got 'h6677ce93df9dabbc, expected 'h6677ce93df9dabbd)`, `errors=1` | `fcfbfd2e53ce850499f5e827781c9d5b649ccb71ce296e6567cd63d46336faa7` |
 | `neg-keccak-leak` | sim 14804 | ffd36cf | red as expected: `errors=69`, all `latency` | `22cbec2f2cfbeb0f771117e1df7aedb233790ab3a9211edb6109eaf885b06400` |
 | `libero-keccak-core` at 5.0 ns, trimmed | build 829 | ffd36cf | **blocked, subaya-platform #1119**: Synplify could not check out its licence (FlexNet −76,234), synthesis died after 41 s, timing `unknown`. Not a design result. Its stored log holds licence details (subaya-platform #1120), so it is never bundled or quoted beyond this row | `4a39d37494d8a684cfc4054ba2dbad9dc0e1a5ed0f13a393ee92a2410a549af2` |
+| `libero-keccak-core` at 5.0 ns, trimmed (on the coxswain's go after #1119 cleared) | build 838 | 5b1161e (RTL identical to ffd36cf) | **timing met**, worst slack 0.512 ns (Fmax 222.8 MHz); 8,776 4LUT, 1,753 DFF; `.job` sha256 `f1820d4c0807bcc5651629f467433625a92ced1dc7178aa6cf0cae2def2a0cce` | `c62af51dcf172debaa4cd5f7ac47cb8fb0e79daafa120654d9f440ecc881c54d` |
+| *final* full `pr` set: `CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run --set pr` | runs 14945–15836 | 5b1161e | `set 'pr': 45 job(s) passed`: the 38 jobs on `main` and the seven new ones below | per job in `ci/out/<job>/result.json` |
+| *final* `keccak-perm` | sim 15692 | 5b1161e | `checks=810 errors=0` | `e4f0797c59c83b874df5dda4d011f4e0963577cd0d9d5c3a3172c3784f055a35` |
+| *final* `keccak-sha3-256` | sim 15694 | 5b1161e | `checks=459 errors=0` | `4e803ed6d49a487f4081d401163294c7d23e136c8de81302a7004bd8b961e959` |
+| *final* `keccak-sha3-512` | sim 15696 | 5b1161e | `checks=264 errors=0` | `08511e4daa4b09a3e46c138ad585937fcb86138476ff639fcdb0b54771a27ca8` |
+| *final* `keccak-shake128` | sim 15699 | 5b1161e | `checks=1521 errors=0` | `c91d5edcc9583b6d50df7db8906a9d41db8026af1c658118610a98e8500e3ad3` |
+| *final* `keccak-shake256` | sim 15702 | 5b1161e | `checks=759 errors=0` | `f97ec13f3932e969fb6abe1bf6927815a91317664fe95a8c210c72f70f8b308e` |
+| *final* `keccak-trace` | sim 15743 | 5b1161e | `checks=1756 errors=0` | `312d5b8e29546bd7ca9231b2468106ee97aed32ed8fc9c0c8728f76f5f192159` |
+| *final* `keccak-rand` | sim 15745 | 5b1161e | `checks=733 errors=0` | `605a042689035748c6f0841242072daa9b871fb846a2eb702ced251d5f5b293e` |
+| *final* `lint-sv` | lint run 15790 | 5b1161e | 0 violations in 14 files | `02fbd7d16830b00fa3af2602f3d5ba327cfa37156f2cf051d163eef85254aaeb` |
+| *final* `neg-keccak-corrupt` | sim 15837 | 5b1161e | red as expected: `record 26 tcId=211`, `checks=459 errors=1` | `94289f6247dbc0059289f35f82a7a7b03584a379f097c3c627864a5c99a0425a` |
+| *final* `neg-keccak-leak` | sim 15839 | 5b1161e | red as expected: `checks=459 errors=69`, all `latency` | `9cbe8bbbf4cd7507963ff254e460d417c0e8f8c38e977785db5b3f4a20187353` |
 
 **Libero: one core at 5.0 ns.** The measurement top (`fpga/keccak-core/SsKeccakMeasureTop.sv`) wraps one `SsKeccakCore`, drives every input from a 64-bit LFSR and folds every output into one pin. Its own logic is the LFSR, the 64-bit fold register and `o_fold`: 129 DFF and, by its RTL, about 100 LUTs. Numbers are from Libero's `<top>_compile_netlist_resources.rpt`, whose device totals match the design's. The bundle has no per-instance report (subaya-platform #1111), so the table gives whole-top figures; the core alone is the whole top less the harness.
 
-The utilisation table and the trimmed core's Fmax follow when the trimmed 5.0 ns rebuild runs (build 829 above is blocked on #1119).
+| Resource | Budget (one core) | Build 823, whole top (before the trim) | **Build 838, whole top (trimmed)** | Of which the harness | Device total (Libero) | Share of device, build 838 | Within budget? |
+|---|---|---|---|---|---|---|---|
+| 4LUT | ≤ 8,000 (design 1630) | 9,488 | **8,776** | about 100 (by its RTL) | 299,544 | 2.93 % | no: about 8.7k for the core, accepted by the coxswain as the measured per-core figure (below) |
+| DFF | ≤ 2,000 | 1,753 | **1,753** | 129 | 299,544 | 0.59 % | yes: 1,624 for the core |
+| LSRAM / uSRAM / Math | 0 / 0 / 0 | 0 / 0 / 0 | **0 / 0 / 0** | 0 | 952 / 2,772 / 924 | 0 | yes |
+
+| Timing | Build 823 (5.0 ns, before the trim) | **Build 838 (5.0 ns, trimmed)** | Build 825 (1.0 ns, red on purpose) |
+|---|---|---|---|
+| Verdict | met | **met** | failed |
+| Worst slack | 0.627 ns | **0.512 ns** | −3.203 ns |
+| Fmax = 1 / (period − slack) | 228.7 MHz | **222.8 MHz** | — |
+
+The design's 200 MHz target is met with about 11 % to spare. In build 823's synthesis report the worst paths run from the control logic (`f_clear` and the start/busy select) into the 1,600 state bits, not through the round; the 6 MHz between 823 and 838 is place-and-route variation on a different netlist.
 
 **Design-1630 budget finding: the core's LUT count.** Build 823 measured 9,488 4LUT (CFG2 980 + CFG3 1,988 + CFG4 5,622 + ARI1 898, the ARI1 cells being Synplify's wide-mux implementation) against the design's ≤ 8,000 budget and 6,000–7,500 estimate. Why the design's guess was low:
 - **The design assumed about 3 LUTs per state bit for the round (4,800).** Each of the 1,600 state bits' next value is θ (an 11-input XOR, shared column parities plus a per-bit XOR), then χ (three θ outputs), then ι on lane 0, then the select between the round's output, the absorbed load value and the held state. Synplify maps that to about 5 LUTs a bit, about 8,000 for the datapath alone.
 - **The start/busy select drives all 1,600 bits** (fan-out 3,165), and Synplify replicated it for timing (90 LUTs of replication in build 823's synthesis report).
 - **The absorb logic and the squeeze mux covered all 25 lanes,** but no mode has more than 21 rate lanes, so lanes 21–24 never take a word and are never squeezed. The coxswain's call was to trim this first and then accept what the trimmed build measures, provided timing is met and it stays under 10,000 4LUT. Commit 68dcc28 (`MAX_RATE_LANES` = 21 in `ssKeccakPkg`) bounds both to the 21 rate lanes, a fixed public index range, so the constant-time argument is unchanged; every core job and both negatives were re-run green and red respectively at ffd36cf (above).
 
+**What the trim bought:** build 838 measured **8,776 4LUT** for the whole top (CFG2 1,070 + CFG3 1,859 + CFG4 5,141 + ARI1 706), **712 fewer than build 823**: 192 in the wide-mux cells (ARI1 898 → 706, the squeeze mux) and 520 in the other LUTs (8,590 → 8,070, mostly the absorb logic of lanes 21–24). The core alone is about 8.7k, about 9 % over the design's 8,000. The coxswain accepted the trimmed build's figure as the measured per-core budget (timing met, under the 10,000 ceiling they set). The remainder is the round itself, as explained above, so no further trim is planned.
+
+**Farm share, an input for ss 7.** Using the whole-top 8,776 4LUT per core (an upper bound: the harness adds about 100), 4 cores take 35,104 4LUT (**11.7 %** of 299,544) and 8 cores 70,208 (**23.4 %**). The design planned 11–21 % at its 8,000 budget. Flip-flops (1,624 a core) and RAM/math (none) don't constrain the farm.
+
 **Cost per ML-KEM-768 operation,** from `keccak-trace`'s 32 `KECCAK` lines (sim 14791 at ffd36cf; sim 13965 at 151607f printed the same counts): core cycles for every Keccak call of the operation, back to back, with no gaps or back-pressure.
 
-| Operation | Keccak calls | Core cycles, min–max over 8 jobs | Design estimate |
-|---|---|---|---|
-| keyGen | 17 | 1,953–2,043 | about 2,000 |
-| Encaps | 18 | 2,003–2,093 | about 2,000 |
-| Decaps | 18 | 1,995–2,085 | about 2,000 |
-| Decaps, tampered | 18 | 1,995–2,085 | about 2,000 |
+| Operation | Keccak calls | Core cycles, min–max over 8 jobs | Design estimate | Operations a second, one core at 222.8 MHz |
+|---|---|---|---|---|
+| keyGen | 17 | 1,953–2,043 | about 2,000 | 109,000–114,000 |
+| Encaps | 18 | 2,003–2,093 | about 2,000 | 106,000–111,000 |
+| Decaps | 18 | 1,995–2,085 | about 2,000 | 107,000–112,000 |
+| Decaps, tampered | 18 | 1,995–2,085 | about 2,000 | 107,000–112,000 |
 
-Six of the 8 jobs sit at the minimum; jobs 3 and 6 need one or two more SampleNTT squeeze blocks (24 cycles each, plus the words), the rejection-sampling variation ss 2.A's trace counted.
+Six of the 8 jobs sit at the minimum; jobs 3 and 6 need one or two more SampleNTT squeeze blocks (24 cycles each, plus the words), the rejection-sampling variation ss 2.A's trace counted. Operations a second count Keccak alone on one core at build 838's Fmax; ss 5 and ss 7 add the NTT and data movement. So one core covers the Keccak share of the proposal's ≥ 100k operations a second (§5.1), as design 1630 expected.
 
 Decaps of a tampered ciphertext takes exactly as many core cycles as the untampered decaps of the same job (all 8 jobs), as the implicit-rejection path requires.
 

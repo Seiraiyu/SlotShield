@@ -19,6 +19,8 @@ Every job is also checked against the exact cycle formula, and `neg-keccak-leak`
 | `SsKeccakF1600.sv` | Keccak-f[1600]: the 1600-bit state register, one round a clock, `PERM_CYCLES` = 24 |
 | `SsKeccakCore.sv` | the sponge for SHA3-256/512 and SHAKE128/256: command, absorb, pad10\*1, squeeze, stop. Its header gives the interface and the cycle formula. Only the 21 rate lanes have absorb logic and a squeeze path; lanes 21–24 (capacity in every mode) pass through |
 
+**Measured** (`libero-keccak-core`, Libero 2026.1, MPF300T-1FCG484E, build 838 at 5b1161e): one core meets **5.0 ns with 0.512 ns slack, Fmax 222.8 MHz**. The measurement top uses 8,776 4LUT and 1,753 DFF, with no LSRAM, uSRAM or Math blocks; the core alone is about 8.7k 4LUT and 1,624 DFF. That is over design 1630's 8,000-LUT budget; the coxswain accepted it as the measured per-core figure after the 21-lane trim (build 823 before it: 9,488). 4–8 cores take 11.7–23.4 % of the device's 4LUTs. Per ML-KEM-768 operation, `keccak-trace` counts 1,953–2,043 core cycles for keyGen, 2,003–2,093 for Encaps and 1,995–2,085 for Decaps: about 106k–114k operations a second per core for the Keccak share. Details: `ci/README.md`, "ss 2.B results".
+
 **Constant time** (design 1630; `docs/coding-standard.md`):
 - Every signal that can carry secret data ends in `_sec`.
 - No condition, select, index or next-state equation reads one. The coding standard's greps print nothing here.
