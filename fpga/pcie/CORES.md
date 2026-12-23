@@ -51,3 +51,42 @@ These are from build 798's `.sdc` dumps. They are pin-relative to each component
 - PF_PCIE has no DMA parameter in 2.0.121's export, so "DMA off" needs no setting.
 - The components check (core-probe with `sources = ["fpga/pcie/components"]`, build 807) exports and lists the configured components. Re-run it after any edit to `components/`.
 - Why PF_PCIE 2.0.121 refuses x4 on PCIE_0. Libero gives no reason. Which lanes of the quad PCIE_1 drives is for Task 11's placement report to show.
+
+## The 50 MHz reference into PF_CCC (H7, builds 808-841)
+
+PF_CCC makes the 100 MHz AXI clock from the board's 50 MHz oscillator. The oscillator is wired to package pin H7 only.
+
+- **Build 808** (PLL left to the placer): PDCPF-13 on H7, "This package pin doesn't have a dedicated connection to the specific PLL/DLL and pin which is placed".
+- **Build 817**: `set_location` in the I/O PDC was refused (PDCPF-302). The fix was subaya-platform #1105, which made `constraints/*.fp.pdc` a floorplan PDC.
+- **Build 828** (`pcie.fp.pdc` at 15,13): PDCPF-16, "Location is incompatible with type of macro". The pair (15, 13) from `ips_mapping.ddf` is not the PLL's site.
+- **Build 837** (at 0,5): the site was accepted (0 PDC errors in `pcie.fp.pdc`), but PDCPF-13 on H7 remained.
+
+What Libero's device data says (core-probe builds; read from the install, nothing copied into the design):
+
+- **Build 812, `PA5M300/fcg484.ddf`:** H7 is pad `w8amp5b573`, `GPIO239PB5/CLKIN_W_2/CCC_SW_CLKIN_W_2/CCC_SW_PLL0_OUT0`. Build 840 confirmed it.
+- **Build 812, `PA5M300/placement_rules.ddf`:** PLL_SW_0 OUT0 drives `IOA_W_0_P<2>` and `P<4>`, and OUT1 drives `P<5>`.
+- **Build 841, `PA5M300/placement_rules.ddf`, every source of a PLL_SW_0/1 REF_CLK_0/1 pin:**
+  - Direct pad routes come only from `IOA_W_0_P<0>`, `IOA_W_0_P<3>`, `IOA_S_0_P<0>` and `IOA_S_0_P<1>`. Each reaches both reference pins of both SW PLLs.
+  - The other sources are HS_IO_CLK_W_0..5, CRNINT_SW_4/5 (the fabric entry), DLL_SW_0/1, the other PLL's OUT2/3, and PLL_DELAY.
+
+**The pad mapping is an inference, not a lookup.** No file maps `w8amp5b573` to an IOA name (`io_xy.csv` has no row for it, build 840). In package order the west pins are:
+
+| package site | function |
+|---|---|
+| w0 | CLKIN_W_0 |
+| w4 | PLL0_OUT0 |
+| w6 | CLKIN_W_1 |
+| w8 | CLKIN_W_2 + PLL0_OUT0 (H7) |
+| w10 | PLL0_OUT1 |
+| w12 | CLKIN_W_3 |
+
+Reading `IOA_W_0_P<k>` as site w(2k) fits every known row:
+- `P<0>` is CLKIN_W_0, and `P<3>` is CLKIN_W_1. Both have direct routes.
+- `P<2>` and `P<4>` are the two PLL0_OUT0 pins.
+- `P<5>` is PLL0_OUT1.
+
+Under that reading, H7 is `P<4>`: CLKIN_W_2 has no direct pad route into either SW PLL, so no PLL site or REF_CLK choice can satisfy PDCPF-13. That matches builds 808 and 837. `PLL_REF_CLK_SEL_0` only exposes a REF_CLK_1 port (PF_CCC `core.tcl`, build 841), so it doesn't help.
+
+**What we do:** `SsPcieTop` feeds H7 through `CLKINT` (A → Y; Libero 2026.1 `Synplify_Pro/lib/generic/acg5.v:489`, the same macro PF_NGMUX instantiates in build 828) into PF_CCC `REF_CLK_0`. The PLL stays at PLL_SW_0 (0, 5). The reference then takes the fabric entry CRNINT_SW_4/5.
+
+**Trade-off:** a fabric-routed reference adds jitter to the PLL's output. It affects only the 100 MHz AXI clock that runs our register responder. The PCIe lanes and the 125 MHz TL clock come from the PCIe REFCLK through PF_XCVR_REF_CLK and PF_TX_PLL, which this doesn't touch.

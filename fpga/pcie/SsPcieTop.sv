@@ -32,11 +32,24 @@ module SsPcieTop (
     .PCIE_INIT_DONE(pcie_init_done)
   );
 
+  // The 50 MHz enters the PLL through a global buffer. H7 is CLKIN_W_2, and Libero's
+  // device data (placement_rules.ddf, core-probe build 841) gives the south-west PLLs a
+  // direct pad route only from CLKIN_W_0/W_1 and two south pads, so builds 808/828/837
+  // failed PDCPF-13. CLKINT (A -> Y; Libero 2026.1 Synplify_Pro/lib/generic/acg5.v:489,
+  // as build 828's synthesis log cites it for PF_NGMUX's I_CLKINT) takes the fabric entry
+  // CRNINT_SW_4/5, which reaches both PLL_SW reference pins. The cost is reference jitter
+  // on the AXI clock only; the PCIe lanes and TL clock come from the TX PLL.
+  logic clk_50m_g;
+  CLKINT u_clk50_buf (
+    .A(i_clk_50mhz),
+    .Y(clk_50m_g)
+  );
+
   // AXI clock: 100 MHz from the board's 50 MHz. The PLL is never powered down.
   logic axi_clk;
   logic ccc_lock;
   PF_CCC_C0 u_ccc (
-    .REF_CLK_0(i_clk_50mhz),
+    .REF_CLK_0(clk_50m_g),
     .PLL_POWERDOWN_N_0(1'b1),
     .OUT0_FABCLK_0(axi_clk),
     .PLL_LOCK_0(ccc_lock)
