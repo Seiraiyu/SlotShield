@@ -1,8 +1,11 @@
-# core-probe: grep Libero's install for a constraint form (<find -name glob> <regex>).
-# Build 808: PDCPF-13, the 50 MHz pin H7 (CCC_SW_CLKIN_W_2) can't reach where PF_CCC's
-# PLL was placed. Build 810: the PDC form is set_location -inst_name <i> -fixed true
-# -x <n> -y <n> (Libero help). Build 811: placement_rules.ddf ties PLL_SW_0 to the west
-# CLKIN pads. Build 812: ips_mapping.ddf gives each site two coordinate pairs. Its PLL
-# and CCC rows, and ip_xy.csv's header and PLL rows (which pair set_location takes):
-ips_mapping.ddf PLL|CCC
-ip_xy.csv ^[^0-9]|PLL|CCC
+# core-probe: grep Libero's install for device facts (<find -name glob> <extended regex>).
+# Earlier rounds: builds 810-815 found the set_location form, placement_rules.ddf's
+# PLL_SW_0 ties and ips_mapping.ddf's PLL sites. pcie-regen build 837 placed PF_CCC's PLL
+# at PLL_SW_0 (0, 5) and Libero accepted the site, but H7 still fails PDCPF-13 ("no
+# dedicated connection to the specific PLL/DLL and pin which is placed"). This round asks
+# which PLL and which reference pin H7's pad can drive.
+# (a) placement_rules.ddf rows from any cell into a CRN_PLL reference input, and pad -> PLL rows:
+placement_rules.ddf CELLTYPE:CRN_PLL'[[:space:]]+[A-Z_]*REF[A-Z_0-9]*[[:space:]]|'CELLTYPE:IOPAD'[^']*'CELLTYPE:CRN_PLL'
+# (b) H7 is pad w8amp5b573 in PA5M300/fcg484.ddf (build 812). Its IOA site name and xy:
+io_xy.csv w8amp5b573|^[^0-9]
+fcg484.ddf ^H7[[:space:]]|w8amp5b573
