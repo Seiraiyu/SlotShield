@@ -107,10 +107,10 @@ module SsKeccakCore (
   endgenerate
 
   assign f_load_sec = {abs_sec[24], abs_sec[23], abs_sec[22], abs_sec[21], abs_sec[20],
-                       abs_sec[19], abs_sec[18], abs_sec[17], abs_sec[16], abs_sec[15],
-                       abs_sec[14], abs_sec[13], abs_sec[12], abs_sec[11], abs_sec[10],
-                       abs_sec[9],  abs_sec[8],  abs_sec[7],  abs_sec[6],  abs_sec[5],
-                       abs_sec[4],  abs_sec[3],  abs_sec[2],  abs_sec[1],  abs_sec[0]};
+                        abs_sec[19], abs_sec[18], abs_sec[17], abs_sec[16], abs_sec[15],
+                        abs_sec[14], abs_sec[13], abs_sec[12], abs_sec[11], abs_sec[10],
+                        abs_sec[9],  abs_sec[8],  abs_sec[7],  abs_sec[6],  abs_sec[5],
+                        abs_sec[4],  abs_sec[3],  abs_sec[2],  abs_sec[1],  abs_sec[0]};
   assign o_out_data_sec = st_sec[lane_q];
 
   SsKeccakF1600 u_perm (
