@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# pcie.fp.pdc: floorplan constraints for SsPcieTop (env 2.B, design 1537). Subaya's
+# generated flow imports constraints/*.fp.pdc with -fp_pdc and every other *.pdc as
+# I/O (subaya-platform #1105). Build 817 showed an I/O PDC refuses set_location (PDCPF-302).
+# Written fresh for SlotShield: nothing here is copied from a Microchip PDC.
+
+# H7 is GPIO239PB5/CLKIN_W_2/CCC_SW_CLKIN_W_2 [SCH 8], so its dedicated route reaches only
+# the south-west CCC. Build 808 failed PDCPF-13 ("no dedicated connection to the specific
+# PLL/DLL ... placed") with PF_CCC's PLL left to the placer. PF_CCC has no fabric-reference
+# option (core-probe build 809), so its PLL is fixed at PLL_SW_0: the device's placement
+# rules tie PLL_SW_0 to the west CLKIN pads (build 811), and ips_mapping.ddf gives it the
+# pairs (0, 5) and (15, 13) (build 815). set_location takes -x/-y (Libero help, PDC
+# commands, build 810). This uses the second pair, which is on the fine (cell) grid.
+set_location -inst_name {u_ccc/PF_CCC_C0_0/pll_inst_0} -fixed true -x 15 -y 13
