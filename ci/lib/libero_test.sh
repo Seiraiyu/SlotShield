@@ -18,7 +18,7 @@ cat > "$T/bin/suya" <<'EOF'
 echo "$*" >> "$STUB/calls"
 [ "${1:-}" = --json ] && shift
 case $1 in
-  version) echo "suya 0.35.0 (stub)" ;;
+  version) echo "suya 0.41.0 (stub)" ;;
   auth)    echo '{"item":{}}' ;;
   ci)      touch "$STUB/ci_started"
            if [ -f "$STUB/ci_sleep" ]; then sleep "$(cat "$STUB/ci_sleep")"; fi
