@@ -8,7 +8,7 @@ Seiraiyu/fpga-llm's `ci/README.md`.
 
     ci/run --list            # jobs, lanes, which file, sets
     ci/run <job>             # one job; results in ci/out/<job>/ (result.json, log.txt, wave.fst)
-    ci/run --set pr          # every job in a set (what the PR checks run)
+    ci/run --set pr          # every job in a set (what the PR checks run; see "Sets")
     CI_SEED=7 ci/run <job>   # replay with a given seed
     ci/run --follow <build>  # a Libero build that outlived ci/run's wait
     CI_WAIT=60m ci/run <job> # wait longer for a saturated runner-home1 (subaya-platform #1080); client side only
@@ -70,6 +70,33 @@ uploaded and passed to `ryusim compile`; don't also list them in `sources`),
 `plusargs`. One job per `+test=`
 scenario. A negative job goes in `ci/jobs.negative.toml` with
 `expect = "fail"` and `expect_log`. Never write CI YAML.
+
+## Sets
+
+Lean CI (David, 2026-12-23; CLAUDE.md, "Toolchain and CI"): until stage ss VR,
+the `pr` set is lint, the host checks, `plain-smoke` (the seam's self-test)
+and one fast smoke sim per block, and every other sim job is in `nightly`. Subaya runs `pr` on PRs and on pushes to
+`main`, and its nightly schedule runs `nightly`. A new job goes to `nightly`
+unless it is its block's smoke. KAT-green is still the gate: a PR that changes
+RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
+
+| Set | What runs it | Jobs |
+|-----|--------------|------|
+| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s) and the block smokes below |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (46 today): the golden KATs and the poly, Keccak, bring-up and PCIe-responder unit tests |
+| `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI) and `ci/jobs.negative.toml` |
+| `pending` | by name only | jobs waiting on a fix (none on `main` today) |
+
+Each block's smoke is its fastest job, by the median run time of its last
+four green `pr` checks on `main` (two for Keccak), 2026-12-23:
+
+| Block | Smoke | Median | Alternatives (median) |
+|-------|-------|--------|-----------------------|
+| bring-up | `bringup-echo` | 51 s | `bringup-banner` 51 s, `bringup-echo-during-banner` 51 s (a tie, broken by the lowest minimum: `bringup-echo` 49 s, level with `-during-banner`; the simpler test wins) |
+| PCIe responder | `pcie-resp-bursts` | 40 s | `pcie-resp-regs` 41 s |
+| Keccak | `keccak-perm` | 46 s | `keccak-sha3-256` 76 s, the rest 83–149 s |
+| poly | `poly-rom` | 33 s | `poly-bank2` 37 s, the rest 43–315 s (`poly-intt-1` 315 s) |
+| golden model | `golden-kat-dkcheck` | 34 s | the other ML-KEM KATs 35–36 s, golden-poly 37–39 s, FIPS 202 KATs 41–42 s |
 
 ## Testbench rules (design 1536, "Result contract")
 
