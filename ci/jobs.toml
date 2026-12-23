@@ -282,6 +282,17 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=rand"]
 
+[job."poly-trace-cbd"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_cbd_tb"
+tb       = "verif/poly/tb/ss_poly_cbd_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=trace", "+chains=8"]
+
 # SsPolySampleNtt (plan 3.A Task 14): real SHAKE128 streams, gapped streams, synthetic reject patterns.
 [job."poly-sample-ntt-seed"]
 lane     = "sim"
@@ -315,6 +326,17 @@ sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fi
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=reject"]
+
+[job."poly-trace-sample-ntt"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_sample_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_sample_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=trace", "+chains=8"]
 
 # The golden model's FIPS 202 code against NIST's SHA-3/SHAKE vectors, and its DPI
 # permutation and call recorder (design 1630, plan ss 2.A); counts from VENDOR.md.

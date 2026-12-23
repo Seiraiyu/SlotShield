@@ -9,6 +9,7 @@
 //   reject   synthetic streams: 0..255 in order; boundaries with d1 always rejected and d2 always
 //            accepted (the holding register every group); d1 accepted, d2 rejected; 100 streams
 //            with 55% of candidates >= q
+//   trace   every SampleNTT of +chains=<n> traced ML-KEM chains, on the bytes SHAKE128 gave (plan ss 3.C)
 `include "ss_tb_defs.svh"
 
 module ss_poly_sample_ntt_tb;
@@ -153,6 +154,20 @@ module ss_poly_sample_ntt_tb;
     end
   endtask
 
+  // The stream is the bytes SHAKE128 gave the model; one() re-derives bytes used and checks the
+  // exact latency from them. A stream longer than SS_XOF_MAX would need a wider bench.
+  task automatic t_trace();
+    ptrace_t     ops[$];
+    int unsigned chains;
+    trace_ops(32'd1 << SS_PT_SAMPLE_NTT, ops, chains);
+    `SS_CHECK_EQ(ops.size(), chains * chain_count(SS_PT_SAMPLE_NTT), "traced SampleNTTs replayed")
+    foreach (ops[k]) begin
+      `SS_CHECK(ops[k].used <= SS_XOF_MAX, $sformatf("%s: %0d bytes used, within %0d", ops[k].origin, ops[k].used,
+                                                     SS_XOF_MAX))
+      one(ops[k].origin, ops[k].bytes, 0);
+    end
+  endtask
+
   initial begin
     if (!$value$plusargs("test=%s", test)) test = "seed";
     tb_start("ss_poly_sample_ntt_tb", test);
@@ -166,6 +181,7 @@ module ss_poly_sample_ntt_tb;
       "seed":   t_seed(300, 0);
       "stall":  t_seed(100, 40);
       "reject": t_reject();
+      "trace":  t_trace();
       default:  tb_fail($sformatf("unknown +test=%s", test));
     endcase
     tb_done();
