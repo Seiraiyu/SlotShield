@@ -1,0 +1,27 @@
+# rtl/keccak
+
+Status: unit-verified, not yet KAT-green (Q2339)
+
+ss 2's Keccak core (design 1630): our own SystemVerilog, written from FIPS 202 (August 2015). No third-party RTL, and no reference HDL or C was consulted.
+
+**What "unit-verified" rests on:** plain-SV benches on Subaya (`verif/keccak/tb/`), all `pr` checks:
+- `keccak-perm`: the permutation against the golden model, with exactly 24 cycles per permutation;
+- `keccak-sha3-256`, `-sha3-512`, `-shake128`, `-shake256`: the core against every byte-aligned NIST ACVP case, and against the golden sponge;
+- `keccak-trace`: every Keccak call of random ML-KEM-768 operations, replayed;
+- `keccak-rand`: random jobs with input gaps, output back-pressure and aborts.
+
+Every job is also checked against the exact cycle formula, and `neg-keccak-leak` proves that check catches a data-dependent stall. The evidence is in `ci/README.md`, "ss 2.B results". Plan 2.C makes the core KAT-green in UVM. **Until 2.C lands, nothing outside `rtl/keccak/` may instantiate these modules.** ss 5 and ss 7 may read the interface and the numbers.
+
+| File | What it is |
+|------|------------|
+| `ssKeccakPkg.sv` | the modes, rates and domain bytes; the 24 round constants and 25 ρ offsets, pasted from `verif/keccak/tools/keccak_consts.py` |
+| `SsKeccakRound.sv` | one combinational Keccak-p round: θ, ρ, π, χ, ι (FIPS 202 §3.2) |
+| `SsKeccakF1600.sv` | Keccak-f[1600]: the 1600-bit state register, one round a clock, `PERM_CYCLES` = 24 |
+| `SsKeccakCore.sv` | the sponge for SHA3-256/512 and SHAKE128/256: command, absorb, pad10\*1, squeeze, stop. Its header gives the interface and the cycle formula |
+
+**Constant time** (design 1630; `docs/coding-standard.md`):
+- Every signal that can carry secret data ends in `_sec`.
+- No condition, select, index or next-state equation reads one. The coding standard's greps print nothing here.
+- The permutation always runs 24 rounds, and a job's cycle count depends only on its mode, its lengths and the handshakes.
+
+**For ss 5:** `o_out_data_sec` shows the current rate lane even while `o_out_valid` is low. Keep it inside the engine.
