@@ -587,6 +587,28 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=acc"]
 
+[job."poly-trace-basemul"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_basemul_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=trace", "+chains=8"]
+
+[job."poly-trace-elem"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_elem_tb"
+tb       = "verif/poly/tb/ss_poly_elem_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=trace", "+chains=8"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]
