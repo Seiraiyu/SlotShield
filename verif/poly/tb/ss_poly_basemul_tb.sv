@@ -7,7 +7,7 @@
 //         against ss_golden_basemul
 //   acc   h = a + f o g: the same operands with a = all 0, all q-1, q-1 and 0, and random; the
 //         expectation is the golden product plus a, mod Q_TB
-// Every op: the result, every coefficient below q, latency = BM_CYCLES (142), exactly 128 writes.
+// Every op: the result, every coefficient below q, latency = BM_CYCLES (143), exactly 128 writes.
 `include "ss_tb_defs.svh"
 
 module ss_poly_basemul_tb;
@@ -16,7 +16,7 @@ module ss_poly_basemul_tb;
   import ss_poly_tb_pkg::*;
   import ssPolyPkg::*;
 
-  localparam int unsigned CYCLES = 142;   // ssPolyPkg::BM_CYCLES, written out
+  localparam int unsigned CYCLES = 143;   // ssPolyPkg::BM_CYCLES, written out
 
   logic        clk = 1'b0;
   logic        rst_n = 1'b0;
@@ -83,7 +83,7 @@ module ss_poly_basemul_tb;
     h = '0;
     for (int unsigned i = 0; i < 128; i++) begin
       h_rd_addr = i[6:0];
-      @(negedge clk);
+      repeat (RD_LAT) @(negedge clk);
       h[24*i +: 24] = h_rd;
     end
   endtask
@@ -127,7 +127,6 @@ module ss_poly_basemul_tb;
     void'($urandom(tb_seed));
     `SS_CHECK_EQ(ss_golden_selftest(), SS_GOLDEN_MAGIC, "golden model linked")
     `SS_CHECK_EQ(CYCLES, BM_CYCLES, "the bench's latency is ssPolyPkg::BM_CYCLES")
-    if (RD_LAT != 1) tb_fail("read_h assumes ssPolyPkg::RD_LAT = 1");
     repeat (2) @(negedge clk);
     rst_n = 1'b1;
     @(negedge clk);

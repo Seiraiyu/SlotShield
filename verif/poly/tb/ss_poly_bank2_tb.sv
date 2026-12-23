@@ -6,7 +6,8 @@
 //            then read them back as pairs, both ports at once
 //   single   each port writing alone, the other idle at an address of the same parity; then every
 //            word read back on each port, the other at the other parity
-// Every pass checks all 128 words against the bench's own model of the bank.
+// Every pass checks all 128 words against the bench's own model of the bank, each read exactly
+// RD_LAT edges after its address: until then the ports still show the previous read of the pass.
 `include "ss_tb_defs.svh"
 
 module ss_poly_bank2_tb;
@@ -19,6 +20,8 @@ module ss_poly_bank2_tb;
   logic [23:0] qa, qb;
   logic [23:0] model [128];
   string       test;
+
+  localparam int unsigned LAT = 2;   // ssPolyPkg::RD_LAT, written out: the documented latency
 
   always #5 clk = ~clk;
   ss_tb_watchdog #(.MAX_CYCLES(100_000)) u_wd (.i_clk(clk));
@@ -62,12 +65,19 @@ module ss_poly_bank2_tb;
   endtask
 
   task automatic read_pairs(input string what, input int unsigned k, input bit swap);
-    int unsigned bad = 0, at = 0;
+    int unsigned bad = 0, at = 0, early = 0;
+    logic [6:0]  pra, prb;   // the previous read of this pass
     for (int unsigned c = 0; c < 64; c++) begin
       int unsigned w  = lo(c, k);
       int unsigned w2 = w + (1 << k);
+      pra = ra;
+      prb = rb;
       ra = 7'(swap ? w2 : w);
       rb = 7'(swap ? w : w2);
+      for (int unsigned e = 1; e < ssPolyPkg::RD_LAT; e++) begin
+        @(negedge clk);
+        if (c > 0 && (qa != model[pra] || qb != model[prb])) early++;
+      end
       @(negedge clk);
       if (qa != model[ra] || qb != model[rb]) begin
         if (bad == 0) at = ra;
@@ -75,6 +85,7 @@ module ss_poly_bank2_tb;
       end
     end
     `SS_CHECK_EQ(bad, 0, $sformatf("%s: pairs read back (first bad word %0d)", what, at))
+    `SS_CHECK_EQ(early, 0, $sformatf("%s: no pair arrives before RD_LAT edges", what))
   endtask
 
   // Port a alone (use_b = 0) or port b alone; the idle port sits on a same-parity address.
@@ -94,10 +105,14 @@ module ss_poly_bank2_tb;
   endtask
 
   task automatic read_single(input string what, input bit use_b);
-    int unsigned bad = 0, at = 0;
+    int unsigned bad = 0, at = 0, early = 0;
     for (int unsigned w = 0; w < 128; w++) begin
       ra = use_b ? other(w) : 7'(w);
       rb = use_b ? 7'(w) : other(w);
+      for (int unsigned e = 1; e < ssPolyPkg::RD_LAT; e++) begin
+        @(negedge clk);
+        if (w > 0 && (use_b ? qb : qa) != model[w - 1]) early++;
+      end
       @(negedge clk);
       if ((use_b ? qb : qa) != model[w]) begin
         if (bad == 0) at = w;
@@ -105,6 +120,7 @@ module ss_poly_bank2_tb;
       end
     end
     `SS_CHECK_EQ(bad, 0, $sformatf("%s: words read back (first bad word %0d)", what, at))
+    `SS_CHECK_EQ(early, 0, $sformatf("%s: no word arrives before RD_LAT edges", what))
   endtask
 
   task automatic t_all();
@@ -125,7 +141,7 @@ module ss_poly_bank2_tb;
     if (!$value$plusargs("test=%s", test)) test = "all";
     tb_start("ss_poly_bank2_tb", test);
     void'($urandom(tb_seed));
-    if (ssPolyPkg::RD_LAT != 1) tb_fail("the bench reads one cycle after the address: ssPolyPkg::RD_LAT must be 1");
+    `SS_CHECK_EQ(LAT, ssPolyPkg::RD_LAT, "the bench's read latency is ssPolyPkg::RD_LAT")
     @(negedge clk);
     if (test == "all") t_all();
     else tb_fail($sformatf("unknown +test=%s", test));
