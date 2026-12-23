@@ -507,6 +507,15 @@ NTT, INTT and base multiplication (design 1629, plan 1637). Every sim run is Ryu
 | `neg-poly-latency` — as expected at 3b95bfa (RD_LAT 2) | sim 14781 | 3b95bfa → 9647c4a | fail | `e39f3082d31bf021b9483eaffa644a7a6426139ad7d21d2908635327572f438a` |
 | `neg-poly-ntt-corrupt` — as expected at 3b95bfa (RD_LAT 2) | sim 14785 | 3b95bfa → 9647c4a | fail | `6b5547c4dc0337cdaa7d162d264cd6fb269fd82e2acee3c3602776aa0e237cec` |
 | `libero-poly-synth` — build 827 @3b95bfa: timing MET, worst slack +0.57 ns @5.0 ns; job sha 1a57333e... | build 827 | 3b95bfa → 9647c4a | pass | `4963ef4e6e47c0c9ba3e4fa55c5707b54e6173ba89d2194472f52caf5ab96515` |
+| `neg-poly-corrupt` — red as designed at the PR head 3bde482 | sim 15922 | 3bde482 | fail | `fea5e2659767ed4eee6faf9bc61cbf8370672d50521626db59c3ccbb2dae0651` |
+| `neg-poly-latency` — red as designed at the PR head 3bde482 | sim 15934 | 3bde482 | fail | `e9d5290bd4fed53d9971ded66f71ca2e0fe560e9624e5653fabc5578a3f42a22` |
+| `neg-poly-ntt-corrupt` — red as designed at the PR head 3bde482 | sim 15935 | 3bde482 | fail | `0ad2fe79094f22b364f36e3022a1a6a224c3622e2ef2e3b28ea930644dad58ee` |
+| `poly-ntt-0` — as expected at the PR head b79ea27; 280 s | sim 15977 | b79ea27 | pass | `870ec0962091146d63f8d5eb9c40b6cf1d012dc62603f7ac79dcb253af5481b1` |
+| `poly-ntt-1` — as expected at the PR head b79ea27; 308 s | sim 15978 | b79ea27 | pass | `0e037f721ad1421c3da9291d053282f8055d1431c8f4eba58151a81030974347` |
+| `poly-intt-0` — as expected at the PR head b79ea27; 276 s | sim 16062 | b79ea27 | pass | `721e8c30f7b90bf3d9e72d63bca85e86011fa3fc6c9082df648225ddb0a88808` |
+| `poly-intt-1` — as expected at the PR head b79ea27; 325 s | sim 16066 | b79ea27 | pass | `c577cc177717fdb91d16d923395dceba0eca3ca245cc9cc9e800de199e54b002` |
+| `poly-ntt-roundtrip` — as expected at the PR head b79ea27; 197 s | sim 16070 | b79ea27 | pass | `a26fdcb50ebd2671b2dd8686da6e8ad89c874e606e965b19990136d112222a1d` |
+| `neg-poly-ntt-corrupt` — as expected at the PR head b79ea27; 622 s | sim 16151 | b79ea27 | fail | `e32d61af56818c091801c6aa1f5da5de82186200ded8311582aa66d5f5559ba5` |
 
 ### Libero measurement (libero-poly-synth): timing met at 5.0 ns in build 827
 
@@ -552,6 +561,16 @@ ss 5's engine schedule reads these.
 X and Y were planned as 4 LSRAM. Libero put their 64-word halves in uSRAM (8 blocks), so the top uses 5 LSRAM, not 9.
 
 **Design-1629 budget finding: Math blocks, 46 against ≤ 36.** The coxswain accepted the measured figure (option a). Each `SsModMul` maps to 4 MACC_PA (the product, plus the Barrett step's partial products and t·q), not the 1–2 the budget assumed. The count stayed at 46 through builds 814, 819, 821 and 827: the split products each fit one MACC, so the fixes added registers, not blocks. 46 is 5 % of the device's 924. **This is an input to ss 7's engine-count sizing.** A reduction rework of `SsModMul` is out of scope for 3.B, and would need a design of its own.
+
+### The final pr set
+
+| Check | Runs | Commit | Result |
+|-------|------|--------|--------|
+| *final* full `pr` set after the rebase: `CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run --set pr` | sims 14901–15888 (41), lint 15889, host 15890–15892 | 3bde482 | `set 'pr': 45 job(s) passed` |
+| the three poly negatives at the same head | sims 15922, 15934, 15935 | 3bde482 | each failed as designed |
+| `poly-ntt` and `poly-intt` sharded (plan decision 12: 657 s and 596 s in that set, over 8 minutes) | sims 15977, 15978, 16062, 16066 (280, 308, 276, 325 s); `poly-ntt-roundtrip` 16070; `neg-poly-ntt-corrupt` 16151 (failed as designed) | b79ea27 | as expected |
+
+At b79ea27 the `pr` set is 47 jobs: the 45 above, minus `poly-ntt` and `poly-intt`, plus their four shards. Between them the shards cover the same 1258 cases each.
 
 ## Subaya and RyuSim issues
 
