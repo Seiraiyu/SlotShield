@@ -1,0 +1,128 @@
+<!-- SPDX-FileCopyrightText: 2026 The SlotShield authors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# Core facts for fpga/pcie (env 2.B, design 1537)
+
+These come from `core-probe` builds on cox-fpga-1 (Libero SoC 2026.1, the vault at
+`/usr/local/microchip/common/vault`). The component Tcl in `components/` is written from
+this file, never from memory or the GUI. This file records names, versions, ports and
+parameter names and values. It copies no Microchip text.
+
+| Build | Commit | What it showed |
+|---|---|---|
+| 798 | `8a10320` | each core's newest VLNV, its ports with default parameters, and `export_component_to_tcl` of the defaults (the *exported* source below) |
+| 800 | `da7b709` | the vault's own core definitions (`pkg/*.zip`, nested), grepped for the parameters and ports below (the *coredef* source) |
+| 801 | `68182e8` | the same, for PF_PCIE's lane-rate values, TX lanes, TX PLL hookup and PERST |
+| 802–806 | `…`–`4521b9e` | components runs: PF_PCIE at x4 on controller PCIE_0 fails to generate ("Unable to generate core", no reason given) at Gen1 or Gen2, with or without the lane-used flags or `UI_IS_CONFIGURED`. x1 Gen2 and x2 on PCIE_0 generate, and so does x4 Gen2 on PCIE_1 |
+| **807** | `cfc9235` | **the components check**: `components/*.tcl` sourced into one fresh project (the job's `sources` ships them to `_shared/`). Every value below under "ours" reads back from the export, and the ports listed are the configured ones |
+
+Where a fact comes from: **exported** means build 798's `export: …` lines (the defaults
+as Libero records them). **ports** means build 798's port list of the generated `_C0.v`.
+**coredef** means the vault's core definition (`<core>.xml` or the core's `ADLTCL` Tcl),
+from builds 800 and 801. **configured** means build 807's export and port list of our
+components. It is the final word, and where it differs from the defaults the PCIe
+names change from `PCIE_0` to `PCIE_1` (see below).
+
+## Cores
+
+| Core | VLNV | Ports we connect | Parameters we set (name: default → ours, why) |
+|---|---|---|---|
+| PF_PCIE | `Actel:SgCore:PF_PCIE:2.0.121` | (configured) AXI master `PCIESS_AXI_1_M_*` (32-bit address, 64-bit data, 4-bit ID, 8-bit LEN, **2-bit** A*SIZE); `AXI_CLK`, `AXI_CLK_STABLE`; `PCIE_1_TL_CLK_125MHz`, `PCIE_1_TX_BIT_CLK`, `PCIE_1_TX_PLL_REF_CLK`, `PCIE_1_TX_PLL_LOCK`, `PCIE_1_PERST_N`; lane pads `PCIESS_LANE_RXD{0..3}_P/N`, `PCIESS_LANE_TXD{0..3}_P/N`; CDR references `PCIESS_LANE{0..3}_CDR_REF_CLK_0`; inputs `PCIE_1_INTERRUPT[7:0]`, `PCIE_1_M_RDERR`, `PCIE_1_S_WDERR` tied low; outputs `PCIE_1_LTSSM[4:0]`, `PCIE_1_DLUP_EXIT`, `PCIE_1_HOT_RST_EXIT`, `PCIE_1_INTERRUPT_OUT`, `PCIE_1_M_WDERR`, `PCIE_1_S_RDERR` left open | `UI_PCIE_0_CONTROLLER_ENABLED`: `Enabled` → `Disabled` and `UI_PCIE_1_CONTROLLER_ENABLED`: `Disabled` → `Enabled`, because x4 generates only on PCIE_1 (builds 802–807; DG0756's x4 Gen2 endpoint is on PCIE_1 too). `UI_PCIE_1_NUMBER_OF_LANES`: `x1` → `x4` (the card is x4). `UI_PCIE_1_LANE_RATE`: `Gen1 (2.5 Gbps)` → `Gen2 (5.0 Gbps)` (configured: reads back). The `UI_PCIESS_LANE*_IS_USED` flags are not set; they made no difference to generation (builds 805–806). Kept at default (configured): `UI_PCIE_1_PORT_TYPE` `End Point`; `REF_CLK_FREQ` `100`; `CDR_REF_CLK_SOURCE` `Dedicated`; BAR0 `64-bit prefetchable memory`, `4 KB` (the responder's 4 KiB window); BARs 1–5 `Disabled`; AXI slave tables `Disabled`; vendor `0x11AA`, device `0x1556` (ss 4 decides the IDs) |
+| PF_XCVR_REF_CLK | `Actel:SgCore:PF_XCVR_REF_CLK:1.0.103` | `REF_CLK_PAD_P`, `REF_CLK_PAD_N`, `REF_CLK` (ports) | none: `ENABLE_REF_CLK_0` `true`, `REF_CLK_MODE_0` `DIFFERENTIAL` are already what the PCIe edge REFCLK needs (exported) |
+| PF_TX_PLL | `Actel:SgCore:PF_TX_PLL:2.0.304` | `REF_CLK`; `BIT_CLK` → `PCIE_1_TX_BIT_CLK`, `LOCK` → `PCIE_1_TX_PLL_LOCK`, `REF_CLK_TO_LANE` → `PCIE_1_TX_PLL_REF_CLK` (coredef: PF_PCIE's TX PLL bus maps those names); `CLK_125` (coredef: present when `TxPLL_CLK_125_EN` is true); `PLL_LOCK` left open (ports) | `TxPLL_REF`: `200` → `100` (the 100 MHz PCIe REFCLK). `TxPLL_CLK_125_EN`: `false` → `true` (the TL clock after init, DG0756 §1.3.2.1). Kept: `TxPLL_OUT` `5000` (5.0 Gbps); `TxPLL_SOURCE` `DEDICATED` |
+| PF_OSC | `Actel:SgCore:PF_OSC:1.0.102` | `RCOSC_160MHZ_CLK_DIV` (coredef: present when `RCOSC_160MHZ_CLK_DIV_EN` is true) | `RCOSC_160MHZ_CLK_DIV_EN`: `false` → `true` (the oscillator feeds the clock divider). `RCOSC_160MHZ_GL_EN`: `true` → `false` (the global output is unused) |
+| PF_CLK_DIV | `Actel:SgCore:PF_CLK_DIV:1.0.103` | `CLK_IN`, `CLK_OUT` (ports) | none: `DIVIDER` is already `2` (exported) |
+| PF_NGMUX | `Actel:SgCore:PF_NGMUX:1.0.101` | `CLK0`, `CLK1`, `SEL`, `CLK_OUT` (ports) | none (exported: only `ENABLE_NON_TOGGLING_CLK_SWITCH_SUPPORT` `false`) |
+| PF_CCC | `Actel:SgCore:PF_CCC:2.2.222` | `REF_CLK_0`, `OUT0_FABCLK_0`, `PLL_LOCK_0`, `PLL_POWERDOWN_N_0` tied high (ports) | `PLL_IN_FREQ_0`: `100` → `50` (the board's 50 MHz). Kept: `GL0_0_OUT_FREQ` `100` (the AXI clock), `GL0_0_IS_USED` `true` |
+| PF_INIT_MONITOR | `Actel:SgCore:PF_INIT_MONITOR:2.0.308` | `DEVICE_INIT_DONE`, `PCIE_INIT_DONE` (ports) | defaults, the same as `fpga/bringup`'s (banks 0/1/2/4 shown; FCG484 has no banks 5/6/7) |
+
+## Clock constraints the cores declare
+
+These are from build 798's `.sdc` dumps. They are pin-relative to each component, and
+`pcie.sdc` re-roots them to `SsPcieTop`'s instances.
+
+- PF_TX_PLL (defaults): clocks on `txpll_isnt_0/REF_CLK_P` (period 5 at the default 200 MHz) and `txpll_isnt_0/DIV_CLK` (period 8, 125 MHz).
+- PF_CLK_DIV: a generated clock, divide by 2, from `I_CD/A` to `I_CD/Y_DIV`.
+- PF_CCC (defaults): base clock on `pll_inst_0/REF_CLK_0` (period 10 at the default 100 MHz) and a generated clock on `pll_inst_0/OUT0`.
+- PF_PCIE (defaults, PCIE_0): false paths to `PCIE_0/INTERRUPT[*]`, `WAKEREQ` and `MPERST_N`, and from `PCIE_0/TL_CLK`. Expect the same on `PCIE_1` once configured.
+
+## Not shown by the probe
+
+- How Libero places the transceiver lanes and REFCLK. Answered by build 850: see "Placement in build 850" below (REFCLK P/N R19/R20 from `fcg484.ddf`, core-probe 849).
+- PF_PCIE has no DMA parameter in 2.0.121's export, so "DMA off" needs no setting.
+- The components check (core-probe with `sources = ["fpga/pcie/components"]`, build 807) exports and lists the configured components. Re-run it after any edit to `components/`.
+- Why PF_PCIE 2.0.121 refuses x4 on PCIE_0. Libero gives no reason. Which lanes PCIE_1 drives: XCVR_0 lanes 0–3, per build 850's pin report (below).
+
+## The 50 MHz reference into PF_CCC (H7, builds 808-841)
+
+PF_CCC makes the 100 MHz AXI clock from the board's 50 MHz oscillator. The oscillator is wired to package pin H7 only.
+
+- **Build 808** (PLL left to the placer): PDCPF-13 on H7, "This package pin doesn't have a dedicated connection to the specific PLL/DLL and pin which is placed".
+- **Build 817**: `set_location` in the I/O PDC was refused (PDCPF-302). The fix was subaya-platform #1105, which made `constraints/*.fp.pdc` a floorplan PDC.
+- **Build 828** (`pcie.fp.pdc` at 15,13): PDCPF-16, "Location is incompatible with type of macro". The pair (15, 13) from `ips_mapping.ddf` is not the PLL's site.
+- **Build 837** (at 0,5): the site was accepted (0 PDC errors in `pcie.fp.pdc`), but PDCPF-13 on H7 remained.
+
+What Libero's device data says (core-probe builds; read from the install, nothing copied into the design):
+
+- **Build 812, `PA5M300/fcg484.ddf`:** H7 is pad `w8amp5b573`, `GPIO239PB5/CLKIN_W_2/CCC_SW_CLKIN_W_2/CCC_SW_PLL0_OUT0`. Build 840 confirmed it.
+- **Build 812, `PA5M300/placement_rules.ddf`:** PLL_SW_0 OUT0 drives `IOA_W_0_P<2>` and `P<4>`, and OUT1 drives `P<5>`.
+- **Build 841, `PA5M300/placement_rules.ddf`, every source of a PLL_SW_0/1 REF_CLK_0/1 pin:**
+  - Direct pad routes come only from `IOA_W_0_P<0>`, `IOA_W_0_P<3>`, `IOA_S_0_P<0>` and `IOA_S_0_P<1>`. Each reaches both reference pins of both SW PLLs.
+  - The other sources are HS_IO_CLK_W_0..5, CRNINT_SW_4/5 (the fabric entry), DLL_SW_0/1, the other PLL's OUT2/3, and PLL_DELAY.
+
+**The pad mapping is an inference, not a lookup.** No file maps `w8amp5b573` to an IOA name (`io_xy.csv` has no row for it, build 840). In package order the west pins are:
+
+| package site | function |
+|---|---|
+| w0 | CLKIN_W_0 |
+| w4 | PLL0_OUT0 |
+| w6 | CLKIN_W_1 |
+| w8 | CLKIN_W_2 + PLL0_OUT0 (H7) |
+| w10 | PLL0_OUT1 |
+| w12 | CLKIN_W_3 |
+
+Reading `IOA_W_0_P<k>` as site w(2k) fits every known row:
+- `P<0>` is CLKIN_W_0, and `P<3>` is CLKIN_W_1. Both have direct routes.
+- `P<2>` and `P<4>` are the two PLL0_OUT0 pins.
+- `P<5>` is PLL0_OUT1.
+
+Under that reading, H7 is `P<4>`: CLKIN_W_2 has no direct pad route into either SW PLL, so no PLL site or REF_CLK choice can satisfy PDCPF-13. That matches builds 808 and 837. `PLL_REF_CLK_SEL_0` only exposes a REF_CLK_1 port (PF_CCC `core.tcl`, build 841), so it doesn't help.
+
+**What we do:** `SsPcieTop` feeds H7 through `CLKINT` (A → Y; Libero 2026.1 `Synplify_Pro/lib/generic/acg5.v:489`, the same macro PF_NGMUX instantiates in build 828) into PF_CCC `REF_CLK_0`. The PLL stays at PLL_SW_0 (0, 5). The reference then takes the fabric entry CRNINT_SW_4/5.
+
+**Trade-off:** a fabric-routed reference adds jitter to the PLL's output. It affects only the 100 MHz AXI clock that runs our register responder. The PCIe lanes and the 125 MHz TL clock come from the PCIe REFCLK through PF_XCVR_REF_CLK and PF_TX_PLL, which this doesn't touch.
+
+## The PCIe REFCLK pins (builds 843-849)
+
+- **Build 843:** place and route stopped with PRPF_009: the dedicated XCVR reference clock port of `u_refclk` must be placed and locked.
+- **Build 847:** `set_io i_refclk_p` on R20 failed PDCPF-141, "The dedicate pin does not match the design port ... package pin having the function as PAD_P". Synthesis had tied `i_refclk_p` to PF_XCVR_REF_CLK's `I_IO.PAD_P` (`SsPcieTop_cck.rpt`), so the port was right and the pin was wrong.
+- **Core-probe build 849, `PA5M300/fcg484.ddf`:** `R19 ... XCVR_0A_REFCLK_P` and `R20 ... XCVR_0A_REFCLK_N`. Likewise U19/U20 are 0B P/N, and N19/N20 are 0C P/N.
+
+**Why we had R20:** it came from the kit schematic's text (pdftotext, sheet 13). There, each pin number sits one line above the row of its net: `R19` above `XCVR_0A_REFCLK_P`, and `R20` on that row, which belongs to N. The lane pin list taken the same way (RX0 M21 ... TX3 AB21) is therefore not trusted. The lanes' pins come from the build's pin report instead.
+
+The board wiring is unchanged: PCIe_Refclk_P reaches the P pad through R395 (0R).
+
+**Rule from here on:** Libero's package data (`PA5M300/fcg484.ddf`, read by core-probe) is the authority for every transceiver pin. Lane pins come from the build's pin report (`designer/SsPcieTop/*pinrpt*`), never from the schematic's pdftotext layout.
+
+**What this means for `fpga/bringup/constraints/bringup.pdc`,** which was transcribed from the schematic text in the same way:
+- **Proved on hardware by bench runs 189 and 190 (build 796):** H7 (50 MHz in), R5 (UART RX), R4 (UART TX) and LED1 (P7).
+- **Schematic-derived only:** LED2–LED8 (P8, N7, N8, N6, N5, M8, M9). They stay that way until 2.C types a character and the LEDs show it.
+
+## Placement in build 850 (the first full pass)
+
+Source: `designer/SsPcieTop/SsPcieTop_pinrpt_name.rpt`. Every pin is Fixed. The controller is PCIE_1 (instance pin `u_pcie/PF_PCIE_C0_0/PCIE_1:MPERST_N`).
+
+| Signal | P | N | Libero pin function |
+|---|---|---|---|
+| RX0 | M22 | M21 | XCVR_0_RX0 |
+| RX1 | T22 | T21 | XCVR_0_RX1 |
+| RX2 | W20 | W19 | XCVR_0_RX2 |
+| RX3 | AA20 | AA19 | XCVR_0_RX3 |
+| TX0 | P22 | P21 | XCVR_0_TX0 |
+| TX1 | V22 | V21 | XCVR_0_TX1 |
+| TX2 | Y22 | Y21 | XCVR_0_TX2 |
+| TX3 | AB22 | AB21 | XCVR_0_TX3 |
+| REFCLK | R19 | R20 | XCVR_0A_REFCLK |
+
+- PERST# is on T3 (GPIO181NB4, Bank4).
+- The 50 MHz clock is on H7 (GPIO239PB5, which Libero puts in Bank5 at 3.30 V).
+- The earlier comment's "RX0 M21" was the N leg. That confirms the schematic-text offset described above.
