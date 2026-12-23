@@ -696,6 +696,17 @@ sources  = ["verif/common", "fpga/pcie/rtl"]
 include  = ["verif/common"]
 plusargs = ["+test=bursts"]
 
+# ss 4 (design 1670, plan 4.A.0): the DMA's plain-SV benches, nightly (lean CI).
+[job."dma-plain-fifo"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_fifo_tb"
+tb       = "verif/dma/tb/ss_dma_fifo_tb.sv"
+sources  = ["verif/common", "rtl/dma"]
+include  = ["verif/common"]
+plusargs = ["+test=random"]
+
 # Which core versions the Libero vault on cox-fpga-1 holds, and the ports Libero
 # generates for each with default parameters (design 1537, "Decisions": core
 # parameters come from a probe build, not memory or a GUI). Read the result in
