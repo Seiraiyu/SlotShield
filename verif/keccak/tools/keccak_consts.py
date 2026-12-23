@@ -110,8 +110,8 @@ def main():
     print("  // rho offsets, FIPS 202 Algorithm 2, by lane x + 5y.")
     print("  localparam int unsigned RHO [25] = '{")
     for y in range(5):
-        row = ", ".join(f"{RHO[x + 5 * y]:2d}" for x in range(5))
-        print(f"    {row}{',' if y < 4 else ' '}  // y = {y}, x = 0..4")
+        row = "".join(f"{RHO[x + 5 * y]},".ljust(4) for x in range(5)).rstrip()   # left-aligned: svlint style_indent
+        print(f"    {(row if y < 4 else row[:-1] + ' ').ljust(19)}  // y = {y}, x = 0..4")
     print("  };")
 
 
