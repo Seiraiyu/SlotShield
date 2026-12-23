@@ -6,6 +6,7 @@
 //           no gaps; latency exactly CBD_CYCLES
 //   rand    300 random 128-byte streams with 30% gaps; latency CBD_CYCLES + (cycles ready with no beat)
 // Every run: the golden SamplePolyCBD_2, coefficients < q, 16 beats taken, 128 words written.
+//   trace   every CBD of +chains=<n> traced ML-KEM chains, no stalls (plan ss 3.C)
 `include "ss_tb_defs.svh"
 
 module ss_poly_cbd_tb;
@@ -113,6 +114,14 @@ module ss_poly_cbd_tb;
     end
   endtask
 
+  task automatic t_trace();
+    ptrace_t     ops[$];
+    int unsigned chains;
+    trace_ops(32'd1 << SS_PT_CBD, ops, chains);
+    `SS_CHECK_EQ(ops.size(), chains * chain_count(SS_PT_CBD), "traced CBD samples replayed")
+    foreach (ops[k]) one(ops[k].origin, ops[k].bytes[8*SS_CBD_BYTES-1:0], 0);
+  endtask
+
   initial begin
     if (!$value$plusargs("test=%s", test)) test = "bytes";
     tb_start("ss_poly_cbd_tb", test);
@@ -125,6 +134,7 @@ module ss_poly_cbd_tb;
     case (test)
       "bytes":  t_bytes();
       "rand":   t_rand();
+      "trace":  t_trace();
       default:  tb_fail($sformatf("unknown +test=%s", test));
     endcase
     tb_done();
