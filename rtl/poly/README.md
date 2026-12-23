@@ -16,7 +16,7 @@ ss 3's polynomial units for the ML-KEM-768 engine (design 1629): our own SystemV
 | `SsPolyGammaRom.sv` | γ_i = ζ^(2·BitRev7(i)+1) mod q, Appendix A's second table (Algorithm 12); output registered `RD_LAT` times |
 | `SsPolyBank2.sv` | one bank with two read and two write ports, from two 64-word `SsPolyRam` halves split by address parity (word w in half ^w, at w[6:1]); two ports used together must address different halves |
 | `SsPolyDelay.sv` | a W-bit value delayed N edges, one packed shift register |
-| `SsNttBf.sv` | one butterfly, `BF_LAT` = 6 in every mode: CT (NTT), GS (INTT), GS with the folded 128⁻¹ (INTT's last layer) |
+| `SsNttBf.sv` | one butterfly, `BF_LAT` = `MUL_LAT` + 2 = 7 in every mode: CT (NTT), GS (INTT), GS with the folded 128⁻¹ (INTT's last layer) |
 | `SsNttCtrl.sv`, `SsNttCore.sv` | NTT or INTT, two butterflies a cycle, ping-pong between two `SsPolyBank2`s, 512 cycles. **The result lands in the bank the transform didn't start from** (`i_src`) |
 | `SsPolyBasemulCtrl.sv`, `SsPolyBasemul.sv` | ĥ = f̂∘ĝ or ĥ = â + f̂∘ĝ (Algorithms 11–12), 143 cycles |
 

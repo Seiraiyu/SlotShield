@@ -158,4 +158,4 @@ tb         = "verif/poly/tb/ss_poly_ntt_tb.sv"
 sources    = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
 include    = ["verif/common"]
 dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
-plusargs   = ["+test=ntt", "+corrupt=3"]
+plusargs   = ["+test=ntt", "+corrupt=3", "+count=3"]   # cases 0-2: the corruption shows at case 2, in seconds
