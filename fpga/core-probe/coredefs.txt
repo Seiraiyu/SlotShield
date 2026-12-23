@@ -5,4 +5,6 @@
 # Builds 799/800 settled the lane count (x4), the lane and CDR ports, CLK_125 and the
 # 160 MHz oscillator's divider output; this asks what the lane-rate values are called.
 # Build 840: PF_CCC's reference input. What PLL_REF_CLK_SEL_0 does, and whether REF_CLK_1 is a port.
-PF_CCC PLL_REF_CLK_SEL|REF_CLK_1
+# ss 4.A Task 1 (design 1670): PF_PCIE's AXI slave (fabric master into the PCIe bridge), its
+# address-translation tables, and the identity settings (vendor, device, subsystem, class code).
+PF_PCIE UI_PCIE_1_.*(SLAVE|ATR|TRSL|TRANSL|CLASS|VENDOR|DEVICE|SUB_?SYS|REVISION)|PCIESS_AXI_1_S_|AXI_1_SLAVE|SLAVE_.*(TABLE|SIZE|ADDR)
