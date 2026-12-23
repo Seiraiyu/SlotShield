@@ -9,7 +9,8 @@
 #   ci/protect --print   print the ruleset JSON it would apply
 # Needs gh logged in with admin on the repo. It never prints the token.
 set -eu
-ROOT=$(git rev-parse --show-toplevel)
+# The checkout is the one this script lives in, not the caller's cwd (as ci/run, PR #26).
+ROOT=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel) || exit 2
 JOBS=${CI_PROTECT_JOBS:-$ROOT/ci/jobs.toml}   # override only for ci/protect's own drift test
 REPO=${CI_PROTECT_REPO:-Seiraiyu/SlotShield}
 APP_ID=3943508     # subaya-connector: the GitHub App that posts the Subaya checks
