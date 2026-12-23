@@ -8,7 +8,7 @@
 //   stages 6-10 (f1 g1) gamma
 //   stage 11    c0 = f0 g0 + (f1 g1) gamma, c1 = f0 g1 + f1 g0   (f_addq)
 //   stage 12    + a, masked by the public acc bit          (f_addq)
-// Banks F, G and A are read at the same address. BM_CYCLES (142) for either op and every input.
+// Banks F, G and A are read at the same address. BM_CYCLES (143) for either op and every input.
 `default_nettype none
 module SsPolyBasemul (
   input  var logic        i_clk,

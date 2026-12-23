@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
 // SsNttCore: NTT (i_inv = 0) or INTT (i_inv = 1) of the polynomial in bank X (i_src = 0) or Y
-// (i_src = 1), result in the other bank, NTT_CYCLES (505) cycles for every op and every input
+// (i_src = 1), result in the other bank, NTT_CYCLES (512) cycles for every op and every input
 // (design 1629 "The units", "Ping-pong banks"; plan 3.B decisions 2-5). Two butterflies a cycle
 // share one twiddle: word w = {c[2w+1], c[2w]} and word w + 2^k feed lanes 0 and 1. The banks are
 // SsPolyBank2s: both read ports of the source bank, both write ports of the other; addresses go

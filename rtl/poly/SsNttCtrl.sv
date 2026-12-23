@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SsNttCtrl: SsNttCore's controller (design 1629, CT1). It has no data ports: its inputs are
 // i_start and the public op (i_inv) and source bank (i_src), so no transition, address or count
-// can depend on a coefficient. Seven layers L = 0..6 of NTT_LAYER (72) cycles: count c = 0..63
+// can depend on a coefficient. Seven layers L = 0..6 of NTT_LAYER (73) cycles: count c = 0..63
 // reads words w (c with a 0 inserted at bit k) and w + 2^k, k = 6 - L (NTT) or L (INTT), with
 // twiddle 2^L + (c >> k) (NTT) or 128 / 2^L - 1 - (c >> k) (INTT) (plan 3.B decision 2); the
 // results are written RD_LAT + BF_LAT cycles later, to the other bank. Layer L reads bank
-// src ^ L[0]. o_done is high NTT_CYCLES (505) cycles after the cycle in which i_start was high.
+// src ^ L[0]. o_done is high NTT_CYCLES (512) cycles after the cycle in which i_start was high.
 `default_nettype none
 module SsNttCtrl (
   input  var logic                i_clk,
@@ -27,8 +27,8 @@ module SsNttCtrl (
 );
   import ssPolyPkg::*;
 
-  localparam bit [6:0] D    = 7'(RD_LAT + BF_LAT);   // read count to write count: 8
-  localparam bit [6:0] LAST = 7'(NTT_LAYER - 1);     // a layer's final count: 71
+  localparam bit [6:0] D    = 7'(RD_LAT + BF_LAT);   // read count to write count: 9
+  localparam bit [6:0] LAST = 7'(NTT_LAYER - 1);     // a layer's final count: 72
 
   logic       inv_q, src_q;
   logic [2:0] layer_q;
