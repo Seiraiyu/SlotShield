@@ -26,15 +26,19 @@ pr_jobs() {
   done
 }
 
-# The one bypass actor is subaya-connector itself: Subaya pushes .subaya/project.toml to main
-# as that app (plan 3.B, Decision 5).
+# No bypass actors: nobody, subaya-connector included, writes to main except through a PR.
+# Until Subaya platform 2.B, Subaya pushed .subaya/project.toml to main as subaya-connector
+# (plan 3.B, Decision 5; subaya-platform #1091). Since 2.B (suya v0.40.0) `suya app` and
+# `suya device` open or extend one PR from the branch subaya/project-toml instead, so the
+# bypass is gone: Subaya enables SlotShield but doesn't write to our main (David, lanes rule).
+# subaya-connector still posts the required checks (integration_id below).
 ruleset() { # the ruleset JSON for the current pr set
   jobs=$(pr_jobs)
   [ -n "$jobs" ] || die "no job is in the pr set of $JOBS"
   printf '%s\n' "$jobs" | jq -R . | jq -s --arg name "$NAME" --argjson app "$APP_ID" '{
     name: $name, target: "branch", enforcement: "active",
     conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
-    bypass_actors: [{actor_id: $app, actor_type: "Integration", bypass_mode: "always"}],
+    bypass_actors: [],
     rules: [
       {type: "deletion"},
       {type: "non_fast_forward"},
