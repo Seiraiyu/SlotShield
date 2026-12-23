@@ -4,11 +4,15 @@
 // (design 1537). Ours; the only Microchip part is PF_INIT_MONITOR_C0, which
 // Libero generates at build time from components/PF_INIT_MONITOR_C0.tcl.
 // Pins and their sources: constraints/bringup.pdc. Logic: rtl/SsBringupCore.sv.
-// No BUILD_ID here on purpose: until Subaya's generated flow can pass the commit in
-// (subaya-platform #1097), SsBringupCore's own default, the DEADBEEF sentinel that
-// ss_bringup_tb checks on the wire, is the only source. #1097 adds the parameter back.
+// BUILD_COMMIT: the first 8 hex digits of the commit this image is built from, set by
+// Subaya's generated flow ([apps.build] commit_generic, subaya-platform #1097, build 10).
+// It reaches the UART's "build XXXXXXXX" field, which is how a bench run proves which
+// image it programmed (env 2.C, plan 1661). The default, DEADBEEF, is the sentinel for
+// "built without a commit" (simulation, or a flow that doesn't set it).
 `default_nettype none
-module SsBringupTop (
+module SsBringupTop #(
+  parameter bit [31:0] BUILD_COMMIT = 32'hDEAD_BEEF
+) (
   input  var logic i_clk_50mhz,   // H7: on-board 50 MHz oscillator Y2
   input  var logic i_uart_rx,     // R5: FT4232H channel C TXD
   output var logic o_uart_tx,     // R4: FT4232H channel C RXD
@@ -29,7 +33,7 @@ module SsBringupTop (
     .DEVICE_INIT_DONE(init_done)
   );
 
-  SsBringupCore u_core (
+  SsBringupCore #(.BUILD_ID(BUILD_COMMIT)) u_core (
     .i_clk(i_clk_50mhz), .i_init_done(init_done), .i_uart_rx(i_uart_rx),
     .o_uart_tx(o_uart_tx), .o_led(led)
   );
