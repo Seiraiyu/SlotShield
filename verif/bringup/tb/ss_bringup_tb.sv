@@ -9,8 +9,8 @@
 //                       with n = 0, 1, 2 and id = BUILD_ID, each starting exactly
 //                       BANNER_PERIOD clocks after the last; LED1 heartbeat; LED2-LED8
 //                       dark; and an instance left at its defaults prints the banner
-//                       then "count 00000000 build DEADBEEF" (what hardware prints
-//                       until #1097, since SsBringupTop sets no BUILD_ID)
+//                       then "count 00000000 build DEADBEEF" (what an image built
+//                       without a commit prints: SsBringupTop's BUILD_COMMIT default)
 //   echo                after the banner, an 8-byte random nonce comes back and the
 //                       periodic output stops; LED2-LED8 show the last byte
 //   echo_during_banner  bytes sent mid-banner: the banner finishes intact, then the echo
@@ -43,8 +43,8 @@ module ss_bringup_tb;
                 .BUILD_ID(BUILD_ID)) u_dut (
     .i_clk(clk), .i_init_done(init_done), .i_uart_rx(rx_line), .o_uart_tx(tx_line), .o_led(led)
   );
-  // BUILD_ID left at its default: the value the hardware image carries until the
-  // generated flow can pass the commit in (subaya-platform #1097).
+  // BUILD_ID left at its default: the value an image built without a commit carries
+  // (SsBringupTop's BUILD_COMMIT default; Subaya's commit_generic sets it, #1097).
   logic       dflt_tx;
   logic [7:0] dflt_led;
   SsBringupCore #(.CLKS_PER_BIT(CPB), .BANNER_PERIOD(PERIOD), .HEARTBEAT_HALF(HB)) u_dflt (
@@ -116,8 +116,8 @@ module ss_bringup_tb;
       `SS_CHECK_EQ(got[at + i], want[i], $sformatf("status line %0d byte %0d (sent byte %0d)", n, i, at + i))
   endtask
 
-  // u_dflt's UART, decoded at mid-bit: what an image built with BUILD_ID at its default,
-  // as SsBringupTop is until #1097, prints on the wire. Frame timing is checked on u_dut.
+  // u_dflt's UART, decoded at mid-bit: what an image built without a commit (BUILD_ID at
+  // its default) prints on the wire. Frame timing is checked on u_dut.
   byte unsigned got_dflt[$];
   task automatic recv_dflt_loop();
     logic [7:0] b;
