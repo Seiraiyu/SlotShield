@@ -394,7 +394,9 @@ sources  = ["verif/common", "rtl/poly"]
 include  = ["verif/common"]
 plusargs = ["+test=all"]
 
-[job."poly-ntt"]
+# poly-ntt and poly-intt are each split in two: 1258 cases, 629 a shard (plan 3.B decision 12: each took
+# about 10-11 minutes unsharded at RD_LAT 2, over the 8-minute rule).
+[job."poly-ntt-0"]
 lane     = "sim"
 sets     = ["pr"]
 timeout  = "15m"
@@ -403,9 +405,9 @@ tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
 sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
-plusargs = ["+test=ntt"]
+plusargs = ["+test=ntt", "+first=0", "+count=629"]
 
-[job."poly-intt"]
+[job."poly-ntt-1"]
 lane     = "sim"
 sets     = ["pr"]
 timeout  = "15m"
@@ -414,7 +416,29 @@ tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
 sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
-plusargs = ["+test=intt"]
+plusargs = ["+test=ntt", "+first=629", "+count=629"]
+
+[job."poly-intt-0"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=intt", "+first=0", "+count=629"]
+
+[job."poly-intt-1"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=intt", "+first=629", "+count=629"]
 
 [job."poly-ntt-roundtrip"]
 lane     = "sim"

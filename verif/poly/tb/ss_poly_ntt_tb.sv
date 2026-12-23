@@ -6,6 +6,8 @@
 //   ntt        NTT from X: all 0, all q-1, the 256 unit impulses, 1000 random; golden NTT, in Y
 //   intt       INTT from X: the same inputs; golden NTT^-1, in Y
 //   roundtrip  200 random f: NTT from X into Y, then INTT from Y into X; X = f (no golden model)
+// +first=, +count= run cases [first, first + count) of ntt's or intt's 1258, so a job can be split
+// into shards (plan 3.B decision 12); every shard builds the same list. count = 0 (default) runs to the end.
 // Every transform: the result, every coefficient below q, latency = NTT_CYCLES (512), 192 cycles
 // writing the source bank and 256 writing the other; on every cycle, the parity contract.
 `include "ss_tb_defs.svh"
@@ -34,6 +36,7 @@ module ss_poly_ntt_tb;
   logic [6:0]  pa_rd, pa_wr;               // what port a of each bank sees
   logic [23:0] x_pa_wd, y_pa_wd;
   string       test;
+  int unsigned first, count;      // the shard: cases [first, first + count), count 0 = to the end
   int unsigned n_ops = 0;
 
   always #5 clk = ~clk;
@@ -138,7 +141,9 @@ module ss_poly_ntt_tb;
     fs.push_back(const_poly(Q_TB - 1));
     for (int unsigned k = 0; k < 256; k++) fs.push_back(set_coef(const_poly(0), k, 1));
     for (int unsigned k = 0; k < 1000; k++) fs.push_back(rand_poly());
+    if (first >= fs.size()) tb_fail($sformatf("+first=%0d: only %0d cases", first, fs.size()));
     foreach (fs[k]) begin
+      if (k < first || (count != 0 && k >= first + count)) continue;
       if (i) ss_golden_ntt_inv(fs[k], e);
       else ss_golden_ntt(fs[k], e);
       one($sformatf("%s, case %0d", i ? "intt" : "ntt", k), i, fs[k], e);
@@ -163,6 +168,8 @@ module ss_poly_ntt_tb;
 
   initial begin
     if (!$value$plusargs("test=%s", test)) test = "ntt";
+    if (!$value$plusargs("first=%d", first)) first = 0;
+    if (!$value$plusargs("count=%d", count)) count = 0;
     tb_start("ss_poly_ntt_tb", test);
     void'($urandom(tb_seed));
     `SS_CHECK_EQ(ss_golden_selftest(), SS_GOLDEN_MAGIC, "golden model linked")
