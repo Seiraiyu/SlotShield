@@ -415,10 +415,34 @@ PR #27 was squash-merged, so the branch's own commits (8bb5d95, 275fa04 and the 
 
 The ruleset now requires 38 checks. Its bypass actors are unchanged, before and after: subaya-connector only (`actor_id` 3943508, Integration, `always`).
 
+## 2.B results (env 2, design 1537, plan 1636)
+
+PF_PCIE and its clocking cores are regenerated at build time from committed generator Tcl (`fpga/pcie/components/`) by the `pcie-regen` App (lane `libero`, set `manual`). `lint-sv` now covers the FPGA RTL. The full record of the core facts and the clock/pin investigation is [`fpga/pcie/CORES.md`](../fpga/pcie/CORES.md).
+
+| Check | Result |
+|---|---|
+| `lint-sv` widened, red (Task 1) | lint 12861 at 5695ae0: 1 violation in 6 files (the module name `bringup_top`). Log sha256 77937783a131066ce0c92308ba77964face997c0ca1f66c257328bb706b9bbb0 |
+| `lint-sv` green (Tasks 2/7/10) | lint 12945 at 4b6d065: svlint 0.9.3-cd4e620, 0 violations in 8 files (log e878e4cf2863a62eb023ecfa9f1f124485bb125e0563362c992b0b5b905df609). Later 13313 and 14033 (16 files), both 0 violations |
+| Bring-up sims after the coding-standard fixes (Task 2) | at 4b6d065, RyuSim 2.4.0-8545bd4. `bringup-banner` sim 12963, checks=1690 errors=0 (13b5dccbb7dcab8182d41d681779de0fcf4c524d52edfae5322bd8d75ac4f6a0). `bringup-echo` sim 12968, checks=492 (b955eb6a2bba95e28a70efc4cf83587bd3f40beff4d083794e7ba1ba9c6aeb41). `bringup-echo-during-banner` sim 12972, checks=436 (5d4bc5bac819d507e04338f5312e82bf6fb8dc7f724dc39bbd8aaa161b4de93f). The check counts are unchanged from 2.A's review sims, so there is no behaviour change |
+| `bringup` rebuilt (Task 3) | build 818 at 2f1c827 (top `SsBringupTop`): timing met, worst slack 16.569 ns at 20 ns, `.job` b18a2c303b3420dba563bef38a0f290612b0339723aac1f4c2c966c35bda72f6. Pins as build 796. 796 stays 2.C's first PROGRAM image |
+| `pcie-resp-*`, red | sim 12868 at dbc4097 against the stub (exit 1; log 492500a748cc86cc180a936f5cd64e5dc8a5ff0b82a075c9c98cd8d52fb38dfe). Sim 12872: the plan's byte-strobe expectation was wrong, and the testbench was corrected to `64'h0123_4567_89CC_DDEF` |
+| `pcie-resp-*`, green | at 4b6d065, RyuSim 2.4.0-8545bd4. `pcie-resp-regs` sim 12973, checks=36 errors=0 (c3c5c08782301af2121ae0c280a97c80dc219945dc7f46edf968dcc0e6c2f487). `pcie-resp-bursts` sim 13006, checks=150 errors=0 (9bc3409ef118e803394f1cdabd43f833da2971c0b994bd3751eca69ad6ad372a) |
+| `core-probe` (Tasks 4/5/8, then Task 11) | Builds 797-801: the export and the core definitions. Builds 802-806: bisecting why PF_PCIE x4 doesn't generate on PCIE_0 (it does on PCIE_1). Build 807 at cfc9235: every component Tcl value took. Builds 809-815: CCC and install facts. Build 840: H7's pad. Build 841: the south-west PLL reference sources. Build 849: R19/R20. Every finding is in CORES.md |
+| `pcie-regen`, red on the way | 808 PDCPF-13 (H7 can't reach the placed PLL). 817 PDCPF-302 (I/O PDC refuses `set_location`, so subaya-platform #1105 added `*.fp.pdc`). 828 PDCPF-16 (site 15,13). 830 licence checkout (#1119). 837 PDCPF-13 again (site 0,5 accepted). 843 PRPF_009 (REFCLK unplaced). 847 PDCPF-141 (REFCLK P is R19, not R20) |
+| `pcie-regen` green, before the false path | **build 850** at 5bc8556: timing met, worst slack 6.426 ns (clk_axi_100m, multi-corner), max-violations empty, SDC clean. `.job` 4485aba513587cbc8c488ad43d6b8eea4f780c94dd900389bfba545b07093ebe. All 6 clocks constrained. Coverage: setup and hold 296/296; recovery and removal 111 constrained and 2 unconstrained, both at `PCIE_1:MPERST_N` (async PERST#) |
+| `pcie-regen` green, final | **build 853** at 012f7a1, with the false path to `PCIE_1/MPERST_N` (PF_PCIE's own generated SDC declares it). Timing met, worst slack 6.426 ns, max-violations empty, SDC clean. Coverage: setup 296/296, recovery 113/113, hold 296/296, removal 113/113, **0 unconstrained**. Placement identical to 850 (pin report diff empty). `.job` 5fd7cf7e31c4aac77ced3ba6fee219fb2bcbfe8baef68d776bb6e92e0dd483ca, log f68a07c562d58ad338dae56720431608c8edeeef39766122d340aa092ff5bb2d. Subaya's build record has a null commit (#1133); `ci/run` recorded 012f7a1 |
+| Placement (850 and the final build) | PF_PCIE controller PCIE_1. XCVR_0 lanes 0-3: RX0-3 P/N M22/M21, T22/T21, W20/W19, AA20/AA19; TX0-3 P22/P21, V22/V21, Y22/Y21, AB22/AB21. REFCLK P/N R19/R20. PERST# T3 (Bank4). 50 MHz on H7 (Bank5, 3.30 V). All Fixed (`SsPcieTop_pinrpt_name.rpt`) |
+| Libero lane tests | `sh ci/lib/libero_test.sh` 16 of 16 on this branch. The fix for a build that finishes inside the cap is housekeeping PR #32 |
+| Programming | none. env 2.C programs only the bring-up image; enumeration is ss 4 |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
 |---|---|
+| subaya-platform #1105 | the generated Libero flow imported every `constraints/*.pdc` as I/O, which refuses `set_location` (PDCPF-302, build 817). Fixed: `*.fp.pdc` is imported with `-fp_pdc` (accepted on builds 828/837) |
+| subaya-platform #1119 | a transient Synplify licence-checkout failure on `cox-fpga-1` (build 830, also ss 2's 829); cleared by David |
+| subaya-platform #1127 | a Libero CI check stays `queued` after its build finishes, so `suya ci run` never returns (builds 837, 840, 843). `ci/run` recovers the result with `--follow`; PR #32 makes it find the build itself |
+| subaya-platform #1133 | Libero builds submitted through `suya ci run --ref` carry a null commit (builds 837 to 853); `ci/run` records the commit |
 | subaya-platform #1083 | the Libero vault on `cox-fpga-1` was empty (core-probe builds 776-778); fixed as box state, vault at `/usr/local/microchip/common/vault` |
 | subaya-platform #1091 | Apps don't sync from `.subaya/project.toml`: `core-probe` and `bringup` were registered with `suya app add` (+ `app set --top`), and each call rewrote `main`'s copy (comments, `[apps.build]` dropped; a `Default` app added) |
 | subaya-platform #1097 | the generated Libero flow can't take a build-time value (commit or build id) into the design, so `BUILD_ID` stays at the `DEADBEEF` sentinel until Subaya "build 10" |
