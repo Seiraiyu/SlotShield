@@ -5,7 +5,7 @@
 // Output registered RD_LAT times, so it arrives with the bank's read data. Public constants.
 `default_nettype none
 module SsNttZetaRom #(
-  parameter int unsigned RD_LAT = 1
+  parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT
 ) (
   input  var logic        i_clk,
   input  var logic [6:0]  i_idx,

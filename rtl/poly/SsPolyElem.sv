@@ -3,7 +3,7 @@
 // SsPolyElem: h = f + g, f - g (mod q), Compress_d(f) or Decompress_d(f), d in {1, 4, 10}, over one
 // polynomial, two coefficients a cycle (design 1629 "The units"; FIPS 203 (4.7), (4.8)). Banks F
 // and G are read at the same address; g is ignored by compress and decompress. A fixed
-// ELEM_CYCLES (134) for every op and every input. Datapath, per coefficient lane:
+// ELEM_CYCLES (135) for every op and every input. Datapath, per coefficient lane:
 //   stage 1  f + g mod q, f - g mod q (f_addq, f_subq); n = f * 2^(d+1) + q; y = f mod 2^d
 //   stage 2  the four partial products of n * COMP_M (COMP_M = ceil(2^34 / 2q)), each 17 x 17 bits
 //            or less; q*y + 2^(d-1)

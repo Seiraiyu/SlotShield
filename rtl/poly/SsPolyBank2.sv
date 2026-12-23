@@ -9,7 +9,7 @@
 // Addresses and enables are public; the contents are secret.
 `default_nettype none
 module SsPolyBank2 #(
-  parameter int unsigned RD_LAT = 1
+  parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT
 ) (
   input  var logic        i_clk,
   input  var logic [6:0]  i_rd_addr_a,

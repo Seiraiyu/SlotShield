@@ -5,7 +5,7 @@
 // twiddles; gamma_(2k+1) = q - gamma_(2k). Output registered RD_LAT times. Public constants.
 `default_nettype none
 module SsPolyGammaRom #(
-  parameter int unsigned RD_LAT = 1
+  parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT
 ) (
   input  var logic        i_clk,
   input  var logic [6:0]  i_idx,
