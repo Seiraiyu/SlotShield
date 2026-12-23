@@ -6,6 +6,7 @@ MPF300T-1FCG484E, and to program it.
 | Path | Holds |
 |------|-------|
 | `smoke/` | the Libero lane smoke design (`libero-smoke`, env 2) |
+| `keccak-core/` | measurement-only top for one Keccak core (`libero-keccak-core`, ss 2.B): area and Fmax, never programmed |
 | `prog/` | programming on the bench host: `fpexpress` (FlashPro Express wrapper) and `scan-chain.tcl`. See `docs/hw/bench-host-setup.md` |
 | `<design>/` | Libero Tcl, IP generator configuration (`components/*.tcl`) and constraints for a design, added by the stage that needs them |
 

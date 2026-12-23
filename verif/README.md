@@ -12,6 +12,7 @@ simulator.
 | `third_party/` | vendored verification libraries, **unmodified**, each with a `VENDOR.md` (uvm-core) |
 | `golden/` | the golden model: our own C implementation of FIPS 203 and FIPS 202 behind DPI-C (`ss_golden_pkg`), verification only, never shipped (ss 1, design 1595); FIPS 202 entry points for the Keccak benches: the permutation, a streaming sponge and a Keccak call recorder (ss 2.A, design 1630) |
 | `kat/` | the KAT harness: NIST ACVP ML-KEM-768 vectors and their converter (`vectors/`, `tools/`), the plain-SV golden-model bench (`tb/`); NIST ACVP SHA-3/SHAKE vectors (`vectors/fips202_*.hex`), their reader `common/ss_kat202_vec_pkg.sv` and the golden FIPS 202 bench `tb/ss_golden_fips202_tb.sv` (ss 2.A, design 1630); ss 1.B adds the ML-KEM vector reader (`common/`) and the UVM KAT environment (`uvm/`) |
+| `keccak/` | ss 2's Keccak benches (design 1630): plain SV in `tb/` (`ss_keccak_f1600_tb`, `ss_keccak_core_tb`, `ss_keccak_leak_tb`), the verification-only leaky DUT `SsKeccakLeakyWrap.sv`, and `tools/keccak_consts.py`; plan 2.C adds `uvm/` |
 | `poly/` | ss 3's polynomial unit benches (`tb/`): plain SV against the golden model through DPI, exhaustive where the input space allows, with exact latency checks (design 1629) |
 | `<block>/` | a block's UVM env and tests, named as its `rtl/<block>/` (ss 2 onwards) |
 
