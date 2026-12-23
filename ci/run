@@ -180,7 +180,9 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   for p in $pargs; do set -- "$@" --arg "$p"; done
   set -- "$@" --arg "+seed=$seed" --arg "+ryusim_seed=$seed"
 
-  "$SUYA" sim run "$@" > "$OUT/submit.json" 2> "$OUT/submit.err" || true
+  # suya finds .suya/toolchain.lock by walking up from the cwd: submit from $ROOT, or a ci/run
+  # started outside the checkout runs the project mirror's pin, not ours (sims 12803/12804).
+  ( cd "$ROOT" && "$SUYA" sim run "$@" ) > "$OUT/submit.json" 2> "$OUT/submit.err" || true
   id=$(jq -r '.item.id // empty' "$OUT/submit.json" 2>/dev/null || true)
   if [ -z "$id" ]; then
     why=$(cat "$OUT/submit.err" "$OUT/submit.json" 2>/dev/null)
@@ -425,7 +427,8 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
     return 2
   fi
 
-  "$SUYA" --json ci run --job "$job" --ref "$sha" > "$OUT/suite.json" 2> "$OUT/submit.err" &
+  # From $ROOT, like every submit (the lock walk-up); exec keeps $! the suya process itself.
+  ( cd "$ROOT" && exec "$SUYA" --json ci run --job "$job" --ref "$sha" ) > "$OUT/suite.json" 2> "$OUT/submit.err" &
   CI_PID=$!
   waited=0
   while kill -0 "$CI_PID" 2>/dev/null && [ "$waited" -lt "$LIBERO_WAIT" ]; do
