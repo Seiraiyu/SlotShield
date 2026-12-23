@@ -435,6 +435,16 @@ PF_PCIE and its clocking cores are regenerated at build time from committed gene
 | Libero lane tests | `sh ci/lib/libero_test.sh` 16 of 16 on this branch. The fix for a build that finishes inside the cap is housekeeping PR #32 |
 | Programming | none. env 2.C programs only the bring-up image; enumeration is ss 4 |
 
+**Required checks (after PR #23 merged as ceec95d, 2026-12-23, on the coxswain's go).** From `main` ceec95d:
+- `ci/protect --check` exited 1. The drift was exactly the 2 new `pr` jobs, both additions: `pcie-resp-bursts` and `pcie-resp-regs`.
+- `ci/protect` printed "updated ruleset 30237390" and exited 0.
+- `ci/protect --check` printed "ruleset 30237390 matches the pr set" and exited 0.
+- Ruleset 30237390 now requires 49 checks, and its `bypass_actors` is still `[]`.
+
+**Subaya Apps after the merge.** `suya app list --project 360` lists 7 Apps: Default (kept, `is_default`), libero-smoke, core-probe, bringup, pcie-regen, poly-synth and keccak-core. `manifest_sync` reads `synced` at ceec95d, with nothing in `kept`. `main` has no commit after ceec95d, so Subaya's reconcile made no bot commit; the last `subaya-connector[bot]` commits to `.subaya/project.toml` (1362747, dd48ae3) predate the merge.
+
+PR #23 was squash-merged, so the branch's own commits (5a1dd00 … 012f7a1 and the builds cited above) are kept reachable by the tag `evidence/env-2b-final` (558d5f6, the merged head; all 49 checks green there).
+
 ## ss 3.B results
 
 NTT, INTT and base multiplication (design 1629, plan 1637). Every sim run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a time (`CI_CLAIM_WAIT=3600 CI_WAIT=60m`). Lint runs are svlint 0.9.3-cd4e620, host runs are the repo's own checks, and Libero builds run on `cox-fpga-1` through Subaya's `libero` lane. Commits are the uploaded HEAD. Where the branch was rebased, **Commit** reads `run commit → commit on the PR branch`, and the run commits are kept reachable by `evidence/ss-3b-*` tags.
