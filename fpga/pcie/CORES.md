@@ -126,3 +126,40 @@ Source: `designer/SsPcieTop/SsPcieTop_pinrpt_name.rpt`. Every pin is Fixed. The 
 - PERST# is on T3 (GPIO181NB4, Bank4).
 - The 50 MHz clock is on H7 (GPIO239PB5, which Libero puts in Bank5 at 3.30 V).
 - The earlier comment's "RX0 M21" was the N leg. That confirms the schematic-text offset described above.
+
+## The AXI slave (ss 4.A, builds 858-859)
+
+Design 1670's DMA bus-masters into PF_PCIE through its AXI slave port. Build 858 read the parameter names from the core definition (`coredefs.txt`, PF_PCIE line). Build 859 configured them in a probe-only copy of the component (`fpga/core-probe/pcie-dma/PF_PCIE_C0.tcl`) and read the result back. `fpga/pcie/components` is unchanged until plan 4.B.
+
+**Parameters** (PCIE_1; PCIE_0 has the same set):
+
+| Parameter | Default | Probe value (read back in 859) |
+|---|---|---|
+| `UI_PCIE_1_SLAVE_STATE_TABLE_0` .. `_7` | Disabled | table 0 Enabled |
+| `UI_PCIE_1_SLAVE_SIZE_TABLE_0` .. `_7` | 4 KB | table 0 4 GB |
+| `UI_PCIE_1_SLAVE_SOURCE_ADDRESS_TABLE_0` .. `_7` | 0x0000 | 0x0000 |
+| `UI_PCIE_1_SLAVE_TRANS_ADDRESS_TABLE_0` .. `_7` | 0x0000 | 0x0000 |
+| `UI_PCIE_1_CLASS_CODE` | 0x0000 | 0x108000 |
+| `UI_PCIE_1_VENDOR_ID` / `_DEVICE_ID` | 0x11AA / 0x1556 | defaults kept (Q2398) |
+| `UI_PCIE_1_SUB_VENDOR_ID` / `_SUB_SYSTEM_ID` / `_REVISION_ID` | 0x0000 | defaults kept |
+
+- The slave has no separate enable parameter. The core's bus-interface condition turns on `PCIESS_AXI_1_S_*` when any `SLAVE_STATE_TABLE_n` is Enabled.
+- The size is a free string parameter: the definition lists no choices, only the default `4 KB`. `4 GB` read back, but whether the generator accepts it as a window size is first proven when plan 4.B builds. The generator's register-level names behind the table are `AXI_SLAVE_PCIE_ATR_SIZE`, `_TRSL_ADDR_L` and `_TRSL_ADDR_U`.
+
+**The slave's ports as configured (build 859):**
+
+| Signal | Width | Notes |
+|---|---|---|
+| `AWADDR`, `ARADDR` | 32 | `DMA_ADDR_W` = 32 |
+| `WDATA`, `RDATA` | 64 | `WSTRB` 8 |
+| `AWID`, `ARID`, `BID`, `RID` | 4 | `DMA_ID_W` = 4; the DMA uses IDs 0-2 |
+| `AWLEN`, `ARLEN` | 8 | AXI4 bursts up to 256 beats |
+| `AWSIZE`, `ARSIZE` | 2 | 8-byte beats are size 3 |
+| `AWBURST`, `ARBURST` | 2 | INCR only in our use |
+| `BRESP`, `RRESP` | 2 | |
+
+There are no `*LOCK`, `*CACHE`, `*PROT` or `*QOS` ports, so nothing to tie off. The `PCIE_1_S_WDERR` (input) and `PCIE_1_S_RDERR` (output) sideband pins were already present in env 2.B's configuration; plan 4.B ties the input low.
+
+**Go/no-go for the DMA RTL (plan 1672, Task 2):** 64-bit data, 32-bit address, a 4-bit ID. All three hold, so `SsDmaTop` keeps design 1670's addressing and ID scheme.
+
+**Unknown until hardware:** whether a window with source and translated base 0 really passes AXI addresses through as host bus addresses. That is plan 4.C's first bench check.
