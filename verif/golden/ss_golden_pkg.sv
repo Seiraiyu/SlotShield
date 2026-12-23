@@ -80,4 +80,24 @@ package ss_golden_pkg;
   import "DPI-C" function void ss_golden_trace_in_word(input int i, input int k, output bit [63:0] w);
   import "DPI-C" function void ss_golden_trace_out_word(input int i, input int k, output bit [63:0] w);
 
+  // ---- The polynomial trace (design 1629 "UVM KAT-green"; plan ss 3.C) ----
+  // Bracket one ML-KEM call with begin/end, then read its records by index. Kinds: the C's SS_PT_*.
+  // Not ss_golden_trace_*: those names are the Keccak call recorder's (ss 2.A).
+  localparam int SS_PT_NTT         = 0;
+  localparam int SS_PT_INTT        = 1;
+  localparam int SS_PT_BASEMUL     = 2;
+  localparam int SS_PT_BASEMUL_ACC = 3;
+  localparam int SS_PT_ADD         = 4;
+  localparam int SS_PT_SUB         = 5;
+  localparam int SS_PT_COMPRESS    = 6;
+  localparam int SS_PT_DECOMPRESS  = 7;
+  localparam int SS_PT_CBD         = 8;
+  localparam int SS_PT_SAMPLE_NTT  = 9;
+  localparam int SS_PT_KINDS       = 10;
+  import "DPI-C" function void ss_golden_ptrace_begin();
+  import "DPI-C" function int  ss_golden_ptrace_end();                 // records, or -1 on overflow
+  import "DPI-C" function void ss_golden_ptrace_get(input int i, output int kind, output int d,
+    output bit [SS_POLY_BITS-1:0] f, output bit [SS_POLY_BITS-1:0] g, output bit [SS_POLY_BITS-1:0] a,
+    output bit [SS_POLY_BITS-1:0] out, output int nbytes, output int used);
+  import "DPI-C" function void ss_golden_ptrace_bytes(input int i, output bit [8*SS_XOF_MAX-1:0] b);
 endpackage
