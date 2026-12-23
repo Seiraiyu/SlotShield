@@ -163,13 +163,13 @@ fi
 if [ -f installgrep.txt ]; then
   LIB=$(dirname "$(dirname "$(dirname "$(command -v libero)")")")
   grep -v '^#' installgrep.txt | sed '/^ *$/d' | while read -r glob re; do
-    log "installgrep: files named $glob under $LIB matching /$re/ (first 40 files, 6 lines each):"
+    log "installgrep: files named $glob under $LIB matching /$re/ (first 40 files, up to ${IG_LINES:-400} lines each):"
     # Device data for the MPF300T die is under Designer/data/aPA5M/PA5M300 (build 810).
     log "installgrep: $LIB/Designer/data/aPA5M/PA5M300 holds:"
     find "$LIB/Designer/data/aPA5M/PA5M300" -maxdepth 2 2>/dev/null | sort | head -n 80 | tee -a "$OUTF" || true
     find "$LIB/Designer/data/aPA5M/PA5M300" -name "$glob" -type f 2>/dev/null | xargs grep -I -l -E "$re" 2>/dev/null | head -n 40 | while read -r f; do
       log "---- installgrep: $f"
-      grep -n -E "$re" "$f" | head -n 60 | cut -c1-300 | tee -a "$OUTF"
+      grep -n -E "$re" "$f" | head -n "${IG_LINES:-400}" | cut -c1-300 | tee -a "$OUTF"
     done
   done
 fi
