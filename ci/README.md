@@ -8,7 +8,7 @@ Seiraiyu/fpga-llm's `ci/README.md`.
 
     ci/run --list            # jobs, lanes, which file, sets
     ci/run <job>             # one job; results in ci/out/<job>/ (result.json, log.txt, wave.fst)
-    ci/run --set pr          # every job in a set (what the PR checks run)
+    ci/run --set pr          # every job in a set (what the PR checks run; see "Sets")
     CI_SEED=7 ci/run <job>   # replay with a given seed
     ci/run --follow <build>  # a Libero build that outlived ci/run's wait
     CI_WAIT=60m ci/run <job> # wait longer for a saturated runner-home1 (subaya-platform #1080); client side only
@@ -70,6 +70,33 @@ uploaded and passed to `ryusim compile`; don't also list them in `sources`),
 `plusargs`. One job per `+test=`
 scenario. A negative job goes in `ci/jobs.negative.toml` with
 `expect = "fail"` and `expect_log`. Never write CI YAML.
+
+## Sets
+
+Lean CI (David, 2026-12-23; CLAUDE.md, "Toolchain and CI"): until stage ss VR,
+the `pr` set is lint, the host checks, `plain-smoke` (the seam's self-test)
+and one fast smoke sim per block, and every other sim job is in `nightly`. Subaya runs `pr` on PRs and on pushes to
+`main`, and its nightly schedule runs `nightly`. A new job goes to `nightly`
+unless it is its block's smoke. KAT-green is still the gate: a PR that changes
+RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
+
+| Set | What runs it | Jobs |
+|-----|--------------|------|
+| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s) and the block smokes below |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (46 today): the golden KATs and the poly, Keccak, bring-up and PCIe-responder unit tests |
+| `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI) and `ci/jobs.negative.toml` |
+| `pending` | by name only | jobs waiting on a fix (none on `main` today) |
+
+Each block's smoke is its fastest job, by the median run time of its last
+four green `pr` checks on `main` (two for Keccak), 2026-12-23:
+
+| Block | Smoke | Median | Alternatives (median) |
+|-------|-------|--------|-----------------------|
+| bring-up | `bringup-echo` | 51 s | `bringup-banner` 51 s, `bringup-echo-during-banner` 51 s (a tie, broken by the lowest minimum: `bringup-echo` 49 s, level with `-during-banner`; the simpler test wins) |
+| PCIe responder | `pcie-resp-bursts` | 40 s | `pcie-resp-regs` 41 s |
+| Keccak | `keccak-perm` | 46 s | `keccak-sha3-256` 76 s, the rest 83–149 s |
+| poly | `poly-rom` | 33 s | `poly-bank2` 37 s, the rest 43–315 s (`poly-intt-1` 315 s) |
+| golden model | `golden-kat-dkcheck` | 34 s | the other ML-KEM KATs 35–36 s, golden-poly 37–39 s, FIPS 202 KATs 41–42 s |
 
 ## Testbench rules (design 1536, "Result contract")
 
@@ -507,9 +534,9 @@ The design's 200 MHz target is met with about 11 % to spare. In build 823's synt
 **Design-1630 budget finding: the core's LUT count.** Build 823 measured 9,488 4LUT (CFG2 980 + CFG3 1,988 + CFG4 5,622 + ARI1 898, the ARI1 cells being Synplify's wide-mux implementation) against the design's ≤ 8,000 budget and 6,000–7,500 estimate. Why the design's guess was low:
 - **The design assumed about 3 LUTs per state bit for the round (4,800).** Each of the 1,600 state bits' next value is θ (an 11-input XOR, shared column parities plus a per-bit XOR), then χ (three θ outputs), then ι on lane 0, then the select between the round's output, the absorbed load value and the held state. Synplify maps that to about 5 LUTs a bit, about 8,000 for the datapath alone.
 - **The start/busy select drives all 1,600 bits** (fan-out 3,165), and Synplify replicated it for timing (90 LUTs of replication in build 823's synthesis report).
-- **The absorb logic and the squeeze mux covered all 25 lanes,** but no mode has more than 21 rate lanes, so lanes 21–24 never take a word and are never squeezed. The coxswain's call was to trim this first and then accept what the trimmed build measures, provided timing is met and it stays under 10,000 4LUT. Commit 68dcc28 (`MAX_RATE_LANES` = 21 in `ssKeccakPkg`) bounds both to the 21 rate lanes, a fixed public index range, so the constant-time argument is unchanged; every core job and both negatives were re-run green and red respectively at ffd36cf (above).
+- **The absorb logic and the squeeze mux covered all 25 lanes,** but no mode has more than 21 rate lanes, so lanes 21–24 never take a word and are never squeezed. The coxswain's call was to trim this first and then accept what the trimmed build measures, provided timing is met and it stays under 10,000 4LUT. Commit 6beacb7 (68dcc28 before the second rebase; `MAX_RATE_LANES` = 21 in `ssKeccakPkg`) bounds both to the 21 rate lanes, a fixed public index range, so the constant-time argument is unchanged; every core job and both negatives were re-run green and red respectively at ffd36cf (above).
 
-**What the trim bought:** build 838 measured **8,776 4LUT** for the whole top (CFG2 1,070 + CFG3 1,859 + CFG4 5,141 + ARI1 706), **712 fewer than build 823**: 192 in the wide-mux cells (ARI1 898 → 706, the squeeze mux) and 520 in the other LUTs (8,590 → 8,070, mostly the absorb logic of lanes 21–24). The core alone is about 8.7k, about 9 % over the design's 8,000. The coxswain accepted the trimmed build's figure as the measured per-core budget (timing met, under the 10,000 ceiling they set). The remainder is the round itself, as explained above, so no further trim is planned.
+**What the trim bought:** build 838 measured **8,776 4LUT** for the whole top (CFG2 1,070 + CFG3 1,859 + CFG4 5,141 + ARI1 706), **712 fewer than build 823**: 192 in the wide-mux cells (ARI1 898 → 706, the squeeze mux) and 520 in the other LUTs (8,590 → 8,070, mostly the absorb logic of lanes 21–24). The core alone is about 8.7k, about 9 % over the design's 8,000. The coxswain accepted the trimmed build's figure as the measured per-core budget (timing met, under the 10,000 ceiling they set; decision: coxswain message 01MAGJ6F4BQ2KYBAEDFXPHJF30, 2026-12-23). The remainder is the round itself, as explained above, so no further trim is planned.
 
 **Farm share, an input for ss 7.** Using the whole-top 8,776 4LUT per core (an upper bound: the harness adds about 100), 4 cores take 35,104 4LUT (**11.7 %** of 299,544) and 8 cores 70,208 (**23.4 %**). The design planned 11–21 % at its 8,000 budget. Flip-flops (1,624 a core) and RAM/math (none) don't constrain the farm.
 
@@ -525,6 +552,14 @@ The design's 200 MHz target is met with about 11 % to spare. In build 823's synt
 Six of the 8 jobs sit at the minimum; jobs 3 and 6 need one or two more SampleNTT squeeze blocks (24 cycles each, plus the words), the rejection-sampling variation ss 2.A's trace counted. Operations a second count Keccak alone on one core at build 838's Fmax; ss 5 and ss 7 add the NTT and data movement. So one core covers the Keccak share of the proposal's ≥ 100k operations a second (§5.1), as design 1630 expected.
 
 Decaps of a tampered ciphertext takes exactly as many core cycles as the untampered decaps of the same job (all 8 jobs), as the implicit-rejection path requires.
+
+**PR checks and required checks.** PR #33 at 8a8cbdd: all 56 `pr`-set checks green. The seven new ones are subaya-connector jobs [17986](https://subaya-dev.com/fpga-llm/projects/360/jobs/17986) (`keccak-perm`), [17987](https://subaya-dev.com/fpga-llm/projects/360/jobs/17987) (`keccak-sha3-256`), [17988](https://subaya-dev.com/fpga-llm/projects/360/jobs/17988) (`-sha3-512`), [17989](https://subaya-dev.com/fpga-llm/projects/360/jobs/17989) (`-shake128`), [17991](https://subaya-dev.com/fpga-llm/projects/360/jobs/17991) (`-shake256`), [17992](https://subaya-dev.com/fpga-llm/projects/360/jobs/17992) (`-trace`) and [17993](https://subaya-dev.com/fpga-llm/projects/360/jobs/17993) (`-rand`). The PR merged as 56ed000. On the coxswain's go, from `main` 56ed000:
+
+- `ci/protect --check` exited 1. The drift was exactly the seven new `keccak-*` jobs, all additions.
+- `ci/protect` printed "updated ruleset 30237390".
+- `ci/protect --check` printed "ruleset 30237390 matches the pr set" and exited 0.
+
+The ruleset now requires 56 checks. Its `bypass_actors` is `[]`, unchanged (no bypass since #31). PR #33 was squash-merged, so the branch's own commits (5b1161e, e9670a8, 8a8cbdd and the rebased commits in the map above) are kept reachable by the tag `evidence/ss-2b-final` (8a8cbdd, the merged head). The pre-rebase commits are kept by `evidence/ss-2b-pre-rebase-1` (d28067b) and `evidence/ss-2b-pre-rebase-2` (ffd36cf), and the 1.0 ns probe by `evidence/ss-2b-libero-red` (a0011ab).
 
 ## 2.B results (env 2, design 1537, plan 1636)
 
@@ -733,6 +768,15 @@ Registered on the coxswain's go with `suya app add poly-synth --project 360 --de
   "build_top": "SsPolySynthTop"
 }
 ```
+
+**Required checks (after PR #34 merged as f2fba4c, 2026-12-23, on the coxswain's go).** From `main` f2fba4c:
+- `ci/protect --check` exited 1. The drift was exactly the 9 new `pr` jobs, all additions: `poly-rom`, `poly-bank2`, `poly-ntt-{0,1}`, `poly-intt-{0,1}`, `poly-ntt-roundtrip`, `poly-basemul` and `poly-basemul-acc`.
+- `ci/protect` printed "updated ruleset 30237390" and exited 0.
+- `ci/protect --check` printed "ruleset 30237390 matches the pr set" and exited 0.
+
+PR #34 was squash-merged, so the branch's own commits (the `→` commits above) are kept reachable by the tag `evidence/ss-3b-final` (00551e7, the merged head).
+
+The ruleset now requires 47 checks. Its bypass actors are `[]` before and after, as PR #31 left them.
 
 ## Subaya and RyuSim issues
 

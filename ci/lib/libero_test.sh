@@ -18,7 +18,7 @@ cat > "$T/bin/suya" <<'EOF'
 echo "$*" >> "$STUB/calls"
 [ "${1:-}" = --json ] && shift
 case $1 in
-  version) echo "suya 0.35.0 (stub)" ;;
+  version) echo "suya 0.41.0 (stub)" ;;
   auth)    echo '{"item":{}}' ;;
   ci)      touch "$STUB/ci_started"
            if [ -f "$STUB/ci_sleep" ]; then sleep "$(cat "$STUB/ci_sleep")"; fi
@@ -139,6 +139,19 @@ expect "--follow from commit B"           0 "build 911 succeeded, pass"         
 got=$(jq -r '.commit' "$T/repo/ci/out/t-gen/result.json")
 if [ "$got" = "$A" ]; then echo "ok   --follow records the submitted commit A, not HEAD B"
 else echo "FAIL --follow recorded commit $got, want A $A"; fails=$((fails + 1)); fi
+
+# Build 837: the build finished inside the cap but its check stayed queued (subaya-platform
+# #1127), so suya ci run wrote nothing and nothing is in flight. The newer build is ours.
+git -C "$T/repo" push -q -f origin HEAD:refs/heads/test   # commit B above is the tip again
+reset_stub; echo 30 > "$STUB/ci_sleep"; echo '{}' > "$STUB/suite.json"
+echo '{"data":[{"id":"800","status":"succeeded"}]}' > "$STUB/list.json"
+echo '{"data":[{"id":"912","status":"failed"},{"id":"800","status":"succeeded"}]}' > "$STUB/list_after.json"
+report 1 failed unknown '[]'
+expect "a build that finished inside the cap is judged" 1 "build 912 failed" -- t-gen
+
+reset_stub; echo 30 > "$STUB/ci_sleep"; echo '{}' > "$STUB/suite.json"
+echo '{"data":[{"id":"800","status":"succeeded"}]}' > "$STUB/list.json"
+expect "no newer build still reports none started" 1 "Subaya started no build" -- t-gen
 
 reset_stub; report 1 succeeded met '["x"]' fpga/nowhere
 expect "--follow refuses an unknown App"  2 "matches no Libero job"              -- --follow 909

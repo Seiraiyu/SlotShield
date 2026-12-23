@@ -26,7 +26,9 @@ repo's licences, and contributors are added to `AUTHORS`.
 An RTL change merges only when it is **KAT-green**: the NIST FIPS 203
 Known-Answer Tests pass in a UVM testbench on RyuSim, checked against the golden
 model. Every job in the `pr` set of `ci/jobs.toml` must be green as a
-`subaya-connector` check on the PR.
+`subaya-connector` check on the PR. Under lean CI (CLAUDE.md, until stage
+ss VR) the `pr` set is one smoke sim per block, so the PR also cites green
+`ci/run` runs of the KAT and unit jobs it relies on, which live in `nightly`.
 
 The evidence is Subaya run ids, not committed logs. A PR cites each run it
 relies on with its commit, RyuSim version and log sha256, all from

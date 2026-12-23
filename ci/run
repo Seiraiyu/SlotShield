@@ -378,6 +378,10 @@ inflight() { # inflight [<app>]: "<build id> <app>" for a queued or running buil
   done | head -n 1
 }
 
+newest_build() { # newest_build <app>: id of the App's newest build, any status ("" if none)
+  "$SUYA" build list "$1" --json 2>/dev/null | jq -r '[.data[]?][0].id // empty' 2>/dev/null || true
+}
+
 build_status() { "$SUYA" build report "$1" --json 2>/dev/null | jq -r '.item.status // "unknown"' 2>/dev/null || echo unknown; }
 
 head_pushed() { # HEAD is the tip of some branch on origin: Subaya builds what GitHub has
@@ -429,6 +433,7 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
     return 2
   fi
 
+  before=$(newest_build "$app")
   # From $ROOT, like every submit (the lock walk-up); exec keeps $! the suya process itself.
   ( cd "$ROOT" && exec "$SUYA" --json ci run --job "$job" --ref "$sha" ) > "$OUT/suite.json" 2> "$OUT/submit.err" &
   CI_PID=$!
@@ -444,6 +449,9 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
   concl=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | .conclusion // empty][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
   if [ -z "$id" ]; then # no suite yet (our cap, or #908): nothing was in flight before, so an in-flight build is ours
     b=$(inflight "$app"); id=${b%% *}
+  fi
+  if [ -z "$id" ]; then # it may already have finished inside our cap (build 837): any build newer than the submit is ours
+    b=$(newest_build "$app"); [ -n "$b" ] && [ "$b" != "$before" ] && id=$b
   fi
   if [ -z "$id" ]; then
     why=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | "check \(.conclusion // .status): \(.summary // "no summary")"][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
