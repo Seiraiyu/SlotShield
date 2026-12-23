@@ -14,10 +14,10 @@ Every job is also checked against the exact cycle formula, and `neg-keccak-leak`
 
 | File | What it is |
 |------|------------|
-| `ssKeccakPkg.sv` | the modes, rates and domain bytes; the 24 round constants and 25 ρ offsets, pasted from `verif/keccak/tools/keccak_consts.py` |
+| `ssKeccakPkg.sv` | the modes, rates (and `MAX_RATE_LANES` = 21, the most any mode has) and domain bytes; the 24 round constants and 25 ρ offsets, pasted from `verif/keccak/tools/keccak_consts.py` |
 | `SsKeccakRound.sv` | one combinational Keccak-p round: θ, ρ, π, χ, ι (FIPS 202 §3.2) |
 | `SsKeccakF1600.sv` | Keccak-f[1600]: the 1600-bit state register, one round a clock, `PERM_CYCLES` = 24 |
-| `SsKeccakCore.sv` | the sponge for SHA3-256/512 and SHAKE128/256: command, absorb, pad10\*1, squeeze, stop. Its header gives the interface and the cycle formula |
+| `SsKeccakCore.sv` | the sponge for SHA3-256/512 and SHAKE128/256: command, absorb, pad10\*1, squeeze, stop. Its header gives the interface and the cycle formula. Only the 21 rate lanes have absorb logic and a squeeze path; lanes 21–24 (capacity in every mode) pass through |
 
 **Constant time** (design 1630; `docs/coding-standard.md`):
 - Every signal that can carry secret data ends in `_sec`.

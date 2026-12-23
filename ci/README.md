@@ -415,6 +415,89 @@ PR #27 was squash-merged, so the branch's own commits (8bb5d95, 275fa04 and the 
 
 The ruleset now requires 38 checks. Its bypass actors are unchanged, before and after: subaya-connector only (`actor_id` 3943508, Integration, `always`).
 
+## ss 2.B results (Keccak core, unit-verified)
+
+Design 1630, plan ss 2.B (doc 1643). The core is `SsKeccakRound`, `SsKeccakF1600` and `SsKeccakCore` in `rtl/keccak/`. Its status is **unit-verified, not yet KAT-green (Q2339)**: plan 2.C adds the UVM KAT environment. Every sim is on RyuSim 2.4.0-8545bd4, lint on svlint 0.9.3-cd4e620, and Libero builds on Libero 2026.1.0.17 (`cox-fpga-1`). Commits are the uploaded HEAD.
+
+**Commit map.** The branch was rebased twice onto `main`. The tags `evidence/ss-2b-pre-rebase-1` (d28067b) and `evidence/ss-2b-pre-rebase-2` (ffd36cf) keep the earlier commits reachable. Each rebase only replayed this plan's commits on top of what `main` had added (the subaya-connector App entries in `.subaya/project.toml`, the `ci/run` checkout-root fix, the svlint upstream link), so the files a run used are unchanged across the map. Old → after rebase 1 → after rebase 2:
+
+| Commit | Rebase 1 (onto 1362747) | Rebase 2 (onto 95db94d) | What it is |
+|---|---|---|---|
+| 745b088 | bcc3bbc | 43f7d1e | Task 1: `keccak_consts.py` |
+| 898ead1 | 4c0e314 | ea82f7a | Task 2: `ssKeccakPkg`, status line |
+| feff235 | 7d9f2a9 | 2a86c06 | Task 2: RHO table left-aligned (lint run 13850) |
+| 9acb04f | 68a2c4a | f0a3145 | Task 3: `keccak-perm`, stub permutation |
+| dd6b9ac | d01d850 | f99c5a4 | Task 4: `SsKeccakRound`, `SsKeccakF1600` |
+| 6a730eb | 722dab0 | 1b46383 | Task 5: the `_sec` rule |
+| 5f69855 | 5b9e988 | e7c6ac7 | Task 6: core bench, leaky wrapper, stub core |
+| 151607f | 1402ece | dc0467e | Task 7: `SsKeccakCore` |
+| 9053df4 | 3793800 | b7416c8 | Task 7: indent fix (lint run 13975) |
+| 97dc764 | a887fc8 | e0c4375 | Task 8: the two negatives |
+| d28067b | deef56f | ed1569d | Task 9: measurement top, SDC, job |
+| — | 68dcc28 | 6beacb7 | Task 11: the 21-lane trim |
+| — | ffd36cf | b8130e7 | Task 12: README rows |
+
+**Runs.** Local probe commits (never pushed) are marked; each proves a check can fail.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `lint-sv` | lint run 13850 | 898ead1 | **fail**: `style_indent` at `ssKeccakPkg.sv:70` (RHO rows padded to an odd column). Fixed by left-aligning the rows in the script and the package | — |
+| `lint-sv` | lint run 13851 | feff235 | pass, 10 files | `a864f4d973e49500e3e7b737a02eca5203e9630cad480e468abe41093de64a9f` |
+| `keccak-perm`, stub permutation | sim 13854 | 9acb04f | red as planned: `checks=810 errors=606`, `zero state: latency … got 'h64, expected 'h18` | `37605ebde85f129ff86bd3089859c8be7245fed3c2699af7529404d56db8f2e3` |
+| `keccak-perm` | sim 13857 | dd6b9ac | pass, `checks=810 errors=0`: zero state, 200 random states, a clear; exactly 24 cycles each | `d4088255a1b130114e4124335a3c7dc9faaa3fcc7ad22f880433491ee3a6dda1` |
+| `keccak-perm`, RC[5] bit 0 flipped (probe a32d030) | sim 13861 | a32d030 | fail as expected: `errors=202` | `736e7249cbc210f54a42becb56347a86edd9a3e6de5f5e1b4d4e0afdb274305b` |
+| `lint-sv` | lint run 13863 | dd6b9ac | pass, 12 files | `6021516576b585f4ee965ceecb8e816c87bb73b4143b1faed0726618a6944d45` |
+| `lint-sv`, `i_round` renamed `round` (probe ffad606) | lint run 13867 | ffad606 | fail as expected: `prefix_input` at `SsKeccakRound.sv:11` | `58b53d6ee9c1d601c5a53066d90e6fff6f07722e2ed6a29f6c9d87feb9bcfe15` |
+| `keccak-sha3-256`, stub core | sim 13872 | 5f69855 | red as planned: `checks=5 errors=1`, `job 1 did not finish within 100000 cycles` | `a8279428d1d7bf13e0b27b5ffd5c3dced48e339480616271f9aa835c18d83af9` |
+| `keccak-sha3-256` | sim 13873 | 151607f | pass, `checks=459 errors=0` | `cd7be6a7a5696dd0182a94569dcb8b84ee23ea5f636cdcce212de688cfddf0a0` |
+| `keccak-sha3-512` | sim 13951 | 151607f | pass, `checks=264 errors=0` | `ad63a430d97dee760d9eb1fbdac689e021c8c763a81486219138a1f4673592b6` |
+| `keccak-shake128` | sim 13955 | 151607f | pass, `checks=1521 errors=0` | `a81179da070854a10b8c44ab6703385a9d121898b40890975f216dbef87e2fce` |
+| `keccak-shake256` | sim 13961 | 151607f | pass, `checks=759 errors=0` | `1ee03c6665682f440b459ac75c41c62706e15e725d24626ea1f0e8953f541019` |
+| `keccak-trace` | sim 13965 | 151607f | pass, `checks=1756 errors=0` | `7a093203aaef729164463319befa8c12b98c5f8a56433c17ebf63baa8df385e3` |
+| `keccak-rand` | sim 13969 | 151607f | pass, `checks=733 errors=0`; `RAND jobs=400 checked=364 aborted_in_absorb=9 aborted_in_squeeze=7` | `ec2487938ed90e318ed1f43a0d69021096bf4a9e2298ec1e173ce3d3c166bc54` |
+| `lint-sv` | lint run 13975 | 151607f | **fail**: 4 × `style_indent` at `SsKeccakCore.sv:110-113` (concatenation continued at 23 spaces) | `8d7d94239f7aa997fc4613581d764a1011eb7cdc164c772c0b37f3f067a36b25` |
+| `lint-sv` | lint run 13976 | 9053df4 | pass, 13 files | `7a6919d8e5f3258059bde5887636a3117e98b06632814fa5488ae7ab10342491` |
+| `neg-keccak-corrupt` | sim 13981 | 97dc764 | red as expected: one `CHECK FAILED … record 26 tcId=211 …`, `errors=1` | `d71f965bce5a6d34672338c3a219f50d313f6ce1f407adc765fe77bcebc3f636` |
+| `neg-keccak-leak` | sim 13986 | 97dc764 | red as expected: 69 `latency` failures, exactly the 69 cases whose first message byte has bit 0 set; no data errors | `843b1d6bc893614b75b1cc4d66b1a1719aee0ecfdde8dad3a9cc0388a7a14680` |
+| `lint-sv` | lint run 13992 | d28067b | pass, 14 files | `52425ff496978f46d1cbe321ec4c9174414af097b866a394126f81f7ff4d26df` |
+| `libero-keccak-core` | — | d28067b | refused before a build: App `keccak-core` not in the project (#1091). Registered on the coxswain's go (Task 10, App 1448; subaya-connector commits dd48ae3 and 1362747 on `main`, addition only) | — |
+| `libero-keccak-core` at 5.0 ns | build 823 | deef56f | **timing met**, worst slack 0.627 ns (Fmax 228.7 MHz); **9,488 4LUT, over the 8,000 budget** (see below) | `79285ba696dd2c7a1429c1a6e82c1c52176ddcac11da4ec505a78937422e60c0` |
+| `libero-keccak-core` at 1.0 ns (probe a0011ab, tag `evidence/ss-2b-libero-red`) | build 825 | a0011ab | red as expected: **timing failed**, worst slack −3.203 ns; `ci/run` exit 1 | `2fe1eef1744e9ccae602c00a8ad1cbf4b115f6289f22ab9a2dddbef06bd5b6bd` |
+| `lint-sv`, after the trim | lint run 14135 | ffd36cf | pass, 14 files | `c15d57d0e3a6d2170570eb959c9fe2d3fdb750896deac79a41fb802995d2104e` |
+| `keccak-perm` | sim 14136 | ffd36cf | pass, `checks=810 errors=0` | `da999b90fa3e206340b90a6212c76668944a9f8c8a8bf06aa1181d8a7aa48df1` |
+| `keccak-sha3-256` | sim 14687 | ffd36cf | pass, `checks=459 errors=0` | `b4f31b0fae4f98c75d7d1850a9d0c2196140311965c84a45ce473bcf2686f847` |
+| `keccak-sha3-512` | sim 14773 | ffd36cf | pass, `checks=264 errors=0` | `37fa1e69d03cf521e724f2df597c97d455fb9d51a86d39508dfb4f0578f07ca0` |
+| `keccak-shake128` | sim 14780 | ffd36cf | pass, `checks=1521 errors=0` | `4100911f12aca4b943d2a9db29ce664cb9621651ecdf00419d9c6c930919502a` |
+| `keccak-shake256` | — | ffd36cf | not submitted: `suya` got `TLS handshake timeout` posting `/v1/sim/runs`. One retry, below; it did not recur, so not filed | — |
+| `keccak-shake256` | sim 14844 | ffd36cf | pass, `checks=759 errors=0` | `3e181ceee8b432e3790145a349735223fe2ca4ed0e58bfc51e7add55f5e53e23` |
+| `keccak-trace` | sim 14791 | ffd36cf | pass, `checks=1756 errors=0` | `3028e35007258af50ec28b76b9aefa1a251eea3386abd0627afdf62392c5eba2` |
+| `keccak-rand` | sim 14793 | ffd36cf | pass, `checks=733 errors=0` | `b8c3298a70fde1087b0cb8ac4c85abd52e1ca05e67512d26673e7862e280d815` |
+| `neg-keccak-corrupt` | sim 14800 | ffd36cf | red as expected: `record 26 tcId=211 … (got 'h6677ce93df9dabbc, expected 'h6677ce93df9dabbd)`, `errors=1` | `fcfbfd2e53ce850499f5e827781c9d5b649ccb71ce296e6567cd63d46336faa7` |
+| `neg-keccak-leak` | sim 14804 | ffd36cf | red as expected: `errors=69`, all `latency` | `22cbec2f2cfbeb0f771117e1df7aedb233790ab3a9211edb6109eaf885b06400` |
+| `libero-keccak-core` at 5.0 ns, trimmed | build 829 | ffd36cf | **blocked, subaya-platform #1119**: Synplify could not check out its licence (FlexNet −76,234), synthesis died after 41 s, timing `unknown`. Not a design result. Its stored log holds licence details (subaya-platform #1120), so it is never bundled or quoted beyond this row | `4a39d37494d8a684cfc4054ba2dbad9dc0e1a5ed0f13a393ee92a2410a549af2` |
+
+**Libero: one core at 5.0 ns.** The measurement top (`fpga/keccak-core/SsKeccakMeasureTop.sv`) wraps one `SsKeccakCore`, drives every input from a 64-bit LFSR and folds every output into one pin. Its own logic is the LFSR, the 64-bit fold register and `o_fold`: 129 DFF and, by its RTL, about 100 LUTs. Numbers are from Libero's `<top>_compile_netlist_resources.rpt`, whose device totals match the design's. The bundle has no per-instance report (subaya-platform #1111), so the table gives whole-top figures; the core alone is the whole top less the harness.
+
+The utilisation table and the trimmed core's Fmax follow when the trimmed 5.0 ns rebuild runs (build 829 above is blocked on #1119).
+
+**Design-1630 budget finding: the core's LUT count.** Build 823 measured 9,488 4LUT (CFG2 980 + CFG3 1,988 + CFG4 5,622 + ARI1 898, the ARI1 cells being Synplify's wide-mux implementation) against the design's ≤ 8,000 budget and 6,000–7,500 estimate. Why the design's guess was low:
+- **The design assumed about 3 LUTs per state bit for the round (4,800).** Each of the 1,600 state bits' next value is θ (an 11-input XOR, shared column parities plus a per-bit XOR), then χ (three θ outputs), then ι on lane 0, then the select between the round's output, the absorbed load value and the held state. Synplify maps that to about 5 LUTs a bit, about 8,000 for the datapath alone.
+- **The start/busy select drives all 1,600 bits** (fan-out 3,165), and Synplify replicated it for timing (90 LUTs of replication in build 823's synthesis report).
+- **The absorb logic and the squeeze mux covered all 25 lanes,** but no mode has more than 21 rate lanes, so lanes 21–24 never take a word and are never squeezed. The coxswain's call was to trim this first and then accept what the trimmed build measures, provided timing is met and it stays under 10,000 4LUT. Commit 68dcc28 (`MAX_RATE_LANES` = 21 in `ssKeccakPkg`) bounds both to the 21 rate lanes, a fixed public index range, so the constant-time argument is unchanged; every core job and both negatives were re-run green and red respectively at ffd36cf (above).
+
+**Cost per ML-KEM-768 operation,** from `keccak-trace`'s 32 `KECCAK` lines (sim 14791 at ffd36cf; sim 13965 at 151607f printed the same counts): core cycles for every Keccak call of the operation, back to back, with no gaps or back-pressure.
+
+| Operation | Keccak calls | Core cycles, min–max over 8 jobs | Design estimate |
+|---|---|---|---|
+| keyGen | 17 | 1,953–2,043 | about 2,000 |
+| Encaps | 18 | 2,003–2,093 | about 2,000 |
+| Decaps | 18 | 1,995–2,085 | about 2,000 |
+| Decaps, tampered | 18 | 1,995–2,085 | about 2,000 |
+
+Six of the 8 jobs sit at the minimum; jobs 3 and 6 need one or two more SampleNTT squeeze blocks (24 cycles each, plus the words), the rejection-sampling variation ss 2.A's trace counted.
+
+Decaps of a tampered ciphertext takes exactly as many core cycles as the untampered decaps of the same job (all 8 jobs), as the implicit-rejection path requires.
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
@@ -444,4 +527,8 @@ The ruleset now requires 38 checks. Its bypass actors are unchanged, before and 
 | subaya-platform #1091 | Subaya's manifest write-back pushes `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset lets that app bypass (plan 3.B, Decision 5); we asked there for sync through a PR, and what a refused push does |
 | subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
 | RyuSimAlt #898 | a compound assignment (`v[f()] ^= …`, `+=`) evaluates its left-hand index twice (IEEE 1800-2017 11.4.1: once); filed from ss 2.A (repro sim 12806). `golden-kat-trace`'s random ciphertext bit flip lands half the time on no change, so its tampered-K check was red (sim 12802). David approved a one-line bench workaround (a local index, commit 8bb5d95; green as sim 13504 and 13545). **Revert in ss 2W** once RyuSim 2.4.2 is pinned |
+| subaya-platform #1111 | the Libero reports bundle has no per-instance utilisation report, so ss 2.B's Libero table gives whole-top figures (filed from build 823) |
+| subaya-platform #1112 | Synplify's `run_options.txt` says `-package FCG1152` while the device, P&R and bitstream are FCG484; Subaya's recipe passes FCG484 to `new_project`, so it looks like Libero's own choice (filed from build 823) |
+| subaya-platform #1119 | the licence server on `cox-fpga-1` changed mid-session; Synplify's licence checkout failed (FlexNet −76,234) and builds 829 (ss 2.B) and 830 (env 2) died in synthesis with timing `unknown` |
+| subaya-platform #1120 | stored build logs carry licence details when a checkout fails (build 829); Subaya is redacting them. Such logs are never bundled or quoted |
 | RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |
