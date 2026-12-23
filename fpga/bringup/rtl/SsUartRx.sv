@@ -4,14 +4,15 @@
 // Synchronises i_rx, finds a start bit's falling edge, checks the start bit at its
 // middle, samples 8 data bits LSB first at their middles, and pulses o_valid for one
 // clock if the stop bit is high. A frame with a low stop bit is dropped.
+`default_nettype none
 module SsUartRx #(
   parameter int unsigned CLKS_PER_BIT = 434   // 50 MHz / 115200 baud
 ) (
-  input  logic       i_clk,
-  input  logic       i_rst_n,   // active-low asynchronous reset
-  input  logic       i_rx,      // asynchronous: from the FT4232H
-  output logic       o_valid,
-  output logic [7:0] o_data
+  input  var logic       i_clk,
+  input  var logic       i_rst_n,   // active-low asynchronous reset
+  input  var logic       i_rx,      // asynchronous: from the FT4232H
+  output var logic       o_valid,
+  output var logic [7:0] o_data
 );
   localparam int unsigned CW = $clog2(CLKS_PER_BIT);
 
@@ -22,7 +23,7 @@ module SsUartRx #(
   logic [2:0]    idx;
   logic          rx_meta, rx;
 
-  always_ff @(posedge i_clk or negedge i_rst_n) begin
+  always_ff @(posedge i_clk, negedge i_rst_n) begin
     if (!i_rst_n) begin
       rx_meta <= 1'b1;
       rx      <= 1'b1;
@@ -32,7 +33,7 @@ module SsUartRx #(
     end
   end
 
-  always_ff @(posedge i_clk or negedge i_rst_n) begin
+  always_ff @(posedge i_clk, negedge i_rst_n) begin
     if (!i_rst_n) begin
       state   <= IDLE;
       cnt     <= '0;
@@ -45,6 +46,8 @@ module SsUartRx #(
         IDLE: if (!rx) begin
           state <= START;
           cnt   <= '0;
+        end else begin
+          state <= IDLE;
         end
         START: if (cnt == CLKS_PER_BIT / 2 - 1) begin
           cnt <= '0;
@@ -61,7 +64,7 @@ module SsUartRx #(
           cnt    <= '0;
           o_data <= {rx, o_data[7:1]};
           if (idx == 3'd7) state <= STOP;
-          else             idx   <= idx + 1'b1;
+          else idx <= idx + 1'b1;
         end else begin
           cnt <= cnt + 1'b1;
         end
@@ -77,3 +80,4 @@ module SsUartRx #(
     end
   end
 endmodule
+`default_nettype wire

@@ -15,7 +15,7 @@ module ss_poly_elem_tb;
   import ss_poly_tb_pkg::*;
   import ssPolyPkg::*;
 
-  localparam int unsigned CYCLES = 133;   // ssPolyPkg::ELEM_CYCLES, written out
+  localparam int unsigned CYCLES = 135;   // ssPolyPkg::ELEM_CYCLES, written out
 
   logic        clk = 1'b0;
   logic        rst_n = 1'b0;
@@ -82,7 +82,7 @@ module ss_poly_elem_tb;
     h = '0;
     for (int unsigned i = 0; i < 128; i++) begin
       h_rd_addr = i[6:0];
-      @(negedge clk);
+      repeat (RD_LAT) @(negedge clk);
       h[24*i +: 24] = h_rd;
     end
   endtask
@@ -178,7 +178,6 @@ module ss_poly_elem_tb;
     void'($urandom(tb_seed));
     `SS_CHECK_EQ(ss_golden_selftest(), SS_GOLDEN_MAGIC, "golden model linked")
     `SS_CHECK_EQ(CYCLES, ELEM_CYCLES, "the bench's latency is ssPolyPkg::ELEM_CYCLES")
-    if (RD_LAT != 1) tb_fail("read_h assumes ssPolyPkg::RD_LAT = 1");
     repeat (2) @(negedge clk);
     rst_n = 1'b1;
     @(negedge clk);

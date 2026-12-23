@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# core-probe: the vault's core definition, grepped per line (<core> <extended regex>),
+# for the parameter choices and port names env 2.B's component Tcl and SsPcieTop use.
+# Builds 799/800 settled the lane count (x4), the lane and CDR ports, CLK_125 and the
+# 160 MHz oscillator's divider output; this asks what the lane-rate values are called.
+# Build 840: PF_CCC's reference input. What PLL_REF_CLK_SEL_0 does, and whether REF_CLK_1 is a port.
+PF_CCC PLL_REF_CLK_SEL|REF_CLK_1

@@ -10,7 +10,7 @@ module ss_poly_modmul_tb;
   import ss_tb_pkg::*;
   import ss_poly_tb_pkg::*;
 
-  localparam int unsigned LAT = 4;   // ssPolyPkg::MUL_LAT, written out: the documented latency
+  localparam int unsigned LAT = 5;   // ssPolyPkg::MUL_LAT, written out: the documented latency
 
   logic        clk = 1'b0;
   logic [11:0] a = '0;
