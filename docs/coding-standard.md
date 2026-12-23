@@ -61,6 +61,8 @@ grep -nE '^\s*(assign\s+)?[a-z_][a-z0-9_]*(_q|_d)?\s*(<=|=)[^;]*_sec' rtl/<block
 
 The greps are a review aid, not a proof. They can't see a `_sec` net connected to an instance port, so a PR's constant-time review traces each of those by hand. A unit that is variable-time on public data by design says so in its header and carries no `_sec`: ss 3's SampleNTT is one, on ρ.
 
+**The one declassification point** (design 1670, "Secrets and constant time"). PF_PCIE's AXI read data carries both DMA descriptors (public) and H2C payload (secret). `rtl/dma/SsDmaAxiMux.sv` assigns it to the public `o_desc_rdata`, which the channels read only in their descriptor states, on beats whose AXI ID (public) marks a descriptor fetch. The fourth grep prints that line and nothing else in `rtl/dma/`. No other block may add one without an approved design that names it.
+
 ## Verification code (`verif/`)
 
 Enforced by review. svlint doesn't lint testbenches.
