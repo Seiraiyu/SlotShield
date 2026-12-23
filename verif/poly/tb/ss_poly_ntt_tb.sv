@@ -6,7 +6,7 @@
 //   ntt        NTT from X: all 0, all q-1, the 256 unit impulses, 1000 random; golden NTT, in Y
 //   intt       INTT from X: the same inputs; golden NTT^-1, in Y
 //   roundtrip  200 random f: NTT from X into Y, then INTT from Y into X; X = f (no golden model)
-// Every transform: the result, every coefficient below q, latency = NTT_CYCLES (505), 192 cycles
+// Every transform: the result, every coefficient below q, latency = NTT_CYCLES (512), 192 cycles
 // writing the source bank and 256 writing the other; on every cycle, the parity contract.
 `include "ss_tb_defs.svh"
 
@@ -16,7 +16,7 @@ module ss_poly_ntt_tb;
   import ss_poly_tb_pkg::*;
   import ssPolyPkg::*;
 
-  localparam int unsigned CYCLES = 505;   // ssPolyPkg::NTT_CYCLES, written out
+  localparam int unsigned CYCLES = 512;   // ssPolyPkg::NTT_CYCLES, written out
 
   logic        clk = 1'b0;
   logic        rst_n = 1'b0;
@@ -88,7 +88,7 @@ module ss_poly_ntt_tb;
     h = '0;
     for (int unsigned i = 0; i < 128; i++) begin
       tb_addr = i[6:0];
-      @(negedge clk);
+      repeat (RD_LAT) @(negedge clk);
       h[24*i +: 24] = from_y ? yq_a : xq_a;
     end
   endtask
@@ -167,7 +167,6 @@ module ss_poly_ntt_tb;
     void'($urandom(tb_seed));
     `SS_CHECK_EQ(ss_golden_selftest(), SS_GOLDEN_MAGIC, "golden model linked")
     `SS_CHECK_EQ(CYCLES, NTT_CYCLES, "the bench's latency is ssPolyPkg::NTT_CYCLES")
-    if (RD_LAT != 1) tb_fail("read assumes ssPolyPkg::RD_LAT = 1");
     repeat (2) @(negedge clk);
     rst_n = 1'b1;
     @(negedge clk);

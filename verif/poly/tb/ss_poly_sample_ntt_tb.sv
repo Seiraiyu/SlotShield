@@ -79,7 +79,7 @@ module ss_poly_sample_ntt_tb;
     h = '0;
     for (int unsigned i = 0; i < 128; i++) begin
       h_rd_addr = i[6:0];
-      @(negedge clk);
+      repeat (RD_LAT) @(negedge clk);
       h[24*i +: 24] = h_rd;
     end
   endtask
@@ -159,7 +159,6 @@ module ss_poly_sample_ntt_tb;
     void'($urandom(tb_seed));
     `SS_CHECK_EQ(ss_golden_selftest(), SS_GOLDEN_MAGIC, "golden model linked")
     `SS_CHECK_EQ(C, SNTT_CYCLES_C, "the bench's latency constant is ssPolyPkg::SNTT_CYCLES_C")
-    if (RD_LAT != 1) tb_fail("read_h assumes ssPolyPkg::RD_LAT = 1");
     repeat (2) @(negedge clk);
     rst_n = 1'b1;
     @(negedge clk);
