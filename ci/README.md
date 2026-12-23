@@ -83,7 +83,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (46 today): the golden KATs and the poly, Keccak, bring-up and PCIe-responder unit tests |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (53 today): the golden KATs and the poly, Keccak, bring-up and PCIe-responder unit tests |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI) and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix (none on `main` today) |
 
@@ -820,13 +820,17 @@ Every sim run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a
 
 **Replay run times** (`duration_seconds`, alone on the runner): ntt 118, intt 97, basemul 150, elem 101, cbd 48, sample-ntt 54. None is near the 8-minute line, so none is sharded (plan 1662 decision 6). In the full set below the slowest jobs were still the 3.B NTT shards, at 312 s and 311 s.
 
+**Sets (lean CI, PR #38).** The 7 new jobs are in `nightly`, and `poly-rom` stays the poly smoke. The two new negatives are in `manual` with the rest of `ci/jobs.negative.toml`. No `ci/protect` step is needed: the `pr` set is unchanged.
+
 **Watchdogs:** `ss_poly_basemul_tb` 500k → 1M cycles and `ss_poly_elem_tb` 200k → 1M, because 816 and 744 replayed ops are about 430k and 390k cycles. A watchdog is a hang stop, not a check.
 
-### The full pr set
+### The full set and the final runs
+
+The 7 jobs were `pr` jobs when this branch was cut, so the whole suite ran as one `pr` set before lean CI landed. After the rebase onto lean CI (35b0f72), the final head ran the 10-job `pr` set, the 7 new `nightly` jobs and the three poly negatives. The pre-rebase commits are kept by the tags `evidence/ss-3c0-pre-rebase-1` (1512aca) and `-2` (250976f).
 
 | Check | Runs | Commit | Result |
 |-------|------|--------|--------|
-| full `pr` set before the rebase: `CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run --set pr` | sims 16812–17759 (50), lint 17760, host 17761–17763 | 1512aca | `set 'pr': 54 job(s) passed` |
+| full suite as the `pr` set, before lean CI: `CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run --set pr` | sims 16812–17759 (50), lint 17760, host 17761–17763 | 1512aca | `set 'pr': 54 job(s) passed` |
 | the three poly negatives at the same head | sims 17764, 17765, 17766 | 1512aca | each failed as designed (`neg-golden-poly-trace`, `neg-poly-trace-corrupt`, `neg-poly-ntt-corrupt`) |
 
 ## Subaya and RyuSim issues

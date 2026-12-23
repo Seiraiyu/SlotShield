@@ -151,7 +151,7 @@ plusargs = ["+test=sample"]
 
 [job."golden-poly-trace"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_poly_tb"
 tb       = "verif/poly/tb/ss_golden_poly_tb.sv"
@@ -287,7 +287,7 @@ plusargs = ["+test=rand"]
 
 [job."poly-trace-cbd"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_cbd_tb"
 tb       = "verif/poly/tb/ss_poly_cbd_tb.sv"
@@ -332,7 +332,7 @@ plusargs = ["+test=reject"]
 
 [job."poly-trace-sample-ntt"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_sample_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_sample_ntt_tb.sv"
@@ -567,10 +567,10 @@ dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golde
 plusargs = ["+test=roundtrip"]
 
 # ss 3.C.0: every traced op of 8 random keygen -> encaps -> decaps -> tampered-decaps chains,
-# replayed into the unit (plan ss 3.C decision 4).
+# replayed into the unit (plan ss 3.C decision 4). nightly under lean CI; poly-rom stays the poly smoke.
 [job."poly-trace-ntt"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
@@ -581,7 +581,7 @@ plusargs = ["+test=trace_ntt", "+chains=8"]
 
 [job."poly-trace-intt"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
@@ -614,7 +614,7 @@ plusargs = ["+test=acc"]
 
 [job."poly-trace-basemul"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_basemul_tb"
 tb       = "verif/poly/tb/ss_poly_basemul_tb.sv"
@@ -625,7 +625,7 @@ plusargs = ["+test=trace", "+chains=8"]
 
 [job."poly-trace-elem"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_elem_tb"
 tb       = "verif/poly/tb/ss_poly_elem_tb.sv"
