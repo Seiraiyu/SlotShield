@@ -10,6 +10,8 @@
 //   cbd         byte patterns with known coefficients
 //   sample      a hand-built stream samples to 0..255; a short one reports 0; 50 random seeds:
 //               the seeded and stream samplers agree, coefficients < q, bytes used a multiple of 3
+//   trace       +chains=<n> (default 20) traced keygen/encaps/decaps chains: every record against a
+//               fresh call, every count per call against FIPS 203, and decaps' K (plan ss 3.C)
 `include "ss_tb_defs.svh"
 
 module ss_golden_poly_tb;
@@ -131,6 +133,81 @@ module ss_golden_poly_tb;
     end
   endtask
 
+  function automatic poly_t add_q(poly_t f, poly_t g);
+    poly_t h = '0;
+    for (int unsigned i = 0; i < 256; i++) h = set_coef(h, i, (coef(f, i) + coef(g, i)) % Q_TB);
+    return h;
+  endfunction
+
+  function automatic poly_t sub_q(poly_t f, poly_t g);
+    poly_t h = '0;
+    for (int unsigned i = 0; i < 256; i++) h = set_coef(h, i, (coef(f, i) + Q_TB - coef(g, i)) % Q_TB);
+    return h;
+  endfunction
+
+  // Record k against a fresh call of the same entry point; add and sub in the bench's own
+  // arithmetic. +trace_corrupt=<k> flips bit 0 of record k's output first (neg-golden-poly-trace).
+  task automatic check_rec(ptrace_t r, int unsigned k);
+    poly_t e = '0;
+    poly_t out = r.out;
+    int    used, ck;
+    if ($value$plusargs("trace_corrupt=%d", ck) && ck == k) out[0] = ~out[0];
+    case (r.kind)
+      SS_PT_NTT:         ss_golden_ntt(r.f, e);
+      SS_PT_INTT:        ss_golden_ntt_inv(r.f, e);
+      SS_PT_BASEMUL:     ss_golden_basemul(r.f, r.g, e);
+      SS_PT_BASEMUL_ACC: begin
+        ss_golden_basemul(r.f, r.g, e);
+        e = add_q(r.a, e);
+      end
+      SS_PT_ADD:         e = add_q(r.f, r.g);
+      SS_PT_SUB:         e = sub_q(r.f, r.g);
+      SS_PT_COMPRESS: begin
+        `SS_CHECK(r.d == 1 || r.d == 4 || r.d == 10, $sformatf("%s: d is %0d", r.origin, r.d))
+        for (int unsigned i = 0; i < 256; i++) e = set_coef(e, i, ss_golden_compress(coef(r.f, i), r.d));
+      end
+      SS_PT_DECOMPRESS: begin
+        `SS_CHECK(r.d == 1 || r.d == 4 || r.d == 10, $sformatf("%s: d is %0d", r.origin, r.d))
+        for (int unsigned i = 0; i < 256; i++) e = set_coef(e, i, ss_golden_decompress(coef(r.f, i), r.d));
+      end
+      SS_PT_CBD: begin
+        `SS_CHECK_EQ(r.nbytes, SS_CBD_BYTES, $sformatf("%s: CBD bytes", r.origin))
+        ss_golden_cbd2(r.bytes[8*SS_CBD_BYTES-1:0], e);
+      end
+      SS_PT_SAMPLE_NTT: begin
+        `SS_CHECK(r.used > 0 && r.used <= SS_XOF_MAX,
+                  $sformatf("%s: %0d bytes used, within the %0d a bench feeds", r.origin, r.used, SS_XOF_MAX))
+        used = ss_golden_sample_ntt_stream(r.bytes, SS_XOF_MAX, e);
+        `SS_CHECK_EQ(used, r.used, $sformatf("%s: bytes used", r.origin))
+      end
+      default: tb_fail($sformatf("%s: unknown kind %0d", r.origin, r.kind));
+    endcase
+    check_poly($sformatf("%s (kind %0d, d %0d)", r.origin, r.kind, r.d), out, e);
+  endtask
+
+  task automatic t_trace();
+    ptrace_t     recs[$];
+    int unsigned chains, k = 0;
+    int unsigned n [4][10];
+    bit          ok;
+    if (!$value$plusargs("chains=%d", chains)) chains = 20;
+    for (int unsigned c = 0; c < chains; c++) begin
+      recs.delete();
+      trace_chain(c, recs, ok);
+      `SS_CHECK(ok, $sformatf("chain %0d: decaps gave encaps' K, and the tampered decaps did not", c))
+      for (int a = 0; a < 4; a++)
+        for (int b = 0; b < 10; b++) n[a][b] = 0;
+      foreach (recs[i]) begin
+        if (recs[i].kind >= 0 && recs[i].kind < SS_PT_KINDS) n[recs[i].call][recs[i].kind]++;
+        check_rec(recs[i], k);
+        k++;
+      end
+      for (int a = 0; a < 4; a++)
+        for (int b = 0; b < SS_PT_KINDS; b++)
+          `SS_CHECK_EQ(n[a][b], expect_count(a, b), $sformatf("chain %0d %s: records of kind %0d", c, call_name(a), b))
+    end
+  endtask
+
   initial begin
     if (!$value$plusargs("test=%s", test)) test = "roundtrip";
     tb_start("ss_golden_poly_tb", test);
@@ -142,6 +219,7 @@ module ss_golden_poly_tb;
       "compress":   t_compress();
       "cbd":        t_cbd();
       "sample":     t_sample();
+      "trace":      t_trace();
       default:      tb_fail($sformatf("unknown +test=%s", test));
     endcase
     tb_done();
