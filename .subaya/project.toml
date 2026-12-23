@@ -54,3 +54,10 @@ slug = "poly-synth"
 path = "fpga/poly-synth"
 device = "splash"
 top = "SsPolySynthTop"
+
+[[apps]]
+name = "keccak-core"
+slug = "keccak-core"
+path = "fpga/keccak-core"
+device = "splash"
+top = "SsKeccakMeasureTop"
