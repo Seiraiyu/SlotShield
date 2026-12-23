@@ -106,3 +106,23 @@ The board wiring is unchanged: PCIe_Refclk_P reaches the P pad through R395 (0R)
 **What this means for `fpga/bringup/constraints/bringup.pdc`,** which was transcribed from the schematic text in the same way:
 - **Proved on hardware by bench runs 189 and 190 (build 796):** H7 (50 MHz in), R5 (UART RX), R4 (UART TX) and LED1 (P7).
 - **Schematic-derived only:** LED2–LED8 (P8, N7, N8, N6, N5, M8, M9). They stay that way until 2.C types a character and the LEDs show it.
+
+## Placement in build 850 (the first full pass)
+
+Source: `designer/SsPcieTop/SsPcieTop_pinrpt_name.rpt`. Every pin is Fixed. The controller is PCIE_1 (instance pin `u_pcie/PF_PCIE_C0_0/PCIE_1:MPERST_N`).
+
+| Signal | P | N | Libero pin function |
+|---|---|---|---|
+| RX0 | M22 | M21 | XCVR_0_RX0 |
+| RX1 | T22 | T21 | XCVR_0_RX1 |
+| RX2 | W20 | W19 | XCVR_0_RX2 |
+| RX3 | AA20 | AA19 | XCVR_0_RX3 |
+| TX0 | P22 | P21 | XCVR_0_TX0 |
+| TX1 | V22 | V21 | XCVR_0_TX1 |
+| TX2 | Y22 | Y21 | XCVR_0_TX2 |
+| TX3 | AB22 | AB21 | XCVR_0_TX3 |
+| REFCLK | R19 | R20 | XCVR_0A_REFCLK |
+
+- PERST# is on T3 (GPIO181NB4, Bank4).
+- The 50 MHz clock is on H7 (GPIO239PB5, which Libero puts in Bank5 at 3.30 V).
+- The earlier comment's "RX0 M21" was the N leg. That confirms the schematic-text offset described above.
