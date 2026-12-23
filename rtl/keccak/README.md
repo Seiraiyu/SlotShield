@@ -27,3 +27,5 @@ Every job is also checked against the exact cycle formula, and `neg-keccak-leak`
 - The permutation always runs 24 rounds, and a job's cycle count depends only on its mode, its lengths and the handshakes.
 
 **For ss 5:** `o_out_data_sec` shows the current rate lane even while `o_out_valid` is low. Keep it inside the engine.
+
+**For ss 5: register `i_stop` and `i_cmd_valid` at the engine boundary.** Either one clears the whole state through `f_clear`, which fans out to all 1,600 state bits. Build 838's worst path (post-layout, 4.353 ns, slack 0.512 ns) starts at the measurement top's LFSR bits that make `i_stop` and ends at a state bit. Driving these inputs straight from flops keeps that margin. Any logic in front of them comes out of it.
