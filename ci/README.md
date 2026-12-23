@@ -421,92 +421,92 @@ NTT, INTT and base multiplication (design 1629, plan 1637). Every sim run is Ryu
 
 | Check | Run | Commit | Result | Log sha256 |
 |---|---|---|---|---|
-| `poly-rom` — red as planned: unknown module SsNttZetaRom, SsPolyGammaRom | sim 13212 | a8cf0ba | fail | `6a6a2db56141a13f1853722f6de8bc7fe0edbdd4266dea403aa30f0ca6655d42` |
-| `poly-rom` — green, every zeta and gamma | sim 13213 | ba32afb | pass | `490cacc4bc1ac17282979082d2c6f606d206151dfbbafcdec868ee4b56314971` |
-| `lint-sv` — 11 files | lint 13221 | ba32afb | pass | `202bdbd5aa44bccaf2a9de71513a847868b18de8d4ec687e67ca0097a467d61d` |
-| `poly-bank2` — red as planned: unknown module SsPolyBank2 | sim 13223 | 0007fb6 | fail | `bc2b66dfd715b8c21a17871b6854ea8e2f60b8a3aa126d51d919fee0852b1254` |
-| `poly-bank2` — green: pair and single-port routing | sim 13227 | e452165 | pass | `c8f3d4accc22bc53ff339848630ba87a7c2cf0e34765d57d92b35f95d27ea11f` |
-| `lint-sv` — 12 files | lint 13230 | e452165 | pass | `ffda0ed1320d9fde8966d3bad9c5d31b9f494a24fa2a8d4b021a4af3907d5ee1` |
-| `poly-ntt` — red as planned: unknown module SsNttCore, undeclared NTT_CYCLES | sim 13231 | dee9367 | fail | `977eb27c46f3abefdce16fe89ac5fe74ec110ea9303aa709d84dcee07ac9c434` |
-| `poly-ntt` — green: 1258 NTTs; 473 s total, sim 421 s | sim 13232 | 477d84b | pass | `d01bf44b203da8ae93b1ef8672440584733aeb25e013ca65e11ceb6ac47b75a8` |
-| `poly-intt` — green at the Task 6 commit | sim 13248 | 477d84b | pass | `2a803c64314f53b4b988c8e456597dfed66230915030c4411a595edc73b5e22b` |
-| `poly-ntt-roundtrip` — green at the Task 6 commit | sim 13258 | 477d84b | pass | `152797bdb4deb760f32f52356fc6db1eaf4cce388631ed61726d3458a82a7572` |
-| `lint-sv` — red: 2 x 'begin   // comment' spacing in SsNttBf (style_keyword_maybelabel) | lint 13262 | 477d84b | fail | `26bf65191b409eff952bd347c8d5bb444606d1ae61bb3e49468e05512d7edbe0` |
-| `lint-sv` — green, 16 files | lint 13263 | 2479a2a | pass | `eee4ea0249a00275ce8bfa1694903a5dd326cc992c6a80c4d92807d6a6d65f77` |
-| `poly-basemul` — red as planned: unknown module SsPolyBasemul, undeclared BM_CYCLES | sim 13264 | 90a9ce2 | fail | `8e40c02d76bf484e5db3a1cddc93a9561c2b48af2ed7af73158a511764b69981` |
-| `poly-basemul` — green | sim 13265 | defc689 | pass | `06acd0d8fbe3155ba146071adec78a148fa92af478e8a9e9cd021b6566d0f065` |
-| `poly-basemul-acc` — green | sim 13266 | defc689 | pass | `abb9a1addb80aa7b36aaf5e450411eec60125956395ca4500e0c91173baa55b2` |
-| `lint-sv` — green, 18 files | lint 13269 | defc689 | pass | `7b4318e33b1e2798cdffae62f556482f0667473a319826b5dd0837fb2e8c3cbc` |
-| `neg-poly-ntt-corrupt` — red as designed: errors=1, ntt, case 2, coefficient 0 | sim 13270 | f8fa20e | fail | `2e39fb066edeeb772eaf4658300fc1f53408184fab0a7a9833d43dc338dc016f` |
-| `lint-sv` — red: 13 odd continuation indents in SsPolySynthTop (style_indent) | lint 13277 | 71a376f | fail | `n/a: log replaced by run 13278 before it was recorded` |
-| `lint-sv` — green, 19 files (SsPolySynthTop included) | lint 13279 | 32e3c3f | pass | `8002cddcf3290c540b10eee9af86da50de12a217f589cd875a15c5e6e44eb7ee` |
-| `libero-poly-synth` — red as planned: Subaya started no build: App poly-synth is not in this Subaya project (#1091) | build — | 32e3c3f | refused | `n/a` |
-| `libero-poly-synth` — build 814 @831b464: timing FAILED -2.121 ns @5.0 ns (u_el compress multiply, 3 cascaded MACCs); Math 46 (ntt 16, bm 20, el 10) vs budget 36; job sha d94040ed...; raised to coxswain | build 814 | 831b464 | fail | `02eb5099a51b3a3fd30edf5b5f75c6aa6a519a1a68726e45e508e4d201364c67` |
-| `poly-elem-add` — red as planned: bench expects 134, RTL 133 (latency got 'h85 expected 'h86) | sim 13431 | c116e3d | fail | `d083dd4747052e7a3bba0d42ddae0f4cc6c8f7b5252168c66437d080ca76cdc9` |
-| `poly-elem-add` — green at 6e6f264 after ELEM_LAT 3->4 | sim 13452 | 6e6f264 | pass | `0a33e35dd451379b669ca9dd780a21411754e1ca0d4384cf08814a913ed7faa6` |
-| `poly-elem-sub` — green at 6e6f264 after ELEM_LAT 3->4 | sim 13453 | 6e6f264 | pass | `8434ee2f2f61de02f926ed0c2f92b5041e685e699ad5a8f1cb32b65bde8cc264` |
-| `lint-sv` — green at 6e6f264 after ELEM_LAT 3->4 | lint 13454 | 6e6f264 | pass | `8b7c4ba72b5d07d8f7ebff6f3fa48fac0095f547c59bce06cc79c3a1e30a0de2` |
-| `poly-compress` — green at 6e6f264 after ELEM_LAT 3->4 | sim 13455 | 6e6f264 | pass | `58fd83d61a4cc9af0d87668a588bcf85c1d64b2a69d1e9500e5c47072a660584` |
-| `poly-decompress` — green at 6e6f264 after ELEM_LAT 3->4 | sim 13456 | 6e6f264 | pass | `6490eaaf5a4471fbcecb1256be429c4e61ccdbfb5adb22f7046db40c3776a63a` |
-| `neg-poly-corrupt` — red as designed at 6e6f264 | sim 13457 | 6e6f264 | fail | `23ed0372cfe1d31821b327f76339803a1776e517a4afdfecd6e6d8746ee25b57` |
-| `neg-poly-latency` — red as designed at 6e6f264 | sim 13458 | 6e6f264 | fail | `571db0466bc0c77a8409c6aba0f22c9fd696aa2b91c2bda9f46dfeb27e0c429f` |
-| `libero-poly-synth` — build 819 @6e6f264: timing FAILED -0.673 ns @5.0 ns; u_el gone from top 20; all 20 now SsModMul x_sec_q -> xm = x*BARRETT_M (2 cascaded MACCs) -> t_sec_q (tq MACC A reg), in u_ntt bf m1/m2 and u_bm; job sha e2702d5d...; raised to coxswain | build 819 | 6e6f264 | fail | `ffd696d02b0ef4f7e033d0ed1d02590f8db1bedd9255377fab2e832d1158230c` |
-| `poly-modmul-0` — red as planned: bench expects the MUL_LAT 5 latencies | sim 13480 | d3cf8c3 | fail | `b04165d12479b4dc1e9f92adb27192a2dc3d94b3383c4dbb0beb90ae75d992ba` |
-| `poly-basemul` — red as planned: bench expects the MUL_LAT 5 latencies | sim 13486 | d3cf8c3 | fail | `321352416065f40cee87d312952a88054e4cfcf4508d222e68ae1e9a17bc605f` |
-| `poly-ntt-roundtrip` — red as planned: bench expects the MUL_LAT 5 latencies | sim 13487 | d3cf8c3 | fail | `2717f36f51a0d49535a05f5c6aae184b0d09f9966e089206979d5797a4f58cde` |
-| `lint-sv` — as expected at 8ffc72a (MUL_LAT 5) | lint 13493 | 8ffc72a | pass | `94ad721dce4126ead9cf248bdb90ff3ecbf2fcbe89069101b9030180d1d10449` |
-| `poly-modmul-0` — as expected at 8ffc72a (MUL_LAT 5) | sim 13494 | 8ffc72a | pass | `464f8066e4b6feed209c3b7af6394f16224dd7fe707de81c597acd66d5092cc4` |
-| `poly-modmul-1` — as expected at 8ffc72a (MUL_LAT 5) | sim 13495 | 8ffc72a | pass | `e247e6f4122dc99a476924c6f38e4093735b0c60da1e992b0cb31b0291bba775` |
-| `poly-modmul-2` — as expected at 8ffc72a (MUL_LAT 5) | sim 13496 | 8ffc72a | pass | `d210812a7d6e7c18ec85240b1a53f440f8ae20ebcd397e5b1c6252cdcaed9fb8` |
-| `poly-modmul-3` — as expected at 8ffc72a (MUL_LAT 5) | sim 13497 | 8ffc72a | pass | `0925d3a4fdbfc28b2536daf4414f9bc5fa3c074c883114a7f1f9bf8afd5a430a` |
-| `poly-basemul` — as expected at 8ffc72a (MUL_LAT 5) | sim 13498 | 8ffc72a | pass | `788358871a9ed13a9ac67dfefc85dcd6fcbeb68d1b271a9f7c0d4af3111a9c5c` |
-| `poly-basemul-acc` — as expected at 8ffc72a (MUL_LAT 5) | sim 13499 | 8ffc72a | pass | `958f0e5d154fd8f06b4e78cccdbc24dcfa400bbb514f3649a0dee07f5e869ccd` |
-| `poly-ntt-roundtrip` — as expected at 8ffc72a (MUL_LAT 5) | sim 13500 | 8ffc72a | pass | `dc99947731d850630e36b626f3cbadd7f06aa832285ee964d133c390cee3235c` |
-| `poly-ntt` — as expected at 8ffc72a (MUL_LAT 5) | sim 13501 | 8ffc72a | pass | `ed1472234547c8a419d4e47c7e733d65a20c6bab96e73bf5e5eed5b454db73f0` |
-| `poly-intt` — as expected at 8ffc72a (MUL_LAT 5) | sim 13508 | 8ffc72a | pass | `af10f439c4db7a03cfe322e2ca17d4c9cfc5af89cb4c1fe866f22923a6d420db` |
-| `poly-elem-add` — as expected at 8ffc72a (MUL_LAT 5) | sim 13518 | 8ffc72a | pass | `48dcec92a3d04696a96c486d4b7188685eb1ba564cff431f7de439358fce029c` |
-| `poly-elem-sub` — as expected at 8ffc72a (MUL_LAT 5) | sim 13521 | 8ffc72a | pass | `0d1a046fedf7a0361729df5dcfcf04270722f4bad40a854941c60b2e2abf23d6` |
-| `poly-compress` — as expected at 8ffc72a (MUL_LAT 5) | sim 13523 | 8ffc72a | pass | `bf4d9f3ab96a46040dae5e7a51fa87d0ff3499657de6556179091900690802b1` |
-| `poly-decompress` — as expected at 8ffc72a (MUL_LAT 5) | sim 13524 | 8ffc72a | pass | `87290eed044ccc8a60ada8f534db982c23c64cda344271aa85f0fbb7e110e3a5` |
-| `neg-poly-corrupt` — as expected at 8ffc72a (MUL_LAT 5) | sim 13525 | 8ffc72a | fail | `007faddfd6810ac71966254941ccc06b0a9965fac37cc41f988f7068999e0a5a` |
-| `neg-poly-latency` — as expected at 8ffc72a (MUL_LAT 5) | sim 13527 | 8ffc72a | fail | `647b52cc8dab38ce35c2b28293660802cc00418e319ddb9d6c014e6b9a1ec201` |
-| `neg-poly-ntt-corrupt` — as expected at 8ffc72a (MUL_LAT 5) | sim 13528 | 8ffc72a | fail | `8d85ed8f43cc36c9fe830ef34d7009883f00aeb95888e8a9cc703b55b57ac4c9` |
-| `libero-poly-synth` — build 821 @8ffc72a: timing FAILED -0.456 ns @5.0 ns (slow_lv_ht); SsModMul gone from top 20; all 20 now LSRAM read data (u_ef/u_eg RAM1K20 A_CLK, RD_LAT 1) -> u_el stage 1 (sum1_sec_q, phh2/plh2 MACC B); MACC 46 unchanged (ntt 16, bm 20, el 10); job sha 53631ac1...; raised to coxswain (decision 11) | build 821 | 8ffc72a | fail | `a471ad008fcca4d9dcdf8f421801abe3e65f05b590a81fd1b2fe1e72cde7017b` |
-| `poly-rom` — bench-first for RD_LAT 2 at 1abbcf5 | sim 13614 | 1abbcf5 | fail | `99cd07882d2702494ccd217f87d82edca59ea0d0c3d51d9c2c8a1f60dfe98cd9` |
-| `poly-bank2` — bench-first for RD_LAT 2 at 1abbcf5 | sim 13658 | 1abbcf5 | fail | `92802d07545cf3bd4baa7ad44c7173a7d75ed79519eedb2cc98382b11419cf2b` |
-| `poly-elem-add` — bench-first for RD_LAT 2 at 1abbcf5 | sim 13660 | 1abbcf5 | fail | `547efde573316c538baa8c01a2bc5b8ffddae4c3435e91104121491d976d108d` |
-| `poly-basemul` — bench-first for RD_LAT 2 at 1abbcf5 | sim 13700 | 1abbcf5 | fail | `11c616c7385de530f1bc03f73b02b05d0f985b8401ae0c55d3b2d9c8ff6c7949` |
-| `lint-sv` — as expected at 3b95bfa (RD_LAT 2) | lint 13846 | 3b95bfa | pass | `65c18a068f1af93395fd180f8cf07d027039b13bbd39fa019064cad6208b2c0e` |
-| `golden-poly-roundtrip` — as expected at 3b95bfa (RD_LAT 2) | sim 13847 | 3b95bfa | pass | `20cae4b5d8a1e7cd51d2319f3fb7c895b0f4d0af0cc7b2888af24b0c5849cdb3` |
-| `golden-poly-schoolbook` — as expected at 3b95bfa (RD_LAT 2) | sim 13852 | 3b95bfa | pass | `8215218c605196009242d4aa9f0db3123b2c90faf0295729fb99e7a908c1751e` |
-| `golden-poly-compress` — as expected at 3b95bfa (RD_LAT 2) | sim 13855 | 3b95bfa | pass | `ace80f65614a07431eac0ad9c8c7ccb7fd95f22bbab50ae3ca3ff9718de111d9` |
-| `golden-poly-cbd` — as expected at 3b95bfa (RD_LAT 2) | sim 13858 | 3b95bfa | pass | `74dbd50bc2e19ffba0bd062d60d1f83561ab9cc91a9d24f3f8f413010a76cda0` |
-| `golden-poly-sample` — as expected at 3b95bfa (RD_LAT 2) | sim 13860 | 3b95bfa | pass | `ffe3e750fe81d693046e807d15ab28325dd67e7d23c0f0cc8d25cab774b5b790` |
-| `poly-modaddsub` — as expected at 3b95bfa (RD_LAT 2) | sim 13862 | 3b95bfa | pass | `efd5d5b370839b624ab0809c91a588ba96924b8500bc9fcd0bd36a7e667b5912` |
-| `poly-modmul-0` — as expected at 3b95bfa (RD_LAT 2) | sim 13870 | 3b95bfa | pass | `b44b3fdab3cc0bb1fbfee35141e33e7d216ed70ab4dd09be8578f3668940f0c7` |
-| `poly-modmul-1` — as expected at 3b95bfa (RD_LAT 2) | sim 13950 | 3b95bfa | pass | `8bc262e08cf073b6854681e17745f9e706e03f0d215335527589a29d85e69d33` |
-| `poly-modmul-2` — as expected at 3b95bfa (RD_LAT 2) | sim 13959 | 3b95bfa | pass | `2692a2ccc7c754199076bf6932f10038a890ab6488758cee09bdb6d8a93b9da2` |
-| `poly-modmul-3` — as expected at 3b95bfa (RD_LAT 2) | sim 13964 | 3b95bfa | pass | `af27acdf373de8c5ff955710b355640bb418ad3833d0b4c7104e488479be37ed` |
-| `poly-elem-add` — as expected at 3b95bfa (RD_LAT 2) | sim 13970 | 3b95bfa | pass | `56ad642007c8e23bd60243a6c87a2d3e91569888abcb274113063e709d1edc90` |
-| `poly-elem-sub` — as expected at 3b95bfa (RD_LAT 2) | sim 13974 | 3b95bfa | pass | `d7f2920f19267af190dcedc95339aab50a3b33969958f0e5fb544d40d180b2d9` |
-| `poly-compress` — as expected at 3b95bfa (RD_LAT 2) | sim 13980 | 3b95bfa | pass | `3ab65c6938bb3aa76a802a11a67d5bd8b78b9264227c0676eeda2c2df8c9bc4d` |
-| `poly-decompress` — as expected at 3b95bfa (RD_LAT 2) | sim 13983 | 3b95bfa | pass | `d0adf68f9059f322b0d09dec8c68801d8bf1a93e53e01af1deb5290313a6eb08` |
-| `poly-cbd-bytes` — as expected at 3b95bfa (RD_LAT 2) | sim 13987 | 3b95bfa | pass | `2b5f13c093f5ed199667aa32f8f900f75e30488bec9a9e6bbda295da9d58f4fa` |
-| `poly-cbd-rand` — as expected at 3b95bfa (RD_LAT 2) | sim 13988 | 3b95bfa | pass | `26fbf3b27346ca76d2731a3abc5fb743cdd69f1f9a7de546ed575316e5e78d1c` |
-| `poly-sample-ntt-seed` — as expected at 3b95bfa (RD_LAT 2) | sim 13993 | 3b95bfa | pass | `f305eaa469c94fa66b5a326b9329b4221997fef16c38890406424641afdfad88` |
-| `poly-sample-ntt-stall` — as expected at 3b95bfa (RD_LAT 2) | sim 13994 | 3b95bfa | pass | `5505c55a4e606099de0ff0506bcc798f651f6af172b0fa2a1db16e072b2e89fe` |
-| `poly-sample-ntt-reject` — as expected at 3b95bfa (RD_LAT 2) | sim 14037 | 3b95bfa | pass | `ce944182dc3f47701990fbcd243a692030e727cc273bb659c471cbb000aef622` |
-| `poly-rom` — as expected at 3b95bfa (RD_LAT 2) | sim 14113 | 3b95bfa | pass | `dc4bcddbb60c69e13d7aa10eab8e913450849f8d1b6d358d33c327327a54e7ef` |
-| `poly-bank2` — as expected at 3b95bfa (RD_LAT 2) | sim 14117 | 3b95bfa | pass | `b61eaef8cef0ef9b2908ca7cde30c33ce9d450faf7af2c1c2fe0e992e8dbc795` |
-| `poly-ntt` — as expected at 3b95bfa (RD_LAT 2) | sim 14118 | 3b95bfa | pass | `34e436143419a6aefa96dddcad02f8266c17d2e21ac703cff0b569a51d01d5ed` |
-| `poly-intt` — as expected at 3b95bfa (RD_LAT 2) | sim 14131 | 3b95bfa | pass | `3b5916e27ff1d2bbd0c0c9333672002fe391a11b6495c8d910a801e5a21c19ce` |
-| `poly-ntt-roundtrip` — as expected at 3b95bfa (RD_LAT 2) | sim 14420 | 3b95bfa | pass | `6d58d42be1837c24b4ea05d3ff0def70b787c5caeba7da9f3c5cce702c9f06a8` |
-| `poly-basemul` — as expected at 3b95bfa (RD_LAT 2) | sim 14765 | 3b95bfa | pass | `dbe3fb92f262f7a3ba0ed2b2878b1e84c164b1e405411a6131f6c39638df8b5a` |
-| `poly-basemul-acc` — as expected at 3b95bfa (RD_LAT 2) | sim 14770 | 3b95bfa | pass | `473560231d705bba42778d2fd49895e8db79d232afaacd766c9ed844e8cfb9f0` |
-| `neg-poly-corrupt` — as expected at 3b95bfa (RD_LAT 2) | sim 14779 | 3b95bfa | fail | `8ab8b2d6f1fba8286b45f12ee27373ebbd9ad2d46ddd64bdc507ad70742c3e9e` |
-| `neg-poly-latency` — as expected at 3b95bfa (RD_LAT 2) | sim 14781 | 3b95bfa | fail | `e39f3082d31bf021b9483eaffa644a7a6426139ad7d21d2908635327572f438a` |
-| `neg-poly-ntt-corrupt` — as expected at 3b95bfa (RD_LAT 2) | sim 14785 | 3b95bfa | fail | `6b5547c4dc0337cdaa7d162d264cd6fb269fd82e2acee3c3602776aa0e237cec` |
-| `libero-poly-synth` — build 827 @3b95bfa: timing MET, worst slack +0.57 ns @5.0 ns; job sha 1a57333e... | build 827 | 3b95bfa | pass | `4963ef4e6e47c0c9ba3e4fa55c5707b54e6173ba89d2194472f52caf5ab96515` |
+| `poly-rom` — red as planned: unknown module SsNttZetaRom, SsPolyGammaRom | sim 13212 | a8cf0ba → f9d14e5 | fail | `6a6a2db56141a13f1853722f6de8bc7fe0edbdd4266dea403aa30f0ca6655d42` |
+| `poly-rom` — green, every zeta and gamma | sim 13213 | ba32afb → 4ba9736 | pass | `490cacc4bc1ac17282979082d2c6f606d206151dfbbafcdec868ee4b56314971` |
+| `lint-sv` — 11 files | lint 13221 | ba32afb → 4ba9736 | pass | `202bdbd5aa44bccaf2a9de71513a847868b18de8d4ec687e67ca0097a467d61d` |
+| `poly-bank2` — red as planned: unknown module SsPolyBank2 | sim 13223 | 0007fb6 → 7e3b5e2 | fail | `bc2b66dfd715b8c21a17871b6854ea8e2f60b8a3aa126d51d919fee0852b1254` |
+| `poly-bank2` — green: pair and single-port routing | sim 13227 | e452165 → e92d9d5 | pass | `c8f3d4accc22bc53ff339848630ba87a7c2cf0e34765d57d92b35f95d27ea11f` |
+| `lint-sv` — 12 files | lint 13230 | e452165 → e92d9d5 | pass | `ffda0ed1320d9fde8966d3bad9c5d31b9f494a24fa2a8d4b021a4af3907d5ee1` |
+| `poly-ntt` — red as planned: unknown module SsNttCore, undeclared NTT_CYCLES | sim 13231 | dee9367 → b2a9c87 | fail | `977eb27c46f3abefdce16fe89ac5fe74ec110ea9303aa709d84dcee07ac9c434` |
+| `poly-ntt` — green: 1258 NTTs; 473 s total, sim 421 s | sim 13232 | 477d84b → 4543aca | pass | `d01bf44b203da8ae93b1ef8672440584733aeb25e013ca65e11ceb6ac47b75a8` |
+| `poly-intt` — green at the Task 6 commit | sim 13248 | 477d84b → 4543aca | pass | `2a803c64314f53b4b988c8e456597dfed66230915030c4411a595edc73b5e22b` |
+| `poly-ntt-roundtrip` — green at the Task 6 commit | sim 13258 | 477d84b → 4543aca | pass | `152797bdb4deb760f32f52356fc6db1eaf4cce388631ed61726d3458a82a7572` |
+| `lint-sv` — red: 2 x 'begin   // comment' spacing in SsNttBf (style_keyword_maybelabel) | lint 13262 | 477d84b → 4543aca | fail | `26bf65191b409eff952bd347c8d5bb444606d1ae61bb3e49468e05512d7edbe0` |
+| `lint-sv` — green, 16 files | lint 13263 | 2479a2a → b6f3bb6 | pass | `eee4ea0249a00275ce8bfa1694903a5dd326cc992c6a80c4d92807d6a6d65f77` |
+| `poly-basemul` — red as planned: unknown module SsPolyBasemul, undeclared BM_CYCLES | sim 13264 | 90a9ce2 → 43857f2 | fail | `8e40c02d76bf484e5db3a1cddc93a9561c2b48af2ed7af73158a511764b69981` |
+| `poly-basemul` — green | sim 13265 | defc689 → 5560c19 | pass | `06acd0d8fbe3155ba146071adec78a148fa92af478e8a9e9cd021b6566d0f065` |
+| `poly-basemul-acc` — green | sim 13266 | defc689 → 5560c19 | pass | `abb9a1addb80aa7b36aaf5e450411eec60125956395ca4500e0c91173baa55b2` |
+| `lint-sv` — green, 18 files | lint 13269 | defc689 → 5560c19 | pass | `7b4318e33b1e2798cdffae62f556482f0667473a319826b5dd0837fb2e8c3cbc` |
+| `neg-poly-ntt-corrupt` — red as designed: errors=1, ntt, case 2, coefficient 0 | sim 13270 | f8fa20e → 68be9e0 | fail | `2e39fb066edeeb772eaf4658300fc1f53408184fab0a7a9833d43dc338dc016f` |
+| `lint-sv` — red: 13 odd continuation indents in SsPolySynthTop (style_indent) | lint 13277 | 71a376f → 2f7e1db | fail | `n/a: log replaced by run 13278 before it was recorded` |
+| `lint-sv` — green, 19 files (SsPolySynthTop included) | lint 13279 | 32e3c3f → 97ff8d9 | pass | `8002cddcf3290c540b10eee9af86da50de12a217f589cd875a15c5e6e44eb7ee` |
+| `libero-poly-synth` — red as planned: Subaya started no build: App poly-synth is not in this Subaya project (#1091) | build — | 32e3c3f → 97ff8d9 | refused | `n/a` |
+| `libero-poly-synth` — build 814 @831b464: timing FAILED -2.121 ns @5.0 ns (u_el compress multiply, 3 cascaded MACCs); Math 46 (ntt 16, bm 20, el 10) vs budget 36; job sha d94040ed...; raised to coxswain | build 814 | 831b464 → bf6a701 | fail | `02eb5099a51b3a3fd30edf5b5f75c6aa6a519a1a68726e45e508e4d201364c67` |
+| `poly-elem-add` — red as planned: bench expects 134, RTL 133 (latency got 'h85 expected 'h86) | sim 13431 | c116e3d → 0f60e6f | fail | `d083dd4747052e7a3bba0d42ddae0f4cc6c8f7b5252168c66437d080ca76cdc9` |
+| `poly-elem-add` — green at 6e6f264 after ELEM_LAT 3->4 | sim 13452 | 6e6f264 → 069af73 | pass | `0a33e35dd451379b669ca9dd780a21411754e1ca0d4384cf08814a913ed7faa6` |
+| `poly-elem-sub` — green at 6e6f264 after ELEM_LAT 3->4 | sim 13453 | 6e6f264 → 069af73 | pass | `8434ee2f2f61de02f926ed0c2f92b5041e685e699ad5a8f1cb32b65bde8cc264` |
+| `lint-sv` — green at 6e6f264 after ELEM_LAT 3->4 | lint 13454 | 6e6f264 → 069af73 | pass | `8b7c4ba72b5d07d8f7ebff6f3fa48fac0095f547c59bce06cc79c3a1e30a0de2` |
+| `poly-compress` — green at 6e6f264 after ELEM_LAT 3->4 | sim 13455 | 6e6f264 → 069af73 | pass | `58fd83d61a4cc9af0d87668a588bcf85c1d64b2a69d1e9500e5c47072a660584` |
+| `poly-decompress` — green at 6e6f264 after ELEM_LAT 3->4 | sim 13456 | 6e6f264 → 069af73 | pass | `6490eaaf5a4471fbcecb1256be429c4e61ccdbfb5adb22f7046db40c3776a63a` |
+| `neg-poly-corrupt` — red as designed at 6e6f264 | sim 13457 | 6e6f264 → 069af73 | fail | `23ed0372cfe1d31821b327f76339803a1776e517a4afdfecd6e6d8746ee25b57` |
+| `neg-poly-latency` — red as designed at 6e6f264 | sim 13458 | 6e6f264 → 069af73 | fail | `571db0466bc0c77a8409c6aba0f22c9fd696aa2b91c2bda9f46dfeb27e0c429f` |
+| `libero-poly-synth` — build 819 @6e6f264: timing FAILED -0.673 ns @5.0 ns; u_el gone from top 20; all 20 now SsModMul x_sec_q -> xm = x*BARRETT_M (2 cascaded MACCs) -> t_sec_q (tq MACC A reg), in u_ntt bf m1/m2 and u_bm; job sha e2702d5d...; raised to coxswain | build 819 | 6e6f264 → 069af73 | fail | `ffd696d02b0ef4f7e033d0ed1d02590f8db1bedd9255377fab2e832d1158230c` |
+| `poly-modmul-0` — red as planned: bench expects the MUL_LAT 5 latencies | sim 13480 | d3cf8c3 → 705493c | fail | `b04165d12479b4dc1e9f92adb27192a2dc3d94b3383c4dbb0beb90ae75d992ba` |
+| `poly-basemul` — red as planned: bench expects the MUL_LAT 5 latencies | sim 13486 | d3cf8c3 → 705493c | fail | `321352416065f40cee87d312952a88054e4cfcf4508d222e68ae1e9a17bc605f` |
+| `poly-ntt-roundtrip` — red as planned: bench expects the MUL_LAT 5 latencies | sim 13487 | d3cf8c3 → 705493c | fail | `2717f36f51a0d49535a05f5c6aae184b0d09f9966e089206979d5797a4f58cde` |
+| `lint-sv` — as expected at 8ffc72a (MUL_LAT 5) | lint 13493 | 8ffc72a → c63df90 | pass | `94ad721dce4126ead9cf248bdb90ff3ecbf2fcbe89069101b9030180d1d10449` |
+| `poly-modmul-0` — as expected at 8ffc72a (MUL_LAT 5) | sim 13494 | 8ffc72a → c63df90 | pass | `464f8066e4b6feed209c3b7af6394f16224dd7fe707de81c597acd66d5092cc4` |
+| `poly-modmul-1` — as expected at 8ffc72a (MUL_LAT 5) | sim 13495 | 8ffc72a → c63df90 | pass | `e247e6f4122dc99a476924c6f38e4093735b0c60da1e992b0cb31b0291bba775` |
+| `poly-modmul-2` — as expected at 8ffc72a (MUL_LAT 5) | sim 13496 | 8ffc72a → c63df90 | pass | `d210812a7d6e7c18ec85240b1a53f440f8ae20ebcd397e5b1c6252cdcaed9fb8` |
+| `poly-modmul-3` — as expected at 8ffc72a (MUL_LAT 5) | sim 13497 | 8ffc72a → c63df90 | pass | `0925d3a4fdbfc28b2536daf4414f9bc5fa3c074c883114a7f1f9bf8afd5a430a` |
+| `poly-basemul` — as expected at 8ffc72a (MUL_LAT 5) | sim 13498 | 8ffc72a → c63df90 | pass | `788358871a9ed13a9ac67dfefc85dcd6fcbeb68d1b271a9f7c0d4af3111a9c5c` |
+| `poly-basemul-acc` — as expected at 8ffc72a (MUL_LAT 5) | sim 13499 | 8ffc72a → c63df90 | pass | `958f0e5d154fd8f06b4e78cccdbc24dcfa400bbb514f3649a0dee07f5e869ccd` |
+| `poly-ntt-roundtrip` — as expected at 8ffc72a (MUL_LAT 5) | sim 13500 | 8ffc72a → c63df90 | pass | `dc99947731d850630e36b626f3cbadd7f06aa832285ee964d133c390cee3235c` |
+| `poly-ntt` — as expected at 8ffc72a (MUL_LAT 5) | sim 13501 | 8ffc72a → c63df90 | pass | `ed1472234547c8a419d4e47c7e733d65a20c6bab96e73bf5e5eed5b454db73f0` |
+| `poly-intt` — as expected at 8ffc72a (MUL_LAT 5) | sim 13508 | 8ffc72a → c63df90 | pass | `af10f439c4db7a03cfe322e2ca17d4c9cfc5af89cb4c1fe866f22923a6d420db` |
+| `poly-elem-add` — as expected at 8ffc72a (MUL_LAT 5) | sim 13518 | 8ffc72a → c63df90 | pass | `48dcec92a3d04696a96c486d4b7188685eb1ba564cff431f7de439358fce029c` |
+| `poly-elem-sub` — as expected at 8ffc72a (MUL_LAT 5) | sim 13521 | 8ffc72a → c63df90 | pass | `0d1a046fedf7a0361729df5dcfcf04270722f4bad40a854941c60b2e2abf23d6` |
+| `poly-compress` — as expected at 8ffc72a (MUL_LAT 5) | sim 13523 | 8ffc72a → c63df90 | pass | `bf4d9f3ab96a46040dae5e7a51fa87d0ff3499657de6556179091900690802b1` |
+| `poly-decompress` — as expected at 8ffc72a (MUL_LAT 5) | sim 13524 | 8ffc72a → c63df90 | pass | `87290eed044ccc8a60ada8f534db982c23c64cda344271aa85f0fbb7e110e3a5` |
+| `neg-poly-corrupt` — as expected at 8ffc72a (MUL_LAT 5) | sim 13525 | 8ffc72a → c63df90 | fail | `007faddfd6810ac71966254941ccc06b0a9965fac37cc41f988f7068999e0a5a` |
+| `neg-poly-latency` — as expected at 8ffc72a (MUL_LAT 5) | sim 13527 | 8ffc72a → c63df90 | fail | `647b52cc8dab38ce35c2b28293660802cc00418e319ddb9d6c014e6b9a1ec201` |
+| `neg-poly-ntt-corrupt` — as expected at 8ffc72a (MUL_LAT 5) | sim 13528 | 8ffc72a → c63df90 | fail | `8d85ed8f43cc36c9fe830ef34d7009883f00aeb95888e8a9cc703b55b57ac4c9` |
+| `libero-poly-synth` — build 821 @8ffc72a: timing FAILED -0.456 ns @5.0 ns (slow_lv_ht); SsModMul gone from top 20; all 20 now LSRAM read data (u_ef/u_eg RAM1K20 A_CLK, RD_LAT 1) -> u_el stage 1 (sum1_sec_q, phh2/plh2 MACC B); MACC 46 unchanged (ntt 16, bm 20, el 10); job sha 53631ac1...; raised to coxswain (decision 11) | build 821 | 8ffc72a → c63df90 | fail | `a471ad008fcca4d9dcdf8f421801abe3e65f05b590a81fd1b2fe1e72cde7017b` |
+| `poly-rom` — bench-first for RD_LAT 2 at 1abbcf5 | sim 13614 | 1abbcf5 → 57375b2 | fail | `99cd07882d2702494ccd217f87d82edca59ea0d0c3d51d9c2c8a1f60dfe98cd9` |
+| `poly-bank2` — bench-first for RD_LAT 2 at 1abbcf5 | sim 13658 | 1abbcf5 → 57375b2 | fail | `92802d07545cf3bd4baa7ad44c7173a7d75ed79519eedb2cc98382b11419cf2b` |
+| `poly-elem-add` — bench-first for RD_LAT 2 at 1abbcf5 | sim 13660 | 1abbcf5 → 57375b2 | fail | `547efde573316c538baa8c01a2bc5b8ffddae4c3435e91104121491d976d108d` |
+| `poly-basemul` — bench-first for RD_LAT 2 at 1abbcf5 | sim 13700 | 1abbcf5 → 57375b2 | fail | `11c616c7385de530f1bc03f73b02b05d0f985b8401ae0c55d3b2d9c8ff6c7949` |
+| `lint-sv` — as expected at 3b95bfa (RD_LAT 2) | lint 13846 | 3b95bfa → 9647c4a | pass | `65c18a068f1af93395fd180f8cf07d027039b13bbd39fa019064cad6208b2c0e` |
+| `golden-poly-roundtrip` — as expected at 3b95bfa (RD_LAT 2) | sim 13847 | 3b95bfa → 9647c4a | pass | `20cae4b5d8a1e7cd51d2319f3fb7c895b0f4d0af0cc7b2888af24b0c5849cdb3` |
+| `golden-poly-schoolbook` — as expected at 3b95bfa (RD_LAT 2) | sim 13852 | 3b95bfa → 9647c4a | pass | `8215218c605196009242d4aa9f0db3123b2c90faf0295729fb99e7a908c1751e` |
+| `golden-poly-compress` — as expected at 3b95bfa (RD_LAT 2) | sim 13855 | 3b95bfa → 9647c4a | pass | `ace80f65614a07431eac0ad9c8c7ccb7fd95f22bbab50ae3ca3ff9718de111d9` |
+| `golden-poly-cbd` — as expected at 3b95bfa (RD_LAT 2) | sim 13858 | 3b95bfa → 9647c4a | pass | `74dbd50bc2e19ffba0bd062d60d1f83561ab9cc91a9d24f3f8f413010a76cda0` |
+| `golden-poly-sample` — as expected at 3b95bfa (RD_LAT 2) | sim 13860 | 3b95bfa → 9647c4a | pass | `ffe3e750fe81d693046e807d15ab28325dd67e7d23c0f0cc8d25cab774b5b790` |
+| `poly-modaddsub` — as expected at 3b95bfa (RD_LAT 2) | sim 13862 | 3b95bfa → 9647c4a | pass | `efd5d5b370839b624ab0809c91a588ba96924b8500bc9fcd0bd36a7e667b5912` |
+| `poly-modmul-0` — as expected at 3b95bfa (RD_LAT 2) | sim 13870 | 3b95bfa → 9647c4a | pass | `b44b3fdab3cc0bb1fbfee35141e33e7d216ed70ab4dd09be8578f3668940f0c7` |
+| `poly-modmul-1` — as expected at 3b95bfa (RD_LAT 2) | sim 13950 | 3b95bfa → 9647c4a | pass | `8bc262e08cf073b6854681e17745f9e706e03f0d215335527589a29d85e69d33` |
+| `poly-modmul-2` — as expected at 3b95bfa (RD_LAT 2) | sim 13959 | 3b95bfa → 9647c4a | pass | `2692a2ccc7c754199076bf6932f10038a890ab6488758cee09bdb6d8a93b9da2` |
+| `poly-modmul-3` — as expected at 3b95bfa (RD_LAT 2) | sim 13964 | 3b95bfa → 9647c4a | pass | `af27acdf373de8c5ff955710b355640bb418ad3833d0b4c7104e488479be37ed` |
+| `poly-elem-add` — as expected at 3b95bfa (RD_LAT 2) | sim 13970 | 3b95bfa → 9647c4a | pass | `56ad642007c8e23bd60243a6c87a2d3e91569888abcb274113063e709d1edc90` |
+| `poly-elem-sub` — as expected at 3b95bfa (RD_LAT 2) | sim 13974 | 3b95bfa → 9647c4a | pass | `d7f2920f19267af190dcedc95339aab50a3b33969958f0e5fb544d40d180b2d9` |
+| `poly-compress` — as expected at 3b95bfa (RD_LAT 2) | sim 13980 | 3b95bfa → 9647c4a | pass | `3ab65c6938bb3aa76a802a11a67d5bd8b78b9264227c0676eeda2c2df8c9bc4d` |
+| `poly-decompress` — as expected at 3b95bfa (RD_LAT 2) | sim 13983 | 3b95bfa → 9647c4a | pass | `d0adf68f9059f322b0d09dec8c68801d8bf1a93e53e01af1deb5290313a6eb08` |
+| `poly-cbd-bytes` — as expected at 3b95bfa (RD_LAT 2) | sim 13987 | 3b95bfa → 9647c4a | pass | `2b5f13c093f5ed199667aa32f8f900f75e30488bec9a9e6bbda295da9d58f4fa` |
+| `poly-cbd-rand` — as expected at 3b95bfa (RD_LAT 2) | sim 13988 | 3b95bfa → 9647c4a | pass | `26fbf3b27346ca76d2731a3abc5fb743cdd69f1f9a7de546ed575316e5e78d1c` |
+| `poly-sample-ntt-seed` — as expected at 3b95bfa (RD_LAT 2) | sim 13993 | 3b95bfa → 9647c4a | pass | `f305eaa469c94fa66b5a326b9329b4221997fef16c38890406424641afdfad88` |
+| `poly-sample-ntt-stall` — as expected at 3b95bfa (RD_LAT 2) | sim 13994 | 3b95bfa → 9647c4a | pass | `5505c55a4e606099de0ff0506bcc798f651f6af172b0fa2a1db16e072b2e89fe` |
+| `poly-sample-ntt-reject` — as expected at 3b95bfa (RD_LAT 2) | sim 14037 | 3b95bfa → 9647c4a | pass | `ce944182dc3f47701990fbcd243a692030e727cc273bb659c471cbb000aef622` |
+| `poly-rom` — as expected at 3b95bfa (RD_LAT 2) | sim 14113 | 3b95bfa → 9647c4a | pass | `dc4bcddbb60c69e13d7aa10eab8e913450849f8d1b6d358d33c327327a54e7ef` |
+| `poly-bank2` — as expected at 3b95bfa (RD_LAT 2) | sim 14117 | 3b95bfa → 9647c4a | pass | `b61eaef8cef0ef9b2908ca7cde30c33ce9d450faf7af2c1c2fe0e992e8dbc795` |
+| `poly-ntt` — as expected at 3b95bfa (RD_LAT 2) | sim 14118 | 3b95bfa → 9647c4a | pass | `34e436143419a6aefa96dddcad02f8266c17d2e21ac703cff0b569a51d01d5ed` |
+| `poly-intt` — as expected at 3b95bfa (RD_LAT 2) | sim 14131 | 3b95bfa → 9647c4a | pass | `3b5916e27ff1d2bbd0c0c9333672002fe391a11b6495c8d910a801e5a21c19ce` |
+| `poly-ntt-roundtrip` — as expected at 3b95bfa (RD_LAT 2) | sim 14420 | 3b95bfa → 9647c4a | pass | `6d58d42be1837c24b4ea05d3ff0def70b787c5caeba7da9f3c5cce702c9f06a8` |
+| `poly-basemul` — as expected at 3b95bfa (RD_LAT 2) | sim 14765 | 3b95bfa → 9647c4a | pass | `dbe3fb92f262f7a3ba0ed2b2878b1e84c164b1e405411a6131f6c39638df8b5a` |
+| `poly-basemul-acc` — as expected at 3b95bfa (RD_LAT 2) | sim 14770 | 3b95bfa → 9647c4a | pass | `473560231d705bba42778d2fd49895e8db79d232afaacd766c9ed844e8cfb9f0` |
+| `neg-poly-corrupt` — as expected at 3b95bfa (RD_LAT 2) | sim 14779 | 3b95bfa → 9647c4a | fail | `8ab8b2d6f1fba8286b45f12ee27373ebbd9ad2d46ddd64bdc507ad70742c3e9e` |
+| `neg-poly-latency` — as expected at 3b95bfa (RD_LAT 2) | sim 14781 | 3b95bfa → 9647c4a | fail | `e39f3082d31bf021b9483eaffa644a7a6426139ad7d21d2908635327572f438a` |
+| `neg-poly-ntt-corrupt` — as expected at 3b95bfa (RD_LAT 2) | sim 14785 | 3b95bfa → 9647c4a | fail | `6b5547c4dc0337cdaa7d162d264cd6fb269fd82e2acee3c3602776aa0e237cec` |
+| `libero-poly-synth` — build 827 @3b95bfa: timing MET, worst slack +0.57 ns @5.0 ns; job sha 1a57333e... | build 827 | 3b95bfa → 9647c4a | pass | `4963ef4e6e47c0c9ba3e4fa55c5707b54e6173ba89d2194472f52caf5ab96515` |
 
 ### Libero measurement (libero-poly-synth): timing met at 5.0 ns in build 827
 
