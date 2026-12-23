@@ -11,5 +11,8 @@
 # option (core-probe build 809), so its PLL is fixed at PLL_SW_0: the device's placement
 # rules tie PLL_SW_0 to the west CLKIN pads (build 811), and ips_mapping.ddf gives it the
 # pairs (0, 5) and (15, 13) (build 815). set_location takes -x/-y (Libero help, PDC
-# commands, build 810). This uses the second pair, which is on the fine (cell) grid.
-set_location -inst_name {u_ccc/PF_CCC_C0_0/pll_inst_0} -fixed true -x 15 -y 13
+# commands, build 810). Build 828 tried the second pair and Libero refused it: PDCPF-16
+# "Location is incompatible with type of macro". So (15, 13) is not the PLL's own site
+# (probably a companion tile), and this uses the first pair, (0, 5). It sits on the die's
+# west edge, matching PLL_SW_1 at (1, 5) and PLL_SE_0/1 at (2460/2461, 5) in the same table.
+set_location -inst_name {u_ccc/PF_CCC_C0_0/pll_inst_0} -fixed true -x 0 -y 5
