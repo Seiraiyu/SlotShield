@@ -41,8 +41,52 @@ static uint16_t zeta_pow(unsigned e) {
 }
 
 static void poly_zero(ss_poly *f) { memset(f, 0, sizeof *f); }
+/* The polynomial trace (plan ss 3.C). ptrace_n counts records since ss_ptrace_begin. */
+static ss_ptrace_rec ptrace[SS_PTRACE_MAX];
+static int ptrace_armed, ptrace_n, ptrace_overflow;
+
+void ss_ptrace_begin(void) {
+  ptrace_armed = 1;
+  ptrace_n = 0;
+  ptrace_overflow = 0;
+}
+
+int ss_ptrace_end(void) {
+  ptrace_armed = 0;
+  return ptrace_overflow ? -1 : ptrace_n;
+}
+
+const ss_ptrace_rec *ss_ptrace_get(int i) { return (i >= 0 && i < ptrace_n) ? &ptrace[i] : NULL; }
+
+/* The next record, cleared, or NULL when the trace is off or full. */
+static ss_ptrace_rec *ptrace_new(int kind, unsigned d) {
+  ss_ptrace_rec *r;
+  if (!ptrace_armed) return NULL;
+  if (ptrace_n >= SS_PTRACE_MAX) {
+    ptrace_overflow = 1;
+    return NULL;
+  }
+  r = &ptrace[ptrace_n++];
+  memset(r, 0, sizeof *r);
+  r->kind = kind;
+  r->d = d;
+  return r;
+}
+
+/* r += a (SsPolyElem ELEM_ADD). */
 static void poly_add(ss_poly *r, const ss_poly *a) {
+  ss_ptrace_rec *t = ptrace_new(SS_PT_ADD, 0);
+  if (t) { t->f = *r; t->g = *a; }
   for (unsigned i = 0; i < N; i++) r->c[i] = mod_q((int32_t)r->c[i] + a->c[i]);
+  if (t) t->out = *r;
+}
+
+/* r = a - b (SsPolyElem ELEM_SUB). */
+static void poly_sub(ss_poly *r, const ss_poly *a, const ss_poly *b) {
+  ss_ptrace_rec *t = ptrace_new(SS_PT_SUB, 0);
+  if (t) { t->f = *a; t->g = *b; }
+  for (unsigned i = 0; i < N; i++) r->c[i] = mod_q((int32_t)a->c[i] - b->c[i]);
+  if (t) t->out = *r;
 }
 
 /* The hash functions of §4.1. */
@@ -83,6 +127,21 @@ uint16_t ss_mlkem_decompress(uint16_t y, unsigned d) {
   return (uint16_t)(((uint32_t)Q * y + (1u << (d - 1))) >> d);
 }
 
+/* Compress_d and Decompress_d of every coefficient (SsPolyElem ELEM_COMP<d>, ELEM_DECOMP<d>). */
+static void poly_compress(ss_poly *f, unsigned d) {
+  ss_ptrace_rec *t = ptrace_new(SS_PT_COMPRESS, d);
+  if (t) t->f = *f;
+  for (unsigned x = 0; x < N; x++) f->c[x] = ss_mlkem_compress(f->c[x], d);
+  if (t) t->out = *f;
+}
+
+static void poly_decompress(ss_poly *f, unsigned d) {
+  ss_ptrace_rec *t = ptrace_new(SS_PT_DECOMPRESS, d);
+  if (t) t->f = *f;
+  for (unsigned x = 0; x < N; x++) f->c[x] = ss_mlkem_decompress(f->c[x], d);
+  if (t) t->out = *f;
+}
+
 /* Algorithm 7's loop with the XOF replaced by the bytes b[0..n): returns the bytes consumed
  * (a multiple of 3), or 0 if b ran out before 256 coefficients were accepted. */
 size_t ss_mlkem_sample_ntt_stream(ss_poly *a, const uint8_t *b, size_t n) {
@@ -99,15 +158,11 @@ size_t ss_mlkem_sample_ntt_stream(ss_poly *a, const uint8_t *b, size_t n) {
   return p;
 }
 
-/* 24 SHAKE128 blocks, 2688 candidates. 256 accepts at p = 3329/4096 need about 315 of them, so
- * running out here is not a practical possibility; if it ever happened, a would be incomplete. */
-#define SAMPLE_NTT_MAX (24u * 168u)
-
 /* Algorithm 7: SampleNTT(B), B = rho || j || i. SHAKE128 is squeezed one block at a time
  * until the stream sampler has enough bytes. Squeezing is a stream, so this equals the
  * standard's three bytes per loop iteration. */
 void ss_mlkem_sample_ntt(ss_poly *a, const uint8_t b[34]) {
-  static uint8_t buf[SAMPLE_NTT_MAX];
+  static uint8_t buf[SS_SAMPLE_NTT_MAX];
   ss_keccak_ctx xof;
   size_t have = 0;
   ss_keccak_init(&xof, 168);
@@ -118,23 +173,37 @@ void ss_mlkem_sample_ntt(ss_poly *a, const uint8_t b[34]) {
     ss_keccak_squeeze(&xof, buf + have, 168);
     have += 168;
     used = ss_mlkem_sample_ntt_stream(a, buf, have);
-  } while (used == 0 && have < SAMPLE_NTT_MAX);
+  } while (used == 0 && have < SS_SAMPLE_NTT_MAX);
   /* 24 blocks give 2688 candidates for 256 coefficients; running out has probability far below
    * 2^-200. If it ever happens, a is incomplete, so stop rather than return a wrong model. */
   if (used == 0) abort();
+  {
+    ss_ptrace_rec *t = ptrace_new(SS_PT_SAMPLE_NTT, 0);
+    if (t) {
+      memcpy(t->bytes, buf, have);
+      t->nbytes = (unsigned)have;
+      t->used = (unsigned)used;
+      t->out = *a;
+    }
+  }
 }
 
 /* Algorithm 8: SamplePolyCBD_eta for eta = 2: f[i] = (b[4i] + b[4i+1]) - (b[4i+2] + b[4i+3]). */
 void ss_mlkem_sample_cbd2(ss_poly *f, const uint8_t b[128]) {
+  ss_ptrace_rec *t = ptrace_new(SS_PT_CBD, 0);
+  if (t) { memcpy(t->bytes, b, 128); t->nbytes = 128; }
   for (unsigned i = 0; i < N; i++) {
     int x = (int)(bit_at(b, 4 * i) + bit_at(b, 4 * i + 1));
     int y = (int)(bit_at(b, 4 * i + 2) + bit_at(b, 4 * i + 3));
     f->c[i] = mod_q(x - y);
   }
+  if (t) t->out = *f;
 }
 
 /* Algorithm 9: NTT. */
 void ss_mlkem_ntt(ss_poly *f) {
+  ss_ptrace_rec *rec = ptrace_new(SS_PT_NTT, 0);
+  if (rec) rec->f = *f;
   unsigned i = 1;
   for (unsigned len = 128; len >= 2; len /= 2)
     for (unsigned start = 0; start < N; start += 2 * len) {
@@ -145,10 +214,13 @@ void ss_mlkem_ntt(ss_poly *f) {
         f->c[j] = mod_q((int32_t)f->c[j] + t);
       }
     }
+  if (rec) rec->out = *f;
 }
 
 /* Algorithm 10: NTT^-1, ending with the multiply by 128^-1 = 3303 mod q. */
 void ss_mlkem_ntt_inv(ss_poly *f) {
+  ss_ptrace_rec *rec = ptrace_new(SS_PT_INTT, 0);
+  if (rec) rec->f = *f;
   unsigned i = 127;
   for (unsigned len = 2; len <= 128; len *= 2)
     for (unsigned start = 0; start < N; start += 2 * len) {
@@ -160,17 +232,32 @@ void ss_mlkem_ntt_inv(ss_poly *f) {
       }
     }
   for (unsigned j = 0; j < N; j++) f->c[j] = mul_q(f->c[j], 3303);
+  if (rec) rec->out = *f;
 }
 
 /* Algorithms 11 and 12: MultiplyNTTs, one BaseCaseMultiply per coefficient pair,
  * with gamma = zeta^(2 BitRev7(i) + 1). */
 void ss_mlkem_multiply_ntts(ss_poly *h, const ss_poly *f, const ss_poly *g) {
+  ss_ptrace_rec *t = ptrace_new(SS_PT_BASEMUL, 0);
+  if (t) { t->f = *f; t->g = *g; }
   for (unsigned i = 0; i < 128; i++) {
     uint16_t gamma = zeta_pow(2 * bitrev7(i) + 1);
     uint16_t a0 = f->c[2 * i], a1 = f->c[2 * i + 1], b0 = g->c[2 * i], b1 = g->c[2 * i + 1];
     h->c[2 * i]     = mod_q((int32_t)mul_q(a0, b0) + mul_q(mul_q(a1, b1), gamma));
     h->c[2 * i + 1] = mod_q((int32_t)mul_q(a0, b1) + mul_q(a1, b0));
   }
+  if (t) t->out = *h;
+}
+
+/* t += f-hat o g-hat (SsPolyBasemul with i_acc): records BASEMUL_ACC, and inside it the
+ * BASEMUL and the ADD. */
+static void mul_acc(ss_poly *acc, const ss_poly *f, const ss_poly *g) {
+  ss_poly p;
+  ss_ptrace_rec *t = ptrace_new(SS_PT_BASEMUL_ACC, 0);
+  if (t) { t->f = *f; t->g = *g; t->a = *acc; }
+  ss_mlkem_multiply_ntts(&p, f, g);
+  poly_add(acc, &p);
+  if (t) t->out = *acc;
 }
 
 /* A-hat[i][j] = SampleNTT(rho || j || i), as in Algorithms 13 (line 6) and 14 (line 6). */
@@ -188,7 +275,7 @@ static void gen_matrix(ss_poly a[K][K], const uint8_t rho[32]) {
 /* Algorithm 13: K-PKE.KeyGen(d). ek_PKE is 1184 bytes, dk_PKE 1152. */
 static void kpke_keygen(uint8_t ek[1184], uint8_t dkp[1152], const uint8_t d[32]) {
   uint8_t in[33], rs[64], buf[128];
-  ss_poly a[K][K], s[K], e[K], t, p;
+  ss_poly a[K][K], s[K], e[K], t;
   uint8_t n = 0;
   memcpy(in, d, 32);
   in[32] = K;                          /* (rho, sigma) = G(d || k), with k as one byte */
@@ -200,7 +287,7 @@ static void kpke_keygen(uint8_t ek[1184], uint8_t dkp[1152], const uint8_t d[32]
   for (unsigned i = 0; i < K; i++) { ss_mlkem_ntt(&s[i]); ss_mlkem_ntt(&e[i]); }
   for (unsigned i = 0; i < K; i++) {   /* t-hat = A-hat o s-hat + e-hat */
     t = e[i];
-    for (unsigned j = 0; j < K; j++) { ss_mlkem_multiply_ntts(&p, &a[i][j], &s[j]); poly_add(&t, &p); }
+    for (unsigned j = 0; j < K; j++) mul_acc(&t, &a[i][j], &s[j]);
     ss_mlkem_byte_encode(ek + POLY12 * i, &t, 12);
   }
   memcpy(ek + POLY12 * K, rho, 32);
@@ -209,7 +296,7 @@ static void kpke_keygen(uint8_t ek[1184], uint8_t dkp[1152], const uint8_t d[32]
 
 /* Algorithm 14: K-PKE.Encrypt(ek_PKE, m, r). c = c1 (960 bytes) || c2 (128). */
 static void kpke_encrypt(uint8_t c[1088], const uint8_t ek[1184], const uint8_t m[32], const uint8_t r[32]) {
-  ss_poly t[K], a[K][K], y[K], e1[K], e2, u, v, mu, p;
+  ss_poly t[K], a[K][K], y[K], e1[K], e2, u, v, mu;
   uint8_t buf[128];
   uint8_t n = 0;
   for (unsigned i = 0; i < K; i++) ss_mlkem_byte_decode(&t[i], ek + POLY12 * i, 12);
@@ -221,41 +308,41 @@ static void kpke_encrypt(uint8_t c[1088], const uint8_t ek[1184], const uint8_t 
   for (unsigned i = 0; i < K; i++) ss_mlkem_ntt(&y[i]);
   for (unsigned i = 0; i < K; i++) {   /* u = NTT^-1(A-hat^T o y-hat) + e1 */
     poly_zero(&u);
-    for (unsigned j = 0; j < K; j++) { ss_mlkem_multiply_ntts(&p, &a[j][i], &y[j]); poly_add(&u, &p); }
+    for (unsigned j = 0; j < K; j++) mul_acc(&u, &a[j][i], &y[j]);
     ss_mlkem_ntt_inv(&u);
     poly_add(&u, &e1[i]);
-    for (unsigned x = 0; x < N; x++) u.c[x] = ss_mlkem_compress(u.c[x], DU);
+    poly_compress(&u, DU);
     ss_mlkem_byte_encode(c + 32 * DU * i, &u, DU);
   }
   poly_zero(&v);                       /* v = NTT^-1(t-hat^T o y-hat) + e2 + mu */
-  for (unsigned j = 0; j < K; j++) { ss_mlkem_multiply_ntts(&p, &t[j], &y[j]); poly_add(&v, &p); }
+  for (unsigned j = 0; j < K; j++) mul_acc(&v, &t[j], &y[j]);
   ss_mlkem_ntt_inv(&v);
   poly_add(&v, &e2);
   ss_mlkem_byte_decode(&mu, m, 1);     /* mu = Decompress_1(ByteDecode_1(m)) */
-  for (unsigned x = 0; x < N; x++) mu.c[x] = ss_mlkem_decompress(mu.c[x], 1);
+  poly_decompress(&mu, 1);
   poly_add(&v, &mu);
-  for (unsigned x = 0; x < N; x++) v.c[x] = ss_mlkem_compress(v.c[x], DV);
+  poly_compress(&v, DV);
   ss_mlkem_byte_encode(c + 32 * DU * K, &v, DV);
 }
 
 /* Algorithm 15: K-PKE.Decrypt(dk_PKE, c). */
 static void kpke_decrypt(uint8_t m[32], const uint8_t dkp[1152], const uint8_t c[1088]) {
-  ss_poly u[K], v, s, w, p;
+  ss_poly u[K], v, s, w;
   for (unsigned i = 0; i < K; i++) {
     ss_mlkem_byte_decode(&u[i], c + 32 * DU * i, DU);
-    for (unsigned x = 0; x < N; x++) u[i].c[x] = ss_mlkem_decompress(u[i].c[x], DU);
+    poly_decompress(&u[i], DU);
     ss_mlkem_ntt(&u[i]);
   }
   ss_mlkem_byte_decode(&v, c + 32 * DU * K, DV);
-  for (unsigned x = 0; x < N; x++) v.c[x] = ss_mlkem_decompress(v.c[x], DV);
+  poly_decompress(&v, DV);
   poly_zero(&w);                       /* w = v' - NTT^-1(s-hat^T o NTT(u')) */
   for (unsigned i = 0; i < K; i++) {
     ss_mlkem_byte_decode(&s, dkp + POLY12 * i, 12);
-    ss_mlkem_multiply_ntts(&p, &s, &u[i]);
-    poly_add(&w, &p);
+    mul_acc(&w, &s, &u[i]);
   }
   ss_mlkem_ntt_inv(&w);
-  for (unsigned x = 0; x < N; x++) w.c[x] = ss_mlkem_compress(mod_q((int32_t)v.c[x] - w.c[x]), 1);
+  poly_sub(&w, &v, &w);
+  poly_compress(&w, 1);
   ss_mlkem_byte_encode(m, &w, 1);
 }
 

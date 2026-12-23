@@ -8,6 +8,7 @@
 //   acc   h = a + f o g: the same operands with a = all 0, all q-1, q-1 and 0, and random; the
 //         expectation is the golden product plus a, mod Q_TB
 // Every op: the result, every coefficient below q, latency = BM_CYCLES (143), exactly 128 writes.
+//   trace      every BASEMUL and BASEMUL_ACC of +chains=<n> traced ML-KEM chains (plan ss 3.C)
 `include "ss_tb_defs.svh"
 
 module ss_poly_basemul_tb;
@@ -37,7 +38,7 @@ module ss_poly_basemul_tb;
   int unsigned n_ops = 0;
 
   always #5 clk = ~clk;
-  ss_tb_watchdog #(.MAX_CYCLES(500_000)) u_wd (.i_clk(clk));
+  ss_tb_watchdog #(.MAX_CYCLES(1_000_000)) u_wd (.i_clk(clk));
 
   SsPolyRam u_f (.i_clk(clk), .i_wr_en(ld_en), .i_wr_addr(ld_addr), .i_wr_data_sec(ld_f),
                  .i_rd_addr(rd_addr), .o_rd_data_sec(f_rd));
@@ -121,6 +122,17 @@ module ss_poly_basemul_tb;
       one($sformatf("%s, case %0d", with_acc ? "acc" : "mul", k), with_acc, fs[k], gs[k], as[k]);
   endtask
 
+  // Every traced multiply, plain and accumulating; one() checks against a fresh golden call,
+  // which golden-poly-trace proves equals the traced output.
+  task automatic t_trace();
+    ptrace_t     ops[$];
+    int unsigned chains;
+    trace_ops((32'd1 << SS_PT_BASEMUL) | (32'd1 << SS_PT_BASEMUL_ACC), ops, chains);
+    `SS_CHECK_EQ(ops.size(), chains * (chain_count(SS_PT_BASEMUL) + chain_count(SS_PT_BASEMUL_ACC)),
+                 "traced multiplies replayed")
+    foreach (ops[k]) one(ops[k].origin, ops[k].kind == SS_PT_BASEMUL_ACC, ops[k].f, ops[k].g, ops[k].a);
+  endtask
+
   initial begin
     if (!$value$plusargs("test=%s", test)) test = "mul";
     tb_start("ss_poly_basemul_tb", test);
@@ -133,6 +145,7 @@ module ss_poly_basemul_tb;
     case (test)
       "mul":   t_basemul(1'b0);
       "acc":   t_basemul(1'b1);
+      "trace": t_trace();
       default: tb_fail($sformatf("unknown +test=%s", test));
     endcase
     tb_done();

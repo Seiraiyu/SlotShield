@@ -265,3 +265,34 @@ void ss_golden_trace_out_word(int i, int k, svBitVecVal *w) {
   const ss_trace_call *t = ss_trace_get(i);
   trace_word(t ? t->out : NULL, t ? t->out_n : 0, k, w);
 }
+
+/* ss 3.C: the polynomial trace (plan ss 3.C). Not ss_golden_trace_*: those are the Keccak
+ * call recorder's (design 1630). */
+void ss_golden_ptrace_begin(void) { ss_ptrace_begin(); }
+
+int ss_golden_ptrace_end(void) { return ss_ptrace_end(); }
+
+/* Record i: kind (-1 when i is out of range), d, the inputs, the output and the byte counts. */
+void ss_golden_ptrace_get(int i, int *kind, int *d, svBitVecVal *f, svBitVecVal *g, svBitVecVal *a,
+                          svBitVecVal *out, int *nbytes, int *used) {
+  static const ss_poly zero;
+  const ss_ptrace_rec *r = ss_ptrace_get(i);
+  *kind = r ? r->kind : -1;
+  *d = r ? (int)r->d : 0;
+  poly_to_sv(f, r ? &r->f : &zero);
+  poly_to_sv(g, r ? &r->g : &zero);
+  poly_to_sv(a, r ? &r->a : &zero);
+  poly_to_sv(out, r ? &r->out : &zero);
+  *nbytes = r ? (int)r->nbytes : 0;
+  *used = r ? (int)r->used : 0;
+}
+
+/* Record i's bytes, the first SS_XOF_MAX (CBD's 128 are bytes 0..127); zeros past nbytes. */
+void ss_golden_ptrace_bytes(int i, svBitVecVal *b) {
+  static uint8_t buf[SS_XOF_MAX];
+  const ss_ptrace_rec *r = ss_ptrace_get(i);
+  size_t n = r ? (r->nbytes < SS_XOF_MAX ? r->nbytes : SS_XOF_MAX) : 0;
+  memset(buf, 0, sizeof buf);
+  if (n) memcpy(buf, r->bytes, n);
+  to_sv(b, buf, SS_XOF_MAX);
+}
