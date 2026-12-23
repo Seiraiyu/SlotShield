@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # core-probe: grep Libero's install for device facts (<find -name glob> <extended regex>).
 # Earlier rounds: builds 810-815 found the set_location form, placement_rules.ddf's
 # PLL_SW_0 ties and ips_mapping.ddf's PLL sites. pcie-regen build 837 placed PF_CCC's PLL

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # Component Tcl directories core-probe sources into a fresh project and exports
 # (env 2.B): a parameter that didn't take shows here, not 20 minutes into a build.
 # The job's `sources` key ships fpga/pcie/components to _shared/ in this directory.

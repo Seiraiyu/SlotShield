@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
 # One Libero core name per line. core-probe reports the vault's versions of each
 # and configures the newest with defaults to print the ports and the configuration
 # Libero exports (env 2.A; the PCIe and clocking cores added by env 2.B).
