@@ -29,7 +29,9 @@
 # it never retries or resubmits (design 1536, Subaya-blocked rule).
 set -eu
 
-ROOT=$(git rev-parse --show-toplevel)
+# The checkout is the one this script lives in, not the caller's cwd, so ci/run works when
+# started from anywhere (and its suya submits then cd here for the lock walk-up).
+ROOT=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel) || exit 2
 JOBS="$ROOT/ci/jobs.toml"
 NEG="$ROOT/ci/jobs.negative.toml"    # expect/expect_log jobs: ci/run only (subaya-platform #922)
 EXTRA="$ROOT/ci/jobs.extra.toml"     # extra keys S1 rejects: ci/run only (1.B: uvm_dpi, #1043)
