@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # ci/host/kat-regen.sh: the kat-regen check (SlotShield #10; design 1595 "Vector files").
-# Runs on Subaya's host lane. Fetches the three NIST ACVP-Server files pinned in
+# Runs on Subaya's host lane. Fetches every NIST ACVP-Server file pinned in
 # verif/kat/tools/acvp2hex.py, re-runs the converter on them (it refuses any file whose
 # sha256 isn't pinned) and compares its output with verif/kat/vectors/*.hex byte for byte.
 # Ends with one line: REPO_CHECK name=kat-regen result=pass|fail|error
@@ -21,10 +21,11 @@ OUT=$WORK/out
 
 # The pin and the directory names come from the converter, so there is one source of truth.
 PIN=$(sed -n 's/^PIN = "\([0-9a-f]\{40\}\)"$/\1/p' "$CONV")
-DIRS=$(sed -n 's/^    "\(ML-KEM-[A-Za-z0-9-]*\)": "[0-9a-f]\{64\}",$/\1/p' "$CONV")
+DIRS=$(sed -n 's/^    "\([A-Za-z0-9.-]*\)": "[0-9a-f]\{64\}",$/\1/p' "$CONV")
 [ -n "$PIN" ] || { out error "no PIN in acvp2hex.py"; exit 1; }
 set -- $DIRS
-[ $# -eq 3 ] || { out error "expected 3 SOURCES in acvp2hex.py, found $#"; exit 1; }
+# 3 ML-KEM (ss 1.A) + 6 FIPS 202 (ss 2.A); a new source must change this count on purpose.
+[ $# -eq 9 ] || { out error "expected 9 SOURCES in acvp2hex.py, found $#"; exit 1; }
 echo "ACVP-Server $PIN: $(echo $DIRS)"
 
 BASE=https://raw.githubusercontent.com/usnistgov/ACVP-Server/$PIN/gen-val/json-files

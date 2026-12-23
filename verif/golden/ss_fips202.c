@@ -48,15 +48,65 @@ void ss_keccak_f1600(uint64_t a[25]) {
   }
 }
 
+/* The call recorder (design 1630). trace_n counts calls since ss_trace_begin. */
+static ss_trace_call trace[SS_TRACE_CALLS];
+static int trace_armed, trace_n, trace_overflow;
+
+void ss_trace_begin(void) {
+  trace_armed = 1;
+  trace_n = 0;
+  trace_overflow = 0;
+}
+
+int ss_trace_end(void) {
+  trace_armed = 0;
+  return trace_overflow ? -1 : trace_n;
+}
+
+const ss_trace_call *ss_trace_get(int i) { return (i >= 0 && i < trace_n) ? &trace[i] : NULL; }
+
+int ss_keccak_mode(unsigned rate, uint8_t pad) {
+  if (pad == 0x06 && rate == 136) return SS_MODE_SHA3_256;
+  if (pad == 0x06 && rate == 72) return SS_MODE_SHA3_512;
+  if (pad == 0x1F && rate == 168) return SS_MODE_SHAKE128;
+  if (pad == 0x1F && rate == 136) return SS_MODE_SHAKE256;
+  return -1;
+}
+
+static void trace_bytes(int id, int out, const uint8_t *b, size_t n) {
+  if (id < 0 || n == 0) return;
+  ss_trace_call *t = &trace[id];
+  unsigned *len = out ? &t->out_n : &t->in_n;
+  uint8_t *buf = out ? t->out : t->in;
+  if (*len + n > SS_TRACE_BYTES) {
+    trace_overflow = 1;
+    return;
+  }
+  memcpy(buf + *len, b, n);
+  *len += (unsigned)n;
+}
+
 static void xor_byte(uint64_t s[25], unsigned i, uint8_t v) { s[i / 8] ^= (uint64_t)v << (8 * (i % 8)); }
 
 void ss_keccak_init(ss_keccak_ctx *c, unsigned rate) {
   memset(c->s, 0, sizeof c->s);
   c->rate = rate;
   c->pos = 0;
+  c->trace_id = -1;
+  if (trace_armed) {
+    if (trace_n < SS_TRACE_CALLS) {
+      c->trace_id = trace_n++;
+      trace[c->trace_id].mode = -1;
+      trace[c->trace_id].in_n = 0;
+      trace[c->trace_id].out_n = 0;
+    } else {
+      trace_overflow = 1;
+    }
+  }
 }
 
 void ss_keccak_absorb(ss_keccak_ctx *c, const uint8_t *in, size_t n) {
+  trace_bytes(c->trace_id, 0, in, n);
   for (size_t i = 0; i < n; i++) {
     xor_byte(c->s, c->pos++, in[i]);
     if (c->pos == c->rate) { ss_keccak_f1600(c->s); c->pos = 0; }
@@ -66,6 +116,7 @@ void ss_keccak_absorb(ss_keccak_ctx *c, const uint8_t *in, size_t n) {
 /* The domain bits and pad10*1 (§5.1, §6.1, §6.2): SHA3 appends 01, SHAKE 1111,
  * so the first padding byte is 0x06 or 0x1F, and the last rate byte gets 0x80. */
 void ss_keccak_finish(ss_keccak_ctx *c, uint8_t pad) {
+  if (c->trace_id >= 0) trace[c->trace_id].mode = ss_keccak_mode(c->rate, pad);
   xor_byte(c->s, c->pos, pad);
   xor_byte(c->s, c->rate - 1, 0x80);
   ss_keccak_f1600(c->s);
@@ -78,6 +129,7 @@ void ss_keccak_squeeze(ss_keccak_ctx *c, uint8_t *out, size_t n) {
     out[i] = (uint8_t)(c->s[c->pos / 8] >> (8 * (c->pos % 8)));
     c->pos++;
   }
+  trace_bytes(c->trace_id, 1, out, n);
 }
 
 static void sponge(uint8_t *out, size_t outn, const uint8_t *in, size_t n, unsigned rate, uint8_t pad) {
