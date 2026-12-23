@@ -1,0 +1,17 @@
+# Bench run records
+
+One file per Subaya bench run on the Splash Kit (`hw-<run id>.md`), written by whoever runs it. A run record is the §13 evidence for a hardware step, so it carries everything needed to check it later without the person who ran it:
+
+- **The run:** run id, date, runner (`polarfire-bench-1`, on bc2) and board (`splash-a`), plus the command as far as it is known.
+- **The image:** the build id, the commit it was built from and the `.job` sha256 (the build's own record is in `ci/README.md`).
+- **The verdicts:** each step's verdict as `suya hw show <id>` prints it.
+- **The captures:** each capture `suya hw fetch <id>` returns, with its sha256. Captures aren't committed; Subaya keeps them, and the sha256 ties the record to them.
+- **The UART transcript and its judgement:** the transcript in full, and `fpga/prog/uart-check`'s line for it.
+- **Who was at the bench:** for any step that programs the board or needs eyes on it (CLAUDE.md "Approvals"), and what they saw.
+
+Programmer logs carry host paths and the device serial number; the records quote only the lines they need.
+
+| Run | Date | What | Result |
+|---|---|---|---|
+| [189](hw-189.md) | 2026-12-23 | Subaya's #1044 acceptance: PROGRAM build 796 (bring-up, DEADBEEF), expect the banner | PASS |
+| [190](hw-190.md) | 2026-12-23 | Subaya's #1044 acceptance: the same, expecting a line that never comes | FAIL, on purpose |
