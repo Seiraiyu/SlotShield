@@ -66,6 +66,7 @@ module SsKeccakCore (
   logic [63:0] word_sec;   // this cycle's word, masked; zero if none is taken
   logic [63:0] st_sec  [25];
   logic [63:0] abs_sec [25];
+  logic [63:0] rate_sec [MAX_RATE_LANES];   // the lanes a squeeze can offer
 
   always_comb begin
     case (st_q)
@@ -95,14 +96,22 @@ module SsKeccakCore (
     f_start     = (st_q == ST_PERM) && !f_busy;
   end
 
+  // Only the rate lanes (0..20) take a word or the padding, and only they are squeezed: lane_q never
+  // passes rl - 1 <= 20. The capacity lanes (21..24) pass through, so the absorb logic and the squeeze
+  // mux span a fixed, public range of 21 lanes rather than all 25.
   generate
     for (genvar gi = 0; gi < 25; gi++) begin: l_lane
-      logic hit;   // the word and domain byte go into this lane
-      logic tail;  // pad10*1's last 1 goes into this lane's top bit
-      assign hit          = (lane_q == gi);
-      assign tail         = fin_now && (rl - 5'd1 == gi);
-      assign st_sec[gi]   = f_state_sec[64 * gi +: 64];
-      assign abs_sec[gi]  = st_sec[gi] ^ ((word_sec ^ dom_word) & {64{hit}}) ^ {tail, 63'd0};
+      assign st_sec[gi] = f_state_sec[64 * gi +: 64];
+      if (gi < MAX_RATE_LANES) begin: l_rate
+        logic hit;   // the word and domain byte go into this lane
+        logic tail;  // pad10*1's last 1 goes into this lane's top bit
+        assign hit          = (lane_q == gi);
+        assign tail         = fin_now && (rl - 5'd1 == gi);
+        assign abs_sec[gi]  = st_sec[gi] ^ ((word_sec ^ dom_word) & {64{hit}}) ^ {tail, 63'd0};
+        assign rate_sec[gi] = st_sec[gi];
+      end else begin: l_cap
+        assign abs_sec[gi] = st_sec[gi];
+      end
     end
   endgenerate
 
@@ -111,7 +120,7 @@ module SsKeccakCore (
                         abs_sec[14], abs_sec[13], abs_sec[12], abs_sec[11], abs_sec[10],
                         abs_sec[9],  abs_sec[8],  abs_sec[7],  abs_sec[6],  abs_sec[5],
                         abs_sec[4],  abs_sec[3],  abs_sec[2],  abs_sec[1],  abs_sec[0]};
-  assign o_out_data_sec = st_sec[lane_q];
+  assign o_out_data_sec = rate_sec[lane_q];   // lane_q <= 20 whenever o_out_valid
 
   SsKeccakF1600 u_perm (
     .i_clk(i_clk), .i_rst_n(i_rst_n), .i_clear(f_clear), .i_load(f_load), .i_load_sec(f_load_sec),
