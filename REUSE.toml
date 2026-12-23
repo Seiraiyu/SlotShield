@@ -60,3 +60,11 @@ path = ["verif/kat/vectors/*.hex", "verif/kat/vectors/NOTICE-NIST.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "National Institute of Standards and Technology (NIST); US Government work, not subject to copyright in the United States (17 U.S.C. 105)"
 SPDX-License-Identifier = "NIST-Software"
+
+# Bench UART transcripts used as uart-check fixtures: raw captures and printf-built logs,
+# which can't carry a header without changing what the checker reads (plan 1661 Task 1)
+[[annotations]]
+path = ["fpga/prog/testdata/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The SlotShield authors"
+SPDX-License-Identifier = "Apache-2.0"

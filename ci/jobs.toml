@@ -698,3 +698,10 @@ lane    = "host"
 sets    = ["pr"]
 timeout = "10m"
 command = "sh ci/host/kat-regen.sh"
+
+# env 2.C: the bench acceptance checker against fixed transcripts (plan 1661 Task 1).
+[job."uart-check-test"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "10m"
+command = "sh fpga/prog/uart-check_test.sh"

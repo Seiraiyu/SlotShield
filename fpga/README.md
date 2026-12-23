@@ -11,7 +11,7 @@ MPF300T-1FCG484E, and to program it.
 | `pcie/` | `SsPcieTop`: PF_PCIE Gen2 x4 on PCIE_1, its clocking cores and `SsPcieAxiResp`, regenerated at build time by the `pcie-regen` App. Core and pin facts: `pcie/CORES.md` (env 2.B) |
 | `core-probe/` | `libero-cmd` probe that reports the Libero install's cores, their configuration and device data (env 2.A/2.B) |
 | `poly-synth/` | ss 3's polynomial units for Libero's 5.0 ns area and timing measurement (`libero-poly-synth`, plan 3.B); measured, never programmed |
-| `prog/` | programming on the bench host: `fpexpress` (FlashPro Express wrapper) and `scan-chain.tcl`. See `docs/hw/bench-host-setup.md` |
+| `prog/` | the bench host: `uart-check`, which judges a Subaya bench run's UART capture (env 2.C), plus the diagnostics `fpexpress` (FlashPro Express wrapper) and `scan-chain.tcl`. See `docs/hw/bench-host-setup.md` |
 | `<design>/` | Libero Tcl, IP generator configuration (`components/*.tcl`) and constraints for a design, added by the stage that needs them |
 
 Rules:
