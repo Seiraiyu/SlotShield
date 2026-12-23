@@ -16,8 +16,11 @@ set_io -port_name {i_clk_50mhz} -pin_name {H7} -fixed true -io_std LVCMOS33 -DIR
 # [SCH 13; SCH 8]
 set_io -port_name {i_perst_n} -pin_name {T3} -fixed true -io_std LVCMOS33 -DIRECTION INPUT
 
-# PCIe REFCLK: edge A14/A15 REFCLKp/n -> PCIe_Refclk_P/N -> XCVR_0A_REFCLK_P/N, R20 [SCH 13]
-# and lanes 0-3: PCIE0_RXn/TXn -> XCVR_0 lanes 0-3 (RX0 M21 ... TX3 AB21) [SCH 13].
-# Transceiver pads are fixed by the quad: the lanes and the reference are placed by
-# Libero's transceiver placement commands, with the names Task 9 takes from the
-# I/O report of a first build (plan 1636 Task 11, Step 3), never by guessing a set_io form.
+# PCIe REFCLK: edge A14/A15 REFCLKp/n -> PCIe_Refclk_P/N -> XCVR_0A_REFCLK_P/N, R20 [SCH 13].
+# Build 843 stopped Place and Route with PRPF_009: "Dedicated XCVR reference clock port(s)
+# for instance 'u_refclk/PF_XCVR_REF_CLK_C0_0/I_IO' must be placed and locked". This locks
+# the P leg with the set_io form Libero already takes for H7 and T3; the N leg is its
+# differential partner. No -io_std: the transceiver reference pad has a fixed standard.
+set_io -port_name {i_refclk_p} -pin_name {R20} -fixed true -DIRECTION INPUT
+# Lanes 0-3: PCIE0_RXn/TXn -> XCVR_0 lanes 0-3 (RX0 M21 ... TX3 AB21) [SCH 13]. They are
+# not constrained here: if P&R asks for them, its message names the instance and the form.
