@@ -373,6 +373,106 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=trace", "+trace_rand=8", "+seed=1"]
 
+# ss 3.B (design 1629, plan 3.B): twiddle tables, the two-port bank, NTT/INTT and basemul.
+[job."poly-rom"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_rom_tb"
+tb       = "verif/poly/tb/ss_poly_rom_tb.sv"
+sources  = ["verif/common", "rtl/poly"]
+include  = ["verif/common"]
+plusargs = ["+test=all"]
+
+[job."poly-bank2"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_bank2_tb"
+tb       = "verif/poly/tb/ss_poly_bank2_tb.sv"
+sources  = ["verif/common", "rtl/poly"]
+include  = ["verif/common"]
+plusargs = ["+test=all"]
+
+# poly-ntt and poly-intt are each split in two: 1258 cases, 629 a shard (plan 3.B decision 12: each took
+# about 10-11 minutes unsharded at RD_LAT 2, over the 8-minute rule).
+[job."poly-ntt-0"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=ntt", "+first=0", "+count=629"]
+
+[job."poly-ntt-1"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=ntt", "+first=629", "+count=629"]
+
+[job."poly-intt-0"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=intt", "+first=0", "+count=629"]
+
+[job."poly-intt-1"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=intt", "+first=629", "+count=629"]
+
+[job."poly-ntt-roundtrip"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_ntt_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=roundtrip"]
+
+[job."poly-basemul"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_basemul_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mul"]
+
+[job."poly-basemul-acc"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "15m"
+top      = "ss_poly_basemul_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=acc"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]
@@ -467,6 +567,16 @@ sets    = ["manual"]
 timeout = "2h"
 app     = "pcie-regen"
 path    = "fpga/pcie"
+
+# ss 3.B: one set of polynomial units through Libero at 5.0 ns (design 1629 "How it is measured").
+# sources: rtl/poly is copied into the App's _shared/ and imported in sorted path order.
+[job."libero-poly-synth"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "poly-synth"
+path    = "fpga/poly-synth"
+sources = ["rtl/poly"]
 
 # svlint over our RTL: rtl/, every App's fpga/<app>/rtl/ and top level (they ship in the
 # bitstream; SlotShield #21), plus the smoke DUT as a canary (design 1597 "svlint config",
