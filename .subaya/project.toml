@@ -1,7 +1,8 @@
 # Subaya project config — https://subaya-dev.com/docs/project-toml
 # Libero Apps on the Splash Kit: libero-smoke (lane proof), core-probe (vault probe),
 # bringup (env 2's image), pcie-regen (env 2.B's PF_PCIE build; registered by plan
-# 1636 Task 10, on the coxswain's go) and poly-synth (ss 3, Subaya App 1435). Apps don't sync from this file yet (subaya-platform
+# 1636 Task 10, on the coxswain's go), poly-synth (ss 3, Subaya App 1435) and
+# keccak-core (ss 2, App 1448). Apps don't sync from this file yet (subaya-platform
 # #1091): each was registered with suya app add, and this copy is kept by hand to match.
 
 [project]
@@ -58,3 +59,11 @@ slug = "poly-synth"
 path = "fpga/poly-synth"
 device = "splash"
 top = "SsPolySynthTop"
+
+# ss 2: the Keccak core measurement App (registered by ss-2, Subaya App 1448).
+[[apps]]
+name = "keccak-core"
+slug = "keccak-core"
+path = "fpga/keccak-core"
+device = "splash"
+top = "SsKeccakMeasureTop"

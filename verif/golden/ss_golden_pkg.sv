@@ -57,4 +57,27 @@ package ss_golden_pkg;
     input bit [8*SS_RHO_IN_BYTES-1:0] seed, output bit [8*SS_XOF_MAX-1:0] stream,
     output bit [SS_POLY_BITS-1:0] a);
 
+  // ---- FIPS 202 (design 1630, "Golden model additions"; plan ss 2.A) ----
+  // Mode codes: the SSKH files' mode byte, the C's SS_MODE_*, and ssKeccakPkg::mode_e (2.B).
+  localparam int SS_MODE_SHA3_256 = 0;
+  localparam int SS_MODE_SHA3_512 = 1;
+  localparam int SS_MODE_SHAKE128 = 2;
+  localparam int SS_MODE_SHAKE256 = 3;
+
+  // Keccak-f[1600] on a packed state: lane (x, y) is bits [64*(x+5y) +: 64].
+  import "DPI-C" function void ss_golden_keccak_f1600(input bit [1599:0] s_in, output bit [1599:0] s_out);
+  // A streaming sponge, fed as the Keccak core is: 64-bit words, byte j at bits [8j+7:8j].
+  import "DPI-C" function int  ss_golden_sponge_new(input int mode);   // a handle, or -1 if none is free
+  import "DPI-C" function void ss_golden_sponge_absorb(input int h, input bit [63:0] w, input int nbytes);
+  import "DPI-C" function void ss_golden_sponge_finish(input int h);   // pad and permute
+  import "DPI-C" function void ss_golden_sponge_squeeze(input int h, output bit [63:0] w);
+  import "DPI-C" function void ss_golden_sponge_free(input int h);
+  // The Keccak call recorder: bracket one ML-KEM call with begin/end, then read the calls back.
+  import "DPI-C" function void ss_golden_trace_begin();
+  import "DPI-C" function int  ss_golden_trace_end();                  // calls recorded, or -1 on overflow
+  import "DPI-C" function void ss_golden_trace_call(input int i, output int mode, output int in_bytes,
+                                                    output int out_bytes);
+  import "DPI-C" function void ss_golden_trace_in_word(input int i, input int k, output bit [63:0] w);
+  import "DPI-C" function void ss_golden_trace_out_word(input int i, input int k, output bit [63:0] w);
+
 endpackage

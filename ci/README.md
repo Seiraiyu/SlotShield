@@ -31,7 +31,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
 | `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
 | `ci/host/secrets.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256; default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
-| `ci/host/kat-regen.sh` | the `kat-regen` job | fetches the ACVP-Server files pinned in `verif/kat/tools/acvp2hex.py`, re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
+| `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
 | `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set; `--check` reports drift |
 
 ## Subaya commands this seam uses
@@ -357,6 +357,64 @@ PR #24 was squash-merged, so the branch's own commits (ad5ad9e, the `→` commit
 
 The ruleset now requires 32 checks. Its bypass actors are unchanged, before and after: subaya-connector only (`actor_id` 3943508, Integration, `always`).
 
+## ss 2.A results (golden FIPS 202 vs NIST ACVP SHA-3/SHAKE)
+
+Vectors: NIST ACVP-Server 3adf0837, the byte-aligned AFT/VOT cases of six SHA-3/SHAKE directories: 151 SHA3-256, 86 SHA3-512, 505 SHAKE128, 251 SHAKE256 (`verif/kat/vectors/VENDOR.md`, "FIPS 202"). Design 1630, plan ss 2.A (doc 1632). Every sim is on RyuSim 2.4.0-8545bd4. Commits are the uploaded HEAD.
+
+The branch was rebased onto `main` c3c4621 (PR #22, `CI_CLAIM_WAIT`) partway through. Runs before the rebase name their pre-rebase commit; the files they ran are identical after it (the rebase added only #22's `ci/run` change): b8a73a0 → 9017359, 972563b → d9fbadf, ca9a1c4 → e36d6d5, edf8535 → 6449fce. The tag `evidence/ss-2a-pre-rebase` (edf8535) keeps the pre-rebase commits reachable.
+
+It was rebased a second time onto `main` 53f21b8 (env 2.A, subaya-connector's `.subaya/project.toml` and ss 3.A, PR #24). The tag `evidence/ss-2a-pre-rebase-2` (dfd35c2) keeps that history reachable. Its commits map 6449fce → 58bb587, 536aac1 → 0e1ec2c and dfd35c2 → a7d1d6c, and each pair differs only in what `main` added alongside: ss 3's golden NTT/poly blocks in `ss_golden_pkg.sv`, `ss_golden_dpi.c` and `ci/jobs.toml`, and main's sections of this file and `verif/README.md`. **Everything was then re-run at the final head 8bb5d95**: the full `pr` set and both negatives (the rows marked *final* below). The earlier rows stay as the record of how the stage got there.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `kat-regen` before the script change | host run 12749 | b8a73a0 | red as planned: `acvp2hex.py refused the pinned inputs` (only the three ML-KEM sources fetched) | `ce52eea5d8a21c2fffe0fea28a9ca43721b24941f95a4fc05efa360282979c37` |
+| `kat-regen` | host run 12750 | 972563b | pass: nine sources fetched, all nine files `identical` | `29011b957a46609c0e4e32b4b9553bbda42fe4794cc8fe0a79c161e3c6c8bd7a` |
+| `kat-regen`, one word of `fips202_sha3_512.hex` changed (local probe 447cc01, never pushed) | host run 12751 | 447cc01 | fail as expected: `fips202_sha3_512.hex: DIFFERS at byte 307`, the other eight `identical` | `de14385c3b6e956ef1a4d15ceac7fe5cdd48e69917ecbc3285ac5971b06b6f9a` |
+| `golden-kat-sha3-256` with no C behind the new imports | sim 12753 | ca9a1c4 | red as planned: `FATAL: DPI import 'ss_golden_sponge_new' … no C definition … is linked` | `6210158de05f0080d035b19e1dd7609f0dc74bb38cd7e9bfcbd75a899ca198ca` |
+| `golden-kat-sha3-256` | sim 12769 | edf8535 | `checks=153 errors=0`: all 151 cases | `bdde67519fa3549a501c383074a4d3c972590283b865d261d1a12797e0a0fb3f` |
+| `golden-kat-sha3-512` | sim 12770 | edf8535 | `checks=88 errors=0`: all 86 cases | `341a723bd183a2cf1205d904869d9356c87aa69e685ea4978c805b748ad56237` |
+| `golden-kat-shake128` | sim 12773 | edf8535 | `checks=507 errors=0`: all 505 cases | `eca7b8ca71ee722bcc754e30697b3137f3bc3e9e8f2fdbfac39d6a5a973914e0` |
+| `golden-kat-shake256` | sim 12785 | edf8535 | `checks=253 errors=0`: all 251 cases | `347620676a7e105cbefd10b90044d4e18ba931f322f2b9e2c08f002dc00ddbc7` |
+| `golden-kat-f1600` | sim 12800 | 6449fce | `checks=44 errors=0`: lanes 0–1 against NIST SHAKE128("") (tcId 1392), 42 sponge words against one and two permutations | `80e2033b5211a2a5bfdc9a29ad1f6600faa5935ecafc89751758272f38f5b64e` |
+| `golden-kat-trace` | sim 12802 | 6449fce | **red, RyuSimAlt #898**: `checks=616 errors=4`. All 568 replayed Keccak calls and all 32 call counts pass; 4 of 8 "tampered decaps K differs" checks fail because RyuSim evaluates the bit index of `ct_bad[$urandom_range(…)] ^= 1'b1` twice, so half the ciphertexts are not tampered | `e420d1b5b3e156dca3629dd1808296b0be7feec83d067521d13c340d463d3209` |
+| #898 reproducer | sim 12806 | — (`suya sim run` of a 20-line module) | `v[f()] ^= 1'b1` and `v[f()] += 1'b1` call `f()` twice; IEEE 1800-2017 11.4.1 says once | `c0ba08de739b316fbc17aae014b4a74fb902d28dc66041571f8c1dc67e739767` |
+| `neg-golden-kat-sha3-corrupt` | sim 12819 | 536aac1 | red as expected: one `CHECK FAILED … record 26 tcId=211 …: first differing output word 0 of 4`, `checks=153 errors=1` | `d4ab90cec3b322f2ec763a09b64c5a76354f694da813d63da87719763a7085a9` |
+| `neg-golden-kat-sha3-novectors` | sim 12833 | 536aac1 | red as expected: `vector file not loaded: cannot open /src/verif/kat/vectors/missing.hex` | `7d9e726fdd6a1c74422ed59f67f3462b6295a911d0a8189fbb6f220889610741` |
+| `golden-kat-trace` after the second rebase | sim 13502 | 450ef9c (local, never pushed) | **build error, my rebase mistake**: resolving the `ss_golden_dpi.c` conflict dropped ss 3's closing `}` of `ss_golden_sample_ntt_seed`. Fixed by folding the brace into 58bb587, the commit whose conflict it was | — |
+| `golden-kat-trace` with the #898 workaround (David approved; revert in ss 2W) | sim 13504 | 8bb5d95 | `checks=616 errors=0`: 568 replayed calls, 32 call counts and all 8 "tampered decaps K differs" checks pass | `136f5d56b645c8e0624a19d752b8b7a784ee0cf25366d7a31412d8ce80ab9a24` |
+| *final* full `pr` set: `CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run --set pr` | sim runs 13505–13548 (34), lint-sv lint run 13549, host runs 13550–13552 (kat-regen 13552) | 8bb5d95 | `set 'pr': 38 job(s) passed`: the 32 jobs on `main` and the six new ones below | per job in `ci/out/<job>/result.json` |
+| *final* `golden-kat-sha3-256` | sim 13540 | 8bb5d95 | `checks=153 errors=0` | `46ea2b4865cc0990cd959a5fba619dcdfc6204f6ffd664a1cc5073f48b0dea87` |
+| *final* `golden-kat-sha3-512` | sim 13541 | 8bb5d95 | `checks=88 errors=0` | `be149863ac5f7d2e212ae5d0437b2b6cf5d4b25a94731bc31e1bd08bdfd6069a` |
+| *final* `golden-kat-shake128` | sim 13542 | 8bb5d95 | `checks=507 errors=0` | `86d76e686c33c1af1d95442ed7fba92db946c931bae9489b528d5251c79fb54b` |
+| *final* `golden-kat-shake256` | sim 13543 | 8bb5d95 | `checks=253 errors=0` | `6255c3cf39a7d0fe5586a1ff7e4ee5673a05c7b4d4e04a9199283a88cb8f66f9` |
+| *final* `golden-kat-f1600` | sim 13544 | 8bb5d95 | `checks=44 errors=0` | `8ab89ca78513f289458e2c10b2acf52f7890c1e7cc07f47245f326e375922332` |
+| *final* `golden-kat-trace` | sim 13545 | 8bb5d95 | `checks=616 errors=0` | `3b72650eb6307d878655ef822bbfde92f72c81bdd97dcb6b202f4691e9edc6b4` |
+| *final* `neg-golden-kat-sha3-corrupt` | sim 13553 | 8bb5d95 | red as expected: `CHECK FAILED … record 26 tcId=211 …: first differing output word 0 of 4 (got 'h6677ce93df9dabbc, expected 'h6677ce93df9dabbd)` | `2587a475126c4bafccb02228a2702299ebf389d9f78b3d29731f05303f560397` |
+| *final* `neg-golden-kat-sha3-novectors` | sim 13554 | 8bb5d95 | red as expected: `vector file not loaded: cannot open /src/verif/kat/vectors/missing.hex` | `de345585cadbb57b9c6c81d758d784210370503da43e59ff5d6ee4f524e95e12` |
+
+**The #898 workaround.** RyuSim evaluates the left-hand index of a compound assignment twice (Seiraiyu/RyuSimAlt#898). IEEE 1800-2017 11.4.1 says it is evaluated once. So in `ct_bad[$urandom_range(…)] ^= 1'b1` the bit read and the bit written were two different random draws, and half the "tampered" ciphertexts were not tampered. David approved a workaround on that one bench line (`verif/kat/tb/ss_golden_fips202_tb.sv`, commit 8bb5d95): the index is drawn into a local `flip` first, and a comment cites #898 and 11.4.1. No RTL and no other line changed. Stage ss 2W reverts it once RyuSim 2.4.2 is pinned.
+
+**Keccak work per ML-KEM-768 operation**, measured by the final `golden-kat-trace`: sim 13545 at 8bb5d95 (the `pr` set; its 32 `TRACE` lines, 8 random jobs of each operation). The design estimated about 44–45 permutations:
+
+| Operation | Keccak calls | Permutations | Input words | Output words |
+|---|---|---|---|---|
+| keyGen | 17 | 43 | 228 | 675 |
+| Encaps | 18 | 44 | 236 | 691 |
+| Decaps | 18 | 44 | 228 | 691 |
+| Decaps, tampered | 18 | 44 | 228 | 691 |
+
+In this run all 8 jobs of each operation gave the same counts. Since ss 3.A (15db340), the golden SampleNTT squeezes SHAKE128 in whole 168-byte blocks (21 words). So its output words change only when rejection sampling needs one more block, which costs one more permutation, and that is rare. The earlier red run, sim 12802 at 6449fce, used the pre-ss-3.A golden model, which squeezed only the bytes it used. It gave 43–44 / 44–45 permutations and 639–654 / 655–670 output words, with the same call and input-word counts. Neither run is affected by #898: the bug only changed which ciphertext bit was flipped.
+
+**PR checks and required checks.** PR #27 at 275fa04: all 38 `pr`-set checks green. The six new ones are subaya-connector jobs [14706](https://subaya-dev.com/fpga-llm/projects/360/jobs/14706) (`golden-kat-sha3-256`), [14707](https://subaya-dev.com/fpga-llm/projects/360/jobs/14707) (`-sha3-512`), [14708](https://subaya-dev.com/fpga-llm/projects/360/jobs/14708) (`-shake128`), [14709](https://subaya-dev.com/fpga-llm/projects/360/jobs/14709) (`-shake256`), [14710](https://subaya-dev.com/fpga-llm/projects/360/jobs/14710) (`-f1600`) and [14712](https://subaya-dev.com/fpga-llm/projects/360/jobs/14712) (`-trace`). The PR merged as c8e3cec. On the coxswain's go, from `main` c8e3cec:
+
+- `ci/protect --check` exited 1. The drift was exactly the six new `golden-kat-*` FIPS 202 jobs, all additions.
+- `ci/protect` printed "updated ruleset 30237390".
+- `ci/protect --check` printed "ruleset 30237390 matches the pr set" and exited 0.
+
+PR #27 was squash-merged, so the branch's own commits (8bb5d95, 275fa04 and the `→` commits above) are kept reachable by the tag `evidence/ss-2a-final` (275fa04, the merged head).
+
+The ruleset now requires 38 checks. Its bypass actors are unchanged, before and after: subaya-connector only (`actor_id` 3943508, Integration, `always`).
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
@@ -384,4 +442,5 @@ The ruleset now requires 32 checks. Its bypass actors are unchanged, before and 
 | subaya-platform #1096 | `--oneline` lint output gives svlint's hint, not the rule name |
 | subaya-platform #1091 | Subaya's manifest write-back pushes `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset lets that app bypass (plan 3.B, Decision 5); we asked there for sync through a PR, and what a refused push does |
 | subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
+| RyuSimAlt #898 | a compound assignment (`v[f()] ^= …`, `+=`) evaluates its left-hand index twice (IEEE 1800-2017 11.4.1: once); filed from ss 2.A (repro sim 12806). `golden-kat-trace`'s random ciphertext bit flip lands half the time on no change, so its tampered-K check was red (sim 12802). David approved a one-line bench workaround (a local index, commit 8bb5d95; green as sim 13504 and 13545). **Revert in ss 2W** once RyuSim 2.4.2 is pinned |
 | RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |
