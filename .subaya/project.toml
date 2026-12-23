@@ -54,3 +54,11 @@ slug = "poly-synth"
 path = "fpga/poly-synth"
 device = "splash"
 top = "SsPolySynthTop"
+
+# ss 2.B: one Keccak core, measured at 5.0 ns (design 1630). Generated flow; rtl/keccak via sources.
+[[apps]]
+name = "keccak-core"
+slug = "keccak-core"
+path = "fpga/keccak-core"
+device = "splash"
+top = "SsKeccakMeasureTop"
