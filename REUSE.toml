@@ -47,7 +47,7 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "Accellera Systems Initiative and other contributors (see NOTICE.txt)"
 SPDX-License-Identifier = "Apache-2.0"
 
-# NIST ACVP-Server ML-KEM-768 test vectors (ss 1.A, design 1595): converted by
+# NIST ACVP-Server ML-KEM-768 (ss 1.A, design 1595) and FIPS 202 (ss 2.A, design 1630) test vectors: converted by
 # verif/kat/tools/acvp2hex.py (ours, with its own header), provenance in
 # verif/kat/vectors/VENDOR.md. They are NIST's work, a US Government work, not
 # subject to copyright protection in the United States (17 U.S.C. 105). They are
