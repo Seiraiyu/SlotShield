@@ -167,7 +167,10 @@ if [ -f installgrep.txt ]; then
     # Device data for the MPF300T die is under Designer/data/aPA5M/PA5M300 (build 810).
     log "installgrep: $LIB/Designer/data/aPA5M/PA5M300 holds:"
     find "$LIB/Designer/data/aPA5M/PA5M300" -maxdepth 2 2>/dev/null | sort | head -n 80 | tee -a "$OUTF" || true
-    find "$LIB/Designer/data/aPA5M/PA5M300" -name "$glob" -type f 2>/dev/null | xargs grep -I -l -E "$re" 2>/dev/null | head -n 40 | while read -r f; do
+    # A glob written lib:<glob> searches all of Libero's install, not only the die's data.
+    root="$LIB/Designer/data/aPA5M/PA5M300"
+    case $glob in lib:*) root=$LIB; glob=${glob#lib:} ;; esac
+    find "$root" -name "$glob" -type f 2>/dev/null | xargs grep -I -l -E "$re" 2>/dev/null | head -n 40 | while read -r f; do
       log "---- installgrep: $f"
       grep -n -E "$re" "$f" | head -n "${IG_LINES:-400}" | cut -c1-300 | tee -a "$OUTF"
     done
