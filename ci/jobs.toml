@@ -12,8 +12,8 @@
 #       libero  (Subaya's generated Libero flow on cox-fpga-1; env 2)
 #       libero-cmd (the App's committed command on cox-fpga-1; env 2)
 # sets: pr | nightly | manual | pending (pending = run by no set; by name only)
-#   Lean CI (David, 2026-12-23): pr = lint, the host checks and ONE fast smoke sim per
-#   block; every other sim job is nightly. A new job goes to nightly unless it is its
+#   Lean CI (David, 2026-12-23): pr = lint, the host checks, plain-smoke (the seam's self-test)
+#   and ONE fast smoke sim per block; every other sim job is nightly. A new job goes to nightly unless it is its
 #   block's smoke. The full suite comes back into pr in stage ss VR. See ci/README.md "Sets".
 # sim keys: top, tb, sources (files and dirs uploaded; every .sv/.v is compiled),
 #           include (-I dirs, also listed in sources), dpi (C files compiled as
@@ -28,7 +28,7 @@
 
 [job."plain-smoke"]
 lane     = "sim"
-sets     = ["nightly"]
+sets     = ["pr"]
 timeout  = "15m"
 top      = "ss_smoke_tb"
 tb       = "verif/smoke/tb/ss_smoke_tb.sv"
