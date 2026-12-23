@@ -832,6 +832,22 @@ The 7 jobs were `pr` jobs when this branch was cut, so the whole suite ran as on
 |-------|------|--------|--------|
 | full suite as the `pr` set, before lean CI: `CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run --set pr` | sims 16812–17759 (50), lint 17760, host 17761–17763 | 1512aca | `set 'pr': 54 job(s) passed` |
 | the three poly negatives at the same head | sims 17764, 17765, 17766 | 1512aca | each failed as designed (`neg-golden-poly-trace`, `neg-poly-trace-corrupt`, `neg-poly-ntt-corrupt`) |
+| the lean `pr` set at the final head: `ci/run --set pr` | sims 18076, 18079, 18083, 18085, 18089, 18091, lint 18095, host 18096, 18098, 18099 | 0643b14 | `set 'pr': 10 job(s) passed` |
+
+The 7 new `nightly` jobs and the three poly negatives at the final head, each with `ci/run <job>`. Check counts are as before the rebase:
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `golden-poly-trace` — final head | sim 18102 | 0643b14 | pass | `f2172a956e44b38c0e5b49bfa7afb13e2b9eaf29f199a66e94a6ab1171782e33` |
+| `poly-trace-ntt` — final head | sim 19252 | 0643b14 | pass | `66c3f08d2ff66893e257f0f4a8cf073ec4bd0826214743a117024c999e7a3908` |
+| `poly-trace-intt` — final head | sim 19263 | 0643b14 | pass | `f0e9a5e1d281725cfcd24f67c74a3809b9283d2d0374f2053857b3d921026c0d` |
+| `poly-trace-basemul` — final head | sim 19265 | 0643b14 | pass | `8b5aa9e70d3ce5514097d4bb47a8dd6a3b6a74ad3912f60827a0a568cf5cbd62` |
+| `poly-trace-elem` — final head | sim 19266 | 0643b14 | pass | `faa2f241cc6f044ff53a7717e96ebf970b77d53ac01f637cf8a162c7a403af1b` |
+| `poly-trace-cbd` — final head | sim 19268 | 0643b14 | pass | `212bbf9e0a2bfa43ddf292a4d6d6942022eb167fdc0292ca119e83eccde2f68b` |
+| `poly-trace-sample-ntt` — final head | sim 19270 | 0643b14 | pass | `866b403d51caf0534228418c8c901956e24ff14ce6439780d05da3941728fbc3` |
+| `neg-golden-poly-trace` — final head | sim 19273 | 0643b14 | failed as designed | `d537ddabde7c5bd86bada30b94c151822c8d9f960ba5c785ae774a8d9469857d` |
+| `neg-poly-trace-corrupt` — final head | sim 19285 | 0643b14 | failed as designed | `44c75fd51b54681edf7c013fcdd60f84ae156977ee4ef4a8013d1f7d79b2f339` |
+| `neg-poly-ntt-corrupt` — final head | sim 19286 | 0643b14 | failed as designed | `a158d7aa638b2ba43f2177f7754509ac1adab4ca71b6218ff7345bb52f5fb8f8` |
 
 ## Subaya and RyuSim issues
 
