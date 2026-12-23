@@ -33,6 +33,9 @@ pr_jobs() {
 # `suya device` open or extend one PR from the branch subaya/project-toml instead, so the
 # bypass is gone: Subaya enables SlotShield but doesn't write to our main (David, lanes rule).
 # subaya-connector still posts the required checks (integration_id below).
+# Not strict: a PR needn't be up to date with main before it merges, so one merge doesn't
+# re-run every other open PR's checks. Lean CI (David, 2026-12-23): "dont choke the project
+# down with CI now, lean ci until were near done". Stage ss VR turns it back on.
 ruleset() { # the ruleset JSON for the current pr set
   jobs=$(pr_jobs)
   [ -n "$jobs" ] || die "no job is in the pr set of $JOBS"
@@ -46,7 +49,7 @@ ruleset() { # the ruleset JSON for the current pr set
       {type: "pull_request", parameters: {required_approving_review_count: 0,
         dismiss_stale_reviews_on_push: false, require_code_owner_review: false,
         require_last_push_approval: false, required_review_thread_resolution: false}},
-      {type: "required_status_checks", parameters: {strict_required_status_checks_policy: true,
+      {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false,
         do_not_enforce_on_create: false,
         required_status_checks: map({context: ., integration_id: $app})}}
     ]}'

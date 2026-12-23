@@ -12,6 +12,9 @@
 #       libero  (Subaya's generated Libero flow on cox-fpga-1; env 2)
 #       libero-cmd (the App's committed command on cox-fpga-1; env 2)
 # sets: pr | nightly | manual | pending (pending = run by no set; by name only)
+#   Lean CI (David, 2026-12-23): pr = lint, the host checks and ONE fast smoke sim per
+#   block; every other sim job is nightly. A new job goes to nightly unless it is its
+#   block's smoke. The full suite comes back into pr in stage ss VR. See ci/README.md "Sets".
 # sim keys: top, tb, sources (files and dirs uploaded; every .sv/.v is compiled),
 #           include (-I dirs, also listed in sources), dpi (C files compiled as
 #           DPI-C sources; not also listed in sources), plusargs. One job per +test=.
@@ -25,7 +28,7 @@
 
 [job."plain-smoke"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_smoke_tb"
 tb       = "verif/smoke/tb/ss_smoke_tb.sv"
@@ -36,7 +39,7 @@ plusargs = ["+test=count"]
 # The golden model against every NIST ACVP ML-KEM-768 case (design 1595); counts from verif/kat/vectors/VENDOR.md.
 [job."golden-kat-keygen"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
@@ -47,7 +50,7 @@ plusargs = ["+test=keygen", "+vectors=/src/verif/kat/vectors/mlkem768_keygen.hex
 
 [job."golden-kat-encaps"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
@@ -58,7 +61,7 @@ plusargs = ["+test=encaps", "+vectors=/src/verif/kat/vectors/mlkem768_encaps.hex
 
 [job."golden-kat-decaps"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
@@ -69,7 +72,7 @@ plusargs = ["+test=decaps", "+vectors=/src/verif/kat/vectors/mlkem768_decaps.hex
 
 [job."golden-kat-ekcheck"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
@@ -93,7 +96,7 @@ plusargs = ["+test=dkcheck", "+vectors=/src/verif/kat/vectors/mlkem768_dkcheck.h
 # independent of the model's own code before RTL is compared with them.
 [job."golden-poly-roundtrip"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_poly_tb"
 tb       = "verif/poly/tb/ss_golden_poly_tb.sv"
@@ -104,7 +107,7 @@ plusargs = ["+test=roundtrip"]
 
 [job."golden-poly-schoolbook"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_poly_tb"
 tb       = "verif/poly/tb/ss_golden_poly_tb.sv"
@@ -115,7 +118,7 @@ plusargs = ["+test=schoolbook"]
 
 [job."golden-poly-compress"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_poly_tb"
 tb       = "verif/poly/tb/ss_golden_poly_tb.sv"
@@ -126,7 +129,7 @@ plusargs = ["+test=compress"]
 
 [job."golden-poly-cbd"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_poly_tb"
 tb       = "verif/poly/tb/ss_golden_poly_tb.sv"
@@ -137,7 +140,7 @@ plusargs = ["+test=cbd"]
 
 [job."golden-poly-sample"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_poly_tb"
 tb       = "verif/poly/tb/ss_golden_poly_tb.sv"
@@ -149,7 +152,7 @@ plusargs = ["+test=sample"]
 # ss 3 RTL unit benches (design 1629, plan 3.A): plain SV against the golden model and the bench's own arithmetic.
 [job."poly-modaddsub"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_modaddsub_tb"
 tb       = "verif/poly/tb/ss_poly_modaddsub_tb.sv"
@@ -161,7 +164,7 @@ plusargs = ["+test=all"]
 # SsModMul on every (a, b), a sharded over [0, q) = [0, 3329) (plan 3.A decision 8).
 [job."poly-modmul-0"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_modmul_tb"
 tb       = "verif/poly/tb/ss_poly_modmul_tb.sv"
@@ -172,7 +175,7 @@ plusargs = ["+test=exhaustive", "+a_lo=0", "+a_hi=833"]
 
 [job."poly-modmul-1"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_modmul_tb"
 tb       = "verif/poly/tb/ss_poly_modmul_tb.sv"
@@ -183,7 +186,7 @@ plusargs = ["+test=exhaustive", "+a_lo=833", "+a_hi=1666"]
 
 [job."poly-modmul-2"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_modmul_tb"
 tb       = "verif/poly/tb/ss_poly_modmul_tb.sv"
@@ -194,7 +197,7 @@ plusargs = ["+test=exhaustive", "+a_lo=1666", "+a_hi=2499"]
 
 [job."poly-modmul-3"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_modmul_tb"
 tb       = "verif/poly/tb/ss_poly_modmul_tb.sv"
@@ -206,7 +209,7 @@ plusargs = ["+test=exhaustive", "+a_lo=2499", "+a_hi=3329"]
 # SsPolyElem (plan 3.A Task 10): add and sub on corners and random polynomials; compress and decompress on every input.
 [job."poly-elem-add"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_elem_tb"
 tb       = "verif/poly/tb/ss_poly_elem_tb.sv"
@@ -217,7 +220,7 @@ plusargs = ["+test=add"]
 
 [job."poly-elem-sub"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_elem_tb"
 tb       = "verif/poly/tb/ss_poly_elem_tb.sv"
@@ -228,7 +231,7 @@ plusargs = ["+test=sub"]
 
 [job."poly-compress"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_elem_tb"
 tb       = "verif/poly/tb/ss_poly_elem_tb.sv"
@@ -239,7 +242,7 @@ plusargs = ["+test=compress"]
 
 [job."poly-decompress"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_elem_tb"
 tb       = "verif/poly/tb/ss_poly_elem_tb.sv"
@@ -251,7 +254,7 @@ plusargs = ["+test=decompress"]
 # SsPolyCbd (plan 3.A Task 12): every byte value at every position; random streams with gaps.
 [job."poly-cbd-bytes"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_cbd_tb"
 tb       = "verif/poly/tb/ss_poly_cbd_tb.sv"
@@ -262,7 +265,7 @@ plusargs = ["+test=bytes"]
 
 [job."poly-cbd-rand"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_cbd_tb"
 tb       = "verif/poly/tb/ss_poly_cbd_tb.sv"
@@ -274,7 +277,7 @@ plusargs = ["+test=rand"]
 # SsPolySampleNtt (plan 3.A Task 14): real SHAKE128 streams, gapped streams, synthetic reject patterns.
 [job."poly-sample-ntt-seed"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_sample_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_sample_ntt_tb.sv"
@@ -285,7 +288,7 @@ plusargs = ["+test=seed"]
 
 [job."poly-sample-ntt-stall"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_sample_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_sample_ntt_tb.sv"
@@ -296,7 +299,7 @@ plusargs = ["+test=stall"]
 
 [job."poly-sample-ntt-reject"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_sample_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_sample_ntt_tb.sv"
@@ -309,7 +312,7 @@ plusargs = ["+test=reject"]
 # permutation and call recorder (design 1630, plan ss 2.A); counts from VENDOR.md.
 [job."golden-kat-sha3-256"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_fips202_tb"
 tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
@@ -320,7 +323,7 @@ plusargs = ["+test=sha3_256", "+vectors=/src/verif/kat/vectors/fips202_sha3_256.
 
 [job."golden-kat-sha3-512"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_fips202_tb"
 tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
@@ -331,7 +334,7 @@ plusargs = ["+test=sha3_512", "+vectors=/src/verif/kat/vectors/fips202_sha3_512.
 
 [job."golden-kat-shake128"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_fips202_tb"
 tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
@@ -342,7 +345,7 @@ plusargs = ["+test=shake128", "+vectors=/src/verif/kat/vectors/fips202_shake128.
 
 [job."golden-kat-shake256"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_fips202_tb"
 tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
@@ -353,7 +356,7 @@ plusargs = ["+test=shake256", "+vectors=/src/verif/kat/vectors/fips202_shake256.
 
 [job."golden-kat-f1600"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_fips202_tb"
 tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
@@ -364,7 +367,7 @@ plusargs = ["+test=f1600"]
 
 [job."golden-kat-trace"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_fips202_tb"
 tb       = "verif/kat/tb/ss_golden_fips202_tb.sv"
@@ -388,7 +391,7 @@ plusargs = ["+test=perm", "+perms=200"]
 
 [job."keccak-sha3-256"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_keccak_core_tb"
 tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
@@ -399,7 +402,7 @@ plusargs = ["+test=sha3_256", "+vectors=/src/verif/kat/vectors/fips202_sha3_256.
 
 [job."keccak-sha3-512"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_keccak_core_tb"
 tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
@@ -410,7 +413,7 @@ plusargs = ["+test=sha3_512", "+vectors=/src/verif/kat/vectors/fips202_sha3_512.
 
 [job."keccak-shake128"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_keccak_core_tb"
 tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
@@ -421,7 +424,7 @@ plusargs = ["+test=shake128", "+vectors=/src/verif/kat/vectors/fips202_shake128.
 
 [job."keccak-shake256"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_keccak_core_tb"
 tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
@@ -432,7 +435,7 @@ plusargs = ["+test=shake256", "+vectors=/src/verif/kat/vectors/fips202_shake256.
 
 [job."keccak-trace"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_keccak_core_tb"
 tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
@@ -443,7 +446,7 @@ plusargs = ["+test=trace", "+trace_rand=8", "+seed=1"]
 
 [job."keccak-rand"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_keccak_core_tb"
 tb       = "verif/keccak/tb/ss_keccak_core_tb.sv"
@@ -465,7 +468,7 @@ plusargs = ["+test=all"]
 
 [job."poly-bank2"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_bank2_tb"
 tb       = "verif/poly/tb/ss_poly_bank2_tb.sv"
@@ -477,7 +480,7 @@ plusargs = ["+test=all"]
 # about 10-11 minutes unsharded at RD_LAT 2, over the 8-minute rule).
 [job."poly-ntt-0"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
@@ -488,7 +491,7 @@ plusargs = ["+test=ntt", "+first=0", "+count=629"]
 
 [job."poly-ntt-1"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
@@ -499,7 +502,7 @@ plusargs = ["+test=ntt", "+first=629", "+count=629"]
 
 [job."poly-intt-0"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
@@ -510,7 +513,7 @@ plusargs = ["+test=intt", "+first=0", "+count=629"]
 
 [job."poly-intt-1"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
@@ -521,7 +524,7 @@ plusargs = ["+test=intt", "+first=629", "+count=629"]
 
 [job."poly-ntt-roundtrip"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_ntt_tb"
 tb       = "verif/poly/tb/ss_poly_ntt_tb.sv"
@@ -532,7 +535,7 @@ plusargs = ["+test=roundtrip"]
 
 [job."poly-basemul"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_basemul_tb"
 tb       = "verif/poly/tb/ss_poly_basemul_tb.sv"
@@ -543,7 +546,7 @@ plusargs = ["+test=mul"]
 
 [job."poly-basemul-acc"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_poly_basemul_tb"
 tb       = "verif/poly/tb/ss_poly_basemul_tb.sv"
@@ -564,7 +567,7 @@ path    = "fpga/smoke"
 # which exists only inside a Libero build.
 [job."bringup-banner"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_bringup_tb"
 tb       = "verif/bringup/tb/ss_bringup_tb.sv"
@@ -584,7 +587,7 @@ plusargs = ["+test=echo"]
 
 [job."bringup-echo-during-banner"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_bringup_tb"
 tb       = "verif/bringup/tb/ss_bringup_tb.sv"
@@ -596,7 +599,7 @@ plusargs = ["+test=echo_during_banner"]
 # Only fpga/pcie/rtl is uploaded: SsPcieTop needs Microchip's cores, which exist only in a Libero build.
 [job."pcie-resp-regs"]
 lane     = "sim"
-sets     = ["pr"]
+sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_pcie_resp_tb"
 tb       = "verif/pcie/tb/ss_pcie_resp_tb.sv"
