@@ -516,6 +516,7 @@ NTT, INTT and base multiplication (design 1629, plan 1637). Every sim run is Ryu
 | `poly-intt-1` — as expected at the PR head b79ea27; 325 s | sim 16066 | b79ea27 | pass | `c577cc177717fdb91d16d923395dceba0eca3ca245cc9cc9e800de199e54b002` |
 | `poly-ntt-roundtrip` — as expected at the PR head b79ea27; 197 s | sim 16070 | b79ea27 | pass | `a26fdcb50ebd2671b2dd8686da6e8ad89c874e606e965b19990136d112222a1d` |
 | `neg-poly-ntt-corrupt` — as expected at the PR head b79ea27; 622 s | sim 16151 | b79ea27 | fail | `e32d61af56818c091801c6aa1f5da5de82186200ded8311582aa66d5f5559ba5` |
+| `neg-poly-ntt-corrupt` — red as designed with +count=3 (cases 0-2): 'ntt, case 2: coefficient 0 is 1, expected 0'; 52 s (was 622 s) | sim 16289 | 84ba02b | fail | `a414cc7f864ca0532a4089412ebd06cbc16d1b1fdda2f863b822f9f4c0503e4e` |
 
 ### Libero measurement (libero-poly-synth): timing met at 5.0 ns in build 827
 
@@ -523,9 +524,9 @@ Four builds, one Libero seat, one at a time. The gate is a timing verdict of `me
 
 | Build | Commit | Verdict | Worst slack | Where the worst paths were | Fix (agreed by the coxswain) |
 |-------|--------|---------|-------------|----------------------------|------------------------------|
-| 814 | 831b464 | failed | −2.121 ns | `SsPolyElem` Compress_d product `n1 * COMP_M` (23 × 22): 3 cascaded MACCs, no output register, then the op mux | Split at bit 17 into 4 registered partial products, plus a sum stage: `ELEM_LAT` 3 → 4 |
-| 819 | 6e6f264 | failed | −0.673 ns | `SsModMul` Barrett `x * BARRETT_M` (24 × 13): 2 cascaded MACCs, no register between, in every NTT and basemul multiplier | Split at bit 17 into 2 registered partial products, plus a sum stage: `MUL_LAT` 4 → 5 |
-| 821 | 8ffc72a | failed | −0.456 ns | LSRAM read data (RAM1K20 `A_CLK`, unregistered) → `SsPolyElem` stage 1 | Plan decision 11: `RD_LAT` 1 → 2, the RAM blocks' output pipeline register |
+| 814 | 831b464 | failed | −2.121 ns | `SsPolyElem` Compress_d product `n1 * COMP_M` (23 × 22): 3 cascaded MACCs, no output register, then the op mux | Split at bit 17 into 4 registered partial products, plus a sum stage: `ELEM_LAT` 3 → 4 (coxswain message 01MAFZPSCKF1KD7HS4EB8C5MP4) |
+| 819 | 6e6f264 | failed | −0.673 ns | `SsModMul` Barrett `x * BARRETT_M` (24 × 13): 2 cascaded MACCs, no register between, in every NTT and basemul multiplier | Split at bit 17 into 2 registered partial products, plus a sum stage: `MUL_LAT` 4 → 5 (coxswain message 01MAG26Z78HMR9DK2T5G7KYTGG) |
+| 821 | 8ffc72a | failed | −0.456 ns | LSRAM read data (RAM1K20 `A_CLK`, unregistered) → `SsPolyElem` stage 1 | Plan decision 11: `RD_LAT` 1 → 2, the RAM blocks' output pipeline register (coxswain message 01MAGCNG4D1H268S51VYXW7Q6S) |
 | **827** | **3b95bfa** | **met** | **+0.57 ns** | `SsNttCtrl`'s public layer register → butterfly operand mux → MACC (control, not data); about 226 MHz | — |
 
 bitstream.job sha256 for build 827: `1a57333ed80e9d61e60ad945adf31bf43fd73079bdb4e341674690e1862cec5d`.
@@ -560,7 +561,7 @@ ss 5's engine schedule reads these.
 
 X and Y were planned as 4 LSRAM. Libero put their 64-word halves in uSRAM (8 blocks), so the top uses 5 LSRAM, not 9.
 
-**Design-1629 budget finding: Math blocks, 46 against ≤ 36.** The coxswain accepted the measured figure (option a). Each `SsModMul` maps to 4 MACC_PA (the product, plus the Barrett step's partial products and t·q), not the 1–2 the budget assumed. The count stayed at 46 through builds 814, 819, 821 and 827: the split products each fit one MACC, so the fixes added registers, not blocks. 46 is 5 % of the device's 924. **This is an input to ss 7's engine-count sizing.** A reduction rework of `SsModMul` is out of scope for 3.B, and would need a design of its own.
+**Design-1629 budget finding: Math blocks, 46 against ≤ 36.** The coxswain accepted the measured figure (option a; message 01MAFZPSCKF1KD7HS4EB8C5MP4). Each `SsModMul` maps to 4 MACC_PA (the product, plus the Barrett step's partial products and t·q), not the 1–2 the budget assumed. The count stayed at 46 through builds 814, 819, 821 and 827: the split products each fit one MACC, so the fixes added registers, not blocks. 46 is 5 % of the device's 924. **This is an input to ss 7's engine-count sizing.** A reduction rework of `SsModMul` is out of scope for 3.B, and would need a design of its own.
 
 ### The final pr set
 
@@ -571,6 +572,26 @@ X and Y were planned as 4 LSRAM. Libero put their 64-word halves in uSRAM (8 blo
 | `poly-ntt` and `poly-intt` sharded (plan decision 12: 657 s and 596 s in that set, over 8 minutes) | sims 15977, 15978, 16062, 16066 (280, 308, 276, 325 s); `poly-ntt-roundtrip` 16070; `neg-poly-ntt-corrupt` 16151 (failed as designed) | b79ea27 | as expected |
 
 At b79ea27 the `pr` set is 47 jobs: the 45 above, minus `poly-ntt` and `poly-intt`, plus their four shards. Between them the shards cover the same 1258 cases each.
+
+### The `poly-synth` App (Task 11)
+
+Registered on the coxswain's go with `suya app add poly-synth --project 360 --device splash --path fpga/poly-synth --slug poly-synth`, then `suya app set ... --top SsPolySynthTop`. `suya app show poly-synth --project 360` (2026-12-23):
+
+```json
+{
+  "id": "1435",
+  "project_id": "360",
+  "name": "poly-synth",
+  "slug": "poly-synth",
+  "path": "fpga/poly-synth",
+  "device_row_id": "192",
+  "ecosystem": "",
+  "default_sim": "",
+  "is_default": false,
+  "arch": "fpga",
+  "build_top": "SsPolySynthTop"
+}
+```
 
 ## Subaya and RyuSim issues
 
