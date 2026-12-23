@@ -10,8 +10,9 @@
 # Libero's bank report (build 850) puts H7 in Bank5 at 3.30 V, although SCH 8 draws it on
 # the bank-4 symbol (bringup.pdc discusses this); bench runs 189/190 proved it on hardware.
 set_io -port_name {i_clk_50mhz} -pin_name {H7} -fixed true -io_std LVCMOS33 -DIRECTION INPUT
-# PF_CCC's PLL placement (it must sit where H7 can reach it) is a floorplan command:
-# constraints/pcie.fp.pdc.
+# H7 reaches PF_CCC's PLL through CLKINT in SsPcieTop.sv, not a dedicated pad route (by
+# inference, fpga/pcie/CORES.md). The PLL's fixed site is a floorplan command, kept from
+# build 837: constraints/pcie.fp.pdc says why.
 
 # PCIe PERST#: edge connector RESET_L -> PCIE0_PERSTn -> T3, GPIO181NB4, bank 4 at 3.3 V
 # [SCH 13; SCH 8]

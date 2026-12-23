@@ -27,8 +27,17 @@ create_generated_clock -name {clk_tl_80m} -divide_by 2 -source [get_pins {u_div/
 # Build 850 left the MPERST_N recovery and removal checks as its only 2 unconstrained
 # paths. PF_PCIE 2.0.121's own generated constraint file declares MPERST_N a false-path
 # endpoint: PF_PCIE_C0_PF_PCIE_C0_0_PF_PCIE.sdc, as dumped by core-probe build 807, has
-#   set_false_path -to [ get_pins { ... PCIE_0/WAKEREQ PCIE_0/MPERST_N } ]
-# for the controller it was generated for. That is Microchip's statement that the hard
-# controller takes PERST# asynchronously and handles it internally. The same constraint,
-# re-rooted to this top's controller (PCIE_1):
+#   set_false_path -to [ get_pins { PCIE_0/INTERRUPT[0..7] PCIE_0/WAKEREQ PCIE_0/MPERST_N } ]
+#   set_false_path -from [ get_pins { PCIE_0/TL_CLK } ]
+# That file came from 807's defaults project, where the controller is PCIE_0; the components
+# mode does not dump our configured PCIE_1 component's .sdc. So applying it to PCIE_1 is an
+# inference: the two controllers are the same hard block, and Microchip's statement is that
+# MPERST_N is taken asynchronously and handled inside it. Only MPERST_N is carried over:
+# INTERRUPT[7:0] is tied to 8'h00 in SsPcieTop (no timed path), WAKEREQ is no port of ours,
+# and build 853's coverage reports 0 unconstrained paths without the TL_CLK false path.
 set_false_path -to [get_pins {u_pcie/PF_PCIE_C0_0/PCIE_1/MPERST_N}]
+
+# Not constrained here (ss 4): the PF_NGMUX output (u_tlmux) has no clock of its own; the
+# 80 MHz and 125 MHz TL clocks propagate through it. Build 853's coverage is complete
+# because no fabric logic runs on the TL clock yet. When ss 4 adds TL-clock fabric logic,
+# it should define the mux output (or clock groups for the two sources) explicitly.

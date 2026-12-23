@@ -5,14 +5,16 @@
 # I/O (subaya-platform #1105). Build 817 showed an I/O PDC refuses set_location (PDCPF-302).
 # Written fresh for SlotShield: nothing here is copied from a Microchip PDC.
 
-# H7 is GPIO239PB5/CLKIN_W_2/CCC_SW_CLKIN_W_2 [SCH 8], so its dedicated route reaches only
-# the south-west CCC. Build 808 failed PDCPF-13 ("no dedicated connection to the specific
-# PLL/DLL ... placed") with PF_CCC's PLL left to the placer. PF_CCC has no fabric-reference
-# option (core-probe build 809), so its PLL is fixed at PLL_SW_0: the device's placement
-# rules tie PLL_SW_0 to the west CLKIN pads (build 811), and ips_mapping.ddf gives it the
-# pairs (0, 5) and (15, 13) (build 815). set_location takes -x/-y (Libero help, PDC
-# commands, build 810). Build 828 tried the second pair and Libero refused it: PDCPF-16
-# "Location is incompatible with type of macro". So (15, 13) is not the PLL's own site
-# (probably a companion tile), and this uses the first pair, (0, 5). It sits on the die's
-# west edge, matching PLL_SW_1 at (1, 5) and PLL_SE_0/1 at (2460/2461, 5) in the same table.
+# Where PF_CCC's PLL sits. History: build 808 (PLL left to the placer) failed PDCPF-13 on
+# H7, so the PLL was pinned to the south-west CCC, whose CLKIN pins include H7 (CLKIN_W_2).
+# ips_mapping.ddf gives PLL_SW_0 the pairs (0, 5) and (15, 13) (build 815); set_location
+# takes -x/-y (Libero help, build 810). Build 828: (15, 13) refused with PDCPF-16, so (15, 13)
+# is not the PLL's own site. Build 837: (0, 5) accepted, but PDCPF-13 stayed, because (by
+# inference from build 841's placement_rules.ddf, fpga/pcie/CORES.md "The 50 MHz reference
+# into PF_CCC") H7 has no direct pad route into either south-west PLL at all.
+# Since 2fc2ff2 the reference reaches the PLL through CLKINT and the fabric entry
+# CRNINT_SW_4/5 (SsPcieTop.sv), not through H7's pad route, so this line is no longer what
+# makes H7 legal. It is kept because builds 850 and 853 met timing and placed cleanly with
+# it, and it keeps the PLL next to H7's bank. Whether the PLL would place without it is
+# untested; removing it would need its own build.
 set_location -inst_name {u_ccc/PF_CCC_C0_0/pll_inst_0} -fixed true -x 0 -y 5

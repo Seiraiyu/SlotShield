@@ -47,10 +47,10 @@ These are from build 798's `.sdc` dumps. They are pin-relative to each component
 
 ## Not shown by the probe
 
-- How Libero places the transceiver lanes and REFCLK (quad, lanes 0–3, REFCLK on R19/R20). That comes from Task 11's first build, as `pcie.pdc` says.
+- How Libero places the transceiver lanes and REFCLK. Answered by build 850: see "Placement in build 850" below (REFCLK P/N R19/R20 from `fcg484.ddf`, core-probe 849).
 - PF_PCIE has no DMA parameter in 2.0.121's export, so "DMA off" needs no setting.
 - The components check (core-probe with `sources = ["fpga/pcie/components"]`, build 807) exports and lists the configured components. Re-run it after any edit to `components/`.
-- Why PF_PCIE 2.0.121 refuses x4 on PCIE_0. Libero gives no reason. Which lanes of the quad PCIE_1 drives is for Task 11's placement report to show.
+- Why PF_PCIE 2.0.121 refuses x4 on PCIE_0. Libero gives no reason. Which lanes PCIE_1 drives: XCVR_0 lanes 0–3, per build 850's pin report (below).
 
 ## The 50 MHz reference into PF_CCC (H7, builds 808-841)
 
