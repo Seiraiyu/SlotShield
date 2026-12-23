@@ -47,7 +47,7 @@ These are from build 798's `.sdc` dumps. They are pin-relative to each component
 
 ## Not shown by the probe
 
-- How Libero places the transceiver lanes and REFCLK (quad, lanes 0–3, R20). That comes from Task 11's first build, as `pcie.pdc` says.
+- How Libero places the transceiver lanes and REFCLK (quad, lanes 0–3, REFCLK on R19/R20). That comes from Task 11's first build, as `pcie.pdc` says.
 - PF_PCIE has no DMA parameter in 2.0.121's export, so "DMA off" needs no setting.
 - The components check (core-probe with `sources = ["fpga/pcie/components"]`, build 807) exports and lists the configured components. Re-run it after any edit to `components/`.
 - Why PF_PCIE 2.0.121 refuses x4 on PCIE_0. Libero gives no reason. Which lanes of the quad PCIE_1 drives is for Task 11's placement report to show.
@@ -90,3 +90,19 @@ Under that reading, H7 is `P<4>`: CLKIN_W_2 has no direct pad route into either 
 **What we do:** `SsPcieTop` feeds H7 through `CLKINT` (A → Y; Libero 2026.1 `Synplify_Pro/lib/generic/acg5.v:489`, the same macro PF_NGMUX instantiates in build 828) into PF_CCC `REF_CLK_0`. The PLL stays at PLL_SW_0 (0, 5). The reference then takes the fabric entry CRNINT_SW_4/5.
 
 **Trade-off:** a fabric-routed reference adds jitter to the PLL's output. It affects only the 100 MHz AXI clock that runs our register responder. The PCIe lanes and the 125 MHz TL clock come from the PCIe REFCLK through PF_XCVR_REF_CLK and PF_TX_PLL, which this doesn't touch.
+
+## The PCIe REFCLK pins (builds 843-849)
+
+- **Build 843:** place and route stopped with PRPF_009: the dedicated XCVR reference clock port of `u_refclk` must be placed and locked.
+- **Build 847:** `set_io i_refclk_p` on R20 failed PDCPF-141, "The dedicate pin does not match the design port ... package pin having the function as PAD_P". Synthesis had tied `i_refclk_p` to PF_XCVR_REF_CLK's `I_IO.PAD_P` (`SsPcieTop_cck.rpt`), so the port was right and the pin was wrong.
+- **Core-probe build 849, `PA5M300/fcg484.ddf`:** `R19 ... XCVR_0A_REFCLK_P` and `R20 ... XCVR_0A_REFCLK_N`. Likewise U19/U20 are 0B P/N, and N19/N20 are 0C P/N.
+
+**Why we had R20:** it came from the kit schematic's text (pdftotext, sheet 13). There, each pin number sits one line above the row of its net: `R19` above `XCVR_0A_REFCLK_P`, and `R20` on that row, which belongs to N. The lane pin list taken the same way (RX0 M21 ... TX3 AB21) is therefore not trusted. The lanes' pins come from the build's pin report instead.
+
+The board wiring is unchanged: PCIe_Refclk_P reaches the P pad through R395 (0R).
+
+**Rule from here on:** Libero's package data (`PA5M300/fcg484.ddf`, read by core-probe) is the authority for every transceiver pin. Lane pins come from the build's pin report (`designer/SsPcieTop/*pinrpt*`), never from the schematic's pdftotext layout.
+
+**What this means for `fpga/bringup/constraints/bringup.pdc`,** which was transcribed from the schematic text in the same way:
+- **Proved on hardware by bench runs 189 and 190 (build 796):** H7 (50 MHz in), R5 (UART RX), R4 (UART TX) and LED1 (P7).
+- **Schematic-derived only:** LED2–LED8 (P8, N7, N8, N6, N5, M8, M9). They stay that way until 2.C types a character and the LEDs show it.

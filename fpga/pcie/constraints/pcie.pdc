@@ -16,11 +16,14 @@ set_io -port_name {i_clk_50mhz} -pin_name {H7} -fixed true -io_std LVCMOS33 -DIR
 # [SCH 13; SCH 8]
 set_io -port_name {i_perst_n} -pin_name {T3} -fixed true -io_std LVCMOS33 -DIRECTION INPUT
 
-# PCIe REFCLK: edge A14/A15 REFCLKp/n -> PCIe_Refclk_P/N -> XCVR_0A_REFCLK_P/N, R20 [SCH 13].
-# Build 843 stopped Place and Route with PRPF_009: "Dedicated XCVR reference clock port(s)
-# for instance 'u_refclk/PF_XCVR_REF_CLK_C0_0/I_IO' must be placed and locked". This locks
-# the P leg with the set_io form Libero already takes for H7 and T3; the N leg is its
-# differential partner. No -io_std: the transceiver reference pad has a fixed standard.
-set_io -port_name {i_refclk_p} -pin_name {R20} -fixed true -DIRECTION INPUT
-# Lanes 0-3: PCIE0_RXn/TXn -> XCVR_0 lanes 0-3 (RX0 M21 ... TX3 AB21) [SCH 13]. They are
-# not constrained here: if P&R asks for them, its message names the instance and the form.
+# PCIe REFCLK: edge A14/A15 REFCLKp/n -> PCIe_Refclk_P/N -> XCVR_0A_REFCLK_P/N [SCH 13].
+# Pins from Libero's package data, PA5M300/fcg484.ddf (core-probe build 849):
+# R19 = XCVR_0A_REFCLK_P, R20 = XCVR_0A_REFCLK_N. (Builds 843/847: an unplaced refclk is
+# PRPF_009, and the P port on R20 is PDCPF-141; R20 had come from misreading the schematic
+# text, where each pin number sits a line above its net, CORES.md.) This locks the P leg
+# with the set_io form Libero takes for H7 and T3; the N leg is its differential partner.
+# No -io_std: the transceiver reference pad has a fixed standard.
+set_io -port_name {i_refclk_p} -pin_name {R19} -fixed true -DIRECTION INPUT
+# Lanes 0-3: PCIE0_RXn/TXn -> XCVR_0 lanes 0-3 [SCH 13]; their pins are read from the
+# build's pin report, not the schematic text. They are not constrained here: if P&R asks
+# for them, its message names the instance and the form.

@@ -4,7 +4,7 @@
 # Board clocks:
 #   50 MHz Y2 -> H7 [SCH 8; UG0786 4.8]
 create_clock -name {clk_50m} -period 20 [get_ports {i_clk_50mhz}]
-#   100 MHz PCIe REFCLK from the host -> R20 [SCH 13; PCIe CEM: 100 MHz reference]
+#   100 MHz PCIe REFCLK from the host -> R19/R20 (P/N) [SCH 13; PCIe CEM: 100 MHz reference]
 create_clock -name {refclk_100m} -period 10 [get_ports {i_refclk_p}]
 
 # Generated clocks, from the component constraint files core-probe build 798 dumped

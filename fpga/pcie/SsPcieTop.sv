@@ -15,8 +15,8 @@
 `default_nettype none
 module SsPcieTop (
   input var logic i_clk_50mhz, // H7: on-board 50 MHz oscillator Y2
-  input var logic i_refclk_p, // R20: XCVR_0A_REFCLK_P, PCIe edge REFCLK (100 MHz)
-  input var logic i_refclk_n, // XCVR_0A_REFCLK_N
+  input var logic i_refclk_p, // R19: XCVR_0A_REFCLK_P (fcg484.ddf), PCIe edge REFCLK (100 MHz)
+  input var logic i_refclk_n, // R20: XCVR_0A_REFCLK_N
   input var logic i_perst_n, // T3: PCIE0_PERSTn from the edge connector
   input var logic [3:0] i_rxd_p, // XCVR_0 lanes 0-3 receive (placed by the PDC)
   input var logic [3:0] i_rxd_n,
