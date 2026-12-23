@@ -22,3 +22,13 @@ create_clock -name {clk_osc_160m} -period 6.25 [get_pins {u_osc/PF_OSC_C0_0/I_OS
 #   PF_CLK_DIV: divide by 2 from I_CD/A to I_CD/Y_DIV (its own SDC, build 798): 80 MHz, the
 #   TL clock until PCIE_INIT_DONE.
 create_generated_clock -name {clk_tl_80m} -divide_by 2 -source [get_pins {u_div/PF_CLK_DIV_C0_0/I_CD/A}] [get_pins {u_div/PF_CLK_DIV_C0_0/I_CD/Y_DIV}]
+
+# PERST#: the host's fundamental reset, i_perst_n (T3) -> PF_PCIE PCIE_1 MPERST_N.
+# Build 850 left the MPERST_N recovery and removal checks as its only 2 unconstrained
+# paths. PF_PCIE 2.0.121's own generated constraint file declares MPERST_N a false-path
+# endpoint: PF_PCIE_C0_PF_PCIE_C0_0_PF_PCIE.sdc, as dumped by core-probe build 807, has
+#   set_false_path -to [ get_pins { ... PCIE_0/WAKEREQ PCIE_0/MPERST_N } ]
+# for the controller it was generated for. That is Microchip's statement that the hard
+# controller takes PERST# asynchronously and handles it internally. The same constraint,
+# re-rooted to this top's controller (PCIE_1):
+set_false_path -to [get_pins {u_pcie/PF_PCIE_C0_0/PCIE_1/MPERST_N}]
