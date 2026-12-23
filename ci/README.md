@@ -786,6 +786,7 @@ The golden polynomial trace, replayed into every ss 3 unit (design 1629; plan 16
 - While armed, `ss_golden_ptrace_*` records every building-block call one ML-KEM-768 call makes: NTT, INTT, base multiplication (plain and accumulating), add, sub, Compress_d, Decompress_d, CBD and SampleNTT. Each record holds the call's inputs, its golden output, and for the samplers the bytes they read.
 - `golden-poly-trace` checks every record against a fresh call of the same entry point. It also checks every call's record counts against FIPS 203 Algorithms 13–18, and that decaps returns encaps' K while the tampered decaps does not.
 - `poly-trace-*` feeds each unit every record of its kind from 8 random keygen → encaps → decaps → tampered-decaps chains, through the unit bench's existing `one()`. So every replayed op gets the value, range and exact-latency checks a unit test gets.
+- The chains come from the bench's `$urandom` stream, which `ci/run` seeds with 1 by default. So every run replays the same 8 chains (20 for `golden-poly-trace`). `CI_SEED=<n> ci/run <job>` draws different chains, and the seed is printed in the `TB_START`/`TB_RESULT` lines.
 
 The model refactor behind the trace touched compress, decompress and Decrypt's subtraction (which became helpers) and the accumulates (which became `mul_acc`). It changed no arithmetic. All ten `golden-kat-*`/`golden-poly-*` jobs re-ran with identical check counts (53, 103, 70, 23, 23; 202, 21, 4, 6, 204).
 
