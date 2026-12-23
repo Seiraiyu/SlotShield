@@ -394,16 +394,26 @@ It was rebased a second time onto `main` 53f21b8 (env 2.A, subaya-connector's `.
 
 **The #898 workaround.** RyuSim evaluates the left-hand index of a compound assignment twice (Seiraiyu/RyuSimAlt#898). IEEE 1800-2017 11.4.1 says it is evaluated once. So in `ct_bad[$urandom_range(…)] ^= 1'b1` the bit read and the bit written were two different random draws, and half the "tampered" ciphertexts were not tampered. David approved a workaround on that one bench line (`verif/kat/tb/ss_golden_fips202_tb.sv`, commit 8bb5d95): the index is drawn into a local `flip` first, and a comment cites #898 and 11.4.1. No RTL and no other line changed. Stage ss 2W reverts it once RyuSim 2.4.2 is pinned.
 
-**Keccak work per ML-KEM-768 operation**, measured by `golden-kat-trace` (sim 12802; its 32 `TRACE` lines, 8 random jobs of each operation). The design estimated about 44–45 permutations:
+**Keccak work per ML-KEM-768 operation**, measured by the final `golden-kat-trace`: sim 13545 at 8bb5d95 (the `pr` set; its 32 `TRACE` lines, 8 random jobs of each operation). The design estimated about 44–45 permutations:
 
-| Operation | Keccak calls | Permutations (min–max) | Input words | Output words (min–max) |
+| Operation | Keccak calls | Permutations | Input words | Output words |
 |---|---|---|---|---|
-| keyGen | 17 | 43–44 | 228 | 639–654 |
-| Encaps | 18 | 44–45 | 236 | 655–670 |
-| Decaps | 18 | 44–45 | 228 | 655–670 |
-| Decaps, tampered | 18 | 44–45 | 228 | 655–670 |
+| keyGen | 17 | 43 | 228 | 675 |
+| Encaps | 18 | 44 | 236 | 691 |
+| Decaps | 18 | 44 | 228 | 691 |
+| Decaps, tampered | 18 | 44 | 228 | 691 |
 
-Each operation's output words vary only with SampleNTT's rejection sampling on the public seed ρ.
+In this run all 8 jobs of each operation gave the same counts. Since ss 3.A (15db340), the golden SampleNTT squeezes SHAKE128 in whole 168-byte blocks (21 words). So its output words change only when rejection sampling needs one more block, which costs one more permutation, and that is rare. The earlier red run, sim 12802 at 6449fce, used the pre-ss-3.A golden model, which squeezed only the bytes it used. It gave 43–44 / 44–45 permutations and 639–654 / 655–670 output words, with the same call and input-word counts. Neither run is affected by #898: the bug only changed which ciphertext bit was flipped.
+
+**PR checks and required checks.** PR #27 at 275fa04: all 38 `pr`-set checks green. The six new ones are subaya-connector jobs [14706](https://subaya-dev.com/fpga-llm/projects/360/jobs/14706) (`golden-kat-sha3-256`), [14707](https://subaya-dev.com/fpga-llm/projects/360/jobs/14707) (`-sha3-512`), [14708](https://subaya-dev.com/fpga-llm/projects/360/jobs/14708) (`-shake128`), [14709](https://subaya-dev.com/fpga-llm/projects/360/jobs/14709) (`-shake256`), [14710](https://subaya-dev.com/fpga-llm/projects/360/jobs/14710) (`-f1600`) and [14712](https://subaya-dev.com/fpga-llm/projects/360/jobs/14712) (`-trace`). The PR merged as c8e3cec. On the coxswain's go, from `main` c8e3cec:
+
+- `ci/protect --check` exited 1. The drift was exactly the six new `golden-kat-*` FIPS 202 jobs, all additions.
+- `ci/protect` printed "updated ruleset 30237390".
+- `ci/protect --check` printed "ruleset 30237390 matches the pr set" and exited 0.
+
+PR #27 was squash-merged, so the branch's own commits (8bb5d95, 275fa04 and the `→` commits above) are kept reachable by the tag `evidence/ss-2a-final` (275fa04, the merged head).
+
+The ruleset now requires 38 checks. Its bypass actors are unchanged, before and after: subaya-connector only (`actor_id` 3943508, Integration, `always`).
 
 ## Subaya and RyuSim issues
 
