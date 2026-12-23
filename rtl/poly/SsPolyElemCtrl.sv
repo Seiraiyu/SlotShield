@@ -3,7 +3,7 @@
 // SsPolyElemCtrl: SsPolyElem's controller (design 1629, constant-time rule CT1). It has no data
 // ports: its only inputs are i_start and the public op, so no transition, address or count can
 // depend on a coefficient. One pass reads words 0..127 and writes them D = RD_LAT + ELEM_LAT
-// cycles later; o_done is high ELEM_CYCLES (133) cycles after the cycle in which i_start was high.
+// cycles later; o_done is high ELEM_CYCLES (135) cycles after the cycle in which i_start was high.
 `default_nettype none
 module SsPolyElemCtrl (
   input  var logic                i_clk,
@@ -19,8 +19,8 @@ module SsPolyElemCtrl (
 );
   import ssPolyPkg::*;
 
-  localparam bit [7:0] D    = 8'(RD_LAT + ELEM_LAT);           // read address to write data: 4
-  localparam bit [7:0] LAST = 8'(N_WORD + RD_LAT + ELEM_LAT - 1);  // the pass's final count: 131
+  localparam bit [7:0] D    = 8'(RD_LAT + ELEM_LAT);           // read address to write data: 6
+  localparam bit [7:0] LAST = 8'(N_WORD + RD_LAT + ELEM_LAT - 1);  // the pass's final count: 133
 
   logic [7:0] cnt_q;
 
