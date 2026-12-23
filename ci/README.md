@@ -778,6 +778,57 @@ PR #34 was squash-merged, so the branch's own commits (the `→` commits above) 
 
 The ruleset now requires 47 checks. Its bypass actors are `[]` before and after, as PR #31 left them.
 
+## ss 3.C.0 results
+
+The golden polynomial trace, replayed into every ss 3 unit (design 1629; plan 1662, Tasks 1–8). It isn't KAT-green yet. That needs plan 3.C's Phase 7, the UVM replay of every traced op of all the NIST cases, which waits on ss 1.B's UVM env (RyuSim 2.4.1, RyuSimAlt #889).
+
+**What it is:**
+- While armed, `ss_golden_ptrace_*` records every building-block call one ML-KEM-768 call makes: NTT, INTT, base multiplication (plain and accumulating), add, sub, Compress_d, Decompress_d, CBD and SampleNTT. Each record holds the call's inputs, its golden output, and for the samplers the bytes they read.
+- `golden-poly-trace` checks every record against a fresh call of the same entry point. It also checks every call's record counts against FIPS 203 Algorithms 13–18, and that decaps returns encaps' K while the tampered decaps does not.
+- `poly-trace-*` feeds each unit every record of its kind from 8 random keygen → encaps → decaps → tampered-decaps chains, through the unit bench's existing `one()`. So every replayed op gets the value, range and exact-latency checks a unit test gets.
+
+The model refactor behind the trace touched compress, decompress and Decrypt's subtraction (which became helpers) and the accumulates (which became `mul_acc`). It changed no arithmetic. All ten `golden-kat-*`/`golden-poly-*` jobs re-ran with identical check counts (53, 103, 70, 23, 23; 202, 21, 4, 6, 204).
+
+Every sim run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a time (`CI_CLAIM_WAIT=3600 CI_WAIT=60m`). **Commit** is the uploaded HEAD before the rebase onto 56ed000. Those commits stay reachable by the tag `evidence/ss-3c0-pre-rebase-1` (1512aca).
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `golden-poly-trace` — red: SS_PT_*/ss_golden_ptrace_* undeclared | sim 16677 | 979f51f | fail | `46f1896b31084ec244f83fb260a611537e5671544aaeb4b3f1a7a09efaa61e1e` |
+| `golden-poly-trace` — green checks=9161 | sim 16681 | f286dfc | pass | `9cbea87f91bfd513062d909176bd81dd5120f3b932d1e198c74048f124c1c124` |
+| `golden-kat-keygen` — re-proven, checks unchanged | sim 16682 | f286dfc | pass | `15cf9e93dae4680de922b43b22014eb763434bc02a4c672d98c11226df79d354` |
+| `golden-kat-encaps` — re-proven, checks unchanged | sim 16686 | f286dfc | pass | `1d9bfef147f12f6a63d4f4c77f228c033ebb8eae81bbb88bc8c9d009e907da38` |
+| `golden-kat-decaps` — re-proven, checks unchanged | sim 16687 | f286dfc | pass | `24747609bb286e0429ddb8d0859a285a8ecae3c0e8d4cbfb61654c9128f6376b` |
+| `golden-kat-ekcheck` — re-proven, checks unchanged | sim 16688 | f286dfc | pass | `fcd51179ce0d89e152605eb659337a5e04618640c961b131a646640e7c52fc4c` |
+| `golden-kat-dkcheck` — re-proven, checks unchanged | sim 16689 | f286dfc | pass | `b8faba08846f232dace47a9ed17bb753558714c50fa8e0cf3f1a2b1880694e9e` |
+| `golden-poly-roundtrip` — re-proven, checks unchanged | sim 16690 | f286dfc | pass | `250b234282ff30160b60964b84347c0ab859efa7118588d6b44a7cd4cfb3af23` |
+| `golden-poly-schoolbook` — re-proven, checks unchanged | sim 16691 | f286dfc | pass | `8fac6b9bdb4a5513cf979238bdbd2a7e89db1a59c50b7671cf21278bd7260017` |
+| `golden-poly-compress` — re-proven, checks unchanged | sim 16692 | f286dfc | pass | `615c5709065e689e45d5d7fc321c3ebe9abb5a8f96ae9dd2cb5ce0d420cb6c8c` |
+| `golden-poly-cbd` — re-proven, checks unchanged | sim 16694 | f286dfc | pass | `dc6a47b8a4e2d81fbf8211f6b8988ec92c33f9e19ab7635df4fc0cde43941340` |
+| `golden-poly-sample` — re-proven, checks unchanged | sim 16697 | f286dfc | pass | `113a635cb1e3eeeb5bf741e191a219cd4eb57c1dab69abfbd88a5c9c81e1292c` |
+| `neg-golden-poly-trace` — red as designed: 1 CHECK FAILED, chain 0 keygen op 5 | sim 16698 | ba51b60 | fail | `fe0dc1f9fc04cf332206dd72a42bc8389e7f3a7a0780442f5f80351858c5c854` |
+| `poly-trace-ntt` — compile fail: my plan-extraction script pasted the wrong snippet into ss_poly_ntt_tb (not a RyuSim issue) | sim 16699 | 89c7bea | fail | `c263652aa33fc002a8df2fb08b61f67ea8e6459e43762248e9cf88302fd1bf4f` |
+| `poly-trace-intt` — same compile fail, same cause | sim 16700 | 89c7bea | fail | `ee37b776f6f6248ce48023be05bee8ea4d3f473ca7efabedcea75f7510c73af6` |
+| `poly-trace-ntt` — green checks=851, 168 NTTs | sim 16701 | 01150d2 | pass | `c0fc44d950f6ef8bab72b71387d5926258ce733e4680e33deca3e448c8b93329` |
+| `poly-trace-intt` — green checks=571, 112 INTTs | sim 16705 | 01150d2 | pass | `1bc7f6dac4fcaa3321b78fb2cc61d0ef42b998f3e4e2b21a8f370cff97de5034` |
+| `poly-trace-basemul` — green checks=3275, 816 ops | sim 16706 | f6ef931 | pass | `0d5663655d46575804858384c2c4703ddfbadd5a3860858f8539d481aa35bf62` |
+| `poly-trace-elem` — green checks=2987, 744 ops | sim 16707 | f6ef931 | pass | `b4bfaf9eeb8f702329ff5ad87935ae2a9251b939f07d3f55e61fd1f96edd0f13` |
+| `poly-trace-cbd` — green checks=1091, 216 CBDs | sim 16740 | 8899eb8 | pass | `fa72fd9a5576ff67d5c765020bb1c6a08a57ec6e910a49b8c2ada6867ef456b7` |
+| `poly-trace-sample-ntt` — green checks=2027, 288 SampleNTTs | sim 16810 | 8899eb8 | pass | `e579a51c4f1b4368bd6f10c41a6012056b1baaac22b4bda4f85926063262183c` |
+| `neg-poly-trace-corrupt` — red as designed: 1 CHECK FAILED, chain 0 keygen op 16 (2nd NTT) | sim 16811 | 1512aca | fail | `0b785ae7f1081787c977921f89e492a2ab9da586a37088aa7ffc25453f6da2c3` |
+
+**The two compile failures (sims 16699, 16700) were my mistake, not a tool's.** The script I used to copy plan text into files pasted the header-comment snippet where `t_trace` belonged. Commit 01150d2 put the task there. No RyuSim or Subaya issue came up in 3.C.0.
+
+**Replay run times** (`duration_seconds`, alone on the runner): ntt 118, intt 97, basemul 150, elem 101, cbd 48, sample-ntt 54. None is near the 8-minute line, so none is sharded (plan 1662 decision 6). In the full set below the slowest jobs were still the 3.B NTT shards, at 312 s and 311 s.
+
+**Watchdogs:** `ss_poly_basemul_tb` 500k → 1M cycles and `ss_poly_elem_tb` 200k → 1M, because 816 and 744 replayed ops are about 430k and 390k cycles. A watchdog is a hang stop, not a check.
+
+### The full pr set
+
+| Check | Runs | Commit | Result |
+|-------|------|--------|--------|
+| full `pr` set before the rebase: `CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run --set pr` | sims 16812–17759 (50), lint 17760, host 17761–17763 | 1512aca | `set 'pr': 54 job(s) passed` |
+| the three poly negatives at the same head | sims 17764, 17765, 17766 | 1512aca | each failed as designed (`neg-golden-poly-trace`, `neg-poly-trace-corrupt`, `neg-poly-ntt-corrupt`) |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
