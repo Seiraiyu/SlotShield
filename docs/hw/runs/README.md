@@ -17,3 +17,5 @@ Programmer logs carry host paths and the device serial number; the records quote
 | [190](hw-190.md) | 2026-12-23 | Subaya's #1044 acceptance: the same, expecting a line that never comes | FAIL, on purpose |
 | [294](hw-294.md) | 2026-12-23 | env 2.C Task 6, first attempt: PROGRAM build 863 (861874E5) | FAIL: the plan's `--uart-fail 'build DEADBEEF'` matched the previous image's pre-PROGRAM output |
 | [295](hw-295.md) | 2026-12-23 | env 2.C Task 6: PROGRAM build 863, expect 30 status lines with 861874E5 | PASS; `uart-check` PASS (30 lines after the last banner) |
+| [296](hw-296.md) | 2026-12-23 | env 2.C Task 7: listen-only, expect the stale `build DEADBEEF` | FAIL, on purpose: timeout; 20 steady lines of 861874E5 |
+| [297, 298](hw-297-298.md) | 2026-12-23 | env 2.C Task 8: cancel a listen-only run, then run again | 297 cancelled; 298 admitted at once, PASS |

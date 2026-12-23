@@ -608,8 +608,8 @@ Subaya's bench runner programs the bring-up image onto the Splash Kit, and the k
 | Bench runs 189 and 190 (Task 4) | Subaya's #1044 acceptance runs of build 796, recorded in `docs/hw/runs/hw-189.md` and `hw-190.md` with capture sha256s. `uart-check` fails 189 (a restart, 1 line after the last banner) and passes 190 |
 | Bench prerequisites (Task 5) | suya 0.42.0 on bc2 (0.43.0 since, and `ci/suya.version` with it); `suya hw boards`: `splash-a ready`, listen-only. Factory restore dropped (David, Q2376) |
 | Green bench run (Task 6) | **bench run 295**: build 863 programmed and verified, then `uart-check` on the capture (sha256 7b477e06e2407a42ee9ff633e57c98471890b2622c1becfec26cc22cb38cf892) with 861874E5 and 30: `banners=2 restarts=1 lines=30 result=PASS`. Remote programming needs no one at the bench (David, via the coxswain), so the run id and the UART check are the evidence. **First attempt, run 294, FAILED** because of the plan: its `--uart-fail 'build DEADBEEF'` matched the previous image's pre-PROGRAM output, which the capture includes (uart sha256 bb77e27fc6e9d82ab16068cd5d5923c35d8aa0e3a6fede00945546d4d8fce243; `docs/hw/runs/hw-294.md`). 295 is the same command without `--uart-fail` |
-| Red bench run (Task 7) | *pending* |
-| Lock check (Task 8) | *pending* |
+| Red bench run (Task 7) | **bench run 296**, listen-only (`--build 863`, which suya requires even without `--program`), expecting the stale `build DEADBEEF`: FAIL as designed, `timeout after 20s`, exit 1. Capture (06a38201c23a883dcd58e7f859b3c337264a22f07e5eaac53ea351585487d97e): 20 steady lines of `build 861874E5`, no banner |
+| Lock check (Task 8) | **run 297** (listen-only, can't finish) cancelled with `suya hw cancel` about 12 s in; `splash-a` still `ready`. **Run 298** straight after was admitted at once and PASSED (`build 861874E5` matched; uart e0aa13e9802fb8198f3f595d484b6300599cc75f7e7945bc85606a3e777daf01). No run here programs |
 | udev rule after a replug (Task 9) | *pending: David or Tige at the bench* |
 
 ## ss 3.B results

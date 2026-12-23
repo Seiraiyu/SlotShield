@@ -128,14 +128,15 @@ sh fpga/prog/uart-check /tmp/hw-<run id>/uart-splash-a.log <8-hex build> 30
 - **Run 294:** its first 21 lines are the *previous* image's (build 796, `DEADBEEF`). Their last count, 0xD656 = 54 870 s, is exactly the time from run 190's end (about 23:41:20) to run 294's PROGRAM start (14:59:05 − 3:14 = 14:55:51).
 - **Run 190:** its first lines fit the same way. Run 189's image started at 23:31:53, and 0xCB = 203 s later is 23:35:16, which is run 190's PROGRAM start (23:38:20 − 3:04).
 - **Run 295:** the same again. 294's image started at 15:02:04, and its last count before PROGRAM, 0x41 = 65 s, gives 15:03:09, against PROGRAM's start at 15:03:10 (15:06:09 − 2:59).
-- So the lines before a run's first banner are the old image's last output before PROGRAM stopped it. They reach the capture in one burst. This was reported on subaya-platform [#1114](https://github.com/Seiraiyu/subaya-platform/issues/1114#issuecomment-8006950001).
+- **The capture opens when the run starts, not when the UART step starts.** Run 295 was created at 15:02:46 local, and its first line, 294's image at 0x2C = 44 s after 15:02:04, is 15:02:48. Listen-only run 296 started at 15:10:13, and its first count, 0x47 = 71 s after 295's VERIFY end (15:09:02), is 15:10:13.
+- So the lines before a run's first banner are the old image's output between the run's start and PROGRAM stopping it. This was reported on subaya-platform [#1114](https://github.com/Seiraiyu/subaya-platform/issues/1114#issuecomment-8006950001).
 - **The consequence:** a `--uart-fail` or `--uart-expect` pattern can match the previous image. Run 294 failed exactly so, on the plan's `--uart-fail 'build DEADBEEF'`.
 
 **Finding 2: what happens around VERIFY.** Each hypothesis is marked with how far the evidence goes.
 - **H1 (the remaining reading, inference):** VERIFY halts the fabric, and its exit re-initialises it. After PROGRAM the new image starts (first banner) and prints a few lines (189: 0-3; 190 and 294: only 0) before VERIFY puts the device into programming mode. Leaving VERIFY re-initialises it (second banner). It fits all three runs. The 3 minutes of dark LEDs David saw during run 189 fit one programming action, and the image ran for only a few seconds between PROGRAM and VERIFY.
 - **H2 (refuted):** the fabric runs through VERIFY. Under H2, the lines before the first banner would be the new image counting through VERIFY. Run 294 shows they carry the *old* build id, and their counts match the old image's uptime to the second (Finding 1).
 - **H3 (partly right):** stale bytes from before the run. Not from an earlier *session*, but from the same run's start (Finding 1). They explain the lines before the first banner, not the second banner.
-- **H4 (not observed):** `DEVICE_INIT_DONE` drops for some other reason. Ruled out if listen-only runs show no banner; see Tasks 7-8 below.
+- **H4 (not seen):** `DEVICE_INIT_DONE` drops for some other reason. Listen-only runs 296 and 298 show the image running steadily with no banner, 71 s and 135 s after run 295's VERIFY, so the image doesn't restart on its own. The restarts come with PROGRAM/VERIFY.
 
 **What would make H1 evidence rather than inference:** per-line timestamps (#1114), which would place the second banner at VERIFY's end.
 
