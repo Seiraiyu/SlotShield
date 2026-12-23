@@ -591,6 +591,27 @@ PF_PCIE and its clocking cores are regenerated at build time from committed gene
 
 PR #23 was squash-merged, so the branch's own commits (5a1dd00 … 012f7a1 and the builds cited above) are kept reachable by the tag `evidence/env-2b-final` (558d5f6, the merged head; all 49 checks green there).
 
+## 2.C results (env 2, design 1537, plan 1661)
+
+Subaya's bench runner programs the bring-up image onto the Splash Kit, and the kit's own UART output is the acceptance.
+- The board is listen-only (#1082), so the image prints `count N build XXXXXXXX` by itself.
+- `fpga/prog/uart-check` wants 30 steady lines carrying the build's commit after the last banner (David, plan 1661 Q2375).
+- Run records are in [`docs/hw/runs/`](../docs/hw/runs/README.md). The restart analysis is in `docs/hw/bench-host-setup.md`, "Restarts after PROGRAM".
+
+| Check | Result |
+|---|---|
+| `uart-check-test`, red (Task 1) | host run 17978 at a8a6771, before the checker existed: six FAIL, `cannot open …/uart-check` (log 10d0b198742cadd47c9e0335ce013e701b119177cb253afc66b7bba8eee5eebe). Host run 17980 at a4ffebc passed all six cases, but `ci/run` failed it for having no `REPO_CHECK` line (the host contract); fixed in b9c84ca |
+| `uart-check-test`, green | host run 17991 at b9c84ca, `REPO_CHECK name=uart-check-test result=pass` (log 23e2e51c7e0083b1bc0cace55c6a5f5f88ed37f28eb3573e7e80b71350b1bad3). In `nightly` under lean CI |
+| `SsBringupTop` takes `BUILD_COMMIT` (Task 2) | at d0831f0 (PR #39 as ed83fee). lint 18004: svlint 0.9.3-cd4e620, 0 violations in 31 files (1112d40aecc772894c2144d07b6cd684f3ba9efbf03ae909d3d6684bbfdb2efb). RyuSim 2.4.0-8545bd4: `bringup-banner` sim 18065, checks=1690 (96f0ac29968320651c1cfae53f5fb2c2b04a3690b7be5dd97714baa79fcb29c6); `bringup-echo` sim 18082, checks=492 (73e14646f7264781995a7ce6070e5d5a2b2732c8ec136936ed0dbc0b8fe14c1f); `bringup-echo-during-banner` sim 18084, checks=436 (07317a0d1b50dad20f1557f2eaecb0063e32c382d91198f1bd10d995b78cbe69). Counts as in 2.B |
+| `bringup` via `ci/run`, not stamped | **build 860** at c0776d0 (with `[apps.build] commit_generic` in the branch's `project.toml`): timing met, 16.569 ns, but the `.srr` reads `BUILD_ID` = DEADBEEF. CI builds get no `[apps.build]` settings from any ref today (subaya-platform #1143). Log 448fa5491e95fe9e35528084d7f2a0aa788a02c0f3a92522db23ec7414cdcf37 |
+| `bringup` stamped (Task 3) | **build 863**, the #1143 workaround (coxswain), from a clean checkout of 861874e: `suya build bringup --project 360 --source . --commit-generic BUILD_COMMIT --runner cox-fpga-1`. The same command without `--runner` was refused with a 422 ("Libero SoC builds only on a Subaya Runner that has it installed … Build with --runner"). Timing met, worst slack 16.644 ns at 20 ns, 207 DFF / 367 LUT. Synplify: `Setting default value for parameter BUILD_COMMIT to 32'h861874e5`, `BUILD_ID` = 0x861874E5. `.job` 73b1186cb06747b2b63f670d534f0c86cce993d72f088c2ef58d359f393f67f4, log dc0cbb97fe1ab01172c804542010a788bf0a0caef17a1f64b318a3812b185152. Pins as 860. **The image for Task 6** |
+| Bench runs 189 and 190 (Task 4) | Subaya's #1044 acceptance runs of build 796, recorded in `docs/hw/runs/hw-189.md` and `hw-190.md` with capture sha256s. `uart-check` fails 189 (a restart, 1 line after the last banner) and passes 190 |
+| Bench prerequisites (Task 5) | suya 0.42.0 on bc2; `suya hw boards`: `splash-a ready`, listen-only. Factory restore dropped (David, Q2376) |
+| Green bench run (Task 6) | *pending: David or Tige at the bench* |
+| Red bench run (Task 7) | *pending* |
+| Lock check (Task 8) | *pending* |
+| udev rule after a replug (Task 9) | *pending: David or Tige at the bench* |
+
 ## ss 3.B results
 
 NTT, INTT and base multiplication (design 1629, plan 1637). Every sim run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a time (`CI_CLAIM_WAIT=3600 CI_WAIT=60m`). Lint runs are svlint 0.9.3-cd4e620, host runs are the repo's own checks, and Libero builds run on `cox-fpga-1` through Subaya's `libero` lane. Commits are the uploaded HEAD. Where the branch was rebased, **Commit** reads `run commit → commit on the PR branch`, and the run commits are kept reachable by `evidence/ss-3b-*` tags.
@@ -786,6 +807,11 @@ The ruleset now requires 47 checks. Its bypass actors are `[]` before and after,
 | subaya-platform #1119 | a transient Synplify licence-checkout failure on `cox-fpga-1` (build 830, also ss 2's 829); cleared by David |
 | subaya-platform #1127 | a Libero CI check stays `queued` after its build finishes, so `suya ci run` never returns (builds 837, 840, 843). `ci/run` recovers the result with `--follow`; PR #32 makes it find the build itself |
 | subaya-platform #1133 | Libero builds submitted through `suya ci run --ref` carry a null commit (builds 837 to 853); `ci/run` records the commit |
+| subaya-platform #1044 | closed: FlashPro bench support. Subaya programs `splash-a` (PROGRAM + VERIFY, IDCODE checked) and captures its UART (runs 189, 190) |
+| subaya-platform #1082 | `--uart-send` only on boards the owner allows; `splash-a` is listen-only. So 2.C has no nonce echo and no LED2-LED8 check; they become a follow-up run once it ships (David, Q2375) |
+| subaya-platform #1114 | the UART capture has no port-open time or per-line timestamps, so the restarts after PROGRAM can't be placed in time (bench-host-setup.md, "Restarts after PROGRAM") |
+| subaya-platform #1141 | `suya app set` can't set `[apps.build].commit_generic`; hand-edited in `.subaya/project.toml` (PR #39) |
+| subaya-platform #1143 | CI builds get no `[apps.build]` settings from any ref (build 860: DEADBEEF). Workaround: `suya build … --source . --commit-generic BUILD_COMMIT --runner cox-fpga-1` (build 863); Subaya's fix is their build stage 13 |
 | subaya-platform #1083 | the Libero vault on `cox-fpga-1` was empty (core-probe builds 776-778); fixed as box state, vault at `/usr/local/microchip/common/vault` |
 | subaya-platform #1091 | Apps don't sync from `.subaya/project.toml`: `core-probe` and `bringup` were registered with `suya app add` (+ `app set --top`), and each call rewrote `main`'s copy (comments, `[apps.build]` dropped; a `Default` app added). Closed 2026-12-23 by Subaya platform 2.B (suya v0.40.0) |
 | subaya-platform #1097 | the generated Libero flow can't take a build-time value (commit or build id) into the design, so `BUILD_ID` stays at the `DEADBEEF` sentinel until Subaya "build 10" |
