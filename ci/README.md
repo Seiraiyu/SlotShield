@@ -734,6 +734,15 @@ Registered on the coxswain's go with `suya app add poly-synth --project 360 --de
 }
 ```
 
+**Required checks (after PR #34 merged as f2fba4c, 2026-12-23, on the coxswain's go).** From `main` f2fba4c:
+- `ci/protect --check` exited 1. The drift was exactly the 9 new `pr` jobs, all additions: `poly-rom`, `poly-bank2`, `poly-ntt-{0,1}`, `poly-intt-{0,1}`, `poly-ntt-roundtrip`, `poly-basemul` and `poly-basemul-acc`.
+- `ci/protect` printed "updated ruleset 30237390" and exited 0.
+- `ci/protect --check` printed "ruleset 30237390 matches the pr set" and exited 0.
+
+PR #34 was squash-merged, so the branch's own commits (the `→` commits above) are kept reachable by the tag `evidence/ss-3b-final` (00551e7, the merged head).
+
+The ruleset now requires 47 checks. Its bypass actors are `[]` before and after, as PR #31 left them.
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
