@@ -36,8 +36,9 @@ module SsPcieTop (
   // (placement_rules.ddf, core-probe build 841) gives the south-west PLLs direct pad routes
   // only from IOA_W_0_P<0>/P<3> and two south pads. Reading those as CLKIN_W_0/W_1, and H7
   // (CLKIN_W_2) as IOA_W_0_P<4>, is an inference from the package order (fpga/pcie/CORES.md,
-  // "The 50 MHz reference into PF_CCC"); it explains why builds 808 and 837 failed PDCPF-13. CLKINT (A -> Y; Libero 2026.1 Synplify_Pro/lib/generic/acg5.v:489,
-  // as build 828's synthesis log cites it for PF_NGMUX's I_CLKINT) takes the fabric entry
+  // "The 50 MHz reference into PF_CCC"); it explains why builds 808 and 837 failed PDCPF-13.
+  // CLKINT (A -> Y; Libero 2026.1 Synplify_Pro/lib/generic/acg5.v:489, as build 828's
+  // synthesis log cites it for PF_NGMUX's I_CLKINT) takes the fabric entry
   // CRNINT_SW_4/5, which reaches both PLL_SW reference pins. The cost is reference jitter
   // on the AXI clock only; the PCIe lanes and TL clock come from the TX PLL.
   logic clk_50m_g;
