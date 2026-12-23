@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# core-probe: grep Libero's install for device facts (<find -name glob> <extended regex>).
+# Earlier rounds: builds 810-815 found the set_location form, placement_rules.ddf's
+# PLL_SW_0 ties and ips_mapping.ddf's PLL sites. pcie-regen build 837 placed PF_CCC's PLL
+# at PLL_SW_0 (0, 5) and Libero accepted the site, but H7 still fails PDCPF-13 ("no
+# dedicated connection to the specific PLL/DLL and pin which is placed"). This round asks
+# which PLL and which reference pin H7's pad can drive.
+# Build 847: pcie.pdc's set_io for i_refclk_p on R20 (XCVR_0A_REFCLK_P on the kit schematic,
+# sheet 13) failed PDCPF-141 "The dedicate pin does not match the design port. Please
+# connect this port to the package pin having the function as PAD_P", although synthesis
+# ties i_refclk_p to PF_XCVR_REF_CLK's I_IO.PAD_P. (1) the package view of R20 and its
+# neighbours; (2) Microchip's own PDC form for a transceiver reference clock, and PDCPF-141.
+fcg484.ddf ^(R19|R20|U19|U20|N19|N20)[[:space:]]
+lib:*.pdc REF_CLK_PAD|REFCLK|XCVR_[0-9][A-D]_REFCLK
+lib:*.htm* PDCPF-141|PDCPF_141

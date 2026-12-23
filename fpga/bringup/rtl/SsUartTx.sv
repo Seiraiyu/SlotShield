@@ -3,15 +3,16 @@
 // SsUartTx: 8N1 UART transmitter (env 2 bring-up, design 1537). Ours; no Microchip RTL.
 // Accepts a byte when i_valid && o_ready, then sends start (0), 8 data bits
 // LSB first, stop (1), each CLKS_PER_BIT clocks. The line idles high.
+`default_nettype none
 module SsUartTx #(
   parameter int unsigned CLKS_PER_BIT = 434   // 50 MHz / 115200 baud
 ) (
-  input  logic       i_clk,
-  input  logic       i_rst_n,   // active-low asynchronous reset
-  input  logic       i_valid,
-  input  logic [7:0] i_data,
-  output logic       o_ready,
-  output logic       o_tx
+  input  var logic       i_clk,
+  input  var logic       i_rst_n,   // active-low asynchronous reset
+  input  var logic       i_valid,
+  input  var logic [7:0] i_data,
+  output var logic       o_ready,
+  output var logic       o_tx
 );
   localparam int unsigned CW = $clog2(CLKS_PER_BIT);
 
@@ -22,7 +23,7 @@ module SsUartTx #(
 
   assign o_ready = !busy;
 
-  always_ff @(posedge i_clk or negedge i_rst_n) begin
+  always_ff @(posedge i_clk, negedge i_rst_n) begin
     if (!i_rst_n) begin
       busy    <= 1'b0;
       o_tx    <= 1'b1;
@@ -36,6 +37,8 @@ module SsUartTx #(
         shreg   <= {1'b1, i_data};
         clk_cnt <= '0;
         bit_idx <= '0;
+      end else begin
+        busy <= busy;
       end
     end else if (clk_cnt == CLKS_PER_BIT - 1) begin
       clk_cnt <= '0;
@@ -52,3 +55,4 @@ module SsUartTx #(
     end
   end
 endmodule
+`default_nettype wire
