@@ -86,8 +86,30 @@ programmer 'E2008FAH8W' : Scan and Check Chain PASSED.
 
 `self_test_prg` fails with "connect to the Loopback Test Board". That test needs Microchip's separate loopback board, so it doesn't apply to an embedded FlashPro5.
 
-## Not done yet
+## Programming through Subaya (the normal path)
 
-- **Programming a design.** Don't program `libero-smoke`: it has no pin assignments, so Libero places its I/O anywhere, and it could drive pins wired to something on the board. The first image to program is env 2's pinned test design.
-- **Programming through Subaya** (board attach, subaya-platform #881) instead of by hand here. That's an env 2 design decision. It would call this same FlashPro Express.
+Since subaya-platform #1044 (closed 2026-12-23), Subaya programs the kit itself. bc2 runs Subaya's bench runner `polarfire-bench-1`, which declares the board `splash-a`. `suya hw boards` (suya 0.42.0, 2026-12-23) shows it like this:
+
+```
+polarfire-bench-1	splash-a	MPF300T-1FCG484E	ready	FlashPro E2008FAH8W on USB (serial 008FAH8W); IDCODE 5F8131CF is checked before each PROGRAM	flashpro	listen-only
+```
+
+A run fetches the build's `.job`, scans the chain and checks the IDCODE, then runs PROGRAM and VERIFY with the same FlashPro Express as above (about 3 minutes each). After that it captures `/dev/ttyUSB0` and matches it against the run's patterns. The run form (coxswain, 2026-12-23):
+
+```bash
+suya hw run --runner polarfire-bench-1 --board splash-a --build <id> --program splash-a \
+  --uart-expect '<regex>' --uart-timeout <s> --wait
+suya hw fetch <run id> --out /tmp/hw-<run id>        # bench.log, program-splash-a.log, uart-splash-a.log
+sh fpga/prog/uart-check /tmp/hw-<run id>/uart-splash-a.log <8-hex build> 30
+```
+
+- **Listen-only UART.** The board is `uart_listen_only`, so `--uart-send` is refused (subaya-platform #1082, open). Acceptance is what the image prints by itself: `fpga/prog/uart-check` wants 30 steady status lines carrying the build's commit after the last banner (David, plan 1661 Q2375). The echo and LED2-LED8 check wait for #1082.
+- **A human at the bench.** Anyone may run a bench run, but a run that programs the board is ticked only after David or Tige confirms what they saw (CLAUDE.md "Approvals").
+- **Records.** Every run gets a record in [`runs/`](runs/README.md).
+
+**Factory image:** the JESD204B demo was overwritten by bench run 189 (2026-12-23), and restoring it is dropped (David, Q2376).
+
+## Not done yet, and cautions
+
+- **Never program `libero-smoke`.** It has no pin assignments, so Libero places its I/O anywhere, and it could drive pins wired to something on the board. Program only pinned images, such as `bringup`.
 - **The power monitor.** Read from a Windows laptop running PowerMonitor (decided 2026-12-15).
