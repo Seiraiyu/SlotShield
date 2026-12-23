@@ -6,6 +6,7 @@ MPF300T-1FCG484E, and to program it.
 | Path | Holds |
 |------|-------|
 | `smoke/` | the Libero lane smoke design (`libero-smoke`, env 2) |
+| `keccak-core/` | measurement-only top for one Keccak core (`libero-keccak-core`, ss 2.B): area and Fmax, never programmed |
 | `bringup/` | the bring-up image (`SsBringupTop`): UART banner, count and echo, LEDs (env 2.A) |
 | `pcie/` | `SsPcieTop`: PF_PCIE Gen2 x4 on PCIE_1, its clocking cores and `SsPcieAxiResp`, regenerated at build time by the `pcie-regen` App. Core and pin facts: `pcie/CORES.md` (env 2.B) |
 | `core-probe/` | `libero-cmd` probe that reports the Libero install's cores, their configuration and device data (env 2.A/2.B) |
