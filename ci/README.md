@@ -32,7 +32,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
 | `ci/host/secrets.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256; default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
-| `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set; `--check` reports drift |
+| `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set, with no bypass actors (only PRs reach `main`); `--check` reports drift |
 
 ## Subaya commands this seam uses
 
@@ -531,7 +531,7 @@ Decaps of a tampered ciphertext takes exactly as many core cycles as the untampe
 | Issue | Effect on us |
 |---|---|
 | subaya-platform #1083 | the Libero vault on `cox-fpga-1` was empty (core-probe builds 776-778); fixed as box state, vault at `/usr/local/microchip/common/vault` |
-| subaya-platform #1091 | Apps don't sync from `.subaya/project.toml`: `core-probe` and `bringup` were registered with `suya app add` (+ `app set --top`), and each call rewrote `main`'s copy (comments, `[apps.build]` dropped; a `Default` app added) |
+| subaya-platform #1091 | Apps don't sync from `.subaya/project.toml`: `core-probe` and `bringup` were registered with `suya app add` (+ `app set --top`), and each call rewrote `main`'s copy (comments, `[apps.build]` dropped; a `Default` app added). Closed 2026-12-23 by Subaya platform 2.B (suya v0.40.0) |
 | subaya-platform #1097 | the generated Libero flow can't take a build-time value (commit or build id) into the design, so `BUILD_ID` stays at the `DEADBEEF` sentinel until Subaya "build 10" |
 | subaya-platform #908 | `--wait` gives up at 15 min; Libero builds exit 3 and are finished with `ci/run --follow <id>` |
 | subaya-platform #922 | negative jobs live in `ci/jobs.negative.toml` |
@@ -552,7 +552,7 @@ Decaps of a tampered ciphertext takes exactly as many core cycles as the untampe
 | subaya-platform #1094 | `ran_digest` is `null` on lint runs, so a cited lint run doesn't pin the image digest |
 | subaya-platform #1095 | the waiting `suya lint` prints no run id; `ci/run` submits with `--no-wait` and waits with `suya sim report --wait` |
 | subaya-platform #1096 | `--oneline` lint output gives svlint's hint, not the rule name |
-| subaya-platform #1091 | Subaya's manifest write-back pushes `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset lets that app bypass (plan 3.B, Decision 5); we asked there for sync through a PR, and what a refused push does |
+| subaya-platform #1091 | Until Subaya platform 2.B, Subaya's manifest write-back pushed `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset let that app bypass (plan 3.B, Decision 5). Since 2.B (suya v0.40.0, #1091 closed 2026-12-23), `suya app add\|set\|rm` and `suya device …` open or extend one PR from the branch `subaya/project-toml`. That PR goes through the required checks like any other. So `ci/protect` gives ruleset 30237390 no bypass actors: Subaya enables SlotShield but doesn't write to our `main` (David's lanes rule) |
 | subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
 | RyuSimAlt #898 | a compound assignment (`v[f()] ^= …`, `+=`) evaluates its left-hand index twice (IEEE 1800-2017 11.4.1: once); filed from ss 2.A (repro sim 12806). `golden-kat-trace`'s random ciphertext bit flip lands half the time on no change, so its tampered-K check was red (sim 12802). David approved a one-line bench workaround (a local index, commit 8bb5d95; green as sim 13504 and 13545). **Revert in ss 2W** once RyuSim 2.4.2 is pinned |
 | subaya-platform #1111 | the Libero reports bundle has no per-instance utilisation report, so ss 2.B's Libero table gives whole-top figures (filed from build 823) |
