@@ -60,6 +60,30 @@ Kit documentation: the Coxswain file set `polarfire-splash-docs`.
 
    Then `sudo udevadm control --reload-rules && sudo udevadm trigger`, and replug the USB cable. The device node (`/dev/bus/usb/003/NNN`) should read `root plugdev crw-rw----`.
 
+### After a USB replug (env 2.C Task 9, 2026-12-24): a second rule overrides this one
+
+David replugged J1 at 01:46Z. Afterwards:
+- the serial link and `ttyUSB0` were as before;
+- the image kept running (bench run 303, [record](runs/hw-303.md));
+- **the FlashPro node came up `crw-rw-rw-` (0666), not 0660.**
+
+The cause is `/etc/udev/rules.d/88-cyusb.rules`, created 2026-12-20 21:05, 38 minutes after `70-microchip.rules`. No package owns it, so it was most likely written by the Libero programming-tools install. Its one line:
+
+```
+KERNEL=="*", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1514", MODE="666", TAG="cyusb_dev"
+```
+
+It sorts after `70-microchip.rules`, so its `MODE="666"` wins for every Microchip (1514) USB device. **The file itself is `-rw-rw-rw-` (0666)**, so any local user could rewrite a udev rule, and a `RUN+=` there runs as root.
+
+**The fix needs sudo (David):**
+1. `sudo chmod 0644 /etc/udev/rules.d/88-cyusb.rules`.
+2. Either delete the file, or change its `MODE="666"` to `MODE="0660", GROUP="plugdev"`.
+3. `sudo udevadm control --reload-rules && sudo udevadm trigger`, then replug.
+
+The node should then read `root plugdev crw-rw----`.
+
+Right after the replug, `suya hw boards` read `jtag_missing` ("not on USB") for about 30 s, although the device was enumerated. Then it read `ready`.
+
 ## Running FlashPro Express
 
 Always start it through **`fpga/prog/fpexpress`**, never through Libero's own `bin/FPExpress`. On 26.04, Libero's launcher puts its bundled RHEL `libstdc++` first (it trusts the system runtime only when `/etc/issue` says "Ubuntu 24"), and then the ICU 74 copy fails with `GLIBCXX_3.4.30 not found`. The wrapper skips that setup and sets the environment the launcher's Ubuntu 24 branch would. It runs headless (Qt `offscreen`).
