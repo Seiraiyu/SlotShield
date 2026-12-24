@@ -157,7 +157,7 @@ module SsDmaH2c #(
   // (i_stop holds them back). With rx_left_q == 0 or derr_q it goes to S_SAW on the next edge, so a
   // soft reset landing then would drop AWVALID unaccepted, or leave an AW with no W (PR #48 review).
   assign o_quiet       = (state == S_IDLE) || (state == S_HALT)
-                      || ((state == S_DATA) && !ar_v_q && (outb_q == 3'd0) && (rx_left_q != 14'd0) && !derr_q);
+                      || ((state == S_DATA) && !ar_v_q && (outb_q == 3'd0));
 
   // The read buffer: credit guarantees room for every beat that arrives.
   SsDmaFifo #(.DEPTH(BUF_DEPTH), .AW(BUF_AW)) u_rdbuf (
