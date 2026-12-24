@@ -340,3 +340,46 @@ include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_commo
 dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
 plusargs   = ["+UVM_TESTNAME=ss_kat_lat_unit_test", "+lat_unequal"]
+
+# ss 2.C (plan 1663 Task 9): the Keccak UVM env can fail.
+[job."neg-keccak-uvm-flip"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "30m"
+expect     = "fail"
+expect_log = "KECCAK_MISMATCH"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv", "verif/kat/vectors/fips202_sha3_256.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_acvp_test", "+vectors=/src/verif/kat/vectors/fips202_sha3_256.hex", "+cases=151", "+keccak_mode=sha3_256", "+dut_flip=26"]
+
+[job."neg-keccak-uvm-leak"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "45m"
+expect     = "fail"
+expect_log = "different latencies"
+top        = "ss_keccak_uvm_leak_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_leak_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv", "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv", "verif/kat/vectors/mlkem768_keygen.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_mlkem_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex", "+kat_cases=25"]
+
+[job."neg-keccak-uvm-nocheck"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "30m"
+expect     = "fail"
+expect_log = "made no checks"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_none_test"]
