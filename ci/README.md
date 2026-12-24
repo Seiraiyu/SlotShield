@@ -123,7 +123,7 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
 - Declare no time units anywhere: uvm-core has none, so every delay and the
   timeout share the default unit.
 - Drive and sample at negedges; a stream interface records the posedge
-  handshake (`fire`, `fire_data`), as `verif/smoke/uvm/ss_stream_if.sv` does.
+  handshake (`fire`, `fire_data`), as `verif/uvm_common/ss_stream_if.sv` does (it also registers `stall`, a byte offered but not taken, since ss 1.B).
 - A UVM job lists `verif/third_party/uvm-core/src`, `verif/common`,
   `verif/uvm_common` and its own files in `sources` and `include`, and gets
   `uvm_dpi = "verif/third_party/uvm-core/src/dpi"`. Subaya's PR checks pass it
