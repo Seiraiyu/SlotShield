@@ -131,16 +131,19 @@ module ss_dma_twin #(
   // The DMA's own invariants (design 1670, "Testing approach"): no read data without credit, and
   // HEAD never passes TAIL. The host recycles a slot when it sees DONE (design 1670, "Completion is in
   // place"), and DONE lands in memory before its B response, which is when HEAD advances. So for that
-  // window the host may be one slot more than the ring ahead of HEAD: TAIL - HEAD <= size + 1, and
-  // anything larger (including HEAD past TAIL, which wraps to ~2^16) fails.
+  // window the host may be one slot more than the ring ahead of HEAD. The allowance holds only while
+  // that channel's status write waits for its B (state S_SB: 6 in SsDmaH2c, 9 in SsDmaC2h); at every
+  // other time TAIL - HEAD <= size. HEAD past TAIL wraps to ~2^16 and always fails.
   a_credit: assert property (@(posedge clk) disable iff (!rst_n)
     u_dut.u_h2c.beat |-> u_dut.u_h2c.buf_ready)
     else begin $error("H2C read beat with no buffer room"); `SS_CHECK(0, "H2C read credit") end
   a_h_head: assert property (@(posedge clk) disable iff (!rst_n)
-    16'(u_dut.h_tail - u_dut.h_head) <= (16'd1 << u_dut.h_ring_log2) + 16'd1)
+    16'(u_dut.h_tail - u_dut.h_head)
+      <= (16'd1 << u_dut.h_ring_log2) + ((u_dut.u_h2c.state == 3'd6) ? 16'd1 : 16'd0))
     else begin $error("H2C HEAD passed TAIL"); `SS_CHECK(0, "H2C head/tail") end
   a_c_head: assert property (@(posedge clk) disable iff (!rst_n)
-    16'(u_dut.c_tail - u_dut.c_head) <= (16'd1 << u_dut.c_ring_log2) + 16'd1)
+    16'(u_dut.c_tail - u_dut.c_head)
+      <= (16'd1 << u_dut.c_ring_log2) + ((u_dut.u_c2h.state == 4'd9) ? 16'd1 : 16'd0))
     else begin $error("C2H HEAD passed TAIL"); `SS_CHECK(0, "C2H head/tail") end
 
   // Soft reset (design 1670; plan 4.A decision 6: "no AXI response can arrive for a request the reset
