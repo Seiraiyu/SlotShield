@@ -75,12 +75,7 @@ KERNEL=="*", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1514
 
 It sorts after `70-microchip.rules`, so its `MODE="666"` wins for every Microchip (1514) USB device. **The file itself is `-rw-rw-rw-` (0666)**, so any local user could rewrite a udev rule, and a `RUN+=` there runs as root.
 
-**The fix needs sudo (David):**
-1. `sudo chmod 0644 /etc/udev/rules.d/88-cyusb.rules`.
-2. Either delete the file, or change its `MODE="666"` to `MODE="0660", GROUP="plugdev"`.
-3. `sudo udevadm control --reload-rules && sudo udevadm trigger`, then replug.
-
-The node should then read `root plugdev crw-rw----`.
+**Decision (David, 2026-12-24 01:49Z): "just leave it".** The 0666 node and the world-writable rule are accepted as they are. It stays documented here so it remains known. If it's ever fixed (sudo): `chmod 0644` the file, change or delete its `MODE="666"`, then reload the rules and replug.
 
 Right after the replug, `suya hw boards` read `jtag_missing` ("not on USB") for about 30 s, although the device was enumerated. Then it read `ready`.
 
