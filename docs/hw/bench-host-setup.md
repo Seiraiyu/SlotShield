@@ -155,42 +155,15 @@ sh fpga/prog/uart-check /tmp/hw-<run id>/uart-splash-a.log <8-hex build> 30
 - **H1 (the remaining reading, inference):** VERIFY halts the fabric, and its exit re-initialises it. After PROGRAM the new image starts (first banner) and prints a few lines (189: 0-3; 190 and 294: only 0) before VERIFY puts the device into programming mode. Leaving VERIFY re-initialises it (second banner). It fits all three runs. The 3 minutes of dark LEDs David saw during run 189 fit one programming action, and the image ran for only a few seconds between PROGRAM and VERIFY.
 - **H2 (refuted):** the fabric runs through VERIFY. Under H2, the lines before the first banner would be the new image counting through VERIFY. Run 294 shows they carry the *old* build id, and their counts match the old image's uptime to the second (Finding 1).
 - **H3 (partly right):** stale bytes from before the run. Not from an earlier *session*, but from the same run's start (Finding 1). They explain the lines before the first banner, not the second banner.
-- **H4 (not seen):** `DEVICE_INIT_DONE` drops for some other reason. Listen-only runs 296, 298 and 303 show the image running with no banner, 71 s, 135 s and 20 336 s after run 295's VERIFY, the last one across a USB replug. Each count equals the uptime, so the image doesn't restart on its own. The restarts come with PROGRAM/VERIFY.
+- **H4 (not seen):** `DEVICE_INIT_DONE` drops for some other reason (power, a brown-out during programming current). Listen-only runs 296, 298 and 303 show the image running with no banner, 71 s, 135 s and 20 336 s after run 295's VERIFY, the last one across a USB replug. Each count equals the uptime, so the image doesn't restart on its own. The restarts come with PROGRAM/VERIFY.
 
-**What would make H1 evidence rather than inference:** per-line timestamps (#1114), which would place the second banner at VERIFY's end.
+**What would make H1 evidence rather than inference:** per-line timestamps (#1114), which would place the second banner at VERIFY's end, or a capture that starts only after VERIFY.
+
+*This section replaces the first draft of the analysis (commit 861874e), which had H1 and H2 both open before run 294's evidence.*
 
 **For acceptance:** `fpga/prog/uart-check` skips everything before the first banner and judges only what follows the *last* one: 30 steady lines with the right build. So it holds under all of this.
 
 **Factory image:** the JESD204B demo was overwritten by bench run 189 (2026-12-23), and restoring it is dropped (David, Q2376).
-
-### Restarts after PROGRAM (env 2.C analysis, open)
-
-**Why this matters:** both of Subaya's acceptance runs show the bring-up image starting more than once during the UART capture. Acceptance has to hold whatever the cause, and later bench work (PCIe enumeration in ss 4, power measurement) needs to know when the fabric is really up after a bench run.
-
-**What restarts the image.** `SsBringupCore` resets only while `DEVICE_INIT_DONE` (PF_INIT_MONITOR) is low, and after reset it prints `SLOTSHIELD BRINGUP v1` and counts from 0. So every banner marks a device (re)initialisation: the bitstream starting after PROGRAM, or a later re-init.
-
-**The evidence:**
-
-| Run | PROGRAM | VERIFY | UART capture ([records](runs/README.md)) |
-|---|---|---|---|
-| [189](runs/hw-189.md) | 3 min 07 s, ended 23:28:50 | 3 min 01 s, ended 23:31:53 | banner, count 0-3, banner, count 0 (expects matched, capture ended) |
-| [190](runs/hw-190.md) | 3 min 03 s, ended 23:38:20 | 2 min 59 s, ended 23:41:20 | count 0xAE-0xCB with no banner, banner, count 0, banner, count 0-0x1D (20 s timeout, yet about 60 lines) |
-
-Times are local (UTC-5) from each run's `bench.log`. The capture has no timestamps (subaya-platform #1114), so no line can be placed in time. David saw the LEDs dark for about 3 minutes during run 189, which matches one programming action rather than both.
-
-**Hypotheses.** All of them are inferences; none is shown yet.
-
-- **H1: VERIFY halts the fabric, and its exit re-initialises it.** The new image starts after PROGRAM (first banner) and prints a few lines. VERIFY puts the device in programming mode and stops it. Leaving VERIFY re-initialises it (second banner). Fits 189's short run of counts (0-3) between the banners. Doesn't explain 190's 30 lines from before the first banner.
-- **H2: The fabric runs through VERIFY, and FlashPro Express's exit resets it.** The image runs from the end of PROGRAM through VERIFY, about 180 s, which matches 190's count reaching 0xCB (203). The capture keeps only the last ~30 of those lines, then a reset after VERIFY gives the banners. This is #1114's own reading. Fits 190 better than 189: in 189 the count between banners is 0-3, not ~180.
-- **H3: Stale FT4232H bytes from an earlier session.** Bytes waiting in the FTDI or tty buffer from before the run. It can't explain the restarts in the middle of the capture.
-- **H4: `DEVICE_INIT_DONE` drops for some other reason** (power, a brown-out during programming current). Nothing points to it; it's listed so a steady listen-only run can rule it out.
-
-**What would decide them:**
-- per-line timestamps and the port-open time (#1114);
-- a capture that only starts after VERIFY;
-- listen-only runs (no PROGRAM, plan 1661 Tasks 7-8) showing no banner for their whole capture. That would show the image is steady when nobody programs it, so the restarts come from PROGRAM/VERIFY or FlashPro Express (H1/H2), not from the image (H4).
-
-**For acceptance:** `fpga/prog/uart-check` judges only what follows the *last* banner (30 steady lines with the right build), so it holds under every hypothesis.
 
 ## Not done yet, and cautions
 
