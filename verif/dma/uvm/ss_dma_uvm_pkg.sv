@@ -28,6 +28,13 @@ package ss_dma_uvm_pkg;
   `include "ss_dma_host.svh"
   `include "ss_dma_env.svh"
   `include "ss_axi_burst_seq.svh"
+  `include "ss_dma_traffic_seq.svh"
   `include "ss_dma_base_test.svh"
   `include "ss_dma_regs_test.svh"
+  `include "ss_dma_smoke_test.svh"
+  `include "ss_dma_sg_test.svh"
+  `include "ss_dma_wrap_test.svh"
+  `include "ss_dma_bp_test.svh"
+  `include "ss_dma_errors_test.svh"
+  `include "ss_dma_ni_test.svh"
 endpackage
