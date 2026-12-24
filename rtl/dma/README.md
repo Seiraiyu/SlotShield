@@ -17,11 +17,12 @@ ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the
 
 **Register map and descriptor format:** the numbers live in `ssDmaPkg.sv`, and design 1670 ("Register map", "Descriptor and ring format") explains them. In short:
 - BAR0 holds ID (`SSPC` v2), SCRATCH, LINK, CTRL (enables, soft reset), STATUS and CYCLES, plus one block per channel at 0x100 (H2C) and 0x200 (C2H): ring BASE, LOG2, TAIL, HEAD, BYTES, BUSY and ERR.
+- A descriptor error halts its channel and clears that channel's CTRL enable; only the soft reset (CTRL[8]) recovers. The soft reset waits until neither channel has anything on the AXI port (no request, burst, W beat or response owed), then clears.
 - Rings live in host memory: 32-byte descriptors with the status written back in place, polled by the host (no MSI until ss 6).
 
 **Clocking:** one clock, the 100 MHz AXI clock that `SsPcieTop` already runs `SsPcieAxiResp` on. There's no clock crossing inside the DMA.
 
 **Constant time and the one declassification point** (design 1670, "Secrets and constant time"):
 - Payload nets end in `_sec`. Pointers, counts, lengths, addresses and IDs are public, and no `if`, `case`, `?:`, FSM transition or address depends on a `_sec` net. The four greps in `docs/coding-standard.md` check this.
-- PF_PCIE's AXI read data carries both descriptors (public) and H2C payload (secret). `SsDmaAxiMux` assigns it to the public `o_desc_rdata`, which the channels read only in their descriptor states, on beats whose public AXI ID marks a descriptor fetch. This is the only such line in `rtl/dma/`, and the coding standard records the waiver.
+- PF_PCIE's AXI read data carries both descriptors (public) and H2C payload (secret). `SsDmaAxiMux` assigns it to the public `o_desc_rdata`, masked to zero except on a valid R beat whose public AXI ID marks a descriptor fetch, so payload never reaches the public net. The channels read it only in their descriptor states. This is the only such line in `rtl/dma/`, and the coding standard records the waiver.
 - The bench backs this up by running two copies of the DMA in lockstep with different payloads and comparing every public control signal on every cycle (`verif/dma/tb/ss_dma_tb.sv`). `neg-dma-plain-leak` shows that check catching a payload-dependent stall.
