@@ -40,8 +40,11 @@ finish() { # <pass|fail|error> [detail]
     fi
   done
   out "$@"
-  [ "$1" = pass ] && exit 0
-  exit 1
+  # Subaya returns artifacts only from a run that succeeds ("the run did not succeed", host run
+  # 23449), and a failing audit is when the report matters most. So a judged result, pass or fail,
+  # exits 0; ci/run and the check judge it by the REPO_CHECK line. Only an error exits 1.
+  [ "$1" = error ] && exit 1
+  exit 0
 }
 
 [ -n "${SS_AUDIT_GH:-}" ] || { finish error "secret SS_AUDIT_GH not passed (ci/jobs.toml secrets)"; }
@@ -103,6 +106,10 @@ echo "subaya: $(wc -l < "$OUT/ids.txt") ids cited, $(wc -l < "$OUT/fetch-errors.
 # Scan. Paths in the reports are relative (stable fingerprints for audit.gitleaksignore).
 CFG=$HERE/gitleaks-audit.toml
 IGN=$HERE/audit.gitleaksignore
+# gitleaks resolves gitleaks-audit.toml's [extend] path from the working directory, and the history,
+# text and log scans run from $W (so their report paths stay relative and their fingerprints stable).
+mkdir -p "$W/ci/host" && ln -sf "$HERE/gitleaks.toml" "$W/ci/host/gitleaks.toml" \
+  || { finish error "cannot link gitleaks.toml into $W"; }
 scan() { # <surface> <dir to run in> <gitleaks args...>
   s=$1 d=$2; shift 2
   ( cd "$d" && "$GITLEAKS" "$@" --config "$CFG" --gitleaks-ignore-path "$IGN" --redact --no-banner \
