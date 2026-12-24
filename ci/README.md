@@ -1066,3 +1066,9 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | subaya-platform #1046 | fixed: a per-project RyuSim object cache (ryusim ≥ 2.4.0-38c0a41). `uvm-smoke` compiles cold in about 11 min (sim 22939, 0/71 hits) and warm in seconds (sim 22962, 71/0) |
 | RyuSimAlt #549 | every UVM case recompiles `uvm_pkg`; on Subaya the object cache now hides it (#1046) |
 | RyuSimAlt #785 | clang warnings from uvm-core's DPI sources are shown in every UVM log (`-Wvla-cxx-extension`, `-Wunused-parameter`): 10 on a cold compile (sim 22939), 3 on a warm one (sim 22962) |
+| subaya-platform #1158 | `suya ci run --ref <sha>` may resolve a fork PR's commit through GitHub's shared object store and run the fork's `ci/jobs.toml` with our privileges. Never run a Subaya command on a fork's commit. A pre-flip gate for env 4 (design 1711) |
+| subaya-platform #1159, #1165 (ci 15), #1168 | public GitHub check output shows log tails and licence hints. ci 15 redacts both Libero licence-server line forms and removes log text from checks on public repos; #1168 redacts full build logs and report bundles in the next runner release. Pre-flip gates for env 4; `docs/public/audit.md` row 9 |
+| subaya-platform #1167 | a host run that fails returns no artifacts ("the run did not succeed", host run 23449). So `public-audit` exits 0 on a judged fail and is judged by its `REPO_CHECK` line, which keeps the report when it matters most |
+| subaya-platform #1169 | the host lane uploads no `.git`, so `public-audit` mirrors the repo itself with a read-only org-secret token (`SS_AUDIT_GH`) |
+| subaya-platform #1170 | `suya sim list` stops at 200 rows with no paging, so the audit's check-run stand-in covers every Libero build but only the 200 most recent sim and host runs (`docs/public/audit.md` row 12) |
+| subaya-platform #1171 | suya's fetch errors print presigned storage URLs with their query strings; `public-audit` strips them from `fetch-errors.txt` |
