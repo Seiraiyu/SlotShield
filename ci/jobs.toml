@@ -17,7 +17,8 @@
 #   block's smoke. The full suite comes back into pr in stage ss VR. See ci/README.md "Sets".
 # sim keys: top, tb, sources (files and dirs uploaded; every .sv/.v is compiled),
 #           include (-I dirs, also listed in sources), dpi (C files compiled as
-#           DPI-C sources; not also listed in sources), plusargs. One job per +test=.
+#           DPI-C sources; not also listed in sources), uvm_dpi (uvm-core's src/dpi for a
+#           UVM job), plusargs. One job per +test= (or +UVM_TESTNAME=).
 # host keys: command ("sh ci/host/<check>.sh"; prints REPO_CHECK name=<job> result=...),
 #           caches (cargo pip hf), timeout (at most 2h). No other keys: S1 refuses unknown ones.
 # lint keys: files (globs), config (.svlint.toml).
@@ -36,17 +37,18 @@ sources  = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
 include  = ["verif/common"]
 plusargs = ["+test=count"]
 
-# UVM jobs: sets = ["pending"] until subaya-platform #1043 lets the catalogue carry
-# --uvm-dpi. Until then ci/run passes it from ci/jobs.extra.toml (David, Q2165), and
-# Subaya's PR check must not run them (it would compile without the DPI library).
+# The UVM seam's self-test (env 1.B), as plain-smoke is the plain seam's. uvm_dpi is
+# uvm-core's src/dpi: RyuSim builds the UVM DPI library from it (--uvm-dpi). Subaya's
+# catalogue takes the key since subaya-platform #1043 (suya v0.36.0); ci/run passes it too.
 [job."uvm-smoke"]
 lane     = "sim"
-sets     = ["pending"]
+sets     = ["pr"]
 timeout  = "15m"
 top      = "ss_smoke_uvm_tb"
 tb       = "verif/smoke/uvm/ss_smoke_uvm_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/smoke/SsSmokeIncr.sv", "verif/smoke/uvm"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_smoke_test"]
 # The golden model against every NIST ACVP ML-KEM-768 case (design 1595); counts from verif/kat/vectors/VENDOR.md.
 [job."golden-kat-keygen"]
