@@ -7,6 +7,7 @@
 //   compress     d = 1, 4, 10: every x in [0, q), against the golden Compress_d
 //   decompress   d = 1, 4, 10: every y in [0, 2^d), against the golden Decompress_d
 // Every op: the result, every coefficient in range, latency = ELEM_CYCLES, exactly 128 writes.
+//   trace        every ADD, SUB, COMPRESS and DECOMPRESS of +chains=<n> traced ML-KEM chains (plan ss 3.C)
 `include "ss_tb_defs.svh"
 
 module ss_poly_elem_tb;
@@ -37,7 +38,7 @@ module ss_poly_elem_tb;
   int unsigned n_ops = 0;
 
   always #5 clk = ~clk;
-  ss_tb_watchdog #(.MAX_CYCLES(200_000)) u_wd (.i_clk(clk));
+  ss_tb_watchdog #(.MAX_CYCLES(1_000_000)) u_wd (.i_clk(clk));
 
   SsPolyRam u_f (.i_clk(clk), .i_wr_en(ld_en), .i_wr_addr(ld_addr), .i_wr_data_sec(ld_f),
                  .i_rd_addr(rd_addr), .o_rd_data_sec(f_rd));
@@ -172,6 +173,28 @@ module ss_poly_elem_tb;
       end
   endtask
 
+  // A traced record's SsPolyElem op.
+  function automatic elem_op_e trace_op(int kind, int d);
+    case (kind)
+      SS_PT_ADD:      return ELEM_ADD;
+      SS_PT_SUB:      return ELEM_SUB;
+      SS_PT_COMPRESS: return d == 1 ? ELEM_COMP1 : (d == 4 ? ELEM_COMP4 : ELEM_COMP10);
+      default:        return d == 1 ? ELEM_DECOMP1 : (d == 4 ? ELEM_DECOMP4 : ELEM_DECOMP10);
+    endcase
+  endfunction
+
+  task automatic t_trace();
+    ptrace_t     ops[$];
+    int unsigned chains;
+    trace_ops((32'd1 << SS_PT_ADD) | (32'd1 << SS_PT_SUB) | (32'd1 << SS_PT_COMPRESS) | (32'd1 << SS_PT_DECOMPRESS),
+              ops, chains);
+    `SS_CHECK_EQ(ops.size(), chains * (chain_count(SS_PT_ADD) + chain_count(SS_PT_SUB) + chain_count(SS_PT_COMPRESS)
+                                       + chain_count(SS_PT_DECOMPRESS)), "traced elementwise ops replayed")
+    foreach (ops[k])
+      one(ops[k].origin, trace_op(ops[k].kind, ops[k].d), ops[k].f, ops[k].g, ops[k].out,
+          ops[k].kind == SS_PT_COMPRESS ? (32'd1 << ops[k].d) : Q_TB);
+  endtask
+
   initial begin
     if (!$value$plusargs("test=%s", test)) test = "add";
     tb_start("ss_poly_elem_tb", test);
@@ -186,6 +209,7 @@ module ss_poly_elem_tb;
       "sub":        t_addsub(1'b0);
       "compress":   t_compress();
       "decompress": t_decompress();
+      "trace":      t_trace();
       default:      tb_fail($sformatf("unknown +test=%s", test));
     endcase
     tb_done();

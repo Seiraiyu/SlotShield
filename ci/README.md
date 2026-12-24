@@ -52,7 +52,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 
 | Lane | Where | Notes |
 |---|---|---|
-| `sim` | RyuSim 2.4.0-8545bd4 on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; runs are killed at about 13 min; every run writes an FST trace (#1021) |
+| `sim` | RyuSim 2.4.0-8545bd4 on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; RyuSim runs on `runner-home1` are capped at 8 h (since 2026-12-15; ss-4's `dma-plain-rollover` sim 19262 ran 1,811 s). A job's `ci/jobs.toml` `timeout` applies only to runs Subaya CI submits (PR and nightly checks), not to `ci/run` submissions; every run writes an FST trace (#1021) |
 | `host` | Subaya's hosted host lane (`subaya/host`: Python 3.11, uv, curl; public HTTPS; at most 2 h) | tracked files are uploaded as on disk, with no `.git`; a `ci/jobs.toml` job runs through `suya host run --job`, exactly as its PR check does; a `ci/jobs.negative.toml` job is sent with flags. Passes only on status `succeeded`, exit 0 and `REPO_CHECK name=<job> result=pass`. Runs queue 1–4 min before starting, so the claim check waits the whole timeout |
 | `lint` | svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `suya lint --job` | runs `svlint --oneline -c <config> <files>`; `--oneline` prints hints, not rule names. `ci/run` passes only with exit 0, no `Fail` lines, svlint run with the job's config, the pinned version (`SVLINT_PIN` in `ci/run`), and at least one file linted. A config error is `status: error`, never violations |
 | `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | see "Libero lanes" below |
@@ -83,7 +83,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (46 today): the golden KATs and the poly, Keccak, bring-up and PCIe-responder unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (53 today): the golden KATs and the poly, Keccak, bring-up and PCIe-responder unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI) and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix (none on `main` today) |
 
@@ -799,6 +799,78 @@ Registered on the coxswain's go with `suya app add poly-synth --project 360 --de
 PR #34 was squash-merged, so the branch's own commits (the `→` commits above) are kept reachable by the tag `evidence/ss-3b-final` (00551e7, the merged head).
 
 The ruleset now requires 47 checks. Its bypass actors are `[]` before and after, as PR #31 left them.
+
+## ss 3.C.0 results
+
+The golden polynomial trace, replayed into every ss 3 unit (design 1629; plan 1662, Tasks 1–8). It isn't KAT-green yet. That needs plan 3.C's Phase 7, the UVM replay of every traced op of all the NIST cases, which waits on ss 1.B's UVM env (RyuSim 2.4.1, RyuSimAlt #889).
+
+**What it is:**
+- While armed, `ss_golden_ptrace_*` records every building-block call one ML-KEM-768 call makes: NTT, INTT, base multiplication (plain and accumulating), add, sub, Compress_d, Decompress_d, CBD and SampleNTT. Each record holds the call's inputs, its golden output, and for the samplers the bytes they read.
+- `golden-poly-trace` checks every record against a fresh call of the same entry point. It also checks every call's record counts against FIPS 203 Algorithms 13–18, and that decaps returns encaps' K while the tampered decaps does not.
+- `poly-trace-*` feeds each unit every record of its kind from 8 random keygen → encaps → decaps → tampered-decaps chains, through the unit bench's existing `one()`. So every replayed op gets the value, range and exact-latency checks a unit test gets.
+- The chains come from the bench's `$urandom` stream, which `ci/run` seeds with 1 by default. So every run replays the same 8 chains (20 for `golden-poly-trace`). `CI_SEED=<n> ci/run <job>` draws different chains, and the seed is printed in the `TB_START`/`TB_RESULT` lines.
+
+The model refactor behind the trace touched compress, decompress and Decrypt's subtraction (which became helpers) and the accumulates (which became `mul_acc`). It changed no arithmetic. All ten `golden-kat-*`/`golden-poly-*` jobs re-ran with identical check counts (53, 103, 70, 23, 23; 202, 21, 4, 6, 204).
+
+Every sim run is RyuSim 2.4.0-8545bd4 on runner-home1 through `ci/run`, one at a time (`CI_CLAIM_WAIT=3600 CI_WAIT=60m`). **Commit** is the uploaded HEAD before the rebase onto 56ed000. Those commits stay reachable by the tag `evidence/ss-3c0-pre-rebase-1` (1512aca).
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `golden-poly-trace` — red: SS_PT_*/ss_golden_ptrace_* undeclared | sim 16677 | 979f51f | fail | `46f1896b31084ec244f83fb260a611537e5671544aaeb4b3f1a7a09efaa61e1e` |
+| `golden-poly-trace` — green checks=9161 | sim 16681 | f286dfc | pass | `9cbea87f91bfd513062d909176bd81dd5120f3b932d1e198c74048f124c1c124` |
+| `golden-kat-keygen` — re-proven, checks unchanged | sim 16682 | f286dfc | pass | `15cf9e93dae4680de922b43b22014eb763434bc02a4c672d98c11226df79d354` |
+| `golden-kat-encaps` — re-proven, checks unchanged | sim 16686 | f286dfc | pass | `1d9bfef147f12f6a63d4f4c77f228c033ebb8eae81bbb88bc8c9d009e907da38` |
+| `golden-kat-decaps` — re-proven, checks unchanged | sim 16687 | f286dfc | pass | `24747609bb286e0429ddb8d0859a285a8ecae3c0e8d4cbfb61654c9128f6376b` |
+| `golden-kat-ekcheck` — re-proven, checks unchanged | sim 16688 | f286dfc | pass | `fcd51179ce0d89e152605eb659337a5e04618640c961b131a646640e7c52fc4c` |
+| `golden-kat-dkcheck` — re-proven, checks unchanged | sim 16689 | f286dfc | pass | `b8faba08846f232dace47a9ed17bb753558714c50fa8e0cf3f1a2b1880694e9e` |
+| `golden-poly-roundtrip` — re-proven, checks unchanged | sim 16690 | f286dfc | pass | `250b234282ff30160b60964b84347c0ab859efa7118588d6b44a7cd4cfb3af23` |
+| `golden-poly-schoolbook` — re-proven, checks unchanged | sim 16691 | f286dfc | pass | `8fac6b9bdb4a5513cf979238bdbd2a7e89db1a59c50b7671cf21278bd7260017` |
+| `golden-poly-compress` — re-proven, checks unchanged | sim 16692 | f286dfc | pass | `615c5709065e689e45d5d7fc321c3ebe9abb5a8f96ae9dd2cb5ce0d420cb6c8c` |
+| `golden-poly-cbd` — re-proven, checks unchanged | sim 16694 | f286dfc | pass | `dc6a47b8a4e2d81fbf8211f6b8988ec92c33f9e19ab7635df4fc0cde43941340` |
+| `golden-poly-sample` — re-proven, checks unchanged | sim 16697 | f286dfc | pass | `113a635cb1e3eeeb5bf741e191a219cd4eb57c1dab69abfbd88a5c9c81e1292c` |
+| `neg-golden-poly-trace` — red as designed: 1 CHECK FAILED, chain 0 keygen op 5 | sim 16698 | ba51b60 | fail | `fe0dc1f9fc04cf332206dd72a42bc8389e7f3a7a0780442f5f80351858c5c854` |
+| `poly-trace-ntt` — compile fail: my plan-extraction script pasted the wrong snippet into ss_poly_ntt_tb (not a RyuSim issue) | sim 16699 | 89c7bea | fail | `c263652aa33fc002a8df2fb08b61f67ea8e6459e43762248e9cf88302fd1bf4f` |
+| `poly-trace-intt` — same compile fail, same cause | sim 16700 | 89c7bea | fail | `ee37b776f6f6248ce48023be05bee8ea4d3f473ca7efabedcea75f7510c73af6` |
+| `poly-trace-ntt` — green checks=851, 168 NTTs | sim 16701 | 01150d2 | pass | `c0fc44d950f6ef8bab72b71387d5926258ce733e4680e33deca3e448c8b93329` |
+| `poly-trace-intt` — green checks=571, 112 INTTs | sim 16705 | 01150d2 | pass | `1bc7f6dac4fcaa3321b78fb2cc61d0ef42b998f3e4e2b21a8f370cff97de5034` |
+| `poly-trace-basemul` — green checks=3275, 816 ops | sim 16706 | f6ef931 | pass | `0d5663655d46575804858384c2c4703ddfbadd5a3860858f8539d481aa35bf62` |
+| `poly-trace-elem` — green checks=2987, 744 ops | sim 16707 | f6ef931 | pass | `b4bfaf9eeb8f702329ff5ad87935ae2a9251b939f07d3f55e61fd1f96edd0f13` |
+| `poly-trace-cbd` — green checks=1091, 216 CBDs | sim 16740 | 8899eb8 | pass | `fa72fd9a5576ff67d5c765020bb1c6a08a57ec6e910a49b8c2ada6867ef456b7` |
+| `poly-trace-sample-ntt` — green checks=2027, 288 SampleNTTs | sim 16810 | 8899eb8 | pass | `e579a51c4f1b4368bd6f10c41a6012056b1baaac22b4bda4f85926063262183c` |
+| `neg-poly-trace-corrupt` — red as designed: 1 CHECK FAILED, chain 0 keygen op 16 (2nd NTT) | sim 16811 | 1512aca | fail | `0b785ae7f1081787c977921f89e492a2ab9da586a37088aa7ffc25453f6da2c3` |
+
+**The two compile failures (sims 16699, 16700) were my mistake, not a tool's.** The script I used to copy plan text into files pasted the header-comment snippet where `t_trace` belonged. Commit 01150d2 put the task there. No RyuSim or Subaya issue came up in 3.C.0.
+
+**Replay run times** (`duration_seconds`, alone on the runner): ntt 118, intt 97, basemul 150, elem 101, cbd 48, sample-ntt 54. None is near the 8-minute line, so none is sharded (plan 1662 decision 6). In the full set below the slowest jobs were still the 3.B NTT shards, at 312 s and 311 s.
+
+**Sets (lean CI, PR #38).** The 7 new jobs are in `nightly`, and `poly-rom` stays the poly smoke. The two new negatives are in `manual` with the rest of `ci/jobs.negative.toml`. No `ci/protect` step is needed: the `pr` set is unchanged.
+
+**Watchdogs:** `ss_poly_basemul_tb` 500k → 1M cycles and `ss_poly_elem_tb` 200k → 1M, because 816 and 744 replayed ops are about 430k and 390k cycles. A watchdog is a hang stop, not a check.
+
+### The full set and the final runs
+
+The 7 jobs were `pr` jobs when this branch was cut, so the whole suite ran as one `pr` set before lean CI landed. After the rebase onto lean CI (35b0f72), the final head ran the 10-job `pr` set, the 7 new `nightly` jobs and the three poly negatives. The pre-rebase commits are kept by the tags `evidence/ss-3c0-pre-rebase-1` (1512aca) and `-2` (250976f).
+
+| Check | Runs | Commit | Result |
+|-------|------|--------|--------|
+| full suite as the `pr` set, before lean CI: `CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run --set pr` | sims 16812–17759 (50), lint 17760, host 17761–17763 | 1512aca | `set 'pr': 54 job(s) passed` |
+| the three poly negatives at the same head | sims 17764, 17765, 17766 | 1512aca | each failed as designed (`neg-golden-poly-trace`, `neg-poly-trace-corrupt`, `neg-poly-ntt-corrupt`) |
+| the lean `pr` set at the final head: `ci/run --set pr` | sims 18076, 18079, 18083, 18085, 18089, 18091, lint 18095, host 18096, 18098, 18099 | 0643b14 | `set 'pr': 10 job(s) passed` |
+
+The 7 new `nightly` jobs and the three poly negatives at the final head, each with `ci/run <job>`. Check counts are as before the rebase:
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `golden-poly-trace` — final head | sim 18102 | 0643b14 | pass | `f2172a956e44b38c0e5b49bfa7afb13e2b9eaf29f199a66e94a6ab1171782e33` |
+| `poly-trace-ntt` — final head | sim 19252 | 0643b14 | pass | `66c3f08d2ff66893e257f0f4a8cf073ec4bd0826214743a117024c999e7a3908` |
+| `poly-trace-intt` — final head | sim 19263 | 0643b14 | pass | `f0e9a5e1d281725cfcd24f67c74a3809b9283d2d0374f2053857b3d921026c0d` |
+| `poly-trace-basemul` — final head | sim 19265 | 0643b14 | pass | `8b5aa9e70d3ce5514097d4bb47a8dd6a3b6a74ad3912f60827a0a568cf5cbd62` |
+| `poly-trace-elem` — final head | sim 19266 | 0643b14 | pass | `faa2f241cc6f044ff53a7717e96ebf970b77d53ac01f637cf8a162c7a403af1b` |
+| `poly-trace-cbd` — final head | sim 19268 | 0643b14 | pass | `212bbf9e0a2bfa43ddf292a4d6d6942022eb167fdc0292ca119e83eccde2f68b` |
+| `poly-trace-sample-ntt` — final head | sim 19270 | 0643b14 | pass | `866b403d51caf0534228418c8c901956e24ff14ce6439780d05da3941728fbc3` |
+| `neg-golden-poly-trace` — final head | sim 19273 | 0643b14 | failed as designed | `d537ddabde7c5bd86bada30b94c151822c8d9f960ba5c785ae774a8d9469857d` |
+| `neg-poly-trace-corrupt` — final head | sim 19285 | 0643b14 | failed as designed | `44c75fd51b54681edf7c013fcdd60f84ae156977ee4ef4a8013d1f7d79b2f339` |
+| `neg-poly-ntt-corrupt` — final head | sim 19286 | 0643b14 | failed as designed | `a158d7aa638b2ba43f2177f7754509ac1adab4ca71b6218ff7345bb52f5fb8f8` |
 
 ## Subaya and RyuSim issues
 
