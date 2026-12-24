@@ -948,6 +948,7 @@ The scatter-gather DMA (design 1670, plan 1672 Tasks 1–12), verified in plain 
 - `evidence/ss-4a0-pre-rebase-1` (388ccb6) holds the 2.4.0 runs' commits, from before the first rebase onto `main` e345877 (PR #44, the RyuSim 2.4.1-44e4a2d pin). Those rows name the pre-rebase commit → its twin after that rebase.
 
 The branch was then rebased again onto `main` 2cc1c79 (env 1.B's `uvm-smoke`, PRs #46/#47) for the PR's required checks. Those checks are cited in PR #48.
+- `evidence/ss-4a0-review` (the round 1 head) holds the review commits 59f2101 through e66cdd0, which the round 1 rows cite.
 
 **RyuSimAlt #901.** Under 2.4.0-8545bd4, a testbench process that resumed from `@(posedge clk)` read registers after that edge's nonblocking update, so every BAR0 read came back one word high. The 2.4.0 rows below are red for that reason, not ours. The minimal reproducer is red as sim 19269 and green as sim 19264, where the only change is one `$display`. The same sources with only a monitor added in `SsDmaRegs` were green as sim 19267. David chose to wait for the fix rather than change the bench. Subaya's 2.4.1 image compiles with `-nba-elision` off (PR #44), and every `dma-plain-*` job is green on it.
 
@@ -982,21 +983,54 @@ The branch was then rebased again onto `main` 2cc1c79 (env 1.B's `uvm-smoke`, PR
 | `dma-plain-sg` — 2.4.1, 160138 checks | sim 22960 | 18b608e | pass | `3e9d56395c4ebba879a72478b7d89a4b9acbf205ef5b981ef335b706c5ba8f79` |
 | `neg-dma-plain-leak` — red as designed: `NONINTERFERENCE: control differs at 795`, `c_tvalid` only | sim 23005 | 18b608e | fail | `5e97b05e25798952c6843ccf7094ef23c10aa15db43b07b338c6f8957bd9da17` |
 | `neg-dma-plain-corrupt` — red as designed: `C2H descriptor 1 word 1`, bit 0 flipped | sim 23007 | 18b608e | fail | `6885936af0441c1a5159dc72c6af89564cc4911d18349973a3d6fc19a60ea697` |
-| `dma-plain-fifo` — final head, 176340 checks | sim 23026 | d121e9e | pass | `179a1660902df60f0c8d026161eadd79274063a6279f3f7a099cb764cc0423db` |
-| `dma-plain-regs` — final head, 229 checks | sim 23029 | d121e9e | pass | `edb062c3fcfa8ee4377e0aaf9f64edbd514f18176d03c7966a6b7cc3455d8871` |
-| `dma-plain-smoke` — final head, 4138 checks | sim 23032 | d121e9e | pass | `c140ffabf944e5c816b0599334c28790739f61512c065a3d863af05c3d872907` |
-| `dma-plain-sg` — final head, 160138 checks | sim 23033 | d121e9e | pass | `56be061fa28a5c4d98c9260eae1cfee8452fb07ee87353cc18d30720166f0f9b` |
-| `dma-plain-wrap` — final head, 10767 checks | sim 23035 | d121e9e | pass | `88f6193ece96aa9170e6e2f48e1c09754c3082d927843ee2c37f059d43870e8d` |
-| `dma-plain-backpressure` — final head, 4299 checks | sim 23036 | d121e9e | pass | `29279d43e5df3bd33c9a99b4fbe36bb10e105d5ff1fd400c0796db1d8940e299` |
-| `dma-plain-errors` — final head, 8267 checks | sim 23037 | d121e9e | pass | `d1f4f7fe5231a140448a52fe7d04fae9bc8b34c316c6b73610f063474e97b99a` |
-| `dma-plain-rollover` — final head, 659834 checks | sim 23039 | d121e9e | pass | `d67b15b1217cced9e0b368134a4375734c10fc8581289fb28b23721a57bb9337` |
-| full `pr` set at the final head: `ci/run --set pr`, 10 of 10 pass | sim 23017, sim 23027, sim 23034, sim 23038, sim 23040, sim 23042, lint 23043, host 23055, host 23057, host 23058 | d121e9e | pass | per run in `ci/out/<job>/result.json` |
+| `dma-plain-fifo` — pre-review head, 176340 checks | sim 23026 | d121e9e | pass | `179a1660902df60f0c8d026161eadd79274063a6279f3f7a099cb764cc0423db` |
+| `dma-plain-regs` — pre-review head, 229 checks | sim 23029 | d121e9e | pass | `edb062c3fcfa8ee4377e0aaf9f64edbd514f18176d03c7966a6b7cc3455d8871` |
+| `dma-plain-smoke` — pre-review head, 4138 checks | sim 23032 | d121e9e | pass | `c140ffabf944e5c816b0599334c28790739f61512c065a3d863af05c3d872907` |
+| `dma-plain-sg` — pre-review head, 160138 checks | sim 23033 | d121e9e | pass | `56be061fa28a5c4d98c9260eae1cfee8452fb07ee87353cc18d30720166f0f9b` |
+| `dma-plain-wrap` — pre-review head, 10767 checks | sim 23035 | d121e9e | pass | `88f6193ece96aa9170e6e2f48e1c09754c3082d927843ee2c37f059d43870e8d` |
+| `dma-plain-backpressure` — pre-review head, 4299 checks | sim 23036 | d121e9e | pass | `29279d43e5df3bd33c9a99b4fbe36bb10e105d5ff1fd400c0796db1d8940e299` |
+| `dma-plain-errors` — pre-review head, 8267 checks | sim 23037 | d121e9e | pass | `d1f4f7fe5231a140448a52fe7d04fae9bc8b34c316c6b73610f063474e97b99a` |
+| `dma-plain-rollover` — pre-review head, 659834 checks | sim 23039 | d121e9e | pass | `d67b15b1217cced9e0b368134a4375734c10fc8581289fb28b23721a57bb9337` |
+| full `pr` set at the pre-review head: `ci/run --set pr`, 10 of 10 pass | sim 23017, sim 23027, sim 23034, sim 23038, sim 23040, sim 23042, lint 23043, host 23055, host 23057, host 23058 | d121e9e | pass | per run in `ci/out/<job>/result.json` |
 
 **Findings (bugs found and fixed here):**
 - **Bench, watchdog (838821a):** `MAX_CYCLES` 20M is about 8.7 h at this bench's speed, so a hung run (sim 19261) could never end inside `ci/run`'s 60 min wait. It's now 2.5M: rollover, the longest scenario, needs 1.12M.
 - **Bench, HEAD/TAIL invariant (18b608e):** the check `TAIL - HEAD <= size` was stricter than design 1670. The host recycles a slot when it sees DONE, and DONE reaches memory before the status write's B response, which is when HEAD advances. So `size + 1` is legal for that one slot. The bound is now exactly `size + 1` (sim 22937 red, 22960 green).
 - **RyuSim, #901:** filed from this work. Fixed for us by Subaya's 2.4.1 image (PR #44).
-- No RTL bug was found. Every red run traced to #901 or to one of the two bench fixes above.
+- No RTL bug was found before review. Every red run traced to #901 or to one of the two bench fixes above. PR #48's review then found one; see round 1 below.
+
+### PR #48 review, round 1
+
+The independent review of 6907c30 found a real RTL bug (soft reset vs H2C's status write) and asked for five more changes; all are in this round. Red runs first, then the fix, then every job again at the final head.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `dma-plain-reset` — **red, finding 1**: 60 soft resets in random traffic. `a_clr_quiet` fires at T5695: H2C's status AW was up when `o_clr` landed. Then the host model sees the orphan AW paired with C2H's W (`status write strobe ff`), every later soft reset hangs with CTRL[8] stuck, and the watchdog ends the run at 2.5M cycles (`errors=476`). The first error (T3035) was the bench's own stream-stability SVA across a clear, fixed in e66cdd0 | sim 23166 | 59f2101 | fail | `7263c6cd73b88f1ec1ddbfcfa1f7b49cc0bb69aac928bdf8b493868728de4132` |
+| `dma-plain-errors` — **red, finding 5**: the buffer at 0xFFFF_FFC0 + 128 wraps, and the DMA reads from 0x0 (`stray DMA read at …0020`); finding 3's halt-enable check also red | sim 23178 | 59f2101 | fail | `4d615e04844a23a687588f0e6df26805ea02b5e1b2c3ab34e98427d7d4e147d0` |
+| `dma-plain-regs` — **red, finding 3**: `zeroed descriptor: the halt cleared the channel's enable: got 'h1` | sim 23179 | 59f2101 | fail | `cca3dd5bd962adf15d799cd9dc7b8b29e9d4330252f93672fc1226c9f0467146` |
+| `lint-sv` — red: a multi-line `if` in the first `f_check` edit (no `begin`/`end`, odd indent). Amended before push; its commit is not on the branch | lint 23180 | (amended) | fail | `365fa20c63d5119e3fed1d952fcfff5f1fcb5e0ece07fe42d7f0746b9239d7db` |
+| `lint-sv` — green after the amend, 40 files | lint 23182 | ce72498 | pass | `dc8e7a2faafe7f08be1f96d52b61f4c4eb5704fc31f606ff8969fbcc71ddc306` |
+| `dma-plain-reset` — green after the fixes, 38297 checks | sim 23290 | e66cdd0 | pass | `1409cd7c0dc107ad96045191423dd1384526d32dab89cb424495bce46dd30427` |
+| `dma-plain-fifo` — round 1 head, 176340 checks | sim 23305 | e66cdd0 | pass | `0ee8b82fb604c4a32dc493c6ebe366b592c08837487ae82065ffcac5b716ce67` |
+| `dma-plain-regs` — round 1 head, 233 checks | sim 23307 | e66cdd0 | pass | `8fb09662e8226d425cf2321909c4f169d587ff77e89c4fbce6ad0569fd27f452` |
+| `dma-plain-smoke` — round 1 head, 4138 checks | sim 23309 | e66cdd0 | pass | `54a0ace14c8fdbaaa346f666d14ffca31dc2278a81255fe7b1d7107030aa578a` |
+| `dma-plain-sg` — round 1 head, 160138 checks | sim 23311 | e66cdd0 | pass | `9fd2e6b35ed25e0dda0a7b4f191d46c6f12cf87d844b5a0235c4fb3198d219cb` |
+| `dma-plain-wrap` — round 1 head, 10767 checks | sim 23312 | e66cdd0 | pass | `49d9bda239d133644be68dc020775a40a704a54fb88969ac2a9c52734514e10b` |
+| `dma-plain-backpressure` — round 1 head, 4299 checks | sim 23313 | e66cdd0 | pass | `4e05f324dd70c799aede3b4858e856c80f0f83f9cf78d888c82f45ef076faa0b` |
+| `dma-plain-errors` — round 1 head, 6550 checks | sim 23314 | e66cdd0 | pass | `f29f77a62b9c9e30ef318958cf3dedff83a98049efdd6e1060284c072b6a3eb8` |
+| `dma-plain-rollover` — round 1 head, 659834 checks | sim 23304 | e66cdd0 | pass | `d69ecf725e2c678f0de633f0ade04f0e66e0b2423bb53a8cbe52d0935a8596a3` |
+| `neg-dma-plain-leak` — red as designed: `NONINTERFERENCE: control differs at 795` | sim 23316 | e66cdd0 | fail | `8bb8cbad506eac3c2afa1bf922864ef4327d779722ab8b61b7e5a3880bde23df` |
+| `neg-dma-plain-corrupt` — red as designed: `C2H descriptor 1 word 1`, bit 0 flipped | sim 23317 | e66cdd0 | fail | `45558d3fd80869b7b2e6e8b716f0429f7c9aedf4280fb1aaeeb6a88ba06eec34` |
+| full `pr` set at the round 1 head: `ci/run --set pr`, 11 of 11 pass | sim 23302, 23303, 23308, 23310, 23315, 23319, 23320, lint 23323, host 23324, 23326, 23328 | e66cdd0 | pass | per run in `ci/out/<job>/result.json` |
+
+**Round 1 findings and fixes:**
+1. **RTL, soft reset vs H2C's status write (fff3d68).** H2C reported quiet in `S_DATA` in the cycle it was about to go to `S_SAW`, so the clear could land with AWVALID up (AXI4 A3.2.1), leaving an AW with no W and the mux's W lock latched. H2C is now quiet in `S_DATA` only with beats still to request and no data error. C2H needed no change. With the fix, both mux grant locks are provably clear at every clear; `a_clr_quiet` checks it at the port, and `+test=reset` exercises it.
+2. **CI, rollover's timeout (53cb4d9):** 15m to 45m, because the run takes 1529–1746 s and peaks at 11.7 GiB.
+3. **RTL, halt clears the enable (2695ba5)**, as design 1670's error table says. Checked in every `expect_halt`.
+4. **RTL, the declassification point is masked (e2bf28e):** `o_desc_rdata = i_rdata_sec & {64{desc_beat}}`, with `desc_beat` = RVALID and a descriptor RID. Payload never reaches the public net.
+5. **RTL, `f_check` (ce72498):** a buffer whose last byte is at or past 2^32 gets ERR_ADDR. Checked on H2C and C2H.
+6. **Bench, HEAD/TAIL (53caafe):** the size + 1 allowance applies only while that channel waits for its status B (`S_SB`); otherwise the bound is size again.
+7. **Bench, stream stability across a clear (e66cdd0):** found by `dma-plain-reset`. `o_clr` clears both ends of each stream by design, so the hold rule is exempt only in the clear cycle.
 
 ## Subaya and RyuSim issues
 
