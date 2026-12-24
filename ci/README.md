@@ -943,7 +943,11 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 
 The scatter-gather DMA (design 1670, plan 1672 Tasks 1–12), verified in plain SV. UVM verification (Tasks 13–17) waits for env 1.B. Sims ran on `runner-home1` through `ci/run` (`CI_CLAIM_WAIT=3600 CI_WAIT=60m`). Lint is svlint 0.9.3-cd4e620, and the core-probe runs are Libero 2026.1 builds on `cox-fpga-1`.
 
-**Commits.** The branch was rebased onto `main` e345877 (PR #44, the RyuSim 2.4.1-44e4a2d pin). The pre-rebase head is tagged `evidence/ss-4a0-pre-rebase-1` (388ccb6). Runs before the rebase name their pre-rebase commit → its rebased twin; runs after it name one commit.
+**Commits.** The PR merges by squash, so the commits cited here are kept by tags:
+- `evidence/ss-4a0` (c91e84e, also `evidence/ss-4a0-pre-rebase-2`) holds every 2.4.1 run's commit: 838821a, 18b608e and d121e9e.
+- `evidence/ss-4a0-pre-rebase-1` (388ccb6) holds the 2.4.0 runs' commits, from before the first rebase onto `main` e345877 (PR #44, the RyuSim 2.4.1-44e4a2d pin). Those rows name the pre-rebase commit → its twin after that rebase.
+
+The branch was then rebased again onto `main` 2cc1c79 (env 1.B's `uvm-smoke`, PRs #46/#47) for the PR's required checks. Those checks are cited in PR #48.
 
 **RyuSimAlt #901.** Under 2.4.0-8545bd4, a testbench process that resumed from `@(posedge clk)` read registers after that edge's nonblocking update, so every BAR0 read came back one word high. The 2.4.0 rows below are red for that reason, not ours. The minimal reproducer is red as sim 19269 and green as sim 19264, where the only change is one `$display`. The same sources with only a monitor added in `SsDmaRegs` were green as sim 19267. David chose to wait for the fix rather than change the bench. Subaya's 2.4.1 image compiles with `-nba-elision` off (PR #44), and every `dma-plain-*` job is green on it.
 
