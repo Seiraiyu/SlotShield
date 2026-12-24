@@ -78,7 +78,9 @@ module ss_dma_tb;
     .s_arlen(arlen), .s_arsize(arsize), .s_arburst(arburst), .s_rvalid(b_rvalid), .s_rready(rready),
     .s_rid(b_rid), .s_rdata(b_rdata), .s_rresp(b_rresp), .s_rlast(b_rlast), .o_ctrl(b_ctrl)
   );
-  ss_tb_watchdog #(.MAX_CYCLES(20_000_000)) u_wd (.i_clk(clk));
+  // 2.5M cycles: rollover, the longest scenario, needs about 1.12M (sim 19262). The bench runs at about
+  // 640 cycles/s, so this ends a hung run in about 65 min; 20M (about 8.7 h) let errors hang for an hour.
+  ss_tb_watchdog #(.MAX_CYCLES(2_500_000)) u_wd (.i_clk(clk));
 
   // The lockstep comparison.
   always @(posedge clk) begin
