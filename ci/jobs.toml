@@ -952,3 +952,16 @@ lane    = "host"
 sets    = ["nightly"]
 timeout = "10m"
 command = "sh fpga/prog/uart-check_test.sh"
+
+# SCRATCH (plan 4.A gate revision probe, not for merge): interface functions through a virtual
+# interface, a module-declared class, and uvm_reg (frontdoor, predictor, reset and bit-bash sequences).
+[job."uvm-reg-probe"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "30m"
+top      = "ss_uvm_reg_probe_tb"
+tb       = "verif/dma/uvm/probe/ss_uvm_reg_probe_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm/probe"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_probe_test"]
