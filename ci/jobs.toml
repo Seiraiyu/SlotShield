@@ -763,6 +763,103 @@ sources  = ["verif/common", "fpga/pcie/rtl"]
 include  = ["verif/common"]
 plusargs = ["+test=bursts"]
 
+# ss 4 (design 1670, plan 4.A.0): the DMA's plain-SV bench, nightly (lean CI). The block's pr smoke is the
+# UVM dma-smoke, once subaya-platform #1043 lets UVM jobs be PR checks. Every ss_dma_tb job also runs the
+# lockstep non-interference comparison (plan 4.A decision 7), except rollover (+twin=0).
+[job."dma-plain-fifo"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_fifo_tb"
+tb       = "verif/dma/tb/ss_dma_fifo_tb.sv"
+sources  = ["verif/common", "rtl/dma"]
+include  = ["verif/common"]
+plusargs = ["+test=random"]
+
+[job."dma-plain-regs"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=regs"]
+
+[job."dma-plain-smoke"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=smoke"]
+
+[job."dma-plain-sg"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=sg"]
+
+[job."dma-plain-wrap"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=wrap"]
+
+[job."dma-plain-backpressure"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=backpressure"]
+
+[job."dma-plain-errors"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=errors"]
+
+# Soft reset at random points in random traffic (PR #48 review, finding 1).
+[job."dma-plain-reset"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=reset"]
+
+# rollover runs about 26-29 min (1529-1746 s: sims 19262, 22945, 23039) and peaks at 11.7 GiB (sim
+# 23039), so 15m would cancel it in every nightly check. 45m: the coxswain's call under plan 1672 Task 9
+# Step 2 (PR #48 review). The test itself is not shrunk.
+[job."dma-plain-rollover"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "45m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=rollover", "+twin=0"]
+
 # Which core versions the Libero vault on cox-fpga-1 holds, and the ports Libero
 # generates for each with default parameters (design 1537, "Decisions": core
 # parameters come from a probe build, not memory or a GUI). Read the result in

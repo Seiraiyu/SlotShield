@@ -383,3 +383,29 @@ include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_commo
 dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
 plusargs   = ["+UVM_TESTNAME=ss_keccak_none_test"]
+
+# ss 4 (plan 4.A.0): the bench's two checkers shown failing on purpose: the lockstep comparison
+# against SsDmaLeakyLoop's payload-dependent stall, the scoreboard against one flipped read bit.
+[job."neg-dma-plain-leak"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "NONINTERFERENCE"
+top        = "ss_dma_tb"
+tb         = "verif/dma/tb/ss_dma_tb.sv"
+sources    = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include    = ["verif/common"]
+plusargs   = ["+test=smoke", "+leak=1"]
+
+[job."neg-dma-plain-corrupt"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "CHECK FAILED"
+top        = "ss_dma_tb"
+tb         = "verif/dma/tb/ss_dma_tb.sv"
+sources    = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include    = ["verif/common"]
+plusargs   = ["+test=smoke", "+corrupt=1"]
