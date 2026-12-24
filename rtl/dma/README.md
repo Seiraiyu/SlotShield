@@ -2,7 +2,7 @@
 
 ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the AMBA AXI4 specification and design 1670. No third-party RTL; Microchip's PF_PCIE is generated from configuration under `fpga/`, never copied here.
 
-**Status: plain-SV verification in progress, blocked on [RyuSimAlt #901](https://github.com/Seiraiyu/RyuSimAlt/issues/901); UVM verification pending (plan 4.A Tasks 13–17).** `SsDmaFifo` is verified (`dma-plain-fifo`). The `ss_dma_tb` scenarios run, and their payload scoreboard, lockstep comparison and AXI checks are clean, but RyuSim 2.4.0 shows the bench each BAR0 read one word high (#901), so their register checks fail. When they are green this line becomes "verified in plain SV (ss_dma_tb, nightly)". The UVM work waits for env 1.B's uvm-core and `ss_uvm_pkg` on `main`. Nothing here is on hardware yet: plan 4.B wires `SsDmaTop` into `fpga/pcie/SsPcieTop.sv`, and plan 4.C runs it on the kit.
+**Status: verified in plain SV (ss_dma_tb, nightly); UVM verification pending (plan 4.A Tasks 13–17).** Every `dma-plain-*` scenario is green on RyuSim 2.4.1-44e4a2d (runs in `ci/README.md`, "ss 4.A.0 results"). Under 2.4.0 they were red from [RyuSimAlt #901](https://github.com/Seiraiyu/RyuSimAlt/issues/901), a simulator scheduling bug, not ours.
 
 | File | What it is |
 |------|------------|

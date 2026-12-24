@@ -872,6 +872,52 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | `neg-poly-trace-corrupt` — final head | sim 19285 | 0643b14 | failed as designed | `44c75fd51b54681edf7c013fcdd60f84ae156977ee4ef4a8013d1f7d79b2f339` |
 | `neg-poly-ntt-corrupt` — final head | sim 19286 | 0643b14 | failed as designed | `a158d7aa638b2ba43f2177f7754509ac1adab4ca71b6218ff7345bb52f5fb8f8` |
 
+## ss 4.A.0 results
+
+The scatter-gather DMA (design 1670, plan 1672 Tasks 1–12), verified in plain SV. UVM verification (Tasks 13–17) waits for env 1.B. Sims ran on `runner-home1` through `ci/run` (`CI_CLAIM_WAIT=3600 CI_WAIT=60m`). Lint is svlint 0.9.3-cd4e620, and the core-probe runs are Libero 2026.1 builds on `cox-fpga-1`.
+
+**Commits.** The branch was rebased onto `main` e345877 (PR #44, the RyuSim 2.4.1-44e4a2d pin). The pre-rebase head is tagged `evidence/ss-4a0-pre-rebase-1` (388ccb6). Runs before the rebase name their pre-rebase commit → its rebased twin; runs after it name one commit.
+
+**RyuSimAlt #901.** Under 2.4.0-8545bd4, a testbench process that resumed from `@(posedge clk)` read registers after that edge's nonblocking update, so every BAR0 read came back one word high. The 2.4.0 rows below are red for that reason, not ours. The minimal reproducer is red as sim 19269 and green as sim 19264, where the only change is one `$display`. The same sources with only a monitor added in `SsDmaRegs` were green as sim 19267. David chose to wait for the fix rather than change the bench. Subaya's 2.4.1 image compiles with `-nba-elision` off (PR #44), and every `dma-plain-*` job is green on it.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `core-probe` — PF_PCIE slave, ATR and identity parameter names | build 858 | 44d71b6 → 39c7815 | pass | artifact `7a24a282101b1b4a57961afbfed7d992ba5f2758edaa692f3fee00a59d7dbe6d` |
+| `core-probe` — configured slave (probe-only `pcie-dma/`): 64-bit data, 32-bit address, 4-bit ID; every parameter read back | build 859 | 2ec60bd → ec8dbf2 | pass | artifact `12d9ca32324d7bbcbc0e1d54b6501751184208aa4969f868e5de747a77c923cb` |
+| `lint-sv` — `ssDmaPkg` | lint 18100 | 51080b4 → 157df1d | pass | `d4006facdd3379da344d58af4309d6533b0715d6d7565105563043db7d51f3a7` |
+| `dma-plain-fifo` — red as planned: unknown module SsDmaFifo | sim 18101 | d6e2ff1 → 9cbf554 | fail | `227bc717eef2e0e24672460757dadcb3a45c31a28b0100b86331387442848f1b` |
+| `dma-plain-fifo` — green, 176340 checks (2.4.0) | sim 18103 | 71c2b13 → fd428de | pass | `59c13d23a8e6ef0e0e70bc457f3f2d34324cabb648081efdbca837f6a0bb7b50` |
+| `dma-plain-regs` — red as planned: unknown modules SsDmaTop, SsDmaLoop | sim 19250 | e14bdd9 → 7e55052 | fail | `dad23ff1ff3cd9b2f248edaf0153f201c0ce6d450bfebaac8eddc1963c6ae091` |
+| `lint-sv` — SsDmaRegs, SsDmaLoop, SsDmaAxiMux | lint 19251 | 820b980 → 9365c11 | pass | `87b2ffcf994e3e8ee370a2775387b21a49533aa5857509ad29b9f58cf3893d1d` |
+| `lint-sv` — SsDmaH2c, SsDmaC2h | lint 19253 | a552c6e → 25fc5c6 | pass | `b82b9298914f94894cbf395aa8b55efdb475019b420c125b814e4892c668fed7` |
+| `dma-plain-regs` — red, #901: 30 of 346 checks, every read one word high (2.4.0) | sim 19256 | 110a456 → 2691d11 | fail | `72dd1af8dbc0bc73864984bc7fbdd62a5eee8ded767be508f3c6f41c29cb6268` |
+| `dma-plain-smoke` — red, #901 (2.4.0) | sim 19257 | 110a456 → 2691d11 | fail | `715661a54425882cc7a8f0638825c2fb4f220b68db74e5cc58672a175043946a` |
+| `dma-plain-sg` — red, #901 plus the HEAD/TAIL invariant (2.4.0) | sim 19258 | 110a456 → 2691d11 | fail | `b41dc8d32fc1937a1a65a866ddeb988b83e16c2cff1b6a948bf24c5f29999f0c` |
+| `dma-plain-wrap` — red, #901 (2.4.0) | sim 19259 | 110a456 → 2691d11 | fail | `d938b78dce8dba2afe9c2c9b046b22a199e9812ea3c8b0db5683cbbd0230a01c` |
+| `dma-plain-backpressure` — red, #901 (2.4.0) | sim 19260 | 110a456 → 2691d11 | fail | `a9de8d8cc46cf49fc2d0b929d4d0afb6e2821673e9255819a4108ca72a1cda21` |
+| `dma-plain-errors` — #901 sent the bench into a status poll on a payload slot; cancelled by `ci/run` at 60 min (2.4.0) | sim 19261 | 110a456 → 2691d11 | cancelled | `49afafddc295f25b4409d6991756949ba839bc0645ec42bd6ef7b743ce1b8ed4` |
+| `dma-plain-rollover` — red, #901: 7 of 659834 checks; ran to the end, 1.12M cycles in 1746 s (2.4.0) | sim 19262 | 110a456 → 2691d11 | fail | `c2d7cbbc8b399410a604a447430efd00bd9f1feced784d48d490ade5d692c855` |
+| #901 reproducer, no `$display`: `errors=3` | sim 19269 | — (60-line file, in the issue) | fail | `8300b4c88e9ef8a88a8ca7d73a801ae104c499eb0e66fc30db145eb5ae0004ea` |
+| #901 reproducer, with one `$display` in the DUT: `errors=0` | sim 19264 | — | pass | `33ac34fd77b3100f24e2760d3df98ef61c7013686a8726a5b8f032c3183ff213` |
+| `ss_dma_tb +test=regs` with only a `$display` monitor added in SsDmaRegs (scratch sources, not committed): `errors=0` | sim 19267 | 110a456 + monitor | pass | `ce566adc63e8efdb534069bea70304287734b6361b708869234569ff097724ab` |
+| `dma-plain-fifo` — 2.4.1 | sim 22933 | 838821a | pass | `b4802d81c8f7b5d0ab272f221cf87301b79f37eefcbd180d2ae285181778fd00` |
+| `dma-plain-regs` — 2.4.1, 229 checks | sim 22935 | 838821a | pass | `1e56fe13863964b0d10149e23f1b47564a14dc6b60e93f3aa9552933cbcc45b3` |
+| `dma-plain-smoke` — 2.4.1, 4138 checks | sim 22936 | 838821a | pass | `baa9e361d19d400644c550fbf829c5ee37f329a79ecfa48fbc5ab8bf87b9e0a1` |
+| `dma-plain-sg` — red, bench bug: HEAD/TAIL invariant too strict (fixed in 18b608e) | sim 22937 | 838821a | fail | `68e2e03752ada2ac4f696c6de984ae0d136349aa64f48fcd27edcf1d4896f8cf` |
+| `dma-plain-wrap` — 2.4.1, 10767 checks | sim 22938 | 838821a | pass | `41ac59a7557827c0f2abb6b37e2f311139d8aa14a16984edb26e6d6b8ecdef71` |
+| `dma-plain-backpressure` — 2.4.1, 4299 checks | sim 22941 | 838821a | pass | `912e011634a8a665a37827d1c32147a21a848a2bb0712d100ee734168c73767c` |
+| `dma-plain-errors` — 2.4.1, 8267 checks | sim 22942 | 838821a | pass | `92f248eeac94d334b75acd4330fbac2e278c7e8656797e02100a1d1d70332a22` |
+| `dma-plain-rollover` — 2.4.1, 659834 checks; 1.12M cycles in 1529 s (about 734 cycles/s) | sim 22945 | 838821a | pass | `73efbc98db0eb13408d42ee77764677473564dfd143198aa9c0642209defa7ce` |
+| `dma-plain-sg` — 2.4.1, 160138 checks | sim 22960 | 18b608e | pass | `3e9d56395c4ebba879a72478b7d89a4b9acbf205ef5b981ef335b706c5ba8f79` |
+| `neg-dma-plain-leak` — red as designed: `NONINTERFERENCE: control differs at 795`, `c_tvalid` only | sim 23005 | 18b608e | fail | `5e97b05e25798952c6843ccf7094ef23c10aa15db43b07b338c6f8957bd9da17` |
+| `neg-dma-plain-corrupt` — red as designed: `C2H descriptor 1 word 1`, bit 0 flipped | sim 23007 | 18b608e | fail | `6885936af0441c1a5159dc72c6af89564cc4911d18349973a3d6fc19a60ea697` |
+
+**Findings (bugs found and fixed here):**
+- **Bench, watchdog (838821a):** `MAX_CYCLES` 20M is about 8.7 h at this bench's speed, so a hung run (sim 19261) could never end inside `ci/run`'s 60 min wait. It's now 2.5M: rollover, the longest scenario, needs 1.12M.
+- **Bench, HEAD/TAIL invariant (18b608e):** the check `TAIL - HEAD <= size` was stricter than design 1670. The host recycles a slot when it sees DONE, and DONE reaches memory before the status write's B response, which is when HEAD advances. So `size + 1` is legal for that one slot. The bound is now exactly `size + 1` (sim 22937 red, 22960 green).
+- **RyuSim, #901:** filed from this work. Fixed for us by Subaya's 2.4.1 image (PR #44).
+- No RTL bug was found. Every red run traced to #901 or to one of the two bench fixes above.
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
@@ -912,6 +958,7 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | subaya-platform #1091 | Until Subaya platform 2.B, Subaya's manifest write-back pushed `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset let that app bypass (plan 3.B, Decision 5). Since 2.B (suya v0.40.0, #1091 closed 2026-12-23), `suya app add\|set\|rm` and `suya device …` open or extend one PR from the branch `subaya/project-toml`. That PR goes through the required checks like any other. So `ci/protect` gives ruleset 30237390 no bypass actors: Subaya enables SlotShield but doesn't write to our `main` (David's lanes rule) |
 | subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
 | RyuSimAlt #898 | a compound assignment (`v[f()] ^= …`, `+=`) evaluates its left-hand index twice (IEEE 1800-2017 11.4.1: once); filed from ss 2.A (repro sim 12806). `golden-kat-trace`'s random ciphertext bit flip lands half the time on no change, so its tampered-K check was red (sim 12802). David approved a one-line bench workaround (a local index, commit 8bb5d95; green as sim 13504 and 13545). **Revert in ss 2W** once RyuSim 2.4.2 is pinned |
+| RyuSimAlt #901 | under RyuSim 2.4.0, a testbench `@(posedge clk)` continuation read a register after that edge's nonblocking update (IEEE 1800-2017 4.4.2, 10.4.2), and an unrelated `$display` hid it; every ss 4 BAR0 read came back one word high (sims 19256-19262; reproducer 19269 vs 19264). David chose to wait for the fix, not change the bench. Fixed for us by the 2.4.1-44e4a2d image (`-nba-elision` off, PR #44): ss 4.A.0's runs are green on it |
 | subaya-platform #1111 | the Libero reports bundle has no per-instance utilisation report, so ss 2.B's Libero table gives whole-top figures (filed from build 823) |
 | subaya-platform #1112 | Synplify's `run_options.txt` says `-package FCG1152` while the device, P&R and bitstream are FCG484; Subaya's recipe passes FCG484 to `new_project`, so it looks like Libero's own choice (filed from build 823) |
 | subaya-platform #1120 | stored build logs carry licence details when a checkout fails (build 829); Subaya is redacting them. Such logs are never bundled or quoted |
