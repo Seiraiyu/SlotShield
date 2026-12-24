@@ -855,3 +855,100 @@ lane    = "host"
 sets    = ["nightly"]
 timeout = "10m"
 command = "sh fpga/prog/uart-check_test.sh"
+
+# ss 2.C (plan 1663 Task 7): the Keccak UVM KAT env. nightly under lean CI (David, 2026-12-23).
+[job."keccak-uvm-sha3-256"]
+lane       = "sim"
+sets       = ["nightly"]
+timeout    = "30m"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv", "verif/kat/vectors/fips202_sha3_256.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_acvp_test", "+vectors=/src/verif/kat/vectors/fips202_sha3_256.hex", "+cases=151", "+keccak_mode=sha3_256"]
+
+[job."keccak-uvm-sha3-512"]
+lane       = "sim"
+sets       = ["nightly"]
+timeout    = "30m"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv", "verif/kat/vectors/fips202_sha3_512.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_acvp_test", "+vectors=/src/verif/kat/vectors/fips202_sha3_512.hex", "+cases=86", "+keccak_mode=sha3_512"]
+
+[job."keccak-uvm-shake128"]
+lane       = "sim"
+sets       = ["nightly"]
+timeout    = "45m"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv", "verif/kat/vectors/fips202_shake128.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_acvp_test", "+vectors=/src/verif/kat/vectors/fips202_shake128.hex", "+cases=505", "+keccak_mode=shake128"]
+
+[job."keccak-uvm-shake256"]
+lane       = "sim"
+sets       = ["nightly"]
+timeout    = "30m"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv", "verif/kat/vectors/fips202_shake256.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_acvp_test", "+vectors=/src/verif/kat/vectors/fips202_shake256.hex", "+cases=251", "+keccak_mode=shake256"]
+
+[job."keccak-uvm-mlkem-keygen"]
+lane       = "sim"
+sets       = ["nightly"]
+timeout    = "45m"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv", "verif/kat/vectors/mlkem768_keygen.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_mlkem_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex", "+kat_cases=25"]
+
+[job."keccak-uvm-mlkem-encaps"]
+lane       = "sim"
+sets       = ["nightly"]
+timeout    = "45m"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv", "verif/kat/vectors/mlkem768_encaps.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_mlkem_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_encaps.hex", "+kat_cases=50"]
+
+[job."keccak-uvm-mlkem-decaps"]
+lane       = "sim"
+sets       = ["nightly"]
+timeout    = "45m"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv", "verif/kat/vectors/mlkem768_decaps.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_mlkem_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=52"]
+
+[job."keccak-uvm-rand"]
+lane       = "sim"
+sets       = ["nightly"]
+timeout    = "30m"
+top        = "ss_keccak_uvm_tb"
+tb         = "verif/keccak/uvm/tb/ss_keccak_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/keccak", "verif/keccak/SsKeccakLeakyWrap.sv", "verif/keccak/uvm/ss_keccak_if.sv", "verif/keccak/uvm/ss_keccak_uvm_pkg.sv"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_keccak_rand_test", "+jobs=400", "+in_gap=25", "+out_bp=25", "+seed=1"]
