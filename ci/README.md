@@ -84,7 +84,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (53 today): the golden KATs and the poly, Keccak, bring-up and PCIe-responder unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (56 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B) and the poly, Keccak, bring-up and PCIe-responder unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI) and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix (none on `main` today) |
 
@@ -123,7 +123,7 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
 - Declare no time units anywhere: uvm-core has none, so every delay and the
   timeout share the default unit.
 - Drive and sample at negedges; a stream interface records the posedge
-  handshake (`fire`, `fire_data`), as `verif/smoke/uvm/ss_stream_if.sv` does.
+  handshake (`fire`, `fire_data`), as `verif/uvm_common/ss_stream_if.sv` does (it also registers `stall`, a byte offered but not taken, since ss 1.B).
 - A UVM job lists `verif/third_party/uvm-core/src`, `verif/common`,
   `verif/uvm_common` and its own files in `sources` and `include`, and gets
   `uvm_dpi = "verif/third_party/uvm-core/src/dpi"`. Subaya's PR checks pass it
@@ -317,6 +317,83 @@ PR #11 was squash-merged as 94cc9b5, so the commits below are not on `main`. Two
 | `kat-regen` before the script existed | host run 11905 | 1581a2d | red as planned: `sh: 0: cannot open ci/host/kat-regen.sh`, no `REPO_CHECK` line | — |
 | `kat-regen` | host run 11911 | c211359 | pass: all five files `identical`, sha256s as in `verif/kat/vectors/VENDOR.md` | `d723cd8932741fe4676baee3eee20d2b3af95c4712729a2aa06327fdfe795b85` |
 | `kat-regen`, one byte of `mlkem768_encaps.hex` flipped (local throwaway commit 1fc0515, never pushed) | host run 11912 | 1fc0515 | fail as expected: `mlkem768_encaps.hex: DIFFERS at byte 886`, the other four `identical` | `baa5b501ac031870efe7ec0ad02b1f2c251ef5372dbea437a1b50215161b9640` |
+
+### The UVM KAT environment (Tasks 6–18)
+
+The UVM KAT environment (plan 1621, Tasks 6–18), proven on `SsKatStub`, a stand-in DUT that computes with the golden model. Every run is on RyuSim 2.4.1-44e4a2d (image `sha256:99969d0a…db288`). `verif/kat/README.md` describes the env.
+
+**Commit map.** Task 9 ran before the rebase onto env 1.B (a81925f). Its commits map 23ccd38 → 6508c9f and 4269e6c → 4f01c90, and each pair differs only in what `main` added (env 1.B's uvm-core, `ss_uvm_pkg`, `ss_stream_if` and `uvm-smoke`). The tag `evidence/ss-1b-pre-rebase` (4269e6c) keeps them reachable, and Task 6 re-proved `golden-kat-keygen` on the rebased branch.
+
+History, in plan order:
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| Task 9 red: `golden-kat-keygen` before its job listed `verif/kat/common` | sim 22931 | 23ccd38 | red as planned: `unknown package 'ss_kat_vec_pkg'` | — |
+| Task 9: `golden-kat-keygen` on `ss_kat_vec_pkg` | sim 22944 | 4269e6c | pass, checks=53 errors=0 (as ss 1.A) | `622e40336f32cfa5ff2e96cd357dc7f83afe61195f0e330dc20a5b63f5298585` |
+| Task 9: `golden-kat-encaps` | sim 22947 | 4269e6c | pass, 103/0 | `51a62e87d419035afb5b6850ba012aa99ebf7bf1a4122f0e1bf5894b351085c1` |
+| Task 9: `golden-kat-decaps` | sim 22949 | 4269e6c | pass, 70/0 | `09c574851846619c03968d6b920e297c964c7617225df8c05e61ceaf1b4216f0` |
+| Task 9: `golden-kat-ekcheck` | sim 22950 | 4269e6c | pass, 23/0 | `dec517b1e27086d4835652de52e81e7e5309362eee38497c03b3b9801768bdad` |
+| Task 9: `golden-kat-dkcheck` | sim 22951 | 4269e6c | pass, 23/0 | `77dbc6aed9e8102bda1649758022b71352d145148b565f492f6ada9ff3a45e6c` |
+| Task 9: `neg-golden-kat-corrupt` | sim 22952 | 4269e6c | red as expected: `tcId=26` field `k`, 103/1 | `b532aa2ffa2d24f3511d27d9757b41a5b383f9f541fd8affcf9bd254752032ac` |
+| Task 9: `neg-golden-kat-novectors` | sim 22953 | 4269e6c | red as expected | `f36f8571398e49e2fc10f3b72014a7c56033af46c859f644c81fff2bbb3f3dc7` |
+| Task 6 baseline after the rebase onto env 1.B: `uvm-smoke` | sim 23074 | 4f01c90 | pass, 64/0 | `bc76bdb85dcd25fa6867f6a4cdf2da74acf4dd7353dc53af0e961358ffc756dd` |
+| Task 6 baseline: `golden-kat-keygen` | sim 23086 | 4f01c90 | pass, 53/0 | `288bb48abb4e1c5468ed733d3df566c559b52a2df3bd5c04e5ba751908ad0e9f` |
+| Task 7: `uvm-smoke` after `ss_stream_if` moved to `verif/uvm_common/` and gained `stall` | sim 23092 | 27bf524 | pass, 64/0 | `56f79d8a94d200c2bb2c1ff2dd4c737f6a5253c93fa82e14a22cf5a9da1cbe1c` |
+| Task 15: `kat-uvm-stub-nist`, list plusargs split by commas (our bug: `ci/lib/toml.sh` splits arrays on every comma) | sim 23106 | 1d8da96 | compile failed: `sources: File does not exist: 50`; fixed with `:` separators in 6b1e8f1 | — |
+| Task 15 red: `kat-uvm-stub-nist` on the zero-answer placeholder stub | sim 23107 | 6b1e8f1 | red as planned: checks=898 errors=444, every one a DUT-vs-expected mismatch, 0 golden-vs-NIST mismatches | `72e64b2d34a936c5e5ee72d737cf8436233eeeb8584fe8664057233464f53237` |
+| Task 16: `kat-uvm-lat-unit` | sim 23120 | 460f1dc | pass, 4/0 | `e208f9dfeda69bee51f5741c17fd29c2e620bdeeafb6f4c6be7308d57626edd8` |
+| Task 16: `kat-uvm-stub-nist` | sim 23121 | 460f1dc | pass, 898/0; keygen 3687, encaps 1243, decaps 175, ekcheck 24, dkcheck 34 cycles, each one latency | `12569041476897afa96586da904dde536c1f5c4bc5d97de2572d2a5dc250fa7c` |
+| Task 16: `kat-uvm-stub-rand` | sim 23123 | 460f1dc | pass, 655/0; `SEQ_SIG jobs=200 seed=1 sig='hbb94b629`; decaps = tampered decaps = 175 cycles | `06bd49bdef49780621230905ccf548a4c8205bd961c978dce4e2251ca1ac5987` |
+| Task 17: `neg-kat-uvm-flip` | sim 23146 | 9531c60 | red as expected: 2 `KAT_MISMATCH` on `tcId=29` `ek` byte 0 (vs golden model and vs NIST), 176/2 | `50f643eefadf904b41575f956317df62aa44a6c9dabfca45f51ac2952b1b2bd9` |
+| Task 17: `neg-kat-uvm-leak` | sim 23147 | 9531c60 | red as expected: keygen 3687 vs 3688 cycles, no `KAT_MISMATCH`, 176/1 | `bfc0bb9a213644fe713d47e2f5ebcc202c1ab4a569fbb250b3d0667ba7e1b230` |
+| Task 17: `neg-kat-uvm-nocheck` | sim 23148 | 9531c60 | red as expected: `made no checks` | `a3938df29233e1a2103153b1f3141e5134eda14fb9b9b738367651427f68d96d` |
+| Task 17: `neg-kat-uvm-proto` | sim 23149 | 9531c60 | red as expected: `SsKatStub.sv:154` `response withdrawn or changed while stalled`, 18/1 | `8d5f3656e29a17a328232be060618355fa6d73f448c01a013611c715fcac26b6` |
+| Task 17: `neg-kat-uvm-lat-unit` | sim 23151 | 9531c60 | red as expected: NTT 100 vs 101 cycles, 4/1 | `2644c3a09b050f3c95d84d4480f429481321d4fd1a930d265be1105a2443f79d` |
+| Task 18 determinism: `kat-uvm-stub-rand` again | sim 23153 | 9531c60 | pass, 655/0, `sig='hbb94b629` (same as sim 23123) | `66537dcdf516da3bdc3553f504f06ea4fda34b5cc1b23b4c2041ca2648d67df6` |
+
+Determinism: `kat-uvm-stub-rand` `+seed=1`, sims 23123 and 23153: identical `SEQ_SIG` (`'hbb94b629`), identical latencies and simulated end time (7,565,660).
+
+**Final runs at 045cfdd** (the branch's last code commit; later commits change only this file). They ran one at a time, with `CI_CLAIM_WAIT=3600 CI_WAIT=60m`:
+
+| Job | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| *final* `plain-smoke` | sim 23156 | 045cfdd | pass, 310/0 | `5a0bfb3dbdd898f6fde207f801a5bc5a5417fafabaaa8de86ab73f5448698ea6` |
+| *final* `uvm-smoke` | sim 23157 | 045cfdd | pass, 64/0 | `3fc44f0840e14797ddd0d586226f7dd1feb1e4cfde0b527fba8ef59c7fb39f91` |
+| *final* `golden-kat-dkcheck` | sim 23158 | 045cfdd | pass, 23/0 | `c8b4174bcf230361eac34bac8c2f3002fc6213de987806e2217c4c8079bbabf4` |
+| *final* `keccak-perm` | sim 23159 | 045cfdd | pass, 810/0 | `d2228e17f7df6f52c42e1690e4bcc1fb52b95afed4f5161b35c788638c1632fe` |
+| *final* `poly-rom` | sim 23160 | 045cfdd | pass, 511/0 | `3c3452a8a7351097b6cd0b2d91f4b358e91ada0908d8151782bece2e5b7ce937` |
+| *final* `bringup-echo` | sim 23162 | 045cfdd | pass, 492/0 | `abdfa6c51cb5decc80b73dd801c2a09473344053f987ddfaefd3286ea6c8e595` |
+| *final* `pcie-resp-bursts` | sim 23164 | 045cfdd | pass, 150/0 | `f88f3ca92bdbd3fe76b7f6bc4d4eddbc4ab13081aa4c2d7c4421ab17d06bbf12` |
+| *final* `lint-sv` | lint 23165 | 045cfdd | pass | `86e7e3b29ed9ad1244d2d94490271750e264e9c8b79cf4fab9be6851b5d22148` |
+| *final* `reuse-lint` | host 23181 | 045cfdd | pass | `6b2ee2939094d29da8ae1f0f5f2eb682f7676ab9035d04c7c6444b7508202ee9` |
+| *final* `secret-scan` | host 23183 | 045cfdd | pass | `76debf48baca206ec50881b4242f6f9150682b32e2344c3d3eac151252307655` |
+| *final* `kat-regen` | host 23184 | 045cfdd | pass | `bcbb8266e2bfbba33153579872f7fe4cd68a4ac8cf853aa0a53b3413d3bf0130` |
+| *final* `kat-uvm-stub-nist` | sim 23197 | 045cfdd | pass, 898/0; keygen 3687, encaps 1243, decaps 175, ekcheck 24, dkcheck 34 cycles | `b658472762c6dcc710eb3f928350b56d294c17e3b2ced83492315d17e56f14e5` |
+| *final* `kat-uvm-stub-rand` | sim 23198 | 045cfdd | pass, 655/0, `sig='hbb94b629`; decaps = tampered decaps = 175 cycles | `04e9520ff05fa4334b53c952342a4a1c0da9f2b0b87f0e705d35c15d6d48274c` |
+| *final* `kat-uvm-lat-unit` | sim 23201 | 045cfdd | pass, 4/0 | `4a54fd2884637d8a67ab6548ff2c06af83f67504b2af127838e497e4351a77c7` |
+| *final* `golden-kat-keygen` | sim 23202 | 045cfdd | pass, 53/0 | `c2c1b890e958c6a3500839a9c501110a4bd0e45eb6d6b59c73a85c10d388264c` |
+| *final* `golden-kat-encaps` | sim 23203 | 045cfdd | pass, 103/0 | `678592f219f7f5cce589cbdd80eb6525798aec33cf1335e82d828e7152b62f8b` |
+| *final* `golden-kat-decaps` | sim 23204 | 045cfdd | pass, 70/0 | `2ab4f82ba366d0988de0d4c8cb637f19a72c67e74aa2d3a39c011c8f7563d59c` |
+| *final* `golden-kat-ekcheck` | sim 23207 | 045cfdd | pass, 23/0 | `6b4e910d976f68a36dd6b44a9dadcfcd5242ec53cc5c0ef2a8c77d2b9b28cf5a` |
+| *final* `neg-golden-kat-corrupt` | sim 23209 | 045cfdd | red as expected (`CHECK FAILED`), 103/1 | `f03458ca8e93265898a4b687d6a87d705fc27a102c45394faeaf2a44515baced` |
+| *final* `neg-golden-kat-novectors` | sim 23210 | 045cfdd | red as expected (`vector file not loaded`) | `da0a834a038212ac34f48855c8fb7fe4f71a977b120542194157cab817102bcb` |
+| *final* `neg-kat-uvm-flip` | sim 23211 | 045cfdd | red as expected, 176/2 | `3f1404b77b0bbe5ed5d2f3a806dd1f9c20787185bcbd9268ad25a2f09118399d` |
+| *final* `neg-kat-uvm-leak` | sim 23212 | 045cfdd | red as expected, 176/1 | `3fefa9b00a86324c1d909822a395795947260a5f0fb83f514ee6b13e52d5455e` |
+| *final* `neg-kat-uvm-nocheck` | sim 23213 | 045cfdd | red as expected, checks=0 | `1388b3ad4ff4738ab2479856d200793f1ea0c921f865670d78910c643833bfea` |
+| *final* `neg-kat-uvm-proto` | sim 23214 | 045cfdd | red as expected, 18/1 | `572dde09b5c3403fc639e220de986836ba6d2ca5a159a3ad5cadbea769fa16f7` |
+| *final* `neg-kat-uvm-lat-unit` | sim 23216 | 045cfdd | red as expected, 4/1 | `6c8aa4d9b33795adf5146d2974a4dfddbab2da5c8362f49013b8e4e7ae979a22` |
+
+`kat-uvm-stub-rand` printed the same `SEQ_SIG` (`'hbb94b629`) on all three of its runs (23123, 23153, 23198).
+
+**Measurements** (Subaya's run and test durations; the clock is 10 time units per cycle):
+
+| Job | Compile (cold / cached) | Wall time (run / sim) | Simulated cycles |
+|-----|-------------------------|-----------------------|------------------|
+| `kat-uvm-stub-nist` | about 683 s cold (sim 23107: 723 s run, 40 s sim, object cache 1 hit / 69 misses) / about 18 s cached (sim 23197: 70 hits) | 59 s / 41 s (sim 23197) | 529,050 (planned estimate 0.53M) |
+| `kat-uvm-stub-rand` | shares `kat-uvm-stub-nist`'s objects: about 17 s cached | 76 s / 58 s (sim 23198); peak memory 0.74 GB | 756,566 (estimate 0.76M) |
+| `kat-uvm-lat-unit` | about 20 s cached | 20 s / 0.06 s (sim 23201) | 1 |
+
+The cold compile is almost all `uvm_pkg` (RyuSimAlt #549). Subaya's object cache (#1046) hides it after the first run of the commit's sources. Both fit the 30 min job budget with a wide margin.
 
 ## 2.A results (env 2, design 1537)
 
@@ -1077,7 +1154,6 @@ The independent review of 6907c30 found a real RTL bug (soft reset vs H2C's stat
 | subaya-platform #1112 | Synplify's `run_options.txt` says `-package FCG1152` while the device, P&R and bitstream are FCG484; Subaya's recipe passes FCG484 to `new_project`, so it looks like Libero's own choice (filed from build 823) |
 | subaya-platform #1120 | stored build logs carry licence details when a checkout fails (build 829); Subaya is redacting them. Such logs are never bundled or quoted |
 | RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |
-| RyuSimAlt #889 | fixed in RyuSim 2.4.1: UVM benches failed codegen (`create_component` has no bound target). The cause was re-entrancy in the ir2 converter's memo caches, depending on file order. `uvm-smoke` is green on 2.4.1 (sim 22939) |
 | subaya-platform #1046 | fixed: a per-project RyuSim object cache (ryusim ≥ 2.4.0-38c0a41). `uvm-smoke` compiles cold in about 11 min (sim 22939, 0/71 hits) and warm in seconds (sim 22962, 71/0) |
 | RyuSimAlt #549 | every UVM case recompiles `uvm_pkg`; on Subaya the object cache now hides it (#1046) |
 | RyuSimAlt #785 | clang warnings from uvm-core's DPI sources are shown in every UVM log (`-Wvla-cxx-extension`, `-Wunused-parameter`): 10 on a cold compile (sim 22939), 3 on a warm one (sim 22962) |

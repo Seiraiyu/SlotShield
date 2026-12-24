@@ -51,6 +51,47 @@ include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_smoke_test"]
 
+# ss 1.B: the UVM KAT env on SsKatStub (design 1595, plan 1621). nightly under lean CI
+# (CLAUDE.md): ss 1's pr smoke is golden-kat-dkcheck. timeout: a new job's budget, sized in
+# plan ss 1.B decision 10 (~0.53M / 0.76M cycles).
+[job."kat-uvm-stub-nist"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "30m"
+top      = "ss_kat_stub_tb"
+tb       = "verif/kat/uvm/stub/ss_kat_stub_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_kat_stub_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20"]
+
+[job."kat-uvm-stub-rand"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "30m"
+top      = "ss_kat_stub_tb"
+tb       = "verif/kat/uvm/stub/ss_kat_stub_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_kat_stub_rand_test", "+kat_rand=200", "+seed=1"]
+
+# SlotShield #20 / ss 3.C Q2380: ss_kat_latency_check alone (record_kind, public-data exclusion,
+# report-only kinds); no DUT jobs, the stub idles.
+[job."kat-uvm-lat-unit"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_kat_stub_tb"
+tb       = "verif/kat/uvm/stub/ss_kat_stub_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_kat_lat_unit_test"]
+
 # RyuSimAlt#750 on Subaya: uvm_hdl check_path/read/deposit through RyuSim's VPI backend.
 [job."uvm-backdoor-probe"]
 lane     = "sim"
@@ -69,7 +110,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_keygen.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_keygen.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=keygen", "+vectors=/src/verif/kat/vectors/mlkem768_keygen.hex", "+cases=25"]
@@ -80,7 +121,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_encaps.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_encaps.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=encaps", "+vectors=/src/verif/kat/vectors/mlkem768_encaps.hex", "+cases=50"]
@@ -91,7 +132,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_decaps.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_decaps.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=decaps", "+vectors=/src/verif/kat/vectors/mlkem768_decaps.hex", "+cases=52"]
@@ -102,7 +143,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_ekcheck.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_ekcheck.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=ekcheck", "+vectors=/src/verif/kat/vectors/mlkem768_ekcheck.hex", "+cases=20"]
@@ -113,7 +154,7 @@ sets     = ["pr"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_dkcheck.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=dkcheck", "+vectors=/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+cases=20"]
