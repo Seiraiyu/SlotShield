@@ -89,8 +89,8 @@ sort -u "$W/ids-cited.txt" "$W/ids-listed.txt" > "$OUT/ids.txt"
 echo "subaya: $(wc -l < "$W/ids-cited.txt") ids cited, $(wc -l < "$W/ids-listed.txt") listed (every App build, recent runs)" | tee -a "$OUT/coverage.txt"
 : > "$OUT/fetch-errors.txt"
 L=$W/logs
-while read -r kind id; do
-  case $kind in
+fetch() { # <kind> <id>
+  case $1 in
     sim)   "$SUYA" sim fetch "$id" --kind log -o "$L/sim-$id.log" ;;
     build) "$SUYA" build fetch "$id" --kind log -o "$L/build-$id.log" \
              && { "$SUYA" build fetch "$id" --kind reports -o "$L/build-$id-reports.tgz" \
@@ -98,8 +98,13 @@ while read -r kind id; do
                     && tar -xzf "$L/build-$id-reports.tgz" -C "$L/build-$id-reports" 2>/dev/null; true; } ;;
     host)  "$SUYA" host fetch "$id" --kind log -o "$L/host-$id.log" ;;
     hw)    "$SUYA" hw fetch "$id" --out "$L/hw-$id" ;;
-  esac > "$W/fetch.err" 2>&1 \
-    || printf '%s\t%s\t%s\n' "$kind" "$id" "$(tr '\n\t' '  ' < "$W/fetch.err" | cut -c1-200)" >> "$OUT/fetch-errors.txt"
+  esac > "$W/fetch.err" 2>&1
+}
+while read -r kind id; do
+  # One retry: a transient TLS timeout isn't a finding (sim 23356, host run 23510). The error text
+  # keeps no URL query string: suya prints presigned storage URLs, whose query carries credentials.
+  fetch "$kind" "$id" || { sleep 5; fetch "$kind" "$id"; } \
+    || printf '%s\t%s\t%s\n' "$kind" "$id" "$(tr '\n\t' '  ' < "$W/fetch.err" | sed -E 's/\?[^ "]*/?<query removed>/g' | cut -c1-200)" >> "$OUT/fetch-errors.txt"
 done < "$OUT/ids.txt"
 echo "subaya: $(wc -l < "$OUT/ids.txt") ids cited, $(wc -l < "$OUT/fetch-errors.txt") not fetched"
 

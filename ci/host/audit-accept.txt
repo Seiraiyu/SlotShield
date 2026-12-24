@@ -24,3 +24,4 @@ id sim 12748
 # Another project's runs (project 355), cited in GitHub text, not ours to audit (row 8)
 id sim 7810
 id sim 7818
+id build 813      # fpga-llm's Quartus build (project 355)
