@@ -66,13 +66,16 @@ package ssDmaPkg;
   endfunction
 
   // A descriptor's checks: the error code, ERR_NONE when it is good. ADDR_BITS is the AXI
-  // address width; any address bit at or above it is an error.
+  // address width; any address bit at or above it is an error, for the buffer's first byte and for
+  // its last (a buffer may not run past 2^ADDR_BITS and wrap to address 0).
   function automatic logic [7:0] f_check(input logic [63:0] addr, input logic [31:0] len,
                                         input int unsigned addr_bits);
     logic [63:0] hi_mask;
+    logic [63:0] last;
     hi_mask = (addr_bits >= 64) ? 64'd0 : ~((64'd1 << addr_bits) - 64'd1);
+    last    = addr + {32'd0, len} - 64'd1;
     if (len == 32'd0 || len > 32'(MAX_LEN) || len[2:0] != 3'd0) f_check = ERR_LEN;
-    else if (addr[2:0] != 3'd0 || (addr & hi_mask) != 64'd0) f_check = ERR_ADDR;
+    else if (addr[2:0] != 3'd0 || (addr & hi_mask) != 64'd0 || (last & hi_mask) != 64'd0) f_check = ERR_ADDR;
     else f_check = ERR_NONE;
   endfunction
 endpackage
