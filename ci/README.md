@@ -1176,6 +1176,26 @@ The independent review of 6907c30 found a real RTL bug (soft reset vs H2C's stat
 6. **Bench, HEAD/TAIL (53caafe):** the size + 1 allowance applies only while that channel waits for its status B (`S_SB`); otherwise the bound is size again.
 7. **Bench, stream stability across a clear (e66cdd0):** found by `dma-plain-reset`. `o_clr` clears both ends of each stream by design, so the hold rule is exempt only in the clear cycle.
 
+### Follow-up: PR #48's three review nits
+
+The bench gained three changes, all in `ss_dma_twin`. `a_clr_empties` checks `clr |=> !h_tvalid && !c_tvalid`, the other half of the stream-stability exemption. `a_clr_quiet` now fails the run at once through `tb_fail` instead of leaving it to the watchdog. The HEAD/TAIL SVAs name `S_SB` instead of `3'd6`/`4'd9`. The red run is on a scratch commit that undoes fff3d68's H2C fix, kept by the tag `evidence/ss-4-nits-red`. The green rows are at f8a0824, kept by `evidence/ss-4-nits`.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `dma-plain-reset` on the H2C bug (scratch: fff3d68 undone): `a_clr_quiet` ends the run at T5695, 62 s end to end, where it used to wait about an hour for the watchdog | sim 23399 | 6e4e22f | fail, as intended | `ae810889ea9fc7d1f3bd2aafa96f7319a90ff70c2d34c17c2b9fba18c0812de8` |
+| `dma-plain-regs`, 233 checks | sim 23413 | f8a0824 | pass | `712234eda4be8ec2e280e8d938fd38bf3d27080a407fdd14935e0d2be9234f26` |
+| `dma-plain-smoke`, 4138 checks | sim 23414 | f8a0824 | pass | `16d318b29422fe3b8b265343fba3c8baa152f4cf4055ee7349a72ae41c004afa` |
+| `dma-plain-sg`, 160138 checks | sim 23415 | f8a0824 | pass | `741cc8178303885f1d3b1711d278921164dfec065f4fcf8018648e6138e202d6` |
+| `dma-plain-wrap`, 10767 checks | sim 23416 | f8a0824 | pass | `63a534deea900d33e3a3b30b8e203bb1b11813d13073cdc7fd4b06e4f4bda8f0` |
+| `dma-plain-backpressure`, 4299 checks | sim 23417 | f8a0824 | pass | `c741de9a9b9ea0bf08ae81f7037f5c055ae53fb54ef0dd1a2c2b704cedf70218` |
+| `dma-plain-errors`, 6550 checks | sim 23418 | f8a0824 | pass | `ed041dc32b1dcaca9a2a004a7795e10086b2222f9d7814f14c94fd31e51fdd15` |
+| `dma-plain-reset`, 38297 checks | sim 23412 | f8a0824 | pass | `420b320e22f7555c2a8611731ee653f124f09b481e6c348997544aa1431cf9fd` |
+| `dma-plain-rollover`, 659834 checks | sim 23411 | f8a0824 | pass | `d5152393230a01aa91064bda85ca191d6c25bf3d5e921ecdd4cb11cee6c83e61` |
+| `neg-dma-plain-leak`, red as designed (`NONINTERFERENCE`) | sim 23419 | f8a0824 | fail | `c3e0a55efa7b630fde874ecaa290aae36a59bdb22468180a744e02a5d372cc90` |
+| `neg-dma-plain-corrupt`, red as designed (`CHECK FAILED`) | sim 23420 | f8a0824 | fail | `bac97d532ca9c3eb8d4481a6ab2986bc06b9750f1a2d972add06d81b70c286bc` |
+
+`dma-plain-fifo` doesn't use `ss_dma_twin`, so it wasn't rerun.
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
