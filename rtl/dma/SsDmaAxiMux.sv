@@ -9,9 +9,10 @@
 //       WLAST is accepted, so W beats are never interleaved. B goes back by ID.
 // THE DECLASSIFICATION POINT (design 1670, "Secrets and constant time"; the one waiver of the
 // _sec rule, docs/coding-standard.md): R data carries both descriptor words (public) and H2C
-// payload (secret). o_desc_rdata is the public copy. The channels read it only in their descriptor
-// states, on beats whose ID (public) is a descriptor fetch; payload beats are read from
-// o_h2c_rdata_sec. Nothing else in rtl/dma assigns a secret to a public name.
+// payload (secret). o_desc_rdata is the public copy, masked to zero except on a valid beat whose ID
+// (public) is a descriptor fetch, so payload never reaches it. The channels read it only in their
+// descriptor states; payload beats are read from o_h2c_rdata_sec. Nothing else in rtl/dma assigns a
+// secret to a public name.
 `default_nettype none
 module SsDmaAxiMux #(
   parameter int unsigned ADDR_W = 32,
@@ -128,7 +129,11 @@ module SsDmaAxiMux #(
   assign o_c_rvalid      = i_rvalid && r_to_c;
   assign o_rready        = r_to_c ? i_c_rready : i_h_rready;
   assign o_h2c_rdata_sec = i_rdata_sec;
-  assign o_desc_rdata    = i_rdata_sec;   // the declassification point (header)
+  // The declassification point (header): only a descriptor beat's data, selected by its public
+  // valid and ID, reaches the public net; on every other cycle it is zero, so payload never does.
+  logic desc_beat;
+  assign desc_beat       = i_rvalid && ((i_rid[1:0] == ID_H2C_DESC) || (i_rid[1:0] == ID_C2H_DESC));
+  assign o_desc_rdata    = i_rdata_sec & {64{desc_beat}};
   assign o_rresp         = i_rresp;
   assign o_rlast         = i_rlast;
 
