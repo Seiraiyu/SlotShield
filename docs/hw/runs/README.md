@@ -1,0 +1,22 @@
+# Bench run records
+
+One file per Subaya bench run on the Splash Kit (`hw-<run id>.md`), written by whoever runs it. A run record is the §13 evidence for a hardware step, so it carries everything needed to check it later without the person who ran it:
+
+- **The run:** run id, date, runner (`polarfire-bench-1`, on bc2) and board (`splash-a`), plus the command as far as it is known.
+- **The image:** the build id, the commit it was built from and the `.job` sha256 (the build's own record is in `ci/README.md`).
+- **The verdicts:** each step's verdict as `suya hw show <id>` prints it.
+- **The captures:** each capture `suya hw fetch <id>` returns, with its sha256. Captures aren't committed; Subaya keeps them, and the sha256 ties the record to them.
+- **The UART transcript and its judgement:** the transcript in full, and `fpga/prog/uart-check`'s line for it.
+- **Who was at the bench:** for any step that programs the board or needs eyes on it (CLAUDE.md "Approvals"), and what they saw.
+
+Programmer logs carry host paths and the device serial number; the records quote only the lines they need.
+
+| Run | Date | What | Result |
+|---|---|---|---|
+| [189](hw-189.md) | 2026-12-23 | Subaya's #1044 acceptance: PROGRAM build 796 (bring-up, DEADBEEF), expect the banner | PASS |
+| [190](hw-190.md) | 2026-12-23 | Subaya's #1044 acceptance: the same, expecting a line that never comes | FAIL, on purpose |
+| [294](hw-294.md) | 2026-12-23 | env 2.C Task 6, first attempt: PROGRAM build 863 (861874E5) | FAIL: the plan's `--uart-fail 'build DEADBEEF'` matched the previous image's pre-PROGRAM output |
+| [295](hw-295.md) | 2026-12-23 | env 2.C Task 6: PROGRAM build 863, expect 30 status lines with 861874E5 | PASS; `uart-check` PASS (30 lines after the last banner) |
+| [296](hw-296.md) | 2026-12-23 | env 2.C Task 7: listen-only, expect the stale `build DEADBEEF` | FAIL, on purpose: timeout; 20 steady lines of 861874E5 |
+| [297, 298](hw-297-298.md) | 2026-12-23 | env 2.C Task 8: cancel a listen-only run, then run again | 297 cancelled; 298 admitted at once, PASS |
+| [303](hw-303.md) | 2026-12-24 | env 2.C Task 9: listen-only after David's USB replug | PASS: the image ran through the replug; FlashPro node 0666, not 0660 (88-cyusb.rules) |

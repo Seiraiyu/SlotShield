@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# uart-check: judge a bring-up UART transcript that a Subaya bench run captured (env 2.C, plan 1661).
+# The board's UART is listen-only (subaya-platform #1082), so acceptance is what the image
+# prints by itself: after the LAST banner, status lines "count N build ID" with N = 0, 1, 2, ...
+# in steps of 1 and ID the expected build, at least MIN of them. Earlier banners are counted
+# and reported as restarts (plan 1661 Task 10), not failed on.
+#   uart-check <uart log> <build id, 8 upper-case hex> <min status lines>
+# Prints one summary line; exit 0 pass, 1 fail, 2 usage.
+# Plain POSIX awk: no strtonum and no {n} intervals, so mawk and busybox awk both run it.
+set -eu
+[ $# -eq 3 ] || { echo "usage: uart-check <uart log> <build id> <min lines>" >&2; exit 2; }
+[ -r "$1" ] || { echo "uart-check: cannot read $1" >&2; exit 2; }
+H='[0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]'
+tr -d '\r' < "$1" | awk -v id="$2" -v min="$3" -v re="^count $H build $H\$" '
+  function hex(s,   i, v) {
+    v = 0
+    for (i = 1; i <= length(s); i++) v = v * 16 + index("0123456789ABCDEF", substr(s, i, 1)) - 1
+    return v
+  }
+  /^SLOTSHIELD BRINGUP v1$/ { banners++; n = 0; bad = ""; next }
+  !banners { next }   # bytes before the first banner: a line cut by the capture opening
+  $0 ~ re {
+    if (bad == "" && $4 != id) bad = "build " $4 " != " id
+    if (bad == "" && hex($2) != n) bad = "count " $2 " where " sprintf("%08X", n) " expected"
+    n++; next
+  }
+  NF { if (bad == "") bad = "unexpected line: " $0 }
+  END {
+    if (!banners) bad = "no banner"
+    else if (bad == "" && n < min) bad = "only " n " status lines after the last banner, " min " needed"
+    printf "uart-check: banners=%d restarts=%d lines=%d result=%s%s\n", banners, (banners ? banners - 1 : 0), n,
+      (bad == "" ? "PASS" : "FAIL"), (bad == "" ? "" : " (" bad ")")
+    exit (bad == "" ? 0 : 1)
+  }'

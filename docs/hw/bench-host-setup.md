@@ -12,7 +12,7 @@ This is how the bench host `cox-worker-3` (hostname `bc2`) was set up to program
 |------|-------|
 | FPGA | MPF300T-1FCG484E (package marking MPF300T FCG484 -1, date code 2247). JTAG IDCODE `5F8131CF` |
 | Programmer | Embedded FlashPro5 on the kit's mini-USB J1: USB `1514:2008`, an FTDI FT4232H. FlashPro Express names it `E2008FAH8W` |
-| Serial | `/dev/ttyUSB0` = `/dev/serial/by-id/usb-Microsemi_Embedded_FlashPro5_008FAH8W-if02-port0`: FT4232H **channel C** (USB interface 2, `ftdi_sio`), group `dialout`. It is the **FPGA's UART**: schematic sheet 20 wires CD0 (TXD) → `FTDI_UART1_TXD` → FPGA R5 and CD1 (RXD) ← `FTDI_UART1_RXD` ← FPGA R4 (sheet 8). Channel A is the FlashPro JTAG, B is unused, and D goes to the SmartFusion2 power monitor (sheet 20, K12/K16), so the 2026-12-20 guess that this was the power monitor was wrong. Silent with the factory image, which doesn't drive these pins; the env 2 bring-up image prints `SLOTSHIELD BRINGUP v1` here at 115200 8N1, then `count XXXXXXXX build YYYYYYYY` every second (the count moves while the fabric runs; the build id reads `DEADBEEF` until subaya-platform #1097, see ci/README "2.A results") |
+| Serial | `/dev/ttyUSB0` = `/dev/serial/by-id/usb-Microsemi_Embedded_FlashPro5_008FAH8W-if02-port0`: FT4232H **channel C** (USB interface 2, `ftdi_sio`), group `dialout`. It is the **FPGA's UART**: schematic sheet 20 wires CD0 (TXD) → `FTDI_UART1_TXD` → FPGA R5 and CD1 (RXD) ← `FTDI_UART1_RXD` ← FPGA R4 (sheet 8). Channel A is the FlashPro JTAG, B is unused, and D goes to the SmartFusion2 power monitor (sheet 20, K12/K16), so the 2026-12-20 guess that this was the power monitor was wrong. Silent with the factory image, which doesn't drive these pins; the env 2 bring-up image prints `SLOTSHIELD BRINGUP v1` here at 115200 8N1, then `count XXXXXXXX build YYYYYYYY` every second (the count moves while the fabric runs; the build id is the first 8 hex digits of the commit the image was built from, set by Subaya's `commit_generic`, or `DEADBEEF` for an image built without it, such as build 796; see ci/README "2.C results") |
 | Power | 12 V jack J2, switch SW1. No hot-swap on the PCIe edge or programming headers (UG0786 §10.1) |
 
 Kit documentation: the Coxswain file set `polarfire-splash-docs`.
@@ -60,6 +60,25 @@ Kit documentation: the Coxswain file set `polarfire-splash-docs`.
 
    Then `sudo udevadm control --reload-rules && sudo udevadm trigger`, and replug the USB cable. The device node (`/dev/bus/usb/003/NNN`) should read `root plugdev crw-rw----`.
 
+### After a USB replug (env 2.C Task 9, 2026-12-24): a second rule overrides this one
+
+David replugged J1 at 01:46Z. Afterwards:
+- the serial link and `ttyUSB0` were as before;
+- the image kept running (bench run 303, [record](runs/hw-303.md));
+- **the FlashPro node came up `crw-rw-rw-` (0666), not 0660.**
+
+The cause is `/etc/udev/rules.d/88-cyusb.rules`, created 2026-12-20 21:05, 38 minutes after `70-microchip.rules`. No package owns it, so it was most likely written by the Libero programming-tools install. Its one line:
+
+```
+KERNEL=="*", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1514", MODE="666", TAG="cyusb_dev"
+```
+
+It sorts after `70-microchip.rules`, so its `MODE="666"` wins for every Microchip (1514) USB device. **The file itself is `-rw-rw-rw-` (0666)**, so any local user could rewrite a udev rule, and a `RUN+=` there runs as root.
+
+**Decision (David, 2026-12-24 01:49Z): "just leave it".** The 0666 node and the world-writable rule are accepted as they are. It stays documented here so it remains known. If it's ever fixed (sudo): `chmod 0644` the file, change or delete its `MODE="666"`, then reload the rules and replug.
+
+Right after the replug, `suya hw boards` read `jtag_missing` ("not on USB") for about 30 s, although the device was enumerated. Then it read `ready`.
+
 ## Running FlashPro Express
 
 Always start it through **`fpga/prog/fpexpress`**, never through Libero's own `bin/FPExpress`. On 26.04, Libero's launcher puts its bundled RHEL `libstdc++` first (it trusts the system runtime only when `/etc/issue` says "Ubuntu 24"), and then the ICU 74 copy fails with `GLIBCXX_3.4.30 not found`. The wrapper skips that setup and sets the environment the launcher's Ubuntu 24 branch would. It runs headless (Qt `offscreen`).
@@ -86,8 +105,67 @@ programmer 'E2008FAH8W' : Scan and Check Chain PASSED.
 
 `self_test_prg` fails with "connect to the Loopback Test Board". That test needs Microchip's separate loopback board, so it doesn't apply to an embedded FlashPro5.
 
-## Not done yet
+## Programming through Subaya (the normal path)
 
-- **Programming a design.** Don't program `libero-smoke`: it has no pin assignments, so Libero places its I/O anywhere, and it could drive pins wired to something on the board. The first image to program is env 2's pinned test design.
-- **Programming through Subaya** (board attach, subaya-platform #881) instead of by hand here. That's an env 2 design decision. It would call this same FlashPro Express.
+Since subaya-platform #1044 (closed 2026-12-23), Subaya programs the kit itself. bc2 runs Subaya's bench runner `polarfire-bench-1`, which declares the board `splash-a`. `suya hw boards` (suya 0.42.0, 2026-12-23) shows it like this:
+
+```
+polarfire-bench-1	splash-a	MPF300T-1FCG484E	ready	FlashPro E2008FAH8W on USB (serial 008FAH8W); IDCODE 5F8131CF is checked before each PROGRAM	flashpro	listen-only
+```
+
+A run fetches the build's `.job`, scans the chain and checks the IDCODE, then runs PROGRAM and VERIFY with the same FlashPro Express as above (about 3 minutes each). After that it captures `/dev/ttyUSB0` and matches it against the run's patterns. The run form (coxswain, 2026-12-23):
+
+```bash
+suya hw run --runner polarfire-bench-1 --board splash-a --build <id> --program splash-a \
+  --uart-expect '<regex>' --uart-timeout <s> --wait
+suya hw fetch <run id> --out /tmp/hw-<run id>        # bench.log, program-splash-a.log, uart-splash-a.log
+sh fpga/prog/uart-check /tmp/hw-<run id>/uart-splash-a.log <8-hex build> 30
+```
+
+- **Listen-only UART.** The board is `uart_listen_only`, so `--uart-send` is refused (subaya-platform #1082, open). Acceptance is what the image prints by itself: `fpga/prog/uart-check` wants 30 steady status lines carrying the build's commit after the last banner (David, plan 1661 Q2375). The echo and LED2-LED8 check wait for #1082.
+- **A human at the bench.** Anyone may run a bench run, but a run that programs the board is ticked only after David or Tige confirms what they saw (CLAUDE.md "Approvals").
+- **Records.** Every run gets a record in [`runs/`](runs/README.md).
+
+**Factory image:** the JESD204B demo was overwritten by bench run 189 (2026-12-23), and restoring it is dropped (David, Q2376).
+
+### Restarts after PROGRAM (env 2.C analysis)
+
+**Why this matters:** every bench run's UART capture shows the bring-up image starting more than once. Acceptance has to hold whatever the cause, and later bench work (PCIe enumeration in ss 4, power measurement) needs to know when the fabric is really up after a bench run.
+
+**What restarts the image.** `SsBringupCore` resets only while `DEVICE_INIT_DONE` (PF_INIT_MONITOR) is low, and after reset it prints `SLOTSHIELD BRINGUP v1` and counts from 0, one line a second. So every banner marks a device (re)initialisation, and a count tells how long that image had been running.
+
+**The evidence** (times are local, UTC-5, from each run's `bench.log`):
+
+| Run | PROGRAM | VERIFY | UART capture ([records](runs/README.md)) |
+|---|---|---|---|
+| [189](runs/hw-189.md) | 3 min 07 s, ended 23:28:50 | 3 min 01 s, ended 23:31:53 | banner, count 0-3, banner, count 0 (expects matched, capture ended) |
+| [190](runs/hw-190.md) | 3 min 03 s, ended 23:38:20 | 2 min 59 s, ended 23:41:20 | count 0xAE-0xCB with no banner, banner, count 0, banner, count 0-0x1D |
+| [294](runs/hw-294.md) | 3 min 14 s, ended 14:59:05 (next day) | 2 min 58 s, ended 15:02:04 | count 0xD642-0xD656 **build DEADBEEF**, banner, count 0 **build 861874E5**, banner, count 0 |
+| [295](runs/hw-295.md) | 2 min 59 s, ended 15:06:09 | 2 min 52 s, ended 15:09:02 | count 0x2C-0x41 (294's image), banner, count 0, banner, count 0-0x1D, all build 861874E5 |
+
+**Finding 1 (evidence): the capture holds the board's output from before PROGRAM.**
+- **Run 294:** its first 21 lines are the *previous* image's (build 796, `DEADBEEF`). Their last count, 0xD656 = 54 870 s, is exactly the time from run 190's end (about 23:41:20) to run 294's PROGRAM start (14:59:05 − 3:14 = 14:55:51).
+- **Run 190:** its first lines fit the same way. Run 189's image started at 23:31:53, and 0xCB = 203 s later is 23:35:16, which is run 190's PROGRAM start (23:38:20 − 3:04).
+- **Run 295:** the same again. 294's image started at 15:02:04, and its last count before PROGRAM, 0x41 = 65 s, gives 15:03:09, against PROGRAM's start at 15:03:10 (15:06:09 − 2:59).
+- **The capture opens when the run starts, not when the UART step starts.** Run 295 was created at 15:02:46 local, and its first line, 294's image at 0x2C = 44 s after 15:02:04, is 15:02:48. Listen-only run 296 started at 15:10:13, and its first count, 0x47 = 71 s after 295's VERIFY end (15:09:02), is 15:10:13.
+- So the lines before a run's first banner are the old image's output between the run's start and PROGRAM stopping it. This was reported on subaya-platform [#1114](https://github.com/Seiraiyu/subaya-platform/issues/1114#issuecomment-8006950001).
+- **The consequence:** a `--uart-fail` or `--uart-expect` pattern can match the previous image. Run 294 failed exactly so, on the plan's `--uart-fail 'build DEADBEEF'`.
+
+**Finding 2: what happens around VERIFY.** Each hypothesis is marked with how far the evidence goes.
+- **H1 (the remaining reading, inference):** VERIFY halts the fabric, and its exit re-initialises it. After PROGRAM the new image starts (first banner) and prints a few lines (189: 0-3; 190 and 294: only 0) before VERIFY puts the device into programming mode. Leaving VERIFY re-initialises it (second banner). It fits all three runs. The 3 minutes of dark LEDs David saw during run 189 fit one programming action, and the image ran for only a few seconds between PROGRAM and VERIFY.
+- **H2 (refuted):** the fabric runs through VERIFY. Under H2, the lines before the first banner would be the new image counting through VERIFY. Run 294 shows they carry the *old* build id, and their counts match the old image's uptime to the second (Finding 1).
+- **H3 (partly right):** stale bytes from before the run. Not from an earlier *session*, but from the same run's start (Finding 1). They explain the lines before the first banner, not the second banner.
+- **H4 (not seen):** `DEVICE_INIT_DONE` drops for some other reason (power, a brown-out during programming current). Listen-only runs 296, 298 and 303 show the image running with no banner, 71 s, 135 s and 20 336 s after run 295's VERIFY, the last one across a USB replug. Each count equals the uptime, so the image doesn't restart on its own. The restarts come with PROGRAM/VERIFY.
+
+**What would make H1 evidence rather than inference:** per-line timestamps (#1114), which would place the second banner at VERIFY's end, or a capture that starts only after VERIFY.
+
+*This section replaces the first draft of the analysis (commit 861874e), which had H1 and H2 both open before run 294's evidence.*
+
+**For acceptance:** `fpga/prog/uart-check` skips everything before the first banner and judges only what follows the *last* one: 30 steady lines with the right build. So it holds under all of this.
+
+**Factory image:** the JESD204B demo was overwritten by bench run 189 (2026-12-23), and restoring it is dropped (David, Q2376).
+
+## Not done yet, and cautions
+
+- **Never program `libero-smoke`.** It has no pin assignments, so Libero places its I/O anywhere, and it could drive pins wired to something on the board. Program only pinned images, such as `bringup`.
 - **The power monitor.** Read from a Windows laptop running PowerMonitor (decided 2026-12-15).
