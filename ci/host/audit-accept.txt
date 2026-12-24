@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# ci/host/audit-accept.txt: path and Subaya-id findings the public-audit verdict accepts (design 1711).
+# "<class> <path>" or "id <kind> <id>", then "# reason, docs/public/audit.md row N".

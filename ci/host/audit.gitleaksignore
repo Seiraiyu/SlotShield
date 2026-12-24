@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# ci/host/audit.gitleaksignore: gitleaks fingerprints the public-audit job skips (design 1711, "Triage").
+# One per line, each a false positive with its docs/public/audit.md row number in a comment above it.
