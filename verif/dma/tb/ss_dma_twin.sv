@@ -129,15 +129,18 @@ module ss_dma_twin #(
     (c_tvalid && !c_tready) |=> (c_tvalid && $stable({c_tdata, c_tlast})))
     else begin $error("C2H stream changed while waiting"); `SS_CHECK(0, "C2H stream stability") end
   // The DMA's own invariants (design 1670, "Testing approach"): no read data without credit, and
-  // HEAD never passes TAIL.
+  // HEAD never passes TAIL. The host recycles a slot when it sees DONE (design 1670, "Completion is in
+  // place"), and DONE lands in memory before its B response, which is when HEAD advances. So for that
+  // window the host may be one slot more than the ring ahead of HEAD: TAIL - HEAD <= size + 1, and
+  // anything larger (including HEAD past TAIL, which wraps to ~2^16) fails.
   a_credit: assert property (@(posedge clk) disable iff (!rst_n)
     u_dut.u_h2c.beat |-> u_dut.u_h2c.buf_ready)
     else begin $error("H2C read beat with no buffer room"); `SS_CHECK(0, "H2C read credit") end
   a_h_head: assert property (@(posedge clk) disable iff (!rst_n)
-    16'(u_dut.h_tail - u_dut.h_head) <= (16'd1 << u_dut.h_ring_log2))
+    16'(u_dut.h_tail - u_dut.h_head) <= (16'd1 << u_dut.h_ring_log2) + 16'd1)
     else begin $error("H2C HEAD passed TAIL"); `SS_CHECK(0, "H2C head/tail") end
   a_c_head: assert property (@(posedge clk) disable iff (!rst_n)
-    16'(u_dut.c_tail - u_dut.c_head) <= (16'd1 << u_dut.c_ring_log2))
+    16'(u_dut.c_tail - u_dut.c_head) <= (16'd1 << u_dut.c_ring_log2) + 16'd1)
     else begin $error("C2H HEAD passed TAIL"); `SS_CHECK(0, "C2H head/tail") end
 
   // Every public control signal, for the lockstep comparison. Payload (RDATA on the DMA port, WDATA,
