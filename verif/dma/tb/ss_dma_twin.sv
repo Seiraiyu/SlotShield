@@ -130,6 +130,11 @@ module ss_dma_twin #(
   a_c2h_stable: assert property (@(posedge clk) disable iff (!rst_n)
     (c_tvalid && !c_tready && !clr) |=> (c_tvalid && $stable({c_tdata, c_tlast})))
     else begin $error("C2H stream changed while waiting"); `SS_CHECK(0, "C2H stream stability") end
+  // The other half of that exemption: a clear really does empty both streams, so nothing waiting at
+  // the clear survives it.
+  a_clr_empties: assert property (@(posedge clk) disable iff (!rst_n)
+    clr |=> (!h_tvalid && !c_tvalid))
+    else begin $error("a stream still valid after soft reset"); `SS_CHECK(0, "soft reset empties the streams") end
   // The DMA's own invariants (design 1670, "Testing approach"): no read data without credit, and
   // HEAD never passes TAIL. The host recycles a slot when it sees DONE (design 1670, "Completion is in
   // place"), and DONE lands in memory before its B response, which is when HEAD advances. So for that
@@ -141,11 +146,11 @@ module ss_dma_twin #(
     else begin $error("H2C read beat with no buffer room"); `SS_CHECK(0, "H2C read credit") end
   a_h_head: assert property (@(posedge clk) disable iff (!rst_n)
     16'(u_dut.h_tail - u_dut.h_head)
-      <= (16'd1 << u_dut.h_ring_log2) + ((u_dut.u_h2c.state == 3'd6) ? 16'd1 : 16'd0))
+      <= (16'd1 << u_dut.h_ring_log2) + ((u_dut.u_h2c.state == u_dut.u_h2c.S_SB) ? 16'd1 : 16'd0))
     else begin $error("H2C HEAD passed TAIL"); `SS_CHECK(0, "H2C head/tail") end
   a_c_head: assert property (@(posedge clk) disable iff (!rst_n)
     16'(u_dut.c_tail - u_dut.c_head)
-      <= (16'd1 << u_dut.c_ring_log2) + ((u_dut.u_c2h.state == 4'd9) ? 16'd1 : 16'd0))
+      <= (16'd1 << u_dut.c_ring_log2) + ((u_dut.u_c2h.state == u_dut.u_c2h.S_SB) ? 16'd1 : 16'd0))
     else begin $error("C2H HEAD passed TAIL"); `SS_CHECK(0, "C2H head/tail") end
 
   // Soft reset (design 1670; plan 4.A decision 6: "no AXI response can arrive for a request the reset
@@ -169,6 +174,9 @@ module ss_dma_twin #(
     else begin
       $error("soft reset with the DMA port busy");
       `SS_CHECK(0, "soft reset only when the DMA port is idle")
+      // Fail now: after a clear with the port busy, the next soft reset can hang, and the run would
+      // otherwise sit until the watchdog (2.5M cycles, about an hour).
+      ss_tb_pkg::tb_fail("soft reset with the DMA port busy");
     end
 
   // Every public control signal, for the lockstep comparison. Payload (RDATA on the DMA port, WDATA,
