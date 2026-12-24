@@ -874,3 +874,11 @@ timeout       = "90m"
 secrets       = ["SS_AUDIT_GH", "SS_AUDIT_SUYA"]
 artifact_glob = "out/**"
 command       = "sh ci/host/public-audit.sh"
+
+# env 4.A (design 1711): THIRD_PARTY.md names every vendored tree, Microchip core, downloaded tool
+# and pinned image. Manual: a one-shot that ss 10 reruns; lean CI keeps it out of pr.
+[job."disclosure-check"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "10m"
+command = "sh ci/host/disclosure-check.sh"
