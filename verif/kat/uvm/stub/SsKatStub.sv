@@ -61,6 +61,10 @@ module SsKatStub
     bit [8*SS_DK_BYTES-1:0] dk;
     bit [8*SS_CT_BYTES-1:0] ct;
     bit [8*SS_K_BYTES-1:0]  k;
+    // TEMP (plan ss 1.B Task 15): a wrong answer, to see the env go red. Removed in Task 16.
+    for (int unsigned i = 1; i <= RSP_MAX; i++) tx[i] = 8'h00;
+    tx[0] = op;
+    return 1'b0;
     tx[0] = op;
     case (op)
       8'd1: begin
