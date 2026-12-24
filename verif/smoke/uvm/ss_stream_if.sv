@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_stream_if: one valid/ready byte stream (env 1.B). Drivers and monitors work
 // at negedges; `fire`/`fire_data` say whether a transfer happened at the posedge
 // just before, and what it carried.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_smoke_uvm_tb: env 1.B's UVM smoke bench (design 1536). Pick the test
 // with +UVM_TESTNAME=<test> (see ss_smoke_uvm_pkg). Ends through
 // ss_tb_pkg::tb_done(), so it follows the same result contract as plain benches.

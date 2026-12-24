@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_uvm_pkg: SlotShield's UVM base (env 1.B, design 1536, "UVM smoke test").
 // Every UVM test extends ss_base_test, which ties UVM to ss_tb_pkg's result contract:
 //  - ss_fatal_catcher turns any UVM_FATAL into TB_RESULT + $fatal. Stock uvm-core

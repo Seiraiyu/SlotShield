@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_smoke_uvm_pkg: env 1.B's UVM smoke env (design 1536, "UVM smoke test").
 // One active agent drives SsSmokeIncr's input, a passive agent watches its
 // output, and the scoreboard checks every output against input + 1.
