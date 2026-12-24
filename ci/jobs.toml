@@ -965,3 +965,13 @@ sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_probe_test"]
+
+# SCRATCH: reproducer for the probe's pattern A (an interface function calling a module function).
+[job."hier-ifc-fn-repro"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "15m"
+top      = "hier_ifc_fn_tb"
+tb       = "verif/dma/uvm/probe/repro/hier_ifc_fn_tb.sv"
+sources  = ["verif/common", "verif/dma/uvm/probe/repro"]
+include  = ["verif/common"]

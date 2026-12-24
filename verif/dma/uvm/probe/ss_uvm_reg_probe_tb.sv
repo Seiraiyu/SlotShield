@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // ss_uvm_reg_probe_tb: a RyuSim probe for plan 4.A's gate revision (scratch, not for merge). It asks
 // three questions before the plan's UVM code is written against the answers:
-//   A  a class reaches a module's functions through a function of an interface (virtual interface)
+//   A  (removed: refused by RyuSim, see repro/hier_ifc_fn_tb.sv) a class reaches a module's functions through a function of an interface (virtual interface)
 //   B  a class declared inside the bench module, extending a package class, calls a module's functions
 //   C  uvm_reg: a block of RO and RW registers, a frontdoor adapter, a uvm_reg_predictor fed by a
 //      monitor, write/read/mirror, and the built-in uvm_reg_hw_reset_seq and uvm_reg_bit_bash_seq
@@ -28,16 +28,6 @@ module ss_probe_mem;
     return mem[a];
   endfunction
 endmodule
-
-// Pattern A: the interface's functions reach the memory by an absolute hierarchical name.
-interface ss_probe_mem_if;
-  function automatic void wr64(int unsigned a, logic [63:0] d);
-    ss_uvm_reg_probe_tb.u_mem.wr64(a, d);
-  endfunction
-  function automatic logic [63:0] rd64(int unsigned a);
-    return ss_uvm_reg_probe_tb.u_mem.rd64(a);
-  endfunction
-endinterface
 
 // The register slave: 0x000 ID (RO), 0x008 SCRATCH (RW, strobes), 0x010 CTRL (bits 1:0 RW, rest 0).
 module ss_probe_regs (ss_probe_bus_if bus);
@@ -247,7 +237,6 @@ package ss_uvm_reg_probe_pkg;
     ss_probe_block    rm;
     ss_probe_adapter  adapter;
     uvm_reg_predictor #(ss_probe_item) pred;
-    virtual ss_probe_mem_if mem_vif;
     ss_probe_mem_api  mem_api;
     function new(string name, uvm_component parent);
       super.new(name, parent);
@@ -261,8 +250,6 @@ package ss_uvm_reg_probe_pkg;
       rm   = ss_probe_block::type_id::create("rm");
       rm.build();
       adapter = ss_probe_adapter::type_id::create("adapter");
-      if (!uvm_config_db#(virtual ss_probe_mem_if)::get(this, "", "mem_vif", mem_vif))
-        `uvm_fatal("NOVIF", "no mem_vif")
       if (!uvm_config_db#(ss_probe_mem_api)::get(this, "", "mem_api", mem_api))
         `uvm_fatal("NOAPI", "no mem_api")
     endfunction
@@ -283,15 +270,10 @@ package ss_uvm_reg_probe_pkg;
       int unsigned         e0;
       phase.raise_objection(this);
       rs = uvm_report_server::get_server();
-      // A: through the interface's functions.
-      mem_vif.wr64(3, 64'hA5A5_0000_1111_2222);
-      ss_check(mem_vif.rd64(3) == 64'hA5A5_0000_1111_2222, "A: vif function write then read");
       // B: through the class declared in the module.
       mem_api.wr64(4, 64'h0123_4567_89AB_CDEF);
       ss_check(mem_api.rd64(4) == 64'h0123_4567_89AB_CDEF, "B: module class write then read");
-      ss_check(mem_vif.rd64(4) == 64'h0123_4567_89AB_CDEF, "A and B see the same memory");
       // C: uvm_reg.
-      wait (mem_vif != null);
       repeat (3) @(negedge drv.vif.clk);
       rm.id.read(st, v);
       ss_check(st == UVM_IS_OK && v == 64'h5353_5043_0000_0002, $sformatf("C: ID read %h", v));
@@ -329,7 +311,6 @@ module ss_uvm_reg_probe_tb;
   always #5 clk = ~clk;
 
   ss_probe_bus_if bus (.clk(clk), .rst_n(rst_n));
-  ss_probe_mem_if mem_if ();
   ss_probe_mem    u_mem ();
   ss_probe_regs   u_regs (.bus(bus));
   ss_tb_watchdog #(.MAX_CYCLES(200_000)) u_wd (.i_clk(clk));
@@ -359,7 +340,6 @@ module ss_uvm_reg_probe_tb;
     ss_tb_pkg::tb_start("ss_uvm_reg_probe_tb", test);
     impl = new("impl");
     uvm_config_db#(virtual ss_probe_bus_if)::set(null, "uvm_test_top*", "bus_vif", bus);
-    uvm_config_db#(virtual ss_probe_mem_if)::set(null, "uvm_test_top", "mem_vif", mem_if);
     uvm_config_db#(ss_probe_mem_api)::set(null, "uvm_test_top", "mem_api", impl);
     uvm_root::get().set_finish_on_completion(0);
     run_test();
