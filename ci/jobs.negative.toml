@@ -64,7 +64,7 @@ expect     = "fail"
 expect_log = "CHECK FAILED"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_encaps.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_encaps.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=encaps", "+vectors=/src/verif/kat/vectors/mlkem768_encaps.hex", "+cases=50", "+corrupt=26"]
@@ -77,7 +77,7 @@ expect     = "fail"
 expect_log = "vector file not loaded"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_keygen.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_keygen.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=keygen", "+vectors=/src/verif/kat/vectors/missing.hex", "+cases=25"]
@@ -269,3 +269,74 @@ sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_commo
 include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
 uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
 plusargs   = ["+UVM_TESTNAME=ss_smoke_nocheck_test"]
+
+# ss 1.B: the UVM KAT env's checks, each shown failing on SsKatStub (plan ss 1.B Task 17).
+[job."neg-kat-uvm-flip"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "30m"
+expect     = "fail"
+expect_log = "tcId=29 tgId=2 rev=0): ek: DUT vs golden model: first differing byte 0"
+top        = "ss_kat_stub_tb"
+tb         = "verif/kat/uvm/stub/ss_kat_stub_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm", "verif/kat/vectors/mlkem768_keygen.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_kat_stub_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex", "+kat_cases=25", "+stub_flip=3"]
+
+[job."neg-kat-uvm-leak"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "30m"
+expect     = "fail"
+expect_log = "keygen jobs took 2 different latencies"
+top        = "ss_kat_stub_tb"
+tb         = "verif/kat/uvm/stub/ss_kat_stub_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm", "verif/kat/vectors/mlkem768_keygen.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_kat_stub_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex", "+kat_cases=25", "+stub_leak"]
+
+[job."neg-kat-uvm-nocheck"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "30m"
+expect     = "fail"
+expect_log = "made no checks"
+top        = "ss_kat_stub_tb"
+tb         = "verif/kat/uvm/stub/ss_kat_stub_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_kat_stub_rand_test", "+kat_rand=0"]
+
+[job."neg-kat-uvm-proto"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "30m"
+expect     = "fail"
+expect_log = "response withdrawn or changed while stalled"
+top        = "ss_kat_stub_tb"
+tb         = "verif/kat/uvm/stub/ss_kat_stub_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_kat_stub_rand_test", "+kat_rand=4", "+stub_glitch"]
+
+[job."neg-kat-uvm-lat-unit"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "NTT jobs took 2 different latencies"
+top        = "ss_kat_stub_tb"
+tb         = "verif/kat/uvm/stub/ss_kat_stub_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_kat_lat_unit_test", "+lat_unequal"]
