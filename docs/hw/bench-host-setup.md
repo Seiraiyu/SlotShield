@@ -160,7 +160,7 @@ sh fpga/prog/uart-check /tmp/hw-<run id>/uart-splash-a.log <8-hex build> 30
 - **H1 (the remaining reading, inference):** VERIFY halts the fabric, and its exit re-initialises it. After PROGRAM the new image starts (first banner) and prints a few lines (189: 0-3; 190 and 294: only 0) before VERIFY puts the device into programming mode. Leaving VERIFY re-initialises it (second banner). It fits all three runs. The 3 minutes of dark LEDs David saw during run 189 fit one programming action, and the image ran for only a few seconds between PROGRAM and VERIFY.
 - **H2 (refuted):** the fabric runs through VERIFY. Under H2, the lines before the first banner would be the new image counting through VERIFY. Run 294 shows they carry the *old* build id, and their counts match the old image's uptime to the second (Finding 1).
 - **H3 (partly right):** stale bytes from before the run. Not from an earlier *session*, but from the same run's start (Finding 1). They explain the lines before the first banner, not the second banner.
-- **H4 (not seen):** `DEVICE_INIT_DONE` drops for some other reason. Listen-only runs 296 and 298 show the image running steadily with no banner, 71 s and 135 s after run 295's VERIFY, so the image doesn't restart on its own. The restarts come with PROGRAM/VERIFY.
+- **H4 (not seen):** `DEVICE_INIT_DONE` drops for some other reason. Listen-only runs 296, 298 and 303 show the image running with no banner, 71 s, 135 s and 20 336 s after run 295's VERIFY, the last one across a USB replug. Each count equals the uptime, so the image doesn't restart on its own. The restarts come with PROGRAM/VERIFY.
 
 **What would make H1 evidence rather than inference:** per-line timestamps (#1114), which would place the second banner at VERIFY's end.
 
