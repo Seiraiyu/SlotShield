@@ -42,6 +42,20 @@ class Ids(unittest.TestCase):
             self.assertEqual(pa.ids_in_tree(d), [("build", 577)])
 
 
+class Listings(unittest.TestCase):
+    def test_apps_from_project_toml(self):
+        toml = 'slug = "default"\n[[apps]]\nname = "x"\nslug = "bringup"\n  slug  =  "pcie-regen"\n'
+        self.assertEqual(pa.app_slugs(toml), ["bringup", "default", "pcie-regen"])
+
+    def test_ids_from_listings(self):
+        builds = [{"data": [{"id": "863", "status": "succeeded"}, {"id": "578", "status": "failed"}]}]
+        sims = {"items": [{"id": "23433", "tool": "host", "status": "failed"},
+                          {"id": "23434", "tool": "ryusim", "status": "succeeded"},
+                          {"id": "23435", "tool": "ryusim", "status": "queued"}]}
+        self.assertEqual(pa.ids_from_listings(builds, sims),
+                         {("build", 863), ("build", 578), ("host", 23433), ("sim", 23434)})
+
+
 class Paths(unittest.TestCase):
     def test_classes(self):
         self.assertEqual(pa.path_class("fpga/pcie/component/work/PF_PCIE_C0/x.v"), "generated-ip")
