@@ -647,6 +647,9 @@ package ss_poly_kat_pkg;
   // Every polynomial op of every keygen, encaps and decaps case in +kat_vectors, plus decaps of
   // each decaps case's ciphertext with one bit flipped (plan decision 13). ekcheck and dkcheck
   // files are refused: those functions do no polynomial arithmetic.
+  // +kat_shards=<n> +kat_shard=<k> (k in 0..n-1) runs only the cases whose index, counted across
+  // all the files in order, is k mod n, so n jobs share the NIST set with no gap and no overlap
+  // and each stays under the 8-minute job limit. Every file's case count is checked in every shard.
   class ss_poly_nist_test extends ss_poly_base_test;
     `uvm_component_utils(ss_poly_nist_test)
 
@@ -657,6 +660,11 @@ package ss_poly_kat_pkg;
     virtual task make_jobs();
       string       v, c;
       string       files[$], counts[$];
+      int unsigned shard = 0, shards = 1, seen = 0, ran = 0;
+      void'($value$plusargs("kat_shards=%d", shards));
+      void'($value$plusargs("kat_shard=%d", shard));
+      if (shards == 0 || shard >= shards)
+        `uvm_fatal("KAT_ARGS", $sformatf("+kat_shard=%0d +kat_shards=%0d: need 0 <= shard < shards", shard, shards))
       if (!$value$plusargs("kat_vectors=%s", v)) `uvm_fatal("KAT_ARGS", "no +kat_vectors=<file>[:<file>...]")
       if (!$value$plusargs("kat_cases=%s", c))   `uvm_fatal("KAT_ARGS", "no +kat_cases=<n>[:<n>...]")
       split_list(v, files);
@@ -670,7 +678,7 @@ package ss_poly_kat_pkg;
           `uvm_fatal("KAT_ARGS", $sformatf("%s: %s does no polynomial arithmetic", files[fi], op_name(cur_op)))
         ss_check(cur_cases == counts[fi].atoi(),
                  $sformatf("case count: %s has %0d, +kat_cases says %s (VENDOR.md)", files[fi], cur_cases, counts[fi]));
-        for (int unsigned i = 0; i < cur_cases; i++) begin
+        for (int unsigned i = 0; i < cur_cases; i++, seen++) if (seen % shards == shard) begin
           ss_kat_case_t kc  = get_case(i);
           string        tag = $sformatf("NIST %s tcId=%0d tgId=%0d rev=%0d", op_name(kc.op), kc.tcid, kc.tgid, kc.revision);
           ek_t          ek;
@@ -678,6 +686,7 @@ package ss_poly_kat_pkg;
           ct_t          ct;
           k_t           k, kt;
           int unsigned  flip;
+          ran++;
           ss_golden_ptrace_begin();
           case (kc.op)
             SS_KAT_KEYGEN: begin
@@ -705,6 +714,8 @@ package ss_poly_kat_pkg;
           endcase
         end
       end
+      `uvm_info("KAT_SHARD", $sformatf("shard %0d of %0d: %0d of %0d NIST cases", shard, shards, ran, seen), UVM_NONE)
+      ss_check(ran > 0, "this shard has no NIST cases");
     endtask
   endclass
 
