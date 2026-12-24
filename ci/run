@@ -25,6 +25,10 @@
 # run_<lane>() function plus one arm in run_job()'s case "$lane"; read its keys
 # with job_get. ci/lib/toml.sh knows nothing about lanes.
 #
+# uvm_dpi = "<uvm-core src/dpi>" (a UVM sim job) is passed to RyuSim as --uvm-dpi. It lives in
+# ci/jobs.toml, which Subaya's catalogue reads too since subaya-platform #1043, or inline
+# in ci/jobs.negative.toml. ci/jobs.extra.toml holds keys only ci/run reads (none today).
+#
 # When Subaya refuses, hangs or answers wrongly, ci/run reports it and stops:
 # it never retries or resubmits (design 1536, Subaya-blocked rule).
 set -eu
@@ -34,7 +38,7 @@ set -eu
 ROOT=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel) || exit 2
 JOBS="$ROOT/ci/jobs.toml"
 NEG="$ROOT/ci/jobs.negative.toml"    # expect/expect_log jobs: ci/run only (subaya-platform #922)
-EXTRA="$ROOT/ci/jobs.extra.toml"     # extra keys S1 rejects: ci/run only (1.B: uvm_dpi, #1043)
+EXTRA="$ROOT/ci/jobs.extra.toml"     # extra keys S1 rejects: ci/run only
 LOCK="$ROOT/.suya/toolchain.lock"
 OUTROOT="$ROOT/ci/out"
 CLUSTER=runner-home1
@@ -164,6 +168,7 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   incs=$(job_get "$job" include || true)
   dpis=$(job_get "$job" dpi || true)
   pargs=$(job_get "$job" plusargs || true)
+  udpi=$(job_get "$job" uvm_dpi || true)   # uvm-core's src/dpi, for a UVM job
   seed=${CI_SEED:-1}
   pin=$(ryusim_pin)
 
@@ -179,6 +184,8 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   for i in $incs;  do set -- "$@" --arg "-I/src/$i"; done
   # DPI-C sources go to ryusim compile as positional /src paths, as Subaya's catalogue `dpi` key does.
   for d in $dpis;  do set -- "$@" --arg "/src/$d"; done
+  # RyuSim builds uvm-core's DPI library (with its own VPI uvm_hdl backend) from this dir.
+  if [ -n "$udpi" ]; then set -- "$@" "--arg=--uvm-dpi=/src/$udpi"; fi
   for p in $pargs; do set -- "$@" --arg "$p"; done
   set -- "$@" --arg "+seed=$seed" --arg "+ryusim_seed=$seed"
 

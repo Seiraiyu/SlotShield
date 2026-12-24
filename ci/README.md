@@ -25,7 +25,8 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 |------|---------|-------|
 | `ci/jobs.toml` | ci/run and Subaya's PR checks | the job catalogue; format notes at its top |
 | `ci/jobs.negative.toml` | ci/run only | negative jobs (`expect`, `expect_log`), until subaya-platform #922 |
-| `ci/jobs.extra.toml` | ci/run only | extra keys Subaya rejects (1.B: `uvm_dpi`, until #1043) |
+| `ci/jobs.extra.toml` | ci/run only | extra keys Subaya rejects (none today; `uvm_dpi` moved into `ci/jobs.toml` when #1043 shipped) |
+| `verif/third_party/uvm-core/` | the UVM jobs | uvm-core 2020.3.1, unmodified; provenance in `VENDOR.md` |
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
 | `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
@@ -74,15 +75,15 @@ scenario. A negative job goes in `ci/jobs.negative.toml` with
 ## Sets
 
 Lean CI (David, 2026-12-23; CLAUDE.md, "Toolchain and CI"): until stage ss VR,
-the `pr` set is lint, the host checks, `plain-smoke` (the seam's self-test)
-and one fast smoke sim per block, and every other sim job is in `nightly`. Subaya runs `pr` on PRs and on pushes to
+the `pr` set is lint, the host checks, the seam self-tests (`plain-smoke`,
+`uvm-smoke`) and one fast smoke sim per block, and every other sim job is in `nightly`. Subaya runs `pr` on PRs and on pushes to
 `main`, and its nightly schedule runs `nightly`. A new job goes to `nightly`
 unless it is its block's smoke. KAT-green is still the gate: a PR that changes
 RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 
 | Set | What runs it | Jobs |
 |-----|--------------|------|
-| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s) and the block smokes below |
+| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
 | `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (53 today): the golden KATs and the poly, Keccak, bring-up and PCIe-responder unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI) and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix (none on `main` today) |
@@ -108,6 +109,30 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
 - Concurrent assertions need `else $error(...)`. RyuSim may exit 0 on a failed
   assertion without one; `ci/run` fails it from the log, the PR check would not.
 - Drive and sample at negedges.
+
+## UVM testbenches (env 1.B)
+
+- Extend `ss_uvm_pkg::ss_base_test` (`verif/uvm_common/`). It turns every
+  `UVM_FATAL` into `TB_RESULT` + `$fatal` (a report catcher), sets the phase
+  timeout (`SS_PHASE_TIMEOUT`, default time units), and hands checks and the
+  `UVM_ERROR` count to `ss_tb_pkg` in `report_phase`.
+- The bench top calls `ss_tb_pkg::tb_start`, then
+  `uvm_root::get().set_finish_on_completion(0); run_test(); ss_tb_pkg::tb_done();`.
+- Count every check: `ss_check(ok, what)` in a test, a scoreboard's own counter
+  returned from `extra_checks()`. A run with zero checks fails.
+- Declare no time units anywhere: uvm-core has none, so every delay and the
+  timeout share the default unit.
+- Drive and sample at negedges; a stream interface records the posedge
+  handshake (`fire`, `fire_data`), as `verif/smoke/uvm/ss_stream_if.sv` does.
+- A UVM job lists `verif/third_party/uvm-core/src`, `verif/common`,
+  `verif/uvm_common` and its own files in `sources` and `include`, and gets
+  `uvm_dpi = "verif/third_party/uvm-core/src/dpi"`. Subaya's PR checks pass it
+  as `--uvm-dpi` (subaya-platform #1043, suya v0.36.0), and so does `ci/run`.
+  Under lean CI only `uvm-smoke` is in `pr`; a new UVM job goes to `nightly`.
+- The first UVM compile on a cold object cache takes about 11 min (sim 22939);
+  after that `uvm_pkg` comes from Subaya's per-project cache and a run takes
+  about 30 s end to end (sim 22962). Changing uvm-core's files recompiles it.
+- Pick the test with `+UVM_TESTNAME=`: one job per test.
 
 ## How ci/run judges a sim run
 
@@ -180,6 +205,46 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 | Refusals | exit 2, nothing submitted: unknown lane (`ci/run libero-smoke`), missing path (`plain-smoke` before its files, d0eea6f), dirty tree (545073c), bad credential (`SUBAYA_API_KEY=invalid-token`). Wrong pin (local branch, lock 2.3.0-0f8c40b): sim 7781 ran 2.4.0-8545bd4 and `ci/run` failed it with `ryusim version mismatch`, exit 1 |
 | PR check green / red | PR #6: `plain-smoke` green (sim 7783, [job 8700](https://subaya-dev.com/fpga-llm/projects/360/jobs/8700)); draft PR #7 (`+test=fail_check`): red (sim 7784, [job 8701](https://subaya-dev.com/fpga-llm/projects/360/jobs/8701), `CHECK FAILED`), closed unmerged. The check summary names the sim run and links its log |
 | `ci/run --set pr` | exit 0 at 73d0cf2: sim 7785, `checks=310 errors=0` |
+
+## 1.B results
+
+RyuSim 2.4.1-44e4a2d (`ran_digest` `sha256:99969d0a…db288`, the lock's), suya 0.43.0.
+Rows above the line are from before the rebase onto 2.4.1 (tag
+`evidence/env-1b-pre-rebase`), kept as the record of what blocked 1.B.
+
+| Check | Result |
+|---|---|
+| uvm-core vendored | 2020.3.1, commit 78c06547, 181 files; tarball sha256 `f55bdbc0…62b8`, tree sha256 `bb6645be…49b6`; `diff -r` identical to upstream |
+| `ss_tb_pkg::tb_add` regression | `plain-smoke` sim 7790 (`checks=310 errors=0`); `neg-sim-fail-check` red as expected |
+| `uvm-smoke` on 2.4.0 | sim 7792 (no `--uvm-dpi`) and 7793 (`--uvm-dpi` accepted): both failed in RyuSim codegen (RyuSimAlt #889) |
+| #889 reduction (2.4.0) | hello `uvm_test` variants (sims 7796–7840) pointed at package-scope classes. RyuSim's fix found the real cause: re-entrancy in the ir2 converter's memo caches, which depends on file order, not on packages. So the package conclusion we drew was wrong |
+| UVM compile time on 2.4.0 | 775–778 s for a hello-world test (sims 7796–7798), at `runner-home1`'s ~13 min kill limit (subaya-platform #1046) |
+| *2.4.1 and Subaya's object cache* | |
+| `uvm-smoke`, cold | sim 22939 at 29d643d: `TB_RESULT tb=ss_smoke_uvm_tb test=ss_smoke_test seed=1 checks=64 errors=0`, `UVM_ERROR 0`, `UVM_FATAL 0`. 656 s total (9 s queued), simulation 90 ms; object cache 0 hits / 71 misses; peak 2.7 GiB. Log sha256 `ec573220342690d4d510453d9a0508cc640b1633e11ca4f9963629be4ab0ec43` |
+| `uvm-smoke`, warm | sim 22962 at c4c46de: same result, `SEQ_SIG 'h7849e793`. 18 s on the runner, 28 s submit to finish; object cache 71 hits / 0 misses; peak 204 MiB. Log sha256 `04717a083fd4c9eea5c9e3aae38931e844802ff9f7b53e13a27b2c7cbf055b75` |
+| UVM negatives | at b962523, each red with its expected text, about 16 s each: `neg-uvm-error` sim 22965 (64 × `SB_MISMATCH`, `UVM_ERROR : 64`, `checks=64 errors=64`, `64 of 64 checks failed`; log sha256 `dae04703a1474a2aa05dd9b3e47d5d8b0e1a1d27196a5937500a85fc6a45d4c9`); `neg-uvm-fatal` sim 22966 (the catcher: `FATAL … UVM_FATAL [SS_FATAL] deliberate UVM_FATAL`, `errors=1`; `1a7ec5f745dd467cdaa38d68e07162344954263b304d1e09fa59764cb4dfae02`); `neg-uvm-hang` sim 22968 (`UVM_FATAL [PH_TIMEOUT] Explicit timeout of 200000 hit` through the catcher, before the watchdog; `ff21c193c26d54353ddfef2c160711c5571dd86e9cdce4f1083bbcd3d7de4bda`); `neg-uvm-no-checks` sim 22969 (`checks=0`, `made no checks`; `0a4e98589ebfeea08ba1c57c91fda36b523fe12e7b635b1334226ef3afe8b7fb`) |
+| Seeds | seed 1 twice (sims 22939, 22962): `SEQ_SIG 'h7849e793` both times; seed 2 (sim 22972 at b962523, log sha256 `0639b207db659592318cf62d07de5fe73549857ecfee511ef557f6229ca2b1aa`): `'h4f40be34`, green. Reproducible, and the seed reaches UVM's randomisation |
+| Memory | Subaya reports `peak_memory_bytes`: 2.7 GiB for the cold compile, about 204 MiB for every warm run (sims 22962–22972) |
+| `uvm-backdoor-probe` | sim 22970 at b962523: `checks=6 errors=0` (log sha256 `95df2254bc4e130e1d722154a537d1de32738ab302881a36455bc0e55bca33e4`). `uvm_hdl_check_path`, `uvm_hdl_read` and `uvm_hdl_deposit` work through RyuSim's VPI backend (RyuSimAlt#750 fixed); CLAUDE.md corrected from this run |
+| RyuSimAlt #888 on 2.4.1 | `neg-sim-bad-assert` sim 22976 at 7fd476c: Subaya now says **failed** (`exited rc=1`, three `ERROR: Assertion 'a_bad_assert_probe' FAILED`), where 2.4.0 said succeeded (sim 7775). `ci/run`'s log backstop stays as a second line. Log sha256 `0ee7369f916e940e6cb7524c002afd9ad844f5abbed05a45cc0370ea5db482fa` |
+| UVM PR check | `uvm-smoke` is in `pr` (subaya-platform #1043 shipped). Red: throwaway draft PR #45 ran it as `ss_smoke_err_test`; Subaya's `uvm-smoke` check failed (job 24215, sim 22981 at dcd046e, kept reachable by tag `evidence/env-1b-red-proof`; `SB_MISMATCH` in the check text; log sha256 `e9aa767ab7b800d8552b8a5187d33cf05652e3c023baa328d05914df2b740211`) while the other 10 passed; closed unmerged. Green: the 1.B PR's own `uvm-smoke` check |
+| `ci/run --set pr` | at 02f8ec2: `set 'pr': 11 job(s) passed` (table below) |
+
+**`ci/run --set pr` at 02f8ec2** (RyuSim 2.4.1-44e4a2d):
+
+| Job | Run | Commit | Verdict | Log sha256 |
+|---|---|---|---|---|
+| `plain-smoke` | 22979 | 02f8ec2 | pass | `03c7e6bb70cdd587b426702da4392d75ce1c868c868713760295a1489cb62f53` |
+| `uvm-smoke` | 22992 | 02f8ec2 | pass | `26949f7807ad8c63321c9e9c00b536b80055ff2e0d13c155aa3cc22d13842057` |
+| `golden-kat-dkcheck` | 22993 | 02f8ec2 | pass | `a4a806cecc344b86ecf563d928ba3b2672cba24129f869db79049d911d39ab85` |
+| `keccak-perm` | 22995 | 02f8ec2 | pass | `c3b2c02e230d0b0050f9ca9bf5884232eedefcedf0dce6f9b655182f63d92285` |
+| `poly-rom` | 22996 | 02f8ec2 | pass | `bed8c758e21442eef173abd4b56b032780642c8478202e068db6f08c59d37657` |
+| `bringup-echo` | 22998 | 02f8ec2 | pass | `895f43ff56e0aa802b290dadd041b30f2943d1fd57c5563f769c4c34ad9e6ad4` |
+| `pcie-resp-bursts` | 23000 | 02f8ec2 | pass | `c44687a88b4acc9930ad4f2ba3b9e8b5a9a8205a723408e41ff15827a9c6fa64` |
+| `lint-sv` | 23002 | 02f8ec2 | pass | `0066a1129143378d25831c0b07ca8550536035c8ed198387d136ecf3a65ce3d7` |
+| `reuse-lint` | 23004 | 02f8ec2 | pass | `f877af7af57baaf727e5de2afaa5f12e85a16b4b61b02d31a9f60640d4eb1053` |
+| `secret-scan` | 23008 | 02f8ec2 | pass | `8a07ff9e2533f9d1991d1de4a069565b651f5d886b6d2114a7c3a3c6ee956e18` |
+| `kat-regen` | 23009 | 02f8ec2 | pass | `e8e624da0e79a6a4d2f634e8f3dfc4bdb803c616d3f27a33df188f0ec788c46d` |
 
 ## env 3.A results
 
@@ -891,7 +956,7 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | subaya-platform #1097 | the generated Libero flow can't take a build-time value (commit or build id) into the design, so `BUILD_ID` stays at the `DEADBEEF` sentinel until Subaya "build 10" |
 | subaya-platform #908 | `--wait` gives up at 15 min; Libero builds exit 3 and are finished with `ci/run --follow <id>` |
 | subaya-platform #922 | negative jobs live in `ci/jobs.negative.toml` |
-| subaya-platform #1043 | UVM jobs can't be PR checks yet (1.B) |
+| subaya-platform #1043 | fixed (suya v0.36.0): Subaya's catalogue takes `uvm_dpi` and passes `--uvm-dpi`, so `uvm-smoke` is a PR check (env 1.B) |
 | subaya-platform #1028 | ci/run checks the reported RyuSim version against the pin |
 | subaya-platform #1028 (lock walk-up) | `suya sim run` reads `.suya/toolchain.lock` by walking up from the cwd, so a run submitted from outside the checkout takes the project mirror's pin (Subaya's repro: sim 12803 from inside was pinned, sim 12804 from outside got the default). `ci/run` submits every sim and Libero run from the checkout root, as the host and lint lanes already did |
 | subaya-platform #1021 | every sim writes an FST trace |
@@ -900,7 +965,7 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | subaya-platform #1084 | an unplaced run reads `running` with no `started_at` (filed from sim 11586) |
 | subaya-platform #1157 | a `suya sim run` submit timed out awaiting headers (`golden-kat-sha3-512` in the 2.4.1 re-pin's nightly set, 2026-12-24); no run was created, and one re-run passed (sim 22905). `ci/run` reports it as a refusal |
 | subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
-| RyuSimAlt #888 | a failed assertion with no action block exits 0 (explicit `$error` exits 1; IEEE 1800-2017 16.14.1); the PR check calls it green, only `ci/run`'s log backstop catches it |
+| RyuSimAlt #888 | fixed in RyuSim 2.4.1: a failed assertion with no action block exited 0 (IEEE 1800-2017 16.14.1); now it exits 1 and the run fails on Subaya's own status (`neg-sim-bad-assert` sim 22976). Before 2.4.1 only `ci/run`'s log backstop caught it (sim 7775) |
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
 | subaya-platform #930, #879 | fixed 2026-12-22 by #1087: svlint runs on the hosted pool; `lint-sv` is a PR check since env 5 |
 | dalance/svlint #293, #322 | `module_identifier_matches_filename` fails on whitespace after the module name; the rule is off in `.svlint.toml` and review checks file names (design 1622, Q2324) |
@@ -916,3 +981,7 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | subaya-platform #1112 | Synplify's `run_options.txt` says `-package FCG1152` while the device, P&R and bitstream are FCG484; Subaya's recipe passes FCG484 to `new_project`, so it looks like Libero's own choice (filed from build 823) |
 | subaya-platform #1120 | stored build logs carry licence details when a checkout fails (build 829); Subaya is redacting them. Such logs are never bundled or quoted |
 | RyuSimAlt #849 | unpacked DPI array/struct arguments are refused (v3); the golden model uses packed bit vectors (Annex H.7.6), the design choice (design 1595, Q2286) |
+| RyuSimAlt #889 | fixed in RyuSim 2.4.1: UVM benches failed codegen (`create_component` has no bound target). The cause was re-entrancy in the ir2 converter's memo caches, depending on file order. `uvm-smoke` is green on 2.4.1 (sim 22939) |
+| subaya-platform #1046 | fixed: a per-project RyuSim object cache (ryusim ≥ 2.4.0-38c0a41). `uvm-smoke` compiles cold in about 11 min (sim 22939, 0/71 hits) and warm in seconds (sim 22962, 71/0) |
+| RyuSimAlt #549 | every UVM case recompiles `uvm_pkg`; on Subaya the object cache now hides it (#1046) |
+| RyuSimAlt #785 | clang warnings from uvm-core's DPI sources are shown in every UVM log (`-Wvla-cxx-extension`, `-Wunused-parameter`): 10 on a cold compile (sim 22939), 3 on a warm one (sim 22962) |

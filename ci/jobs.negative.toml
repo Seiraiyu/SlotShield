@@ -214,3 +214,58 @@ sources    = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_
 include    = ["verif/common"]
 dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs   = ["+test=trace_ntt", "+chains=1", "+corrupt=2"]
+
+# env 1.B: the UVM base (ss_uvm_pkg) turns each failure into a red run: a scoreboard
+# UVM_ERROR, a UVM_FATAL (report catcher), a hang (phase timeout), and zero checks.
+
+[job."neg-uvm-error"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "SB_MISMATCH"
+top        = "ss_smoke_uvm_tb"
+tb         = "verif/smoke/uvm/ss_smoke_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/smoke/SsSmokeIncr.sv", "verif/smoke/uvm"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_smoke_err_test"]
+
+[job."neg-uvm-fatal"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "SS_FATAL"
+top        = "ss_smoke_uvm_tb"
+tb         = "verif/smoke/uvm/ss_smoke_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/smoke/SsSmokeIncr.sv", "verif/smoke/uvm"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_smoke_fatal_test"]
+
+[job."neg-uvm-hang"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "PH_TIMEOUT"
+top        = "ss_smoke_uvm_tb"
+tb         = "verif/smoke/uvm/ss_smoke_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/smoke/SsSmokeIncr.sv", "verif/smoke/uvm"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_smoke_hang_test"]
+
+[job."neg-uvm-no-checks"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "made no checks"
+top        = "ss_smoke_uvm_tb"
+tb         = "verif/smoke/uvm/ss_smoke_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/smoke/SsSmokeIncr.sv", "verif/smoke/uvm"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_smoke_nocheck_test"]
