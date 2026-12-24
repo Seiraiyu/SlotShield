@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
 // SsKeccakCore: SHA3-256, SHA3-512, SHAKE128 and SHAKE256 as one sponge (FIPS 202 sections 4, 5.1,
-// 6.1, 6.2; design 1630 "The core's interface", "Datapath and control"). STATUS: unit-verified, not
-// yet KAT-green (Q2339). Nothing outside rtl/keccak/ instantiates it until plan 2.C lands.
+// 6.1, 6.2; design 1630 "The core's interface", "Datapath and control"). STATUS: KAT-green (plan
+// 2.C: every byte-aligned NIST FIPS 202 case and every Keccak call of the 127 NIST ML-KEM-768 cases).
 //
 // A job: a command (the mode; accepted only when idle), the message as 64-bit words (byte j at bits
 // [8j+7:8j]; the last word flagged i_in_last with i_in_bytes valid bytes, 0..8), then an unbounded
