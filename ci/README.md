@@ -86,7 +86,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
 | `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (73 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and PCIe-responder unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI) and `ci/jobs.negative.toml` |
-| `pending` | by name only | jobs waiting on a fix (none on `main` today) |
+| `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual` |
 
 Each block's smoke is its fastest job, by the median run time of its last
 four green `pr` checks on `main` (two for Keccak), 2026-12-23:
@@ -752,7 +752,7 @@ Every job's cycles also go to `ss_kat_latency_check` per call shape (`"<MODE> in
 | `keccak-uvm-rand` (`+in_gap=25 +out_bp=25`) | sim 23355 | 264e522 | pass, `checks=1433 errors=0`: 400 jobs, 42 aborted (both mid-absorb and mid-squeeze), 358 shapes | `c6dc80cb3ed19e3d5aca6d9474a0c973fd33485cb69447ce41afe35981899fcb` |
 | `neg-keccak-uvm-flip` (`+dut_flip=26`) | sim 23369 | fb9db5b | red as expected: `checks=907 errors=2`, both `KECCAK_MISMATCH` on NIST SHA3-256 record 26 tcId=211 (DUT vs the golden sponge, DUT vs NIST; got `'h6677ce93df9dabbd`, expected `'h…bc`) | `42821c2f3093f3797307ac1d29cfa97037bcc912c43a66829337152a15244a2e` |
 | `neg-keccak-uvm-nocheck` | sim 23371 | fb9db5b | red as expected: `made no checks` | `890e3986777c312a42c7b3eeb67198b9c182ee4d9fa1b6ba6c8ec84f49d3b7eb` |
-| `neg-keccak-uvm-leak` | sim 23370 | fb9db5b | **blocked on RyuSimAlt #909**: compile error, `HierRef outside module scope has no per-instance binding: 'ss_keccak_uvm_leak_tb.u_tb.kif'`. Not a design result | `b3fe43b2115cc9867c51b92cbe659c7c6bfa69801ae97595fb47dd5fab755883` |
+| `neg-keccak-uvm-leak` (set `pending`) | sim 23370 | fb9db5b | **blocked on RyuSimAlt #909**: compile error, `HierRef outside module scope has no per-instance binding: 'ss_keccak_uvm_leak_tb.u_tb.kif'`. Not a design result | `b3fe43b2115cc9867c51b92cbe659c7c6bfa69801ae97595fb47dd5fab755883` |
 
 **The ML-KEM shapes and their latencies:**
 

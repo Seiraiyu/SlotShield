@@ -356,9 +356,12 @@ dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/gol
 uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
 plusargs   = ["+UVM_TESTNAME=ss_keccak_acvp_test", "+vectors=/src/verif/kat/vectors/fips202_sha3_256.hex", "+cases=151", "+keccak_mode=sha3_256", "+dut_flip=26"]
 
+# pending: blocked on RyuSimAlt #909 (a virtual interface assigned from a non-top module fails
+# codegen; sim 23370). Plan 1663 Task 9 (work item 24707) stays open; the #909 follow-up PR moves
+# this job back to manual. Until then 2.B's plain neg-keccak-leak (sim 23280) is the leak proof.
 [job."neg-keccak-uvm-leak"]
 lane       = "sim"
-sets       = ["manual"]
+sets       = ["pending"]
 timeout    = "45m"
 expect     = "fail"
 expect_log = "different latencies"
