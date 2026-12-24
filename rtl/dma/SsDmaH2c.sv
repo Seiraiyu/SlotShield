@@ -153,8 +153,11 @@ module SsDmaH2c #(
   assign o_err_idx     = err_idx_q;
   assign o_busy        = (state != S_IDLE) && (state != S_HALT);
   assign o_halted      = (state == S_HALT);
+  // Quiet in S_DATA only when the FSM stays there: nothing in flight and beats still to request
+  // (i_stop holds them back). With rx_left_q == 0 or derr_q it goes to S_SAW on the next edge, so a
+  // soft reset landing then would drop AWVALID unaccepted, or leave an AW with no W (PR #48 review).
   assign o_quiet       = (state == S_IDLE) || (state == S_HALT)
-                      || ((state == S_DATA) && !ar_v_q && (outb_q == 3'd0));
+                      || ((state == S_DATA) && !ar_v_q && (outb_q == 3'd0) && (rx_left_q != 14'd0) && !derr_q);
 
   // The read buffer: credit guarantees room for every beat that arrives.
   SsDmaFifo #(.DEPTH(BUF_DEPTH), .AW(BUF_AW)) u_rdbuf (
