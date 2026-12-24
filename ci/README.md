@@ -209,6 +209,8 @@ is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, wave
 ## 1.B results
 
 RyuSim 2.4.1-44e4a2d (`ran_digest` `sha256:99969d0a…db288`, the lock's), suya 0.43.0.
+PR #46 was squash-merged as a81925f, so the commits named below (29d643d to 9c72805)
+aren't on `main`: tag `evidence/env-1b` (9c72805) keeps them reachable.
 Rows above the line are from before the rebase onto 2.4.1 (tag
 `evidence/env-1b-pre-rebase`), kept as the record of what blocked 1.B.
 
