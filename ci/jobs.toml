@@ -1049,3 +1049,16 @@ include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_commo
 dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
 plusargs   = ["+UVM_TESTNAME=ss_keccak_rand_test", "+jobs=400", "+in_gap=25", "+out_bp=25", "+seed=1"]
+
+# ss 4.A: the DMA's UVM env (design 1670, "Testing approach"; plan 4.A Tasks 14-15). nightly under
+# lean CI; dma-smoke becomes the block's pr smoke in Task 18. timeout: decision 22.
+[job."dma-regs"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_regs_test"]
