@@ -21,13 +21,13 @@ module SsSmokeIncr #(
   always_ff @(posedge i_clk, negedge i_rst_n) begin
     if (!i_rst_n)                   o_valid <= 1'b0;
     else if (o_ready)               o_valid <= i_valid;
-    else                            o_valid <= o_valid;
+    else o_valid <= o_valid;
   end
 
   always_ff @(posedge i_clk, negedge i_rst_n) begin
     if (!i_rst_n)                   o_data <= '0;
     else if (o_ready && i_valid)    o_data <= i_data + 1'b1;
-    else                            o_data <= o_data;
+    else o_data <= o_data;
   end
 endmodule
 `default_nettype wire
