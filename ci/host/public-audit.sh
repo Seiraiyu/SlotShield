@@ -9,10 +9,11 @@
 #   text     issue, PR, review and comment text, commit messages, and the output of every check
 #            run GitHub holds (public once the repo is; subaya-platform #1159)  (SS_AUDIT_GH)
 #   logs     every Subaya sim, build (log + reports), host and bench run the tree or that text
-#            cites                                                         (secret SS_AUDIT_SUYA)
+#            cites, every build of every App, and the 200 most recent sim and host runs: the
+#            stand-in for check-run output if SS_AUDIT_GH can't read it    (secret SS_AUDIT_SUYA)
 #   paths    every blob in history whose path is a document, vendor IP or output, or a licence
 # Writes /out (the job's artifact): gitleaks-<surface>.json (redacted), ids.txt, paths.txt,
-# fetch-errors.txt, audit-report.json. Never prints a token.
+# fetch-errors.txt, coverage.txt, audit-report.json. Never prints a token.
 # Ends with one line: REPO_CHECK name=public-audit result=pass|fail|error
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -73,12 +74,16 @@ echo "mirror: $(git -C "$W/mirror.git" for-each-ref | wc -l) refs, $(git -C "$W/
 
 # Text: commit messages, then GitHub's issue/PR/review/comment text and check-run output.
 git -C "$W/mirror.git" log --all --format='commit %H%n%B' > "$W/text/commit-messages.txt"
-"$PY" -I "$AUD" gather-github "$W/text" "$W/mirror.git" || { finish error "GitHub gather failed (above)"; }
+"$PY" -I "$AUD" gather-github "$W/text" "$W/mirror.git" "$OUT/coverage.txt" || { finish error "GitHub gather failed (above)"; }
 
 # Logs: every Subaya id the tree or the text cites. An id that can't be fetched is a row, not a skip.
 SUBAYA_PROJECT=$(cat "$ROOT/ci/subaya.project")
 export SUBAYA_API_KEY="$SS_AUDIT_SUYA" SUBAYA_PROJECT
-"$PY" -I "$AUD" ids "$ROOT" "$W/text" > "$OUT/ids.txt" || { finish error "id scan failed"; }
+"$PY" -I "$AUD" ids "$ROOT" "$W/text" > "$W/ids-cited.txt" || { finish error "id scan failed"; }
+"$PY" -I "$AUD" subaya-ids "$SUYA" "$ROOT/.subaya/project.toml" > "$W/ids-listed.txt" \
+  || { finish error "listing the project's builds and runs failed"; }
+sort -u "$W/ids-cited.txt" "$W/ids-listed.txt" > "$OUT/ids.txt"
+echo "subaya: $(wc -l < "$W/ids-cited.txt") ids cited, $(wc -l < "$W/ids-listed.txt") listed (every App build, recent runs)" | tee -a "$OUT/coverage.txt"
 : > "$OUT/fetch-errors.txt"
 L=$W/logs
 while read -r kind id; do

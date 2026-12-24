@@ -6,8 +6,14 @@
   ids ROOT...                 print every Subaya id the files under ROOTs cite, "<kind> <id>" per line
   paths MIRROR                print "<class>\t<path>\t<blob>" for every blob, on every ref, whose path
                               is a third-party document, generated vendor IP, vendor output or a licence
-  gather-github OUT MIRROR    write issue, PR, review and comment text, and the output of every check
-                              run on every commit in MIRROR, into OUT (needs SS_AUDIT_GH)
+  gather-github OUT MIRROR NOTES
+                              write issue, PR, review and comment text, and the output of every check
+                              run on every commit in MIRROR, into OUT (needs SS_AUDIT_GH). If the token
+                              can't read check runs (HTTP 403), say so in NOTES and go on: the Subaya
+                              logs the check output is built from are the stand-in (subaya-ids)
+  subaya-ids SUYA PROJECT_TOML
+                              print "<kind> <id>" for every build of every App in PROJECT_TOML and the
+                              200 most recent finished sim and host runs (suya's listing limit)
   verdict OUT ACCEPT          judge OUT/gitleaks-*.json, OUT/paths.txt and OUT/fetch-errors.txt against
                               ACCEPT; write OUT/audit-report.json; exit 0 clean, 3 with blocking rows
 
@@ -20,6 +26,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 REPO = "Seiraiyu/SlotShield"
@@ -119,7 +126,34 @@ def gh(path, token):
     return items
 
 
-def gather_github(out, mirror):
+def app_slugs(project_toml_text):
+    return sorted(set(re.findall(r'^\s*slug\s*=\s*"([^"]+)"', project_toml_text, re.M)))
+
+
+FINISHED = {"succeeded", "failed", "cancelled", "timeout", "error"}
+
+
+def ids_from_listings(build_lists, sim_list):
+    found = set()
+    for bl in build_lists:
+        for b in bl.get("data") or []:
+            found.add(("build", int(b["id"])))
+    for r in sim_list.get("items") or []:
+        if r.get("status") in FINISHED:
+            found.add(("host" if r.get("tool") == "host" else "sim", int(r["id"])))
+    return found
+
+
+def subaya_ids(suya, project_toml):
+    def run(*a):
+        return json.loads(subprocess.run([suya, *a], check=True, capture_output=True, text=True).stdout)
+    slugs = app_slugs(pathlib.Path(project_toml).read_text(encoding="utf-8"))
+    builds = [run("build", "list", s) for s in slugs]
+    sims = run("sim", "list", "--limit", "200", "--json")
+    return sorted(ids_from_listings(builds, sims))
+
+
+def gather_github(out, mirror, notes):
     token = os.environ["SS_AUDIT_GH"]
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -142,6 +176,18 @@ def gather_github(out, mirror):
             w(f"review-{rv['id']}.md", rv.get("body"))
     shas = subprocess.run(["git", "-C", mirror, "rev-list", "--all"],
                           check=True, capture_output=True, text=True).stdout.split()
+    try:
+        gh(f"/repos/{REPO}/commits/{shas[0]}/check-runs?per_page=1", token)
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+        # A fine-grained token has no "Checks" permission (David, 2026-12-24). Check-run output is
+        # built by subaya-connector from the Subaya job logs, which subaya-ids fetches instead.
+        msg = (f"check-runs: unavailable to SS_AUDIT_GH (HTTP 403); stand-in: the Subaya logs the "
+               f"check output is built from (every App build, recent runs, cited runs)")
+        pathlib.Path(notes).write_text(msg + "\n", encoding="utf-8")
+        print(msg)
+        shas = []
     for sha in shas:
         for cr in gh(f"/repos/{REPO}/commits/{sha}/check-runs?per_page=100", token):
             o = cr.get("output") or {}
@@ -151,7 +197,7 @@ def gather_github(out, mirror):
                 for a in gh(f"/repos/{REPO}/check-runs/{cr['id']}/annotations?per_page=100", token):
                     parts += [a.get("path"), a.get("message"), a.get("raw_details")]
             w(f"check-{sha[:12]}-{cr['id']}.txt", *parts)
-    print(f"gather-github: {n} texts from {len(shas)} commits")
+    print(f"gather-github: {n} texts; check runs read for {len(shas)} commits")
 
 
 def load_accept(path):
@@ -217,7 +263,10 @@ def main(argv):
         for cls, path, blob in path_findings(args[0]):
             print(f"{cls}\t{path}\t{blob}")
     elif cmd == "gather-github":
-        gather_github(args[0], args[1])
+        gather_github(args[0], args[1], args[2])
+    elif cmd == "subaya-ids":
+        for kind, n in subaya_ids(args[0], args[1]):
+            print(kind, n)
     elif cmd == "verdict":
         return verdict(args[0], args[1])
     else:
