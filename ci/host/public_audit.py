@@ -44,7 +44,7 @@ ID_RES = [
 # Smaller numbers are stage refs ("Subaya build 10") or plan refs ("sim 7.A"), not ids.
 MIN_ID = {"host": 100, "hw": 1, "sim": 100, "build": 100}
 MAX_RANGE = 50
-# The tests are full of example ids ("sim 99999"); they aren't citations.
+# The tests are full of example Subaya ids; they aren't citations.
 SKIP_PREFIXES = (".git/", "verif/third_party/", "verif/kat/vectors/", "ci/out/", "ci/host/public_audit_test.py")
 SKIP_SUFFIXES = (".pdf", ".fst", ".gz", ".job")
 

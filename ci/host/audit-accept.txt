@@ -2,3 +2,25 @@
 # SPDX-License-Identifier: Apache-2.0
 # ci/host/audit-accept.txt: path and Subaya-id findings the public-audit verdict accepts (design 1711).
 # "<class> <path>" or "id <kind> <id>", then "# reason, docs/public/audit.md row N".
+# Documents in history (docs/public/audit.md rows 1-3)
+document docs/contest/SlotShield_Proposal.pdf               # ours, Apache-2.0 (REUSE.toml); row 1
+document docs/contest/SlotShield_Block_Diagram.pdf          # ours, Apache-2.0; row 2
+document docs/contest/PolarFire_Contest_2026_Official_Rules.pdf  # Microchip's; out of the tree, history kept (David, Q2452); row 3
+# Numbers the id scan reads as Subaya ids but aren't logs (row 6)
+id build 861874   # "build 861874E5": a commit's first 8 hex digits printed by the bring-up image
+id build 900      # ci/lib/libero_test.sh: a stub build id in a test
+id build 908      # ci/lib/libero_test.sh: stub
+id build 911      # ci/lib/libero_test.sh: stub
+id build 912      # ci/lib/libero_test.sh: stub
+id sim 421        # "sim 421 s": a duration in ci/README.md
+# Runs cancelled before they were placed, so Subaya has no log (row 7)
+id sim 7574
+id sim 11586
+id sim 11653
+id sim 11705
+id sim 11717
+id sim 11727
+id sim 12748
+# Another project's runs (project 355), cited in GitHub text, not ours to audit (row 8)
+id sim 7810
+id sim 7818

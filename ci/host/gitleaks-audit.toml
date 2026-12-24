@@ -17,6 +17,14 @@ description = "FlexLM host id (Libero licence material)"
 regex = '''(?i)\bHOSTID\s*=\s*"?[0-9A-Za-z_:.-]{6,}'''
 keywords = ["hostid"]
 
+# Libero (FlexLM) prints its licence server in build logs: "License path:  <port>@<host>" and
+# "License: <feature> from server <host>" (found in Subaya build logs by host run 23471).
+[[rules]]
+id = "flexlm-license-path"
+description = "FlexLM licence server address as Libero prints it in a log"
+regex = '''(?i)\bLicense path:\s*\d{2,5}@[A-Za-z0-9.-]+|\bLicense:\s*\S+\s+from server\s+[A-Za-z0-9.-]+'''
+keywords = ["license path", "from server"]
+
 [[rules]]
 id = "audit-ipv4"
 description = "IPv4 address (report-only)"
@@ -50,3 +58,25 @@ regexes = ['''SLOTSHIELD-SECRET-CANARY-[0-9a-f]{32}''']
 [[allowlists]]
 description = "this file holds patterns; the NIST vectors are hex data, vendored and never edited"
 paths = ['''(^|/)ci/host/gitleaks-audit\.toml$''', '''(^|/)verif/kat/vectors/''']
+
+# gitleaks' [extend] doesn't carry the base config's [[allowlists]] across (host run 23471), so the
+# base's entries are repeated here with the base's reasons.
+[[allowlists]]
+description = "(from gitleaks.toml) public sha256 pins of the NIST ACVP vector files in the KAT converter"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)verif/kat/tools/acvp2hex\.py$''']
+regexes = ['''^[0-9a-f]{64}$''']
+
+[[allowlists]]
+description = "(from gitleaks.toml) the base rules file holds patterns; vendored code is never edited"
+paths = ['''(^|/)ci/host/gitleaks\.toml$''', '''(^|/)verif/third_party/''']
+
+# Documentation and red-probe placeholders, not licence servers: "port@host", "port@...", and the
+# RFC 2606 reserved example domains (env 3's review and red probe, host run 23471 triage).
+[[allowlists]]
+description = "placeholder licence-server hosts in docs, reviews and red probes"
+targetRules = ["licence-server-var", "flexlm-license-path"]
+regexTarget = "match"
+# Anchored at the end of the match: the rules' host part is greedy, so "@host.corp" isn't a placeholder.
+regexes = ['''@(?:host|\.\.\.)["']?$''', '''@(?:[A-Za-z0-9-]+\.)*example\.(?:com|net|org)["']?$''']
