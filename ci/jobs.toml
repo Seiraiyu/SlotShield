@@ -795,6 +795,17 @@ sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma
 include  = ["verif/common"]
 plusargs = ["+test=errors"]
 
+# Soft reset at random points in random traffic (PR #48 review, finding 1).
+[job."dma-plain-reset"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=reset"]
+
 [job."dma-plain-rollover"]
 lane     = "sim"
 sets     = ["nightly"]

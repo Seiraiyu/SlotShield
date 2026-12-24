@@ -14,7 +14,10 @@
 //   wrap          200 small packets through 2-entry rings
 //   backpressure  H2C posted with no C2H buffers: H2C stops; then drained under 60% stalls
 //   errors        every descriptor error, an error response on fetch, data read, data write and
-//                 status write; halt, ERR, soft reset and a green run after each
+//                 status write, a buffer running past 2^32; halt (which clears the channel's
+//                 enable), ERR, soft reset and a green run after each
+//   reset         60 soft resets at random points in random traffic (a_clr_quiet checks the DMA
+//                 port is idle at every clear), then a green run
 //   rollover      66,000 one-beat packets each way, past the 16-bit index wrap (+twin=0)
 // Plusargs: +seed=, +twin=0 (u_b held in reset, no comparison), +leak=1 (SsDmaLeakyLoop leaks:
 // neg-dma-plain-leak), +corrupt=1 (u_a's memory flips one read bit: neg-dma-plain-corrupt).
@@ -443,6 +446,8 @@ module ss_dma_tb;
     for (int i = 0; (i < 400) && !v[c2h ? 9 : 8]; i++) reg_rd(O_STATUS, v);
     `SS_CHECK(v[c2h ? 9 : 8], {what, ": channel halted"})
     expect_reg((c2h ? O_C : O_H) + 32'h30, {32'd0, 16'(idx), 8'd0, code}, {what, ": ERR code and index"});
+    reg_rd(O_CTRL, v);
+    `SS_CHECK_EQ(v[c2h ? 1 : 0], 1'b0, {what, ": the halt cleared the channel's enable (design 1670 error table)"})
   endtask
 
   // ── scenarios ──
@@ -540,12 +545,13 @@ module ss_dma_tb;
 
   task automatic t_errors();
     logic [31:0] st;
-    // Descriptor errors on H2C: length 0, length 12, length 65544, unaligned and high addresses.
-    int unsigned bad_len[5] = '{0, 12, 65544, 64, 64};
-    longint unsigned bad_addr[5] = '{SRC, SRC, SRC, SRC + 4, 64'h1_0000_0000};
-    logic [7:0] bad_code[5] = '{ERR_LEN, ERR_LEN, ERR_LEN, ERR_ADDR, ERR_ADDR};
+    // Descriptor errors on H2C: length 0, length 12, length 65544, unaligned and high addresses, and a
+    // buffer that starts below 2^32 but runs past it.
+    int unsigned bad_len[6] = '{0, 12, 65544, 64, 64, 128};
+    longint unsigned bad_addr[6] = '{SRC, SRC, SRC, SRC + 4, 64'h1_0000_0000, 64'hFFFF_FFC0};
+    logic [7:0] bad_code[6] = '{ERR_LEN, ERR_LEN, ERR_LEN, ERR_ADDR, ERR_ADDR, ERR_ADDR};
     set_timing(20, 5);
-    for (int i = 0; i < 5; i++) begin
+    for (int i = 0; i < 6; i++) begin
       init(3, 3);
       if (i == 1) begin
         post_packet(64, 1);              // one good descriptor first, so the bad one's index is 1
@@ -567,6 +573,12 @@ module ss_dma_tb;
     c_tail = 1;
     reg_wr(O_C + 32'h10, 64'd1);
     expect_halt(1'b1, ERR_LEN, 0, "C2H bad descriptor");
+    // A C2H buffer that runs past 2^32.
+    init(3, 3);
+    put_desc(1'b1, 0, 64'hFFFF_FFC0, 128, 1'b0);
+    c_tail = 1;
+    reg_wr(O_C + 32'h10, 64'd1);
+    expect_halt(1'b1, ERR_ADDR, 0, "C2H buffer past 2^32");
     // An error response on an H2C data read: ERR status with EOP, then halt.
     init(3, 3);
     set_err(ERRPG, 1'b1, 1'b0);
@@ -613,6 +625,31 @@ module ss_dma_tb;
     traffic(16, 8, 2048, 3, 64, 1024);
   endtask
 
+  // Soft reset under traffic (PR #48 review): each round posts random packets, rings the doorbells
+  // and waits a random time; the next round's init() then soft-resets with that traffic in flight.
+  // a_clr_quiet (ss_dma_twin) checks the DMA port is idle at every clear, and soft_reset() checks
+  // what the clear empties. A green run follows the last reset.
+  task automatic t_reset();
+    set_timing(30, 10);
+    for (int r = 0; r < 60; r++) begin
+      int unsigned p, n;
+      init(4, 4);
+      n = urange(1, 8);
+      p = 0;
+      while (p < n) begin
+        int unsigned k;
+        k = urange(1, 3);
+        if (h_size() - (h_tail - h_done) < k) break;
+        post_packet(8 * urange(1, 512), k);
+        p++;
+      end
+      step(8, 4096, 1'b1);
+      repeat (urange(0, 400)) @(negedge clk);
+    end
+    init(5, 5);
+    traffic(50, 8, 4096, 4, 8, 4096);
+  endtask
+
   initial begin
     string test;
     int unsigned v;
@@ -635,6 +672,7 @@ module ss_dma_tb;
       "wrap":         begin set_timing(20, 5); init(1, 1); traffic(200, 8, 256, 2, 8, 128); end
       "backpressure": t_backpressure();
       "errors":       t_errors();
+      "reset":        t_reset();
       "rollover":     begin set_timing(0, 0); init(6, 6); traffic(66000, 8, 8, 1, 8, 8); end
       default:        tb_fail($sformatf("unknown +test=%s", test));
     endcase

@@ -143,6 +143,29 @@ module ss_dma_twin #(
     16'(u_dut.c_tail - u_dut.c_head) <= (16'd1 << u_dut.c_ring_log2) + 16'd1)
     else begin $error("C2H HEAD passed TAIL"); `SS_CHECK(0, "C2H head/tail") end
 
+  // Soft reset (design 1670; plan 4.A decision 6: "no AXI response can arrive for a request the reset
+  // forgot"): o_clr may pulse only when the DMA port is idle. Nothing valid on AR, AW or W; no read
+  // burst, write response or W beat owed; neither of the mux's grant locks held. Counted at the port.
+  int unsigned rd_out, wr_out, w_owed;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      rd_out <= 0;
+      wr_out <= 0;
+      w_owed <= 0;
+    end else begin
+      rd_out <= rd_out + ((m_arvalid && m_arready) ? 1 : 0) - ((m_rvalid && m_rready && m_rlast) ? 1 : 0);
+      wr_out <= wr_out + ((m_awvalid && m_awready) ? 1 : 0) - ((m_bvalid && m_bready) ? 1 : 0);
+      w_owed <= w_owed + ((m_awvalid && m_awready) ? 1 : 0) - ((m_wvalid && m_wready && m_wlast) ? 1 : 0);
+    end
+  end
+  a_clr_quiet: assert property (@(posedge clk) disable iff (!rst_n)
+    clr |-> (!m_arvalid && !m_awvalid && !m_wvalid && (rd_out == 0) && (wr_out == 0) && (w_owed == 0)
+             && !u_dut.u_mux.ar_lock_q && !u_dut.u_mux.w_lock_q))
+    else begin
+      $error("soft reset with the DMA port busy");
+      `SS_CHECK(0, "soft reset only when the DMA port is idle")
+    end
+
   // Every public control signal, for the lockstep comparison. Payload (RDATA on the DMA port, WDATA,
   // TDATA) is left out; everything else is in.
   assign o_ctrl = 256'({
