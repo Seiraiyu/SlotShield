@@ -49,7 +49,7 @@ tb       = "verif/smoke/uvm/ss_smoke_uvm_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/smoke/SsSmokeIncr.sv", "verif/smoke/uvm"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
-plusargs = ["+UVM_TESTNAME=ss_smoke_test"]
+plusargs = ["+UVM_TESTNAME=ss_smoke_err_test"]
 
 # RyuSimAlt#750 on Subaya: uvm_hdl check_path/read/deposit through RyuSim's VPI backend.
 [job."uvm-backdoor-probe"]
