@@ -961,7 +961,7 @@ sets     = ["manual"]
 timeout  = "30m"
 top      = "ss_uvm_reg_probe_tb"
 tb       = "verif/dma/uvm/probe/ss_uvm_reg_probe_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm/probe"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm/probe/ss_uvm_reg_probe_tb.sv"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_probe_test"]
@@ -973,5 +973,15 @@ sets     = ["manual"]
 timeout  = "15m"
 top      = "hier_ifc_fn_tb"
 tb       = "verif/dma/uvm/probe/repro/hier_ifc_fn_tb.sv"
-sources  = ["verif/common", "verif/dma/uvm/probe/repro"]
+sources  = ["verif/common", "verif/dma/uvm/probe/repro/hier_ifc_fn_tb.sv"]
+include  = ["verif/common"]
+
+# SCRATCH: pattern A narrowed: the same call made by a package class through a virtual interface.
+[job."hier-vif-fn-repro"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "15m"
+top      = "hier_vif_fn_tb"
+tb       = "verif/dma/uvm/probe/repro/hier_vif_fn_tb.sv"
+sources  = ["verif/common", "verif/dma/uvm/probe/repro/hier_vif_fn_tb.sv"]
 include  = ["verif/common"]
