@@ -67,7 +67,7 @@ An RTL change merges only when it is **KAT-green**: the NIST FIPS 203 Known-Answ
 
 Swapping in another simulator, or reshaping RTL or testbench code to dodge a RyuSim bug, is David's call. Other projects use RyuSim + UVM too, so search open `Seiraiyu/RyuSimAlt` and `Seiraiyu/subaya-platform` issues before filing: the gap may be known, with a fix version.
 
-The UVM library is Accellera uvm-core, third-party OSS that the §8 disclosure must name. RyuSim can't build uvm-core's `uvm_hdl` DPI backend (RyuSimAlt#750, fix planned for 2.4.0), so until that ships there is no backdoor register access: use frontdoor only.
+The UVM library is Accellera uvm-core 2020.3.1, vendored unmodified under `verif/third_party/uvm-core/` (third-party OSS that the §8 disclosure must name; provenance in its `VENDOR.md`, notice in `NOTICE`). RyuSim builds its DPI library with `--uvm-dpi` (RyuSimAlt#750, fixed in 2.4.0), so backdoor access works: `uvm-backdoor-probe` passed on Subaya as sim run 22970 on RyuSim 2.4.1 (`uvm_hdl_check_path`, `uvm_hdl_read`, `uvm_hdl_deposit`). A UVM job sets `uvm_dpi = "verif/third_party/uvm-core/src/dpi"` in `ci/jobs.toml`, which Subaya's PR checks pass as `--uvm-dpi` since subaya-platform #1043. UVM tests extend `ss_uvm_pkg::ss_base_test` (`verif/uvm_common/`); the rules are in `ci/README.md`, "UVM testbenches".
 
 **Constant-time by construction:** in engine RTL, every branch, FSM transition and memory address is independent of secret data.
 
