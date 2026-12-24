@@ -319,4 +319,417 @@ package ss_poly_kat_pkg;
     endfunction
   endclass
 
+  class ss_poly_driver extends uvm_driver #(ss_poly_item);
+    `uvm_component_utils(ss_poly_driver)
+    virtual ss_poly_unit_if vif;
+    string vif_name;
+    uvm_analysis_port #(ss_poly_item) sent_ap;
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+      sent_ap = new("sent_ap", this);
+    endfunction
+
+    virtual function void build_phase(uvm_phase phase);
+      super.build_phase(phase);
+      if (!uvm_config_db#(virtual ss_poly_unit_if)::get(this, "", vif_name, vif))
+        `uvm_fatal("NOVIF", $sformatf("ss_poly_driver: no '%s' in uvm_config_db", vif_name))
+    endfunction
+
+    protected task idle();
+      vif.ld_en     = 1'b0;
+      vif.ld_addr   = '0;
+      vif.ld_f      = '0;
+      vif.ld_g      = '0;
+      vif.ld_a      = '0;
+      vif.start     = 1'b0;
+      vif.op        = '0;
+      vif.xof_valid = 1'b0;
+      vif.xof_data  = '0;
+      vif.rb_en     = 1'b0;
+      vif.rb_addr   = '0;
+    endtask
+
+    // Word i of every input bank, one per cycle (the plain benches' load()).
+    protected task load(ptrace_t r);
+      for (int unsigned i = 0; i < 128; i++) begin
+        vif.ld_en   = 1'b1;
+        vif.ld_addr = i[6:0];
+        vif.ld_f    = r.f[24*i +: 24];
+        vif.ld_g    = r.g[24*i +: 24];
+        vif.ld_a    = r.a[24*i +: 24];
+        @(negedge vif.clk);
+      end
+      vif.ld_en = 1'b0;
+    endtask
+
+    // Start; for a sampler, offer the record's bytes 8 at a time with no gaps until done
+    // (the plain benches' run() at gap_pct 0).
+    protected task run(ptrace_t r);
+      bit          xfer  = 1'b0;
+      bit          xof   = !uses_banks(r.kind);
+      int unsigned beats = 0;
+      int unsigned maxb  = (r.kind == SS_PT_CBD) ? SS_CBD_BYTES / 8 : SS_XOF_MAX / 8;
+      vif.op    = op_of(r);
+      vif.start = 1'b1;
+      do begin
+        @(negedge vif.clk);
+        vif.start = 1'b0;
+        if (xfer) beats++;
+        if (xof && !(vif.xof_valid && !xfer)) begin
+          vif.xof_valid = beats < maxb;
+          if (beats < maxb) vif.xof_data = r.bytes[64*beats +: 64];
+        end
+        xfer = vif.xof_valid && vif.xof_ready;
+      end while (vif.done !== 1'b1);
+      vif.xof_valid = 1'b0;
+    endtask
+
+    // Every result word, one address per cycle; the response monitor takes the data RD_LAT later.
+    protected task read_back();
+      for (int unsigned i = 0; i < 128; i++) begin
+        vif.rb_en   = 1'b1;
+        vif.rb_addr = i[6:0];
+        @(negedge vif.clk);
+      end
+      vif.rb_en = 1'b0;
+      repeat (RD_LAT) @(negedge vif.clk);
+    endtask
+
+    virtual task run_phase(uvm_phase phase);
+      idle();
+      wait (vif.rst_n === 1'b1);
+      @(negedge vif.clk);
+      forever begin
+        seq_item_port.get_next_item(req);
+        sent_ap.write(req);
+        if (uses_banks(req.rec.kind)) load(req.rec);
+        run(req.rec);
+        read_back();
+        seq_item_port.item_done();
+      end
+    endtask
+  endclass
+
+  // The request as the unit saw it: the words loaded since the last op, the op, the beats taken.
+  class ss_poly_req_monitor extends uvm_monitor;
+    `uvm_component_utils(ss_poly_req_monitor)
+    virtual ss_poly_unit_if vif;
+    string vif_name;
+    uvm_analysis_port #(ss_poly_item) ap;
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+      ap = new("ap", this);
+    endfunction
+
+    virtual function void build_phase(uvm_phase phase);
+      super.build_phase(phase);
+      if (!uvm_config_db#(virtual ss_poly_unit_if)::get(this, "", vif_name, vif))
+        `uvm_fatal("NOVIF", $sformatf("ss_poly_req_monitor: no '%s' in uvm_config_db", vif_name))
+    endfunction
+
+    virtual task run_phase(uvm_phase phase);
+      poly_t       f = '0, g = '0, a = '0;
+      bit          running = 1'b0;
+      ss_poly_item t;
+      forever begin
+        @(negedge vif.clk);
+        if (vif.rst_n !== 1'b1) continue;
+        if (vif.ld_fire === 1'b1) begin
+          f[24*vif.ld_fire_addr +: 24] = vif.ld_fire_f;
+          g[24*vif.ld_fire_addr +: 24] = vif.ld_fire_g;
+          a[24*vif.ld_fire_addr +: 24] = vif.ld_fire_a;
+        end
+        if (vif.start_fire === 1'b1) begin
+          t = ss_poly_item::type_id::create("req");
+          t.op = vif.start_fire_op;
+          t.f  = f;
+          t.g  = g;
+          t.a  = a;
+          running = 1'b1;
+          f = '0;
+          g = '0;
+          a = '0;
+        end
+        if (running && vif.xof_fire === 1'b1) begin
+          if (t.beats < SS_XOF_MAX / 8) t.bytes[64*t.beats +: 64] = vif.xof_fire_data;
+          t.beats++;
+        end
+        if (running && vif.done === 1'b1) begin
+          ap.write(t);
+          running = 1'b0;
+        end
+      end
+    endtask
+  endclass
+
+  // What the unit did: cycles from start to done (the plain benches' count), result- and
+  // source-bank writes, and the result read back.
+  class ss_poly_rsp_monitor extends uvm_monitor;
+    `uvm_component_utils(ss_poly_rsp_monitor)
+    virtual ss_poly_unit_if vif;
+    string vif_name;
+    uvm_analysis_port #(ss_poly_item) ap;
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+      ap = new("ap", this);
+    endfunction
+
+    virtual function void build_phase(uvm_phase phase);
+      super.build_phase(phase);
+      if (!uvm_config_db#(virtual ss_poly_unit_if)::get(this, "", vif_name, vif))
+        `uvm_fatal("NOVIF", $sformatf("ss_poly_rsp_monitor: no '%s' in uvm_config_db", vif_name))
+    endfunction
+
+    virtual task run_phase(uvm_phase phase);
+      bit          running = 1'b0, reading = 1'b0;
+      int unsigned words = 0, n = 0, flip_n, leak_n;
+      bit          flip_on = $value$plusargs("poly_flip=%d", flip_n);
+      bit          leak_on = $value$plusargs("poly_leak=%d", leak_n);
+      ss_poly_item t;
+      forever begin
+        @(negedge vif.clk);
+        if (vif.rst_n !== 1'b1) continue;
+        if (vif.start_fire === 1'b1) begin
+          t = ss_poly_item::type_id::create("rsp");
+          running = 1'b1;
+        end
+        if (running) begin
+          t.cycles++;
+          if (vif.wr_res === 1'b1) t.wr_res++;
+          if (vif.wr_src === 1'b1) t.wr_src++;
+          if (vif.done === 1'b1) begin
+            running = 1'b0;
+            reading = 1'b1;
+            words   = 0;
+          end
+        end
+        if (reading && vif.rb_fire[RD_LAT-1] === 1'b1) begin
+          t.out[24*vif.rb_fire_addr[RD_LAT-1] +: 24] = vif.rb_data;
+          words++;
+          if (words == 128) begin
+            if (flip_on && n == flip_n) t.out[0] = ~t.out[0];      // neg-poly-uvm-flip
+            if (leak_on && n == leak_n) t.cycles = t.cycles + 1;   // neg-poly-uvm-leak
+            ap.write(t);
+            reading = 1'b0;
+            n++;
+          end
+        end
+      end
+    endtask
+  endclass
+
+  class ss_poly_agent extends uvm_agent;
+    `uvm_component_utils(ss_poly_agent)
+    string              vif_name;
+    ss_poly_sequencer   sqr;
+    ss_poly_driver      drv;
+    ss_poly_req_monitor req_mon;
+    ss_poly_rsp_monitor rsp_mon;
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+    endfunction
+
+    virtual function void build_phase(uvm_phase phase);
+      super.build_phase(phase);
+      sqr     = ss_poly_sequencer::type_id::create("sqr", this);
+      drv     = ss_poly_driver::type_id::create("drv", this);
+      req_mon = ss_poly_req_monitor::type_id::create("req_mon", this);
+      rsp_mon = ss_poly_rsp_monitor::type_id::create("rsp_mon", this);
+      drv.vif_name     = vif_name;
+      req_mon.vif_name = vif_name;
+      rsp_mon.vif_name = vif_name;
+    endfunction
+
+    virtual function void connect_phase(uvm_phase phase);
+      drv.seq_item_port.connect(sqr.seq_item_export);
+    endfunction
+  endclass
+
+  class ss_poly_env extends uvm_env;
+    `uvm_component_utils(ss_poly_env)
+    ss_poly_agent        agent[SS_PU_N];
+    ss_poly_scoreboard   sb[SS_PU_N];
+    ss_kat_latency_check lat;
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+    endfunction
+
+    virtual function void build_phase(uvm_phase phase);
+      super.build_phase(phase);
+      for (int u = 0; u < SS_PU_N; u++) begin
+        agent[u] = ss_poly_agent::type_id::create({unit_name(u), "_agent"}, this);
+        agent[u].vif_name = {unit_name(u), "_vif"};
+        sb[u] = ss_poly_scoreboard::type_id::create({unit_name(u), "_sb"}, this);
+      end
+      lat = ss_kat_latency_check::type_id::create("lat", this);
+    endfunction
+
+    virtual function void connect_phase(uvm_phase phase);
+      for (int u = 0; u < SS_PU_N; u++) begin
+        agent[u].drv.sent_ap.connect(sb[u].sent_fifo.analysis_export);
+        agent[u].req_mon.ap.connect(sb[u].req_fifo.analysis_export);
+        agent[u].rsp_mon.ap.connect(sb[u].rsp_fifo.analysis_export);
+        sb[u].lat = lat;
+      end
+    endfunction
+  endclass
+
+  class ss_poly_base_test extends ss_base_test;
+    `uvm_component_utils(ss_poly_base_test)
+    ss_poly_env  env;
+    ss_poly_jobs jobs;
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+    endfunction
+
+    virtual function void build_phase(uvm_phase phase);
+      super.build_phase(phase);
+      uvm_root::get().set_timeout(SS_POLY_TIMEOUT, 1);
+      env = ss_poly_env::type_id::create("env", this);
+    endfunction
+
+    virtual function int unsigned extra_checks();
+      int unsigned n = env.lat.n_checks;
+      for (int u = 0; u < SS_PU_N; u++) n += env.sb[u].n_checks;
+      return n;
+    endfunction
+
+    // +poly_kinds=<kind>[:<kind>...], default all.
+    protected function int unsigned kinds_arg();
+      string       v;
+      string       parts[$];
+      int unsigned k = 0;
+      if (!$value$plusargs("poly_kinds=%s", v)) v = "all";
+      split_list(v, parts);
+      foreach (parts[i]) begin
+        if (kind_bits(parts[i]) == 0) `uvm_fatal("POLY_ARGS", $sformatf("unknown +poly_kinds entry '%s'", parts[i]))
+        k |= kind_bits(parts[i]);
+      end
+      return k;
+    endfunction
+
+    // A subclass traces its ML-KEM calls into `jobs`.
+    virtual task make_jobs();
+    endtask
+
+    virtual task run_phase(uvm_phase phase);
+      phase.raise_objection(this);
+      ss_kat_require_golden();
+      jobs = new(kinds_arg());
+      make_jobs();
+      for (int u = 0; u < SS_PU_N; u++) begin
+        env.sb[u].n_expected = jobs.q[u].size();
+        `uvm_info("POLY_JOBS", $sformatf("%s: %0d ops", unit_name(u), jobs.q[u].size()), UVM_LOW)
+      end
+      for (int u = 0; u < SS_PU_N; u++) begin
+        automatic int uu = u;
+        fork begin
+          ss_poly_queue_seq seq = ss_poly_queue_seq::type_id::create($sformatf("seq_%s", unit_name(uu)));
+          seq.items = jobs.q[uu];
+          seq.start(env.agent[uu].sqr);
+        end join_none
+      end
+      wait fork;
+      for (int u = 0; u < SS_PU_N; u++) begin
+        automatic int uu = u;
+        wait (env.sb[uu].n_jobs == env.sb[uu].n_expected);   // the phase timeout catches a hang
+      end
+      phase.drop_objection(this);
+    endtask
+  endclass
+
+  // Every polynomial op of every keygen, encaps and decaps case in +kat_vectors, plus decaps of
+  // each decaps case's ciphertext with one bit flipped (plan decision 13). ekcheck and dkcheck
+  // files are refused: those functions do no polynomial arithmetic.
+  class ss_poly_nist_test extends ss_poly_base_test;
+    `uvm_component_utils(ss_poly_nist_test)
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+    endfunction
+
+    virtual task make_jobs();
+      string       v, c;
+      string       files[$], counts[$];
+      if (!$value$plusargs("kat_vectors=%s", v)) `uvm_fatal("KAT_ARGS", "no +kat_vectors=<file>[:<file>...]")
+      if (!$value$plusargs("kat_cases=%s", c))   `uvm_fatal("KAT_ARGS", "no +kat_cases=<n>[:<n>...]")
+      split_list(v, files);
+      split_list(c, counts);
+      if (files.size() == 0 || files.size() != counts.size())
+        `uvm_fatal("KAT_ARGS", $sformatf("%0d vector files but %0d case counts", files.size(), counts.size()))
+      foreach (files[fi]) begin
+        string why = load(files[fi], 0);
+        if (why != "") `uvm_fatal("KAT_VECTORS", why)
+        if (cur_op == SS_KAT_EKCHECK || cur_op == SS_KAT_DKCHECK)
+          `uvm_fatal("KAT_ARGS", $sformatf("%s: %s does no polynomial arithmetic", files[fi], op_name(cur_op)))
+        ss_check(cur_cases == counts[fi].atoi(),
+                 $sformatf("case count: %s has %0d, +kat_cases says %s (VENDOR.md)", files[fi], cur_cases, counts[fi]));
+        for (int unsigned i = 0; i < cur_cases; i++) begin
+          ss_kat_case_t kc  = get_case(i);
+          string        tag = $sformatf("NIST %s tcId=%0d tgId=%0d rev=%0d", op_name(kc.op), kc.tcid, kc.tgid, kc.revision);
+          ek_t          ek;
+          dk_t          dk;
+          ct_t          ct;
+          k_t           k, kt;
+          int unsigned  flip;
+          ss_golden_ptrace_begin();
+          case (kc.op)
+            SS_KAT_KEYGEN: begin
+              ss_golden_mlkem768_keygen(kc.d, kc.z, ek, dk);
+              jobs.take(tag);
+              ss_check(ek == kc.ek && dk == kc.dk, {tag, ": golden keygen vs NIST"});
+            end
+            SS_KAT_ENCAPS: begin
+              ss_golden_mlkem768_encaps(kc.ek, kc.m, ct, k);
+              jobs.take(tag);
+              ss_check(ct == kc.ct && k == kc.k, {tag, ": golden encaps vs NIST"});
+            end
+            default: begin   // decaps: the expanded dk (seed-format cases carry it too; VENDOR.md)
+              ss_golden_mlkem768_decaps(kc.dk, kc.ct, k);
+              jobs.take(tag);
+              ss_check(k == kc.k, {tag, ": golden decaps vs NIST"});
+              flip = (37 * kc.tcid + 11) % (8 * SS_CT_BYTES);
+              ct   = kc.ct;
+              ct[flip] = ~ct[flip];
+              ss_golden_ptrace_begin();
+              ss_golden_mlkem768_decaps(kc.dk, ct, kt);
+              jobs.take($sformatf("%s tampered (c bit %0d)", tag, flip));
+              ss_check(kt != k, {tag, ": decaps of a tampered ciphertext did not reject implicitly"});
+            end
+          endcase
+        end
+      end
+    endtask
+  endclass
+
+  // +poly_rand=<n> (default 2) random keygen -> encaps -> decaps -> tampered-decaps chains
+  // (ss_poly_tb_pkg::trace_chain), seeded with ss_tb_pkg::tb_seed.
+  class ss_poly_rand_test extends ss_poly_base_test;
+    `uvm_component_utils(ss_poly_rand_test)
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+    endfunction
+
+    virtual task make_jobs();
+      int unsigned n;
+      ptrace_t     recs[$];
+      bit          ok;
+      if (!$value$plusargs("poly_rand=%d", n)) n = 2;
+      process::self().srandom(ss_tb_pkg::tb_seed);
+      for (int unsigned c = 0; c < n; c++) begin
+        recs.delete();
+        trace_chain(c, recs, ok);
+        ss_check(ok, $sformatf("chain %0d: decaps gave encaps' K, and the tampered decaps did not", c));
+        foreach (recs[i]) jobs.add(recs[i]);
+      end
+    endtask
+  endclass
+
 endpackage
