@@ -123,6 +123,14 @@ module ss_dma_host_mem #(
     ring_lo[c2h] = lo;
     ring_hi[c2h] = lo + bytes;
   endfunction
+  // For ss_dma_uvm_tb's memory class, which calls functions only (plan 4.A decision 18).
+  function automatic void set_timing(int unsigned stall, int unsigned lat);
+    stall_pct = stall;
+    lat_max   = lat;
+  endfunction
+  function automatic void set_corrupt(bit on);
+    corrupt = on;
+  endfunction
   function automatic bit page_ok(longint unsigned a);
     return in_win(a) && pg_allow[(a - BASE) >> 12];
   endfunction

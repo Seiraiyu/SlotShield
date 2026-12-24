@@ -366,3 +366,31 @@ tb         = "verif/dma/tb/ss_dma_tb.sv"
 sources    = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
 include    = ["verif/common"]
 plusargs   = ["+test=smoke", "+corrupt=1"]
+
+# ss 4.A (plan 4.A Task 16): the UVM env's two checkers shown failing on purpose: the lockstep
+# comparison against SsDmaLeakyLoop's payload-dependent stall, the scoreboard against one flipped read bit.
+[job."neg-dma-uvm-leak"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "60m"
+expect     = "fail"
+expect_log = "NONINTERFERENCE"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_smoke_test", "+leak=1"]
+
+[job."neg-dma-uvm-corrupt"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "60m"
+expect     = "fail"
+expect_log = "DMA_DATA"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_smoke_test", "+corrupt=1"]
