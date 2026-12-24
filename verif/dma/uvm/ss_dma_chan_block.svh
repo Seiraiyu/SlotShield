@@ -3,9 +3,11 @@
 // ss_dma_chan_block: one channel's registers (design 1670, "Register map"; offsets from ssDmaPkg's
 // C_* indices). ss_dma_reg_block maps H2C's at 0x100 and C2H's at 0x200. Access rules the fields
 // can't say, so the built-in sequences skip them (decision 19): RING_LOG2 drops a value outside
-// 1..12; RING_BASE drops a value with a bit at or above 2^32 set (a whole-write drop, which keeps
-// every field's expectation, so RING_BASE stays in the bit-bash); both drop writes while the channel
-// is enabled, and the built-in sequences run with both channels off.
+// 1..12; a TAIL more than a ring ahead of HEAD breaks the host's side of the ring contract, which
+// ss_dma_twin's HEAD/TAIL invariants assume (so TAIL is left out of the bit-bash too); RING_BASE
+// drops a value with a bit at or above 2^32 set (a whole-write drop, which keeps every field's
+// expectation, so RING_BASE stays in the bit-bash); both drop writes while the channel is enabled,
+// and the built-in sequences run with both channels off.
 class ss_dma_chan_block extends uvm_reg_block;
   `uvm_object_utils(ss_dma_chan_block)
   ss_dma_reg    base, log2, tail, head, bytes, busy, err;
@@ -43,5 +45,6 @@ class ss_dma_chan_block extends uvm_reg_block;
     err_code = err.add("code", 8, 0, "RO", 0, 0);
     err_idx  = err.add("idx", 16, 16, "RO", 0, 0);
     uvm_resource_db#(bit)::set({"REG::", log2.get_full_name()}, "NO_REG_BIT_BASH_TEST", 1);
+    uvm_resource_db#(bit)::set({"REG::", tail.get_full_name()}, "NO_REG_BIT_BASH_TEST", 1);
   endfunction
 endclass

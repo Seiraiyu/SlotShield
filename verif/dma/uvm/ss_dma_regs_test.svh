@@ -100,7 +100,9 @@ class ss_dma_regs_test extends ss_dma_base_test;
     h.expect_reg(rm.h2c.base, 64'h1000_0000, "RING_BASE write while enabled is dropped");
     h.wr(rm.h2c.log2, 5);
     h.expect_reg(rm.h2c.log2, 3, "RING_LOG2 write while enabled is dropped");
-    // TAIL is the doorbell: taken while enabled. Slot 0 is all zero, so H2C halts on ERR_LEN.
+    // TAIL is the doorbell: taken while enabled. Slot 0 is all zero, so H2C halts on ERR_LEN. That's
+    // a fault on purpose, with no packet posted, so the scoreboard's wire checks are off for it.
+    env.sb.wire_on = 1'b0;
     for (int unsigned i = 0; i < 4; i++) h.mem_wr(ss_dma_host::HRING + 8 * i, 64'd0);
     h.h_log2 = 3;
     h.wr(rm.h2c.tail, 1);
