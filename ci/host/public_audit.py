@@ -147,9 +147,10 @@ def ids_from_listings(build_lists, sim_list):
 def subaya_ids(suya, project_toml):
     def run(*a):
         return json.loads(subprocess.run([suya, *a], check=True, capture_output=True, text=True).stdout)
+    proj = os.environ["SUBAYA_PROJECT"]
     slugs = app_slugs(pathlib.Path(project_toml).read_text(encoding="utf-8"))
-    builds = [run("build", "list", s) for s in slugs]
-    sims = run("sim", "list", "--limit", "200", "--json")
+    builds = [run("build", "list", s, "--project", proj) for s in slugs]
+    sims = run("sim", "list", "--project", proj, "--limit", "200", "--json")
     return sorted(ids_from_listings(builds, sims))
 
 
