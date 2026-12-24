@@ -251,7 +251,7 @@ package ss_poly_kat_pkg;
       end
     endtask
 
-    protected function void check(bit ok, string id, string what);
+    protected function void count_check(bit ok, string id, string what);
       n_checks++;
       if (!ok) `uvm_error(id, what)
     endfunction
@@ -278,36 +278,36 @@ package ss_poly_kat_pkg;
         if (t.kind == SS_PT_CBD) wire_ok &= q.beats == SS_CBD_BYTES / 8;
         else                     wire_ok &= 8 * q.beats >= t.used && 8 * q.beats <= t.used + 16;
       end
-      check(wire_ok, "POLY_WIRE", $sformatf("%s: the request on the unit's ports (op %0d, %0d beats) is not the traced one",
+      count_check(wire_ok, "POLY_WIRE", $sformatf("%s: the request on the unit's ports (op %0d, %0d beats) is not the traced one",
                                             who, q.op, q.beats));
 
       // 2. The trace is the golden model's answer (a fresh call of the same entry point).
       e = ptrace_expect(t, used);
       d = first_coef_diff(e, t.out);
-      check(d < 0 && (t.kind != SS_PT_SAMPLE_NTT || used == t.used), "POLY_TRACE",
+      count_check(d < 0 && (t.kind != SS_PT_SAMPLE_NTT || used == t.used), "POLY_TRACE",
             $sformatf("%s: the trace differs from a fresh golden call (coefficient %0d; bytes used %0d vs %0d)",
                       who, d, used, t.used));
 
       // 3. The unit's answer is the trace's.
       d = first_coef_diff(r.out, t.out);
-      check(d < 0, "POLY_MISMATCH", $sformatf("%s: DUT vs traced golden model: first differing coefficient %0d (got %0d, expected %0d)",
+      count_check(d < 0, "POLY_MISMATCH", $sformatf("%s: DUT vs traced golden model: first differing coefficient %0d (got %0d, expected %0d)",
                                               who, d, d < 0 ? 0 : coef(r.out, d), d < 0 ? 0 : coef(t.out, d)));
 
       // 4. Every coefficient in range: below 2^d after Compress_d, else below q.
       if (t.kind == SS_PT_COMPRESS) bound = 1 << t.d;
       d = -1;
       for (int i = 0; i < 256 && d < 0; i++) if (coef(r.out, i) >= bound) d = i;
-      check(d < 0, "POLY_RANGE", $sformatf("%s: coefficient %0d is %0d, not below %0d", who, d, d < 0 ? 0 : coef(r.out, d), bound));
+      count_check(d < 0, "POLY_RANGE", $sformatf("%s: coefficient %0d is %0d, not below %0d", who, d, d < 0 ? 0 : coef(r.out, d), bound));
 
       // 5. Bank writes: NTT 256 to the result bank and 192 to the source (layers 0-6); else 128.
       if (t.kind == SS_PT_NTT || t.kind == SS_PT_INTT)
-        check(r.wr_res == 256 && r.wr_src == 192, "POLY_WRITES",
+        count_check(r.wr_res == 256 && r.wr_src == 192, "POLY_WRITES",
               $sformatf("%s: %0d result-bank and %0d source-bank write cycles, expected 256 and 192", who, r.wr_res, r.wr_src));
       else
-        check(r.wr_res == 128, "POLY_WRITES", $sformatf("%s: %0d result-bank writes, expected 128", who, r.wr_res));
+        count_check(r.wr_res == 128, "POLY_WRITES", $sformatf("%s: %0d result-bank writes, expected 128", who, r.wr_res));
 
       // 6. Exact latency (ssPolyPkg); then the kind's one-latency check.
-      check(r.cycles == want, "POLY_LATENCY", $sformatf("%s: %0d cycles, expected %0d", who, r.cycles, want));
+      count_check(r.cycles == want, "POLY_LATENCY", $sformatf("%s: %0d cycles, expected %0d", who, r.cycles, want));
       lat.record_kind(s.kind(), r.cycles - public_cycles_of(t), who);
     endfunction
 
@@ -365,7 +365,7 @@ package ss_poly_kat_pkg;
 
     // Start; for a sampler, offer the record's bytes 8 at a time with no gaps until done
     // (the plain benches' run() at gap_pct 0).
-    protected task run(ptrace_t r);
+    protected task run_op(ptrace_t r);
       bit          xfer  = 1'b0;
       bit          xof   = !uses_banks(r.kind);
       int unsigned beats = 0;
@@ -404,7 +404,7 @@ package ss_poly_kat_pkg;
         seq_item_port.get_next_item(req);
         sent_ap.write(req);
         if (uses_banks(req.rec.kind)) load(req.rec);
-        run(req.rec);
+        run_op(req.rec);
         read_back();
         seq_item_port.item_done();
       end
