@@ -911,6 +911,15 @@ The scatter-gather DMA (design 1670, plan 1672 Tasks 1–12), verified in plain 
 | `dma-plain-sg` — 2.4.1, 160138 checks | sim 22960 | 18b608e | pass | `3e9d56395c4ebba879a72478b7d89a4b9acbf205ef5b981ef335b706c5ba8f79` |
 | `neg-dma-plain-leak` — red as designed: `NONINTERFERENCE: control differs at 795`, `c_tvalid` only | sim 23005 | 18b608e | fail | `5e97b05e25798952c6843ccf7094ef23c10aa15db43b07b338c6f8957bd9da17` |
 | `neg-dma-plain-corrupt` — red as designed: `C2H descriptor 1 word 1`, bit 0 flipped | sim 23007 | 18b608e | fail | `6885936af0441c1a5159dc72c6af89564cc4911d18349973a3d6fc19a60ea697` |
+| `dma-plain-fifo` — final head, 176340 checks | sim 23026 | d121e9e | pass | `179a1660902df60f0c8d026161eadd79274063a6279f3f7a099cb764cc0423db` |
+| `dma-plain-regs` — final head, 229 checks | sim 23029 | d121e9e | pass | `edb062c3fcfa8ee4377e0aaf9f64edbd514f18176d03c7966a6b7cc3455d8871` |
+| `dma-plain-smoke` — final head, 4138 checks | sim 23032 | d121e9e | pass | `c140ffabf944e5c816b0599334c28790739f61512c065a3d863af05c3d872907` |
+| `dma-plain-sg` — final head, 160138 checks | sim 23033 | d121e9e | pass | `56be061fa28a5c4d98c9260eae1cfee8452fb07ee87353cc18d30720166f0f9b` |
+| `dma-plain-wrap` — final head, 10767 checks | sim 23035 | d121e9e | pass | `88f6193ece96aa9170e6e2f48e1c09754c3082d927843ee2c37f059d43870e8d` |
+| `dma-plain-backpressure` — final head, 4299 checks | sim 23036 | d121e9e | pass | `29279d43e5df3bd33c9a99b4fbe36bb10e105d5ff1fd400c0796db1d8940e299` |
+| `dma-plain-errors` — final head, 8267 checks | sim 23037 | d121e9e | pass | `d1f4f7fe5231a140448a52fe7d04fae9bc8b34c316c6b73610f063474e97b99a` |
+| `dma-plain-rollover` — final head, 659834 checks | sim 23039 | d121e9e | pass | `d67b15b1217cced9e0b368134a4375734c10fc8581289fb28b23721a57bb9337` |
+| full `pr` set at the final head: `ci/run --set pr`, 10 of 10 pass | sim 23017, sim 23027, sim 23034, sim 23038, sim 23040, sim 23042, lint 23043, host 23055, host 23057, host 23058 | d121e9e | pass | per run in `ci/out/<job>/result.json` |
 
 **Findings (bugs found and fixed here):**
 - **Bench, watchdog (838821a):** `MAX_CYCLES` 20M is about 8.7 h at this bench's speed, so a hung run (sim 19261) could never end inside `ci/run`'s 60 min wait. It's now 2.5M: rollover, the longest scenario, needs 1.12M.
