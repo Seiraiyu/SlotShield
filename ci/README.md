@@ -737,7 +737,7 @@ Every job's cycles also go to `ss_kat_latency_check` per call shape (`"<MODE> in
 | `neg-keccak-corrupt` | sim 23278 | red as before: `errors=1`, record 26 tcId=211 | `ac84ac0d83b759eb18d4f7bc2a03477f0cf0316f90061316eda8b77db9678223` |
 | `neg-keccak-leak` | sim 23280 | red as before: `errors=69`, all latency | `4c30576173234fe221737f22c00aab8f7461047780510ee15be0c301c4bcbf84` |
 
-**Tasks 7–9: the UVM jobs** (`nightly` and `manual` under lean CI):
+**Tasks 7–9: the UVM jobs** (`nightly` and `manual` under lean CI). The roadmap merge squashes the branch, so each cited commit is tagged: eff784c `evidence/ss-2c-red`, 264e522 `evidence/ss-2c-green` and fb9db5b `evidence/ss-2c-neg`. fdc2552 is on `main`.
 
 | Job | Run | Commit | Result | Log sha256 |
 |---|---|---|---|---|
