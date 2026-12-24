@@ -121,12 +121,14 @@ module ss_dma_twin #(
     .rvalid(s_rvalid), .rready(s_rready), .rid(s_rid), .rdata(s_rdata), .rresp(s_rresp), .rlast(s_rlast)
   );
 
-  // The streams hold their beat until taken.
+  // The streams hold their beat until taken, except across a soft reset: o_clr clears both ends of
+  // each stream (the channels' FIFOs, the loopback, and from ss 5 the engine, which gets o_clr too),
+  // so a beat waiting when clr is high is dropped by design.
   a_h2c_stable: assert property (@(posedge clk) disable iff (!rst_n)
-    (h_tvalid && !h_tready) |=> (h_tvalid && $stable({h_tdata, h_tlast})))
+    (h_tvalid && !h_tready && !clr) |=> (h_tvalid && $stable({h_tdata, h_tlast})))
     else begin $error("H2C stream changed while waiting"); `SS_CHECK(0, "H2C stream stability") end
   a_c2h_stable: assert property (@(posedge clk) disable iff (!rst_n)
-    (c_tvalid && !c_tready) |=> (c_tvalid && $stable({c_tdata, c_tlast})))
+    (c_tvalid && !c_tready && !clr) |=> (c_tvalid && $stable({c_tdata, c_tlast})))
     else begin $error("C2H stream changed while waiting"); `SS_CHECK(0, "C2H stream stability") end
   // The DMA's own invariants (design 1670, "Testing approach"): no read data without credit, and
   // HEAD never passes TAIL. The host recycles a slot when it sees DONE (design 1670, "Completion is in
