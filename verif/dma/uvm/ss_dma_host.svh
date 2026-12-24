@@ -195,14 +195,14 @@ class ss_dma_host extends uvm_object;
   endtask
 
   // A soft reset, then rings, registers, host and scoreboard back to empty; both channels enabled.
-  task init(int unsigned hl2, int unsigned cl2, bit wire = 1'b1);
+  task init(int unsigned hl2, int unsigned cl2, bit wire_chk = 1'b1);
     soft_reset();
     h_log2 = hl2;
     c_log2 = cl2;
     h_tail = 0; c_tail = 0;
     src_ptr = 0; dst_ptr = 0; tot_bytes = 0;
-    sb.flush(HRING, hl2, CRING, cl2);
-    sb.wire_on = wire;
+    sb.restart(HRING, hl2, CRING, cl2);
+    sb.wire_on = wire_chk;
     for (int unsigned i = 0; i < 512; i++) begin
       mem_wr(HRING + 8 * i, 64'd0);
       mem_wr(CRING + 8 * i, 64'd0);

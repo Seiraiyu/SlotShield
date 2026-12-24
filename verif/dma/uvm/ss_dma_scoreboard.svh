@@ -9,7 +9,7 @@
 //    the word the descriptor earned; every response is OKAY.
 //  - In memory, as ss_dma_tb's reap_* do, when the host reaps: each status word, both twins equal;
 //    every C2H buffer against the H2C stream; EOP where a packet ends; a buffer without EOP is full.
-// wire_on = 0 stops the wire checks (the errors test's injected faults); flush() forgets everything
+// wire_on = 0 stops the wire checks (the errors test's injected faults); restart() forgets everything
 // (a soft reset). Every check is counted in n_checks.
 class ss_dma_scoreboard extends uvm_scoreboard;
   `uvm_component_utils(ss_dma_scoreboard)
@@ -62,7 +62,7 @@ class ss_dma_scoreboard extends uvm_scoreboard;
   endfunction
 
   // ── from the host ──
-  function void flush(longint unsigned hr, int unsigned hl2, longint unsigned cr, int unsigned cl2);
+  function void restart(longint unsigned hr, int unsigned hl2, longint unsigned cr, int unsigned cl2);
     h_ring = hr; h_log2 = hl2; c_ring = cr; c_log2 = cl2;
     exp_w.delete(); exp_last.delete(); hq_len.delete(); hq_eop.delete(); cq_addr.delete(); cq_len.delete();
     h_posted = 0; c_posted = 0; h_done = 0; c_done = 0; c_cons = 0; h_bytes_done = 0; c_out = 0;
