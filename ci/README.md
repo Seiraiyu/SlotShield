@@ -84,7 +84,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (56 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B) and the poly, Keccak, bring-up and PCIe-responder unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (64 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, bring-up and PCIe-responder unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI) and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix (none on `main` today) |
 
@@ -705,6 +705,73 @@ Decaps of a tampered ciphertext takes exactly as many core cycles as the untampe
 
 The ruleset now requires 56 checks. Its `bypass_actors` is `[]`, unchanged (no bypass since #31). PR #33 was squash-merged, so the branch's own commits (5b1161e, e9670a8, 8a8cbdd and the rebased commits in the map above) are kept reachable by the tag `evidence/ss-2b-final` (8a8cbdd, the merged head). The pre-rebase commits are kept by `evidence/ss-2b-pre-rebase-1` (d28067b) and `evidence/ss-2b-pre-rebase-2` (ffd36cf), and the 1.0 ns probe by `evidence/ss-2b-libero-red` (a0011ab).
 
+## ss 2.C results (Keccak core KAT-green, UVM)
+
+Design 1630, plan ss 2.C (doc 1663). The Keccak UVM KAT env is `verif/keccak/uvm/`:
+- `ss_keccak_if`;
+- `ss_keccak_uvm_pkg`: the agent, the ACVP, ML-KEM and random sequences, the scoreboard and the tests;
+- `tb/ss_keccak_uvm_tb.sv`, plus the leak top.
+
+It is built on ss 1.B's `ss_uvm_pkg::ss_base_test`, `ss_kat_vec_pkg` and `ss_kat_latency_check::record_kind`. Every sim ran on RyuSim 2.4.1-44e4a2d, and each commit is the uploaded HEAD. No RTL logic changed in 2.C, only `SsKeccakCore.sv`'s status comment, so **Libero build 838 (5b1161e) is final**: timing met at 5.0 ns, 8,776 4LUT ("ss 2.B results").
+
+**What the env checks.** Every completed job gets five counted checks:
+- the request on the wire is the one sent;
+- the DUT against the golden sponge;
+- the DUT against the expected value, which is NIST's digest or the golden model's recorded Keccak call;
+- the golden sponge against the expected value;
+- the latency (cycles from command to last word, less the bench's own stalls) against the cycle formula.
+
+Every job's cycles also go to `ss_kat_latency_check` per call shape (`"<MODE> in=<B>B/<w>w out=<w>w"`), so each shape must take one latency. For ML-KEM, the golden model's result is checked against NIST in the same run (keyGen: ek and dk; Encaps: c and K; Decaps: K), along with its Keccak call count (17, 18, 18). So NIST checks the golden model, and the golden model's recorded calls check the DUT.
+
+**Task 1: 2.B re-proved on the 2.4.1 image** (at fdc2552, before any 2.C commit):
+
+| Job | Run | Result | Log sha256 |
+|---|---|---|---|
+| `keccak-perm` | sim 23268 | pass, `checks=810 errors=0` | `b6c56be09e740e7d8633a72947a28f538c58d0960bfab68956ac76d1dd4cc1be` |
+| `keccak-sha3-256` | sim 23269 | pass, `checks=459 errors=0` | `af0c867b935740735c809f191d456814f909d271fc5993d8de38eba9d8e037b4` |
+| `keccak-sha3-512` | sim 23271 | pass, `checks=264 errors=0` | `bdd039e63aae42a700183d612257c530ebd0cdeb0b768f4cb533c5cee7d98828` |
+| `keccak-shake128` | sim 23272 | pass, `checks=1521 errors=0` | `68886c5b5f38398e3ab56ebf259a5acd23c55378a8fbc203e013c45c368314a2` |
+| `keccak-shake256` | sim 23273 | pass, `checks=759 errors=0` | `ff816f06f412aabe3eb027453de65dbdcd2f8e6d592aefd1057c7e6050563699` |
+| `keccak-trace` | sim 23275 | pass, `checks=1756 errors=0` | `f0d03cbc341fc951edaeb73c04bada113ca92d9e1331845335251d152a689aa0` |
+| `keccak-rand` | sim 23277 | pass, `checks=733 errors=0` | `94e4dc836d3adaaf901edcddc43462cebc03cbe39aaac1baa64fc7c9fffb9633` |
+| `neg-keccak-corrupt` | sim 23278 | red as before: `errors=1`, record 26 tcId=211 | `ac84ac0d83b759eb18d4f7bc2a03477f0cf0316f90061316eda8b77db9678223` |
+| `neg-keccak-leak` | sim 23280 | red as before: `errors=69`, all latency | `4c30576173234fe221737f22c00aab8f7461047780510ee15be0c301c4bcbf84` |
+
+**Tasks 7–9: the UVM jobs** (`nightly` and `manual` under lean CI):
+
+| Job | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `keccak-uvm-sha3-256`, red first (stub package, no tests) | sim 23286 | eff784c | red as planned: `UVM_FATAL [INVTST] ... +UVM_TESTNAME=ss_keccak_acvp_test not found` | `4f36964ef8a3a76c43aa6376141df3e71bb698cabfbf7457a5583ca35a9b4d90` |
+| `keccak-uvm-sha3-256` | sim 23336 | 264e522 | pass, `checks=907 errors=0`: 151 cases, 151 shapes | `022f0732c94986c4de5434cbc5eab641ff23b8a623f1a8f5f6fd34d33ebe8b0a` |
+| `keccak-uvm-sha3-512` | sim 23322 | 264e522 | pass, `checks=517 errors=0`: 86 cases, 86 shapes | `3ccfd3072f91727346f4a626a3736eb84d753e2ff2b8d50fee791822518fdab6` |
+| `keccak-uvm-shake128` | sim 23339 | 264e522 | pass, `checks=3008 errors=0`: 505 cases, 482 shapes | `7ecfaedb56cd7285fa55b823353b85434808be4d466cbc22bf80d6c00fa715ce` |
+| `keccak-uvm-shake256` | sim 23338 | 264e522 | pass, `checks=1482 errors=0`: 251 cases, 226 shapes | `84051e5e328a415abb4d5f4a155ed5ebf7012d6e556e68a92a0d959f3e79d05e` |
+| `keccak-uvm-mlkem-keygen` | sim 23344 | 264e522 | pass, `checks=2206 errors=0`: 25 NIST cases, 425 Keccak calls, 5 shapes (5·425 + 3·25 + 1 + 5) | `9bc0c05ebce84a12b3963fa1ac85b63622d07953ef8b462b50316edf61f6bbaa` |
+| `keccak-uvm-mlkem-encaps` | sim 23349 | 264e522 | pass, `checks=4656 errors=0`: 50 cases, 900 calls, 5 shapes | `31ab9af774ddeeeb3fc846e950364106233c80f23681916ad4c73d9546756b6e` |
+| `keccak-uvm-mlkem-decaps` | sim 23353 | 264e522 | pass, `checks=4790 errors=0`: 52 cases, 936 calls, 5 shapes | `dd1e51562bfacc72576e736e353fe92870219dde664bc6d24a81d3418f4fba73` |
+| `keccak-uvm-rand` (`+in_gap=25 +out_bp=25`) | sim 23355 | 264e522 | pass, `checks=1433 errors=0`: 400 jobs, 42 aborted (both mid-absorb and mid-squeeze), 358 shapes | `c6dc80cb3ed19e3d5aca6d9474a0c973fd33485cb69447ce41afe35981899fcb` |
+| `neg-keccak-uvm-flip` (`+dut_flip=26`) | sim 23369 | fb9db5b | red as expected: `checks=907 errors=2`, both `KECCAK_MISMATCH` on NIST SHA3-256 record 26 tcId=211 (DUT vs the golden sponge, DUT vs NIST; got `'h6677ce93df9dabbd`, expected `'h…bc`) | `42821c2f3093f3797307ac1d29cfa97037bcc912c43a66829337152a15244a2e` |
+| `neg-keccak-uvm-nocheck` | sim 23371 | fb9db5b | red as expected: `made no checks` | `890e3986777c312a42c7b3eeb67198b9c182ee4d9fa1b6ba6c8ec84f49d3b7eb` |
+| `neg-keccak-uvm-leak` | sim 23370 | fb9db5b | **blocked on RyuSimAlt #909**: compile error, `HierRef outside module scope has no per-instance binding: 'ss_keccak_uvm_leak_tb.u_tb.kif'`. Not a design result | `b3fe43b2115cc9867c51b92cbe659c7c6bfa69801ae97595fb47dd5fab755883` |
+
+**The ML-KEM shapes and their latencies:**
+
+| Shape | Used by | Cycles |
+|---|---|---|
+| SHA3-512 33B (G on d‖k) | keyGen | 38 |
+| SHA3-512 64B (G on m‖H(ek) or m′‖h) | Encaps, Decaps | 42 |
+| SHA3-256 1184B (H(ek)) | keyGen, Encaps | 370 |
+| SHAKE256 1120B → 32B (J(z‖c)) | Decaps | 362 |
+| SHAKE256 33B → 128B (PRF, η = 2) | all three | 46 |
+| SHAKE128 34B → 504B (SampleNTT, 3 blocks) | all three | 141 |
+| SHAKE128 34B → 672B (SampleNTT, 4 blocks) | all three | 186 |
+
+Each cycle count equals the formula `1 + w + [last word full] + 24b + o + 24s`. SampleNTT's output length depends on the public seed ρ, so it splits into two shapes, each constant.
+
+**Leak negative.** The coxswain decided (2026-12-24) to wait for #909, with no bench reshape. Until it ships, 2.B's plain `neg-keccak-leak` (sim 23280 above, on the same RyuSim) is the proof that the constant-latency check catches a data-dependent stall on this core. The ss 1.B latency check itself was proven red by `neg-kat-uvm-leak` ("ss 1.B results"). A follow-up PR adds the UVM leak run once #909 is fixed; plan 2.C Task 9 stays open until then.
+
+**Findings:** RyuSimAlt #909 (blocks `neg-keccak-uvm-leak`) and #910 (found while reducing #909, not blocking). Both are in the table below. Reproducers ran through `suya sim run`: sims 23373, 23374, 23375 and 23387.
+
 ## 2.B results (env 2, design 1537, plan 1636)
 
 PF_PCIE and its clocking cores are regenerated at build time from committed generator Tcl (`fpga/pcie/components/`) by the `pcie-regen` App (lane `libero`, set `manual`). `lint-sv` now covers the FPGA RTL. The full record of the core facts and the clock/pin investigation is [`fpga/pcie/CORES.md`](../fpga/pcie/CORES.md).
@@ -1056,6 +1123,8 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | subaya-platform #1091 | Until Subaya platform 2.B, Subaya's manifest write-back pushed `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset let that app bypass (plan 3.B, Decision 5). Since 2.B (suya v0.40.0, #1091 closed 2026-12-23), `suya app add\|set\|rm` and `suya device …` open or extend one PR from the branch `subaya/project-toml`. That PR goes through the required checks like any other. So `ci/protect` gives ruleset 30237390 no bypass actors: Subaya enables SlotShield but doesn't write to our `main` (David's lanes rule) |
 | subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
 | RyuSimAlt #898 | a compound assignment (`v[f()] ^= …`, `+=`) evaluates its left-hand index twice (IEEE 1800-2017 11.4.1: once); filed from ss 2.A (repro sim 12806). `golden-kat-trace`'s random ciphertext bit flip lands half the time on no change, so its tampered-K check was red (sim 12802). David approved a one-line bench workaround (a local index, commit 8bb5d95; green as sim 13504 and 13545). **Revert in ss 2W** once RyuSim 2.4.2 is pinned |
+| RyuSimAlt #909 | a virtual interface assigned an interface instance (`v = i`, or `uvm_config_db::set(..., kif)`) fails codegen when the module is not the top: "HierRef outside module scope has no per-instance binding" (IEEE 1800-2017 25.9, 23.3). Reproducer: sim 23375 passes as top, sim 23387 fails under a wrapper. Blocks `neg-keccak-uvm-leak` (sim 23370, a wrapper top with `LEAK=1`). Waiting on the fix, with no bench reshape (coxswain, 2026-12-24) |
+| RyuSimAlt #910 | `pkg::cls::static_fn(ifc_inst)` is emitted as a member call on the interface (`no member named 'hold_pkg_set' in Ifc`, sim 23374; IEEE 1800-2017 8.10, 8.23). Found while reducing #909; doesn't affect our benches, which use `uvm_config_db#(...)::set` |
 | subaya-platform #1111 | the Libero reports bundle has no per-instance utilisation report, so ss 2.B's Libero table gives whole-top figures (filed from build 823) |
 | subaya-platform #1112 | Synplify's `run_options.txt` says `-package FCG1152` while the device, P&R and bitstream are FCG484; Subaya's recipe passes FCG484 to `new_project`, so it looks like Libero's own choice (filed from build 823) |
 | subaya-platform #1120 | stored build logs carry licence details when a checkout fails (build 829); Subaya is redacting them. Such logs are never bundled or quoted |
