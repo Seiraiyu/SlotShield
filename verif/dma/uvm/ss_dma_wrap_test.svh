@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
-// ss_dma_wrap_test (dma-ring-wrap): +packets= small packets (default 100) through 2-entry rings, so
+// ss_dma_wrap_test (dma-ring-wrap): +packets= small packets (default 200) through 2-entry rings, so
 // both rings wrap every other descriptor (ss_dma_tb's wrap).
 class ss_dma_wrap_test extends ss_dma_base_test;
   `uvm_component_utils(ss_dma_wrap_test)
@@ -15,7 +15,7 @@ class ss_dma_wrap_test extends ss_dma_base_test;
     seq.host   = env.host;
     seq.h_log2 = 1;
     seq.c_log2 = 1;
-    seq.npk    = $value$plusargs("packets=%d", n) ? n : 100;
+    seq.npk    = $value$plusargs("packets=%d", n) ? n : 200;
     seq.maxl   = 256;
     seq.maxk   = 2;
     seq.cmax   = 128;
