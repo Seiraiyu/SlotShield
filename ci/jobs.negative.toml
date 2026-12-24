@@ -412,3 +412,33 @@ tb         = "verif/dma/tb/ss_dma_tb.sv"
 sources    = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
 include    = ["verif/common"]
 plusargs   = ["+test=smoke", "+corrupt=1"]
+
+# The UVM seam's result contract at its edges: a UVM_FATAL before any test is built (an unknown
+# +UVM_TESTNAME, found by ss 4.A sim 23549) and a UVM_ERROR after report_phase must each end in a
+# TB_RESULT line whose errors= counts them, since Subaya's PR check passes on TB_RESULT errors=0
+# with exit 0.
+[job."neg-uvm-bogus-test"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "test=ss_no_such_test seed=1 checks=0 errors=1"
+top        = "ss_smoke_uvm_tb"
+tb         = "verif/smoke/uvm/ss_smoke_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/smoke/SsSmokeIncr.sv", "verif/smoke/uvm"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_no_such_test"]
+
+[job."neg-uvm-late-error"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "test=ss_smoke_late_err_test seed=1 checks=64 errors=1"
+top        = "ss_smoke_uvm_tb"
+tb         = "verif/smoke/uvm/ss_smoke_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/smoke/SsSmokeIncr.sv", "verif/smoke/uvm"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_smoke_late_err_test"]
