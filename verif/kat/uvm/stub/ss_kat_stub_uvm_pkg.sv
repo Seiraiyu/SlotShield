@@ -4,7 +4,7 @@
 // the per-DUT side of the KAT env (design 1595, "The DUT side is per DUT").
 // Tests (+UVM_TESTNAME=):
 //   ss_kat_lat_unit_test   the latency check alone (string kinds, public-data exclusions), no DUT
-//   ss_kat_stub_nist_test  +kat_vectors=<f>[,<f>...] +kat_cases=<n>[,<n>...]  every NIST case
+//   ss_kat_stub_nist_test  +kat_vectors=<f>[:<f>...] +kat_cases=<n>[:<n>...]  every NIST case
 //   ss_kat_stub_rand_test  +kat_rand=<jobs> (default 200) +seed=<n>           seeded random chains
 // Drivers and monitors work at negedges (env 1.B's rule); no time units are declared.
 `include "uvm_macros.svh"
@@ -249,10 +249,10 @@ package ss_kat_stub_uvm_pkg;
       ss_kat_nist_seq seq = ss_kat_nist_seq::type_id::create("seq");
       string v, c;
       string counts[$];
-      if (!$value$plusargs("kat_vectors=%s", v)) `uvm_fatal("KAT_ARGS", "no +kat_vectors=<file>[,<file>...]")
-      if (!$value$plusargs("kat_cases=%s", c))   `uvm_fatal("KAT_ARGS", "no +kat_cases=<n>[,<n>...]")
-      split_commas(v, seq.files);
-      split_commas(c, counts);
+      if (!$value$plusargs("kat_vectors=%s", v)) `uvm_fatal("KAT_ARGS", "no +kat_vectors=<file>[:<file>...]")
+      if (!$value$plusargs("kat_cases=%s", c))   `uvm_fatal("KAT_ARGS", "no +kat_cases=<n>[:<n>...]")
+      split_list(v, seq.files);
+      split_list(c, counts);
       foreach (counts[i]) seq.want_cases.push_back(counts[i].atoi());
       seq.start(env.agent.sqr);
       env.sb.n_expected = seq.n_sent;

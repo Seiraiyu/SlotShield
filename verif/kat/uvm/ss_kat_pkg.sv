@@ -24,12 +24,13 @@ package ss_kat_pkg;
   typedef bit [8*SS_CT_BYTES-1:0]   ct_t;
   typedef bit [8*SS_K_BYTES-1:0]    k_t;
 
-  // "a,b,c" (a plusarg value) -> its non-empty parts.
-  function automatic void split_commas(string s, ref string parts[$]);
+  // "a:b:c" (a plusarg value) -> its non-empty parts. ':' and not ',' because ci/run's TOML
+  // reader doesn't allow commas inside strings (ci/lib/toml.sh), and no /src path holds a ':'.
+  function automatic void split_list(string s, ref string parts[$]);
     int from = 0;
     parts.delete();
     for (int i = 0; i <= s.len(); i++)
-      if (i == s.len() || s[i] == ",") begin
+      if (i == s.len() || s[i] == ":") begin
         if (i > from) parts.push_back(s.substr(from, i - 1));
         from = i + 1;
       end

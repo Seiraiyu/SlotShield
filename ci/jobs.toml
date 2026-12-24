@@ -64,7 +64,7 @@ sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
-plusargs = ["+UVM_TESTNAME=ss_kat_stub_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex,/src/verif/kat/vectors/mlkem768_encaps.hex,/src/verif/kat/vectors/mlkem768_decaps.hex,/src/verif/kat/vectors/mlkem768_ekcheck.hex,/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25,50,52,20,20"]
+plusargs = ["+UVM_TESTNAME=ss_kat_stub_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20"]
 
 [job."kat-uvm-stub-rand"]
 lane     = "sim"
