@@ -69,7 +69,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_keygen.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_keygen.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=keygen", "+vectors=/src/verif/kat/vectors/mlkem768_keygen.hex", "+cases=25"]
@@ -80,7 +80,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_encaps.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_encaps.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=encaps", "+vectors=/src/verif/kat/vectors/mlkem768_encaps.hex", "+cases=50"]
@@ -91,7 +91,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_decaps.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_decaps.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=decaps", "+vectors=/src/verif/kat/vectors/mlkem768_decaps.hex", "+cases=52"]
@@ -102,7 +102,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_ekcheck.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_ekcheck.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=ekcheck", "+vectors=/src/verif/kat/vectors/mlkem768_ekcheck.hex", "+cases=20"]
@@ -113,7 +113,7 @@ sets     = ["pr"]
 timeout  = "15m"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_dkcheck.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=dkcheck", "+vectors=/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+cases=20"]

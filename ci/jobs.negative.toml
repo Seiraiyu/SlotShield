@@ -64,7 +64,7 @@ expect     = "fail"
 expect_log = "CHECK FAILED"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_encaps.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_encaps.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=encaps", "+vectors=/src/verif/kat/vectors/mlkem768_encaps.hex", "+cases=50", "+corrupt=26"]
@@ -77,7 +77,7 @@ expect     = "fail"
 expect_log = "vector file not loaded"
 top      = "ss_golden_kat_tb"
 tb       = "verif/kat/tb/ss_golden_kat_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_keygen.hex"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/kat/common", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/vectors/mlkem768_keygen.hex"]
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=keygen", "+vectors=/src/verif/kat/vectors/missing.hex", "+cases=25"]
