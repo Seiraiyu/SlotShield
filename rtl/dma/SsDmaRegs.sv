@@ -233,11 +233,11 @@ module SsDmaRegs #(
       if (widx == R_SCRATCH) scratch_q <= nv_scratch;
       else scratch_q <= scratch_q;
       if (widx == R_CTRL) begin
-        h_en_q <= nv_ctrl[0];
-        c_en_q <= nv_ctrl[1];
+        h_en_q <= nv_ctrl[0] && !i_h_halted;
+        c_en_q <= nv_ctrl[1] && !i_c_halted;
       end else begin
-        h_en_q <= h_en_q;
-        c_en_q <= c_en_q;
+        h_en_q <= h_en_q && !i_h_halted;
+        c_en_q <= c_en_q && !i_c_halted;
       end
       if ((widx == {R_H2C_BLK, C_BASE}) && !h_en_q && f_base_ok(nv_h_base)) h_base_q <= nv_h_base;
       else h_base_q <= h_base_q;
@@ -259,8 +259,8 @@ module SsDmaRegs #(
       else c_tail_q <= c_tail_q;
     end else begin
       scratch_q <= scratch_q;
-      h_en_q    <= h_en_q;
-      c_en_q    <= c_en_q;
+      h_en_q    <= h_en_q && !i_h_halted;   // a halt clears the enable (design 1670 error table)
+      c_en_q    <= c_en_q && !i_c_halted;
       h_base_q  <= h_base_q;
       c_base_q  <= c_base_q;
       h_log2_q  <= h_log2_q;
