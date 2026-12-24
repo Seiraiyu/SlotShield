@@ -855,3 +855,11 @@ lane    = "host"
 sets    = ["nightly"]
 timeout = "10m"
 command = "sh fpga/prog/uart-check_test.sh"
+
+# env 4.A (design 1711): unit tests of ci/host/public_audit.py. Manual: lean CI, and the audit
+# itself is manual.
+[job."public-audit-test"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "10m"
+command = "python3 -I ci/host/public_audit_test.py"
