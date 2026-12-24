@@ -863,3 +863,14 @@ lane    = "host"
 sets    = ["manual"]
 timeout = "10m"
 command = "python3 -I ci/host/public_audit_test.py"
+
+# env 4 (design 1711): the pre-publication audit. Manual only: it needs two org secrets David sets
+# (a read-only, single-repo GitHub token and a read-only Subaya token), and it runs twice, in 4.A
+# and just before the flip (4.C). Report: ci/out/public-audit/artifacts/audit-report.json.
+[job."public-audit"]
+lane          = "host"
+sets          = ["manual"]
+timeout       = "90m"
+secrets       = ["SS_AUDIT_GH", "SS_AUDIT_SUYA"]
+artifact_glob = "out/**"
+command       = "sh ci/host/public-audit.sh"
