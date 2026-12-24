@@ -223,4 +223,100 @@ package ss_poly_kat_pkg;
     endfunction
   endclass
 
+  class ss_poly_scoreboard extends uvm_scoreboard;
+    `uvm_component_utils(ss_poly_scoreboard)
+    uvm_tlm_analysis_fifo #(ss_poly_item) sent_fifo;
+    uvm_tlm_analysis_fifo #(ss_poly_item) req_fifo;
+    uvm_tlm_analysis_fifo #(ss_poly_item) rsp_fifo;
+    ss_kat_latency_check lat;     // set by the env; shared by every unit
+    int unsigned n_checks;
+    int unsigned n_jobs;
+    int unsigned n_expected;      // set by the test before its sequences start
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+      sent_fifo = new("sent_fifo", this);
+      req_fifo  = new("req_fifo", this);
+      rsp_fifo  = new("rsp_fifo", this);
+    endfunction
+
+    virtual task run_phase(uvm_phase phase);
+      ss_poly_item s, q, r;
+      forever begin
+        rsp_fifo.get(r);
+        req_fifo.get(q);
+        sent_fifo.get(s);
+        check_op(s, q, r);
+        n_jobs++;
+      end
+    endtask
+
+    protected function void check(bit ok, string id, string what);
+      n_checks++;
+      if (!ok) `uvm_error(id, what)
+    endfunction
+
+    // s: sent; q: the request as seen; r: what the unit did.
+    protected function void check_op(ss_poly_item s, ss_poly_item q, ss_poly_item r);
+      string           who = s.convert2string();
+      ptrace_t         t   = s.rec;
+      poly_t           e;
+      int              used, d;
+      int unsigned     bound = Q_TB;
+      bit              wire_ok;
+      longint unsigned want = exp_cycles(t);
+
+      // 1. The request on the wire is the traced op's.
+      wire_ok = q.op == op_of(t);
+      if (uses_banks(t.kind)) begin
+        wire_ok &= q.f == t.f;
+        if (t.kind != SS_PT_NTT && t.kind != SS_PT_INTT && t.kind != SS_PT_COMPRESS && t.kind != SS_PT_DECOMPRESS)
+          wire_ok &= q.g == t.g;
+        if (t.kind == SS_PT_BASEMUL_ACC) wire_ok &= q.a == t.a;
+      end else begin
+        for (int unsigned i = 0; i < 8 * q.beats && i < SS_XOF_MAX; i++) wire_ok &= q.bytes[8*i +: 8] == t.bytes[8*i +: 8];
+        if (t.kind == SS_PT_CBD) wire_ok &= q.beats == SS_CBD_BYTES / 8;
+        else                     wire_ok &= 8 * q.beats >= t.used && 8 * q.beats <= t.used + 16;
+      end
+      check(wire_ok, "POLY_WIRE", $sformatf("%s: the request on the unit's ports (op %0d, %0d beats) is not the traced one",
+                                            who, q.op, q.beats));
+
+      // 2. The trace is the golden model's answer (a fresh call of the same entry point).
+      e = ptrace_expect(t, used);
+      d = first_coef_diff(e, t.out);
+      check(d < 0 && (t.kind != SS_PT_SAMPLE_NTT || used == t.used), "POLY_TRACE",
+            $sformatf("%s: the trace differs from a fresh golden call (coefficient %0d; bytes used %0d vs %0d)",
+                      who, d, used, t.used));
+
+      // 3. The unit's answer is the trace's.
+      d = first_coef_diff(r.out, t.out);
+      check(d < 0, "POLY_MISMATCH", $sformatf("%s: DUT vs traced golden model: first differing coefficient %0d (got %0d, expected %0d)",
+                                              who, d, d < 0 ? 0 : coef(r.out, d), d < 0 ? 0 : coef(t.out, d)));
+
+      // 4. Every coefficient in range: below 2^d after Compress_d, else below q.
+      if (t.kind == SS_PT_COMPRESS) bound = 1 << t.d;
+      d = -1;
+      for (int i = 0; i < 256 && d < 0; i++) if (coef(r.out, i) >= bound) d = i;
+      check(d < 0, "POLY_RANGE", $sformatf("%s: coefficient %0d is %0d, not below %0d", who, d, d < 0 ? 0 : coef(r.out, d), bound));
+
+      // 5. Bank writes: NTT 256 to the result bank and 192 to the source (layers 0-6); else 128.
+      if (t.kind == SS_PT_NTT || t.kind == SS_PT_INTT)
+        check(r.wr_res == 256 && r.wr_src == 192, "POLY_WRITES",
+              $sformatf("%s: %0d result-bank and %0d source-bank write cycles, expected 256 and 192", who, r.wr_res, r.wr_src));
+      else
+        check(r.wr_res == 128, "POLY_WRITES", $sformatf("%s: %0d result-bank writes, expected 128", who, r.wr_res));
+
+      // 6. Exact latency (ssPolyPkg); then the kind's one-latency check.
+      check(r.cycles == want, "POLY_LATENCY", $sformatf("%s: %0d cycles, expected %0d", who, r.cycles, want));
+      lat.record_kind(s.kind(), r.cycles - public_cycles_of(t), who);
+    endfunction
+
+    // Not a counted check: a run that sends nothing must still end "made no checks".
+    virtual function void check_phase(uvm_phase phase);
+      if (n_jobs != n_expected || !sent_fifo.is_empty() || !req_fifo.is_empty() || !rsp_fifo.is_empty())
+        `uvm_error("SB_COUNT", $sformatf("%s: checked %0d of %0d ops; left over: %0d sent, %0d requests, %0d responses",
+                                         get_name(), n_jobs, n_expected, sent_fifo.used(), req_fifo.used(), rsp_fifo.used()))
+    endfunction
+  endclass
+
 endpackage
