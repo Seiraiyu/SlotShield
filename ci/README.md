@@ -228,7 +228,24 @@ Rows above the line are from before the rebase onto 2.4.1 (tag
 | Memory | Subaya reports `peak_memory_bytes`: 2.7 GiB for the cold compile, about 204 MiB for every warm run (sims 22962–22972) |
 | `uvm-backdoor-probe` | sim 22970 at b962523: `checks=6 errors=0`. `uvm_hdl_check_path`, `uvm_hdl_read` and `uvm_hdl_deposit` work through RyuSim's VPI backend (RyuSimAlt#750 fixed); CLAUDE.md corrected from this run |
 | RyuSimAlt #888 on 2.4.1 | `neg-sim-bad-assert` sim 22976 at 7fd476c: Subaya now says **failed** (`exited rc=1`, three `ERROR: Assertion 'a_bad_assert_probe' FAILED`), where 2.4.0 said succeeded (sim 7775). `ci/run`'s log backstop stays as a second line. Log sha256 `0ee7369f916e940e6cb7524c002afd9ad844f5abbed05a45cc0370ea5db482fa` |
-| UVM PR check | `uvm-smoke` is in `pr` (subaya-platform #1043 shipped). Red/green proof: PRCHECK_RESULT |
+| UVM PR check | `uvm-smoke` is in `pr` (subaya-platform #1043 shipped). Red: throwaway draft PR #45 ran it as `ss_smoke_err_test`; Subaya's `uvm-smoke` check failed (job 24215, sim 22981, `SB_MISMATCH` in the check text) while the other 10 passed; closed unmerged. Green: the 1.B PR's own `uvm-smoke` check |
+| `ci/run --set pr` | at 02f8ec2: `set 'pr': 11 job(s) passed` (table below) |
+
+**`ci/run --set pr` at 02f8ec2** (RyuSim 2.4.1-44e4a2d):
+
+| Job | Run | Commit | Verdict | Log sha256 |
+|---|---|---|---|---|
+| `plain-smoke` | 22979 | 02f8ec2 | pass | `03c7e6bb70cdd587b426702da4392d75ce1c868c868713760295a1489cb62f53` |
+| `uvm-smoke` | 22992 | 02f8ec2 | pass | `26949f7807ad8c63321c9e9c00b536b80055ff2e0d13c155aa3cc22d13842057` |
+| `golden-kat-dkcheck` | 22993 | 02f8ec2 | pass | `a4a806cecc344b86ecf563d928ba3b2672cba24129f869db79049d911d39ab85` |
+| `keccak-perm` | 22995 | 02f8ec2 | pass | `c3b2c02e230d0b0050f9ca9bf5884232eedefcedf0dce6f9b655182f63d92285` |
+| `poly-rom` | 22996 | 02f8ec2 | pass | `bed8c758e21442eef173abd4b56b032780642c8478202e068db6f08c59d37657` |
+| `bringup-echo` | 22998 | 02f8ec2 | pass | `895f43ff56e0aa802b290dadd041b30f2943d1fd57c5563f769c4c34ad9e6ad4` |
+| `pcie-resp-bursts` | 23000 | 02f8ec2 | pass | `c44687a88b4acc9930ad4f2ba3b9e8b5a9a8205a723408e41ff15827a9c6fa64` |
+| `lint-sv` | 23002 | 02f8ec2 | pass | `0066a1129143378d25831c0b07ca8550536035c8ed198387d136ecf3a65ce3d7` |
+| `reuse-lint` | 23004 | 02f8ec2 | pass | `f877af7af57baaf727e5de2afaa5f12e85a16b4b61b02d31a9f60640d4eb1053` |
+| `secret-scan` | 23008 | 02f8ec2 | pass | `8a07ff9e2533f9d1991d1de4a069565b651f5d886b6d2114a7c3a3c6ee956e18` |
+| `kat-regen` | 23009 | 02f8ec2 | pass | `e8e624da0e79a6a4d2f634e8f3dfc4bdb803c616d3f27a33df188f0ec788c46d` |
 
 ## env 3.A results
 
