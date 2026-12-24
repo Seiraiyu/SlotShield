@@ -4,7 +4,7 @@
 
 SlotShield is a PCIe-attached post-quantum crypto offload accelerator built in Microchip PolarFire® FPGA fabric. It implements NIST **ML-KEM-768 (FIPS 203)** as pipelined hardware engines behind a PCIe Gen2 x4 endpoint. A Linux driver and an OpenSSL 3 provider make it transparent to existing software: unmodified nginx, HAProxy, OpenVPN or OpenSSH get hardware post-quantum handshakes.
 
-It is an entry in the [Microchip PolarFire FPGA Design Contest 2026](https://www.microchip.com/en-us/campaigns/polarfire-fpga-design-contest), Track 3 (High-Speed Fabric Systems), on the PolarFire Splash Kit (MPF300T-1FCG484E).
+It is an entry in the [Microchip PolarFire FPGA Design Contest 2026](https://www.microchip.com/en-us/campaigns/polarfire-fpga-design-contest), Track 3 (High-Speed Fabric Systems), on the PolarFire Splash Kit (MPF300T-1FCG484E). The contest's official rules are Microchip's and are published by Microchip on the [contest page](https://www.microchip.com/en-us/campaigns/polarfire-fpga-design-contest); they are not part of this repository.
 
 > **Status:** development phase. The proposal was selected in December 2026 and the hardware arrives mid-December. No RTL yet.
 

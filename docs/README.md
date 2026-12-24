@@ -2,7 +2,7 @@
 
 | Path | Holds |
 |------|-------|
-| `contest/` | the proposal, block diagram and portal text **as submitted**, plus the official rules. Never edited |
+| `contest/` | the proposal, block diagram and portal text **as submitted**. Never edited. The official rules are Microchip's and aren't in the repo: Microchip publishes them on the [contest page](https://www.microchip.com/en-us/campaigns/polarfire-fpga-design-contest) |
 | `hw/` | bench and hardware notes (`bench-host-setup.md`) |
 | `coding-standard.md` | SystemVerilog naming and file rules for `rtl/` and `verif/` |
 
