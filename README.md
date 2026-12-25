@@ -74,7 +74,7 @@ don't:
 Every simulation is a job in [`ci/jobs.toml`](ci/jobs.toml), run on Subaya by
 `ci/run`. Before the first run:
 
-- log in with `suya login` (`suya auth status` shows who you are);
+- log in with `suya auth login` (`suya auth whoami` shows who you are);
 - your Subaya account needs access to the project this repo is bound to, whose
   id is in [`ci/subaya.project`](ci/subaya.project). Without that access, `ci/run`
   can't start a job: Subaya projects are per organisation.
