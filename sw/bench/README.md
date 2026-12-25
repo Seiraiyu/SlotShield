@@ -27,15 +27,11 @@ No hardware is involved. The VFIO path first runs on the kit in plan 4.C.
 
 ## Bench prerequisites on bc2 (David, one-time, sudo; design 1670 phase 6, plan 4.C)
 
-1. **The helper.** Install it root-owned and add one sudoers line, so the bench user can run that one path:
-
-       sudo install -o root -g root -m 0755 sw/bench/root/ss-pcie-helper /usr/local/sbin/ss-pcie-helper
-       echo 'stonelyd ALL=(root) NOPASSWD: /usr/local/sbin/ss-pcie-helper' | sudo tee /etc/sudoers.d/ss-pcie-helper
-       sudo chmod 0440 /etc/sudoers.d/ss-pcie-helper && sudo visudo -c
-
-2. **The memlock limit.** VFIO pins the DMA arena (64 MiB by default) against the caller's `RLIMIT_MEMLOCK`, and Ubuntu's default is 8 MiB. `ssdma-loop` checks it first and names this fix.
-   - Raise it for the bench user: `/etc/security/limits.d/ss-bench.conf` with `stonelyd - memlock 262144` (KiB, i.e. 256 MiB).
-   - If Subaya's bench runner starts scripts from a systemd service rather than a login session, set `LimitMEMLOCK=256M` in that unit instead. Which applies is found out on the first bench run.
+1. **The helper.** Install it root-owned with one sudoers line, so the bench user can run that one path. The exact commands (the helper taken from `main` and checked by sha256): `docs/hw/bench-host-setup.md`, "ss 4: David's window".
+2. **The memlock limit.** VFIO pins the DMA arena (64 MiB by default) against the caller's `RLIMIT_MEMLOCK`.
+   - **Why limits.d doesn't work:** the bench runner `polarfire-bench-1` is a systemd *user* service (`~/.config/systemd/user/subaya-runner-polarfire-bench-1.service`, linger on). It starts with the user manager's limit, 8 MiB soft and hard, and `/etc/security/limits.d` doesn't apply to it.
+   - **The fix:** two drop-ins, both `LimitMEMLOCK=256M`: one for `user@1000.service` (root) and one for the runner's unit. A restart of the user manager applies them; the reboot in David's window does that.
+   - The exact commands are in `docs/hw/bench-host-setup.md`, "ss 4: David's window". `run-loopback.sh ready` checks the limit the runner really has.
 3. **The IOMMU group.** After the first enumeration, our device must be alone in its group: `ls /sys/bus/pci/devices/<bdf>/iommu_group/devices`. `ss-pcie-helper bind` refuses otherwise. Bring that back as a finding before going further.
 
 ## Reprogramming

@@ -165,6 +165,49 @@ sh fpga/prog/uart-check /tmp/hw-<run id>/uart-splash-a.log <8-hex build> 30
 
 **Factory image:** the JESD204B demo was overwritten by bench run 189 (2026-12-23), and restoring it is dropped (David, Q2376).
 
+## ss 4: David's window (plan 4.C, H1-H4)
+
+**Why:** design 1670's bench needs a narrow root helper, a memlock limit large enough for VFIO's pinned arena, and a first enumeration so the BIOS assigns BAR0. These are the only steps that need David's hands or sudo. Everything after them is a Subaya bench run with no one present (plan 4.C, decision 1).
+
+**Both H1 and H4 take bc2 down** (power-off, reboot), and with it every Coxswain session and the bench runner on it. The coxswain is warned before each, and nothing may be mid-run on bc2 at that moment (coxswain, plan 4.C).
+
+**H1 (physical, David or Tige; bc2 powered off):**
+- Put the kit on a PCIe riser in bc2 that carries at least x4 lanes and the REFCLK. An x1 mining riser trains at x1 or not at all.
+- The kit keeps its own bench supply.
+- Boot bc2 again, and say which slot and riser were used.
+
+**Then a Subaya run programs the loopback image (plan 4.C R2).** After it, H2-H4 is one SSH sitting of about five minutes:
+
+```sh
+# H2: the root helper and its one sudoers line (design 1670, Q2397), from main, checked.
+cd /home/stonelyd/.coxswain/repos/Seiraiyu/SlotShield && git fetch -q origin
+git show origin/main:sw/bench/root/ss-pcie-helper > /tmp/ss-pcie-helper && sha256sum /tmp/ss-pcie-helper
+sudo install -o root -g root -m 0755 /tmp/ss-pcie-helper /usr/local/sbin/ss-pcie-helper
+echo 'stonelyd ALL=(root) NOPASSWD: /usr/local/sbin/ss-pcie-helper' | sudo tee /etc/sudoers.d/ss-pcie-helper
+sudo chmod 0440 /etc/sudoers.d/ss-pcie-helper && sudo visudo -c
+
+# H3: memlock for the bench runner, a systemd user service: the user manager's limit (root),
+# then the runner unit's own (no root).
+sudo mkdir -p /etc/systemd/system/user@1000.service.d
+printf '[Service]\nLimitMEMLOCK=256M\n' | sudo tee /etc/systemd/system/user@1000.service.d/memlock.conf
+mkdir -p ~/.config/systemd/user/subaya-runner-polarfire-bench-1.service.d
+printf '[Service]\nLimitMEMLOCK=256M\n' > ~/.config/systemd/user/subaya-runner-polarfire-bench-1.service.d/memlock.conf
+sudo systemctl daemon-reload && systemctl --user daemon-reload
+
+# H4: the first enumeration. A warm reboot asserts PERST# and the BIOS enumerates again, so BAR0 is
+# assigned. It also restarts the user manager, which applies H3. The runner and the cox worker come
+# back by themselves (linger).
+sudo reboot
+```
+
+The `sha256sum` line must match the sha256 recorded in plan 4.C's Task 8 notes, which is `git show origin/main:sw/bench/root/ss-pcie-helper | sha256sum` at the time of the window.
+
+**The kit stays powered on its own supply throughout.** The PolarFire is flash-based, so its image survives bc2's reboot. Never switch the kit off for this.
+
+**If the device doesn't appear after the reboot** (`run-loopback.sh enum` reports `no_device_after_rescan`), the BIOS's fast boot may have skipped re-enumeration. The fallback is to power bc2 off fully and on again, with the kit still on its own supply.
+
+**Checked by:** a Subaya run of `run-loopback.sh ready`. It is red before the window (`memlock_below_64MiB`, plan 4.C R1a) and green after (`memlock_kib=262144 helper=yes`, R1b).
+
 ## Not done yet, and cautions
 
 - **Never program `libero-smoke`.** It has no pin assignments, so Libero places its I/O anywhere, and it could drive pins wired to something on the board. Program only pinned images, such as `bringup`.
