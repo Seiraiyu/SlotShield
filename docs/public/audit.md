@@ -56,15 +56,19 @@ isn't covered by either, so it blocks the audit until it's triaged here.
 
 ## Gates before the flip
 
-The flip (env 4.C) waits on all of these. Each is tracked through the coxswain:
+The flip (env 4.C) waits on all of these. `docs/public/flip.md` step 3 re-checks each one. Each is
+tracked through the coxswain.
 
-- subaya-platform #1158: `suya ci run --ref` must not run a fork's commit with our privileges.
-  Fixed, or written into CONTRIBUTING and the flip runbook.
-- subaya-platform #1159: licence redaction on public check output.
-- subaya-platform #1165 (ci 15): redacts both licence-line forms, and removes log text from GitHub
-  checks on public repos.
-- subaya-platform #1168: full build logs and report bundles redacted in the next runner release.
-- A clean `public-audit` run on `main` just before the flip.
+| Gate | What it gives us | State (2026-12-24) |
+|------|------------------|--------------------|
+| subaya-platform #1160, in #1165 (ci 15.A) | Subaya's own tests show that a PR from a fork runs nothing: `services/platform-api/test/ci-webhook.test.ts` in `Seiraiyu/subaya-platform`, 'fork PRs and other PR actions run nothing' (head repo 999 ≠ base 555, `suiteRequestFor` returns null), with the `opened`, `synchronize`, `reopened` and deleted-fork cases. The positive control is the test beside it, 'a same-repo PR open/synchronize/reopen runs the pr set on the head' | open: #1165 at head 30ae3e6, not merged. Once merged, cite its merge commit and the green CI run of that test here |
+| subaya-platform #1158, in #1165 | `suya ci run --ref` refuses a commit that isn't on the connected repo (`422 ref_not_on_repo`). Until it ships, the rule in CONTRIBUTING ("Never run a fork's commit") and the runbook covers it | open, in #1165 |
+| subaya-platform #1159, in #1165 | a public repo's check shows pass/fail, the lane, the run id and links: no log tail, no runner name, licence patterns redacted | open, in #1165. Must be merged and deployed before the flip |
+| subaya-platform #1168 | full build logs and report bundles redacted in the next runner release (row 9) | open |
+| A clean `public-audit` run on `main` | nothing new since 4.A | run in 4.C |
+
+subaya-platform #1174 (filed by env 4.B) asks Subaya to document these fork-PR rules, so they can be
+cited from its docs rather than its code.
 
 ss 10 must not bundle a Libero build log or report bundle onto the public v1 Release until it is
 redacted (row 9).
