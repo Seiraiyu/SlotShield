@@ -74,9 +74,9 @@ expect() { # expect <name> <exit status> <text the verdict line must hold>...
   fi
 }
 check() { # check <name> <got> <want>
-  if [ "$2" = "$3" ]; then echo "ok   $name"
+  if [ "$2" = "$3" ]; then echo "ok   $1"
   else
-    echo "FAIL $name: got '$2', want '$3'"
+    echo "FAIL $1: got '$2', want '$3'"
     fails=$((fails + 1))
   fi
 }
