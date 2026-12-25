@@ -44,7 +44,7 @@ third-party RTL**, our own commitment (Proposal §11, "Third-party content"). Th
 | OpenSSL 3 | the host's OpenSSL 3 | Apache-2.0 | the provider's host (`sw/provider/`, ss 8); X25519 stays in its software |
 | svlint | 0.9.3 (Subaya's lint lane) | MIT | RTL lint with `.svlint.toml` (job `lint-sv`, a required PR check; image `subaya/svlint:0.9.3-cd4e620`) |
 | reuse | 6.3.0, hash-locked with its dependencies in `ci/host/reuse.lock` | GPL-3.0-or-later (tool only; run on Subaya, not shipped) | the `reuse-lint` PR check |
-| gitleaks | 8.30.1 (linux x64 release, sha256 pinned in `ci/host/secrets.sh`) | MIT (tool only; downloaded on each run on Subaya, not shipped) | the `secret-scan` PR check |
+| gitleaks | 8.30.1 (linux x64 release, sha256 pinned in `ci/host/gitleaks-fetch.sh`) | MIT (tool only; downloaded on each run on Subaya, not shipped) | the `secret-scan` PR check and the `public-audit` history scan |
 
 ## Tools
 
@@ -53,7 +53,7 @@ third-party RTL**, our own commitment (Proposal §11, "Third-party content"). Th
 | Libero SoC (with its bundled synthesis) | 2026.1, Silver licence | Microchip | synthesis, place and route, IP generation, bitstream | `cox-fpga-1`, through Subaya |
 | FlashPro Express | from Libero SoC 2026.1 | Microchip | programming the Splash Kit | the bench host, through `fpga/prog/fpexpress` |
 | RyuSim | 2.4.1-44e4a2d (pinned in `.suya/toolchain.lock`) | Seiraiyu | the only simulator, SystemVerilog + UVM | `runner-home1`, through Subaya |
-| Subaya and `suya` | suya ≥ 0.33.0 (`ci/suya.version`) | Seiraiyu | every simulation, build, lint and repo check; PR checks (`subaya-connector`) | Subaya |
+| Subaya and `suya` | suya ≥ 0.33.0 (`ci/suya.version`) | Seiraiyu | every simulation, build, lint and repo check; PR checks (`subaya-connector`); `public-audit` downloads suya 0.43.0 by sha256 to fetch cited logs | Subaya |
 
 ## AI tools (§13)
 

@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# ci/host/audit.gitleaksignore: gitleaks fingerprints the public-audit job skips (design 1711, "Triage").
+# One per line, each a false positive with its docs/public/audit.md row number in a comment above it.
+# row 9: Libero's licence-server host:port lines in Subaya build logs and report bundles stored
+# before Subaya's redaction (subaya-platform #1165/ci 15, #1168). Subaya-side, org-members-only;
+# old logs aren't scrubbed (David). New hits are not covered here and block the audit.
+logs/build-577-reports/libero.log:flexlm-license-path:107
+logs/build-577-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-577.log:flexlm-license-path:260
+logs/build-578-reports/libero.log:flexlm-license-path:107
+logs/build-578-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-578.log:flexlm-license-path:260
+logs/build-790-reports/libero.log:flexlm-license-path:114
+logs/build-790-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-790.log:flexlm-license-path:276
+logs/build-791-reports/libero.log:flexlm-license-path:114
+logs/build-791-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-791.log:flexlm-license-path:276
+logs/build-793-reports/libero.log:flexlm-license-path:114
+logs/build-793-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-793.log:flexlm-license-path:276
+logs/build-796-reports/libero.log:flexlm-license-path:114
+logs/build-796-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-796.log:flexlm-license-path:276
+logs/build-808-reports/libero.log:flexlm-license-path:166
+logs/build-808-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-808.log:flexlm-license-path:340
+logs/build-814-reports/libero.log:flexlm-license-path:121
+logs/build-814-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-814.log:flexlm-license-path:294
+logs/build-818-reports/libero.log:flexlm-license-path:114
+logs/build-818-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-818.log:flexlm-license-path:276
+logs/build-819-reports/libero.log:flexlm-license-path:121
+logs/build-819-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-819.log:flexlm-license-path:294
+logs/build-821-reports/libero.log:flexlm-license-path:121
+logs/build-821-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-821.log:flexlm-license-path:294
+logs/build-823-reports/libero.log:flexlm-license-path:108
+logs/build-823-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-823.log:flexlm-license-path:268
+logs/build-825-reports/libero.log:flexlm-license-path:108
+logs/build-825-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-825.log:flexlm-license-path:268
+logs/build-827-reports/libero.log:flexlm-license-path:121
+logs/build-827-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-827.log:flexlm-license-path:297
+logs/build-828-reports/libero.log:flexlm-license-path:166
+logs/build-828-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-828.log:flexlm-license-path:344
+logs/build-829-reports/libero.log:flexlm-license-path:109
+logs/build-829-reports/synthesis/synplify.log:flexlm-license-path:34
+logs/build-829.log:flexlm-license-path:272
+logs/build-830-reports/libero.log:flexlm-license-path:167
+logs/build-830-reports/synthesis/synplify.log:flexlm-license-path:34
+logs/build-830.log:flexlm-license-path:345
+logs/build-836.log:flexlm-license-path:104
+logs/build-836.log:flexlm-license-path:329
+logs/build-836.log:flexlm-license-path:554
+logs/build-836.log:flexlm-license-path:779
+logs/build-837-reports/libero.log:flexlm-license-path:166
+logs/build-837-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-837.log:flexlm-license-path:344
+logs/build-838-reports/libero.log:flexlm-license-path:108
+logs/build-838-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-838.log:flexlm-license-path:271
+logs/build-839.log:flexlm-license-path:104
+logs/build-839.log:flexlm-license-path:317
+logs/build-839.log:flexlm-license-path:530
+logs/build-839.log:flexlm-license-path:744
+logs/build-842-reports/libero.log:flexlm-license-path:104
+logs/build-842-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-842.log:flexlm-license-path:276
+logs/build-843-reports/libero.log:flexlm-license-path:166
+logs/build-843-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-843.log:flexlm-license-path:344
+logs/build-844-reports/libero.log:flexlm-license-path:104
+logs/build-844-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-844.log:flexlm-license-path:276
+logs/build-845-reports/libero.log:flexlm-license-path:104
+logs/build-845-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-845.log:flexlm-license-path:276
+logs/build-847-reports/libero.log:flexlm-license-path:166
+logs/build-847-reports/synthesis/synplify.log:flexlm-license-path:33
+logs/build-847.log:flexlm-license-path:344

@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# ci/host/gitleaks-audit.toml: the public-audit job's rules (design 1711, "What counts as a finding").
+# Everything secret-scan blocks on (ci/host/gitleaks.toml, gitleaks defaults included), plus FlexLM host
+# ids (blocking), and network locations and email addresses, tagged report-only: verdict lists them
+# for triage in docs/public/audit.md but never blocks on them. Host names, the FlashPro serial and
+# the device IDCODE aren't findings (design 1711).
+title = "SlotShield public-audit rules"
+
+[extend]
+path = "ci/host/gitleaks.toml"
+
+[[rules]]
+id = "flexlm-hostid"
+description = "FlexLM host id (Libero licence material)"
+regex = '''(?i)\bHOSTID\s*=\s*"?[0-9A-Za-z_:.-]{6,}'''
+keywords = ["hostid"]
+
+# Libero (FlexLM) prints its licence server in build logs: "License path:  <port>@<host>" and
+# "License: <feature> from server <host>" (found in Subaya build logs by host run 23471).
+[[rules]]
+id = "flexlm-license-path"
+description = "FlexLM licence server address as Libero prints it in a log"
+regex = '''(?i)\bLicense path:\s*\d{2,5}@[A-Za-z0-9.-]+|\bLicense:\s*\S+\s+from server\s+[A-Za-z0-9.-]+'''
+keywords = ["license path", "from server"]
+
+[[rules]]
+id = "audit-ipv4"
+description = "IPv4 address (report-only)"
+regex = '''\b(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\b'''
+tags = ["report-only"]
+[[rules.allowlists]]
+description = "loopback and unspecified addresses name no machine"
+regexes = ['''^(?:127\.0\.0\.1|0\.0\.0\.0)$''']
+
+[[rules]]
+id = "audit-internal-url"
+description = "URL of a private or internal host (report-only)"
+regex = '''(?i)\bhttps?://(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:local|lan|internal|home|corp))(?::[0-9]+)?'''
+keywords = ["http"]
+tags = ["report-only"]
+
+[[rules]]
+id = "audit-email"
+description = "Email address (report-only)"
+regex = '''\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b'''
+keywords = ["@"]
+tags = ["report-only"]
+[[rules.allowlists]]
+description = "the authors' commit identity, AI attribution, GitHub noreply and Microchip's public contact"
+regexes = ['''(?i)^(?:david\.stonely@seiraiyu\.com|noreply@anthropic\.com|[^@]+@users\.noreply\.github\.com|[^@]+@microchip\.com)$''']
+
+[[allowlists]]
+description = "env 3's red-proof canary is a test string, not a secret (design 1597); public-audit.sh checks the mirror holds it"
+regexes = ['''SLOTSHIELD-SECRET-CANARY-[0-9a-f]{32}''']
+
+[[allowlists]]
+description = "this file holds patterns; the NIST vectors are hex data, vendored and never edited"
+paths = ['''(^|/)ci/host/gitleaks-audit\.toml$''', '''(^|/)verif/kat/vectors/''']
+
+# gitleaks' [extend] doesn't carry the base config's [[allowlists]] across (host run 23471), so the
+# base's entries are repeated here with the base's reasons.
+[[allowlists]]
+description = "(from gitleaks.toml) public sha256 pins of the NIST ACVP vector files in the KAT converter"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)verif/kat/tools/acvp2hex\.py$''']
+regexes = ['''^[0-9a-f]{64}$''']
+
+[[allowlists]]
+description = "(from gitleaks.toml) the base rules file holds patterns; vendored code is never edited"
+paths = ['''(^|/)ci/host/gitleaks\.toml$''', '''(^|/)verif/third_party/''']
+
+# Documentation and red-probe placeholders, not licence servers: "port@host", "port@...", and the
+# RFC 2606 reserved example domains (env 3's review and red probe, host run 23471 triage).
+[[allowlists]]
+description = "placeholder licence-server hosts in docs, reviews and red probes"
+targetRules = ["licence-server-var", "flexlm-license-path"]
+regexTarget = "match"
+# Anchored at the end of the match: the rules' host part is greedy, so "@host.corp" isn't a placeholder.
+regexes = ['''@(?:host|\.\.\.)["']?$''', '''@(?:[A-Za-z0-9-]+\.)*example\.(?:com|net|org)["']?$''']

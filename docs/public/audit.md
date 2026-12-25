@@ -1,0 +1,74 @@
+# Pre-publication audit (env 4)
+
+This is the record behind design 1711, "Pre-publication audit". Before the repo goes public, the
+`public-audit` job (`ci/host/public-audit.sh`, set `manual`) scans every surface the flip exposes:
+
+- the tree;
+- a mirror of every GitHub ref, `refs/pull/*` included;
+- all issue, PR, review and comment text, and the commit messages;
+- the Subaya logs and report bundles that the repo or that text cites, plus every Libero build of
+  every App and the 200 most recent finished sim and host runs;
+- a path pass over every blob in history.
+
+Every finding is closed here. Values are never written down, whether a secret, a host, an address
+or a port. Findings are named by rule, path, line and commit, and the job's own reports are
+redacted. How to rerun it: `CI_WAIT=60m ci/run public-audit`. The report is in
+`ci/out/public-audit/artifacts/audit-report.json`.
+
+## Runs
+
+| Run | Commit | Date | Result | Log sha256 | Report sha256 | What it was |
+|-----|--------|------|--------|------------|---------------|-------------|
+| host run 23466 | a18ef5c (discarded) | 2026-12-24 | fail, `flexlm-hostid` on `docs/redproof.txt:1` | `edb829fe6a0dd0bde19dabe6da85a864beb9aa42a219ed75aad98b00dc983749` | `59f4814caaecba5fc86d06716c25c1a719be1c2f122aee32c7032ce3b58d7be8` | red proof. A never-pushed commit added a fabricated licence host id. The value is absent from the log and from every artifact, every gitleaks report reads `"Secret": "REDACTED"`, and the leak guard ran and passed |
+| host run 23471 | 7575fa7 | 2026-12-24 | fail, 33 blocking, 140 report-only | `0c9cae1498b5d7d79ea460321944b75236abb30d1819e93857e347d1e318ac68` | `5649769b2d2d31d2eddfecf1f63f5437024e7f16d08f3e99263a77795a31f8ee` | first full run. Mirror: 110 refs, 646 commits; 86 GitHub texts; 896 Subaya ids |
+| host run 23475 | 0da2a81 (squashed into d5edf5f before any push: a comment named a value; never on GitHub) | 2026-12-24 | fail, 80 blocking (row 9 only), 140 report-only | `0a6bc97d900cfd27078f533149e53fefc8a0211c49a56fde45a00101a7fd9301` | `4814334f3169bae701849f2cd54ba32aceb1db3788e4e56f5adf2ea836da7dbf` | after triage of rows 1–8, with the new `flexlm-license-path` rule |
+| host run 23514 | c9cdbd5 | 2026-12-24 | **pass, 0 blocking**, 144 report-only (rows 10–11; the 4 new are the section numbers quoted in this file) | `832c85c680f008cba3fe5e2609d11250426288412a712296b99ac61cd2e8dfcb` | `a7639d241ab240e83683650c053ec96f5db85b7f8e73365f810667a2ed217743` | clean run after triage (Task 11) |
+| host run 23546 | d6aeeb9 | 2026-12-24 | **pass, 0 blocking**, 144 report-only | `d77f722dd34f6c0f598ec9e80e2358e824f2be8523e1fa8b6d8bdc17888a5092` | `d3b1b76d1f21bb9330f4d85df4845368895e42ef407eb0258cd7cae0c03ac319` | at the env 4.A PR head after merging `main` (mirror: 116 refs, 654 commits; 951 Subaya ids) |
+
+Host run 23510 at 6d88db7 (pre-squash, never pushed) found 2 more unfetched ids: build 813 (row 8) and sim 23356, a transient TLS timeout. The job now retries a failed fetch once, and strips URL query strings from fetch errors, because suya's error text includes presigned storage URLs.
+
+Earlier attempts that led to fixes in the script: host run 23433 (check runs answered 403; see row
+12) and host run 23449 (`[extend]` path resolution; no artifacts from a failed run, subaya-platform
+#1167).
+
+## Findings
+
+| # | Surface | Class | Rule / kind | Where | Decision | Evidence |
+|---|---------|-------|-------------|-------|----------|----------|
+| 1 | history-paths | document | — | `docs/contest/SlotShield_Proposal.pdf` | accepted: ours, Apache-2.0 (`REUSE.toml`) | `ci/host/audit-accept.txt` |
+| 2 | history-paths | document | — | `docs/contest/SlotShield_Block_Diagram.pdf` | accepted: ours | `audit-accept.txt` |
+| 3 | history-paths | document | — | `docs/contest/PolarFire_Contest_2026_Official_Rules.pdf` | Microchip's. Removed from the tree and moved to the `polarfire-splash-docs` file set (v3). History is kept, with no rewrite (David, Q2452) | `audit-accept.txt`; commit 414b8cf |
+| 4 | tree, history | secret | `generic-api-key` | `verif/kat/tools/acvp2hex.py` at HEAD (line 48) and in 94cc9b5, ed8a097, 3e8652e | false positive. These are the public sha256 pins of NIST's ACVP files, already allowlisted in `gitleaks.toml`. gitleaks' `[extend]` doesn't carry the base allowlists across, so they're repeated in `gitleaks-audit.toml` | `gitleaks-audit.toml` |
+| 5 | text, logs | secret | `licence-server-var` | commit messages of 3016825 and 75cc64f; review comment 7959557170; host run 11748's log (env 3's red probe) | false positive. Each is a documentation placeholder (`port@host`, `port@...`) or an RFC 2606 `example.net` address. An allowlist anchored to whole placeholder hosts | `gitleaks-audit.toml` |
+| 6 | subaya-ids | unfetched-id | build, sim | build 861874; builds 900, 908, 911, 912; sim 421 | not ids. A commit prefix printed by the bring-up image, stub ids in `ci/lib/libero_test.sh`, and the duration "421 s" | `audit-accept.txt` |
+| 7 | subaya-ids | unfetched-id | sim | 7574, 11586, 11653, 11705, 11717, 11727, 12748 | runs cancelled before they were placed. Subaya has no log for them (`suya sim report`: canceled, no start) | `audit-accept.txt` |
+| 8 | subaya-ids | unfetched-id | sim, build | sims 7810, 7818; build 813 | another project's runs and build (project 355, fpga-llm's Quartus build 813), named in GitHub text. Not ours to audit | `audit-accept.txt` |
+| 9 | logs | secret | `flexlm-license-path` | licence-server host:port lines (RFC 1918), in 26 Libero build logs and their report bundles (80 lines) | **accepted, Subaya-side.** Libero prints the licence server in two forms (pattern only: `License path:\s*\d+@<host>` and `License: <feature> from server <host>`). They're in Subaya's stored logs, which are visible to org members only; none is in the repo. Builds 829 and 830 are the pre-fix builds (subaya-platform #1120) that exposed the leak, before forward redaction (#1128, deploy #1134) shipped later on 2026-12-23. Not scrubbed, per David. ci 15 (#1165) redacts both forms and removes all log text from GitHub checks on public repos, which keeps this text off public checks. #1168 redacts full build logs and report bundles in the next runner release. New hits aren't covered by these entries and will block | `audit.gitleaksignore` (fingerprints, row 9) |
+| 10 | tree, history, text, logs | report-only | `audit-ipv4` | 140 hits | accepted. Section numbers (DG0756 §1.3.2.1, IEEE 1800-2017 §9.2.2.4, §9.4.2.1, §23.2.2.3), an XML version string in a Libero report, and the licence-server address of row 9. No other address appears | this row |
+| 11 | tree, text, logs | report-only | `audit-email` | `ci/host/public_audit_test.py`; review comment 7959557170; host run 11748's log | accepted. RFC 2606 example addresses in tests and env 3's red probe | this row |
+| 12 | — | coverage | check runs | every commit | the read-only GitHub token can't read check runs (HTTP 403, host run 23433): fine-grained tokens offer no Checks permission. Check output is built by `subaya-connector` from the Subaya job logs, so the audit fetches those instead: every Libero build of every App, the 200 most recent finished sim and host runs (`suya sim list` can't page further), and every cited run. A token-less read of the public check output after the flip is env 4.C's | `coverage.txt` in the artifact |
+
+## Accepted, and why
+
+`ci/host/audit-accept.txt` (paths and ids) and `ci/host/audit.gitleaksignore` (gitleaks
+fingerprints) hold every accepted finding, each tagged with this file's row number. A new finding
+isn't covered by either, so it blocks the audit until it's triaged here.
+
+## Gates before the flip
+
+The flip (env 4.C) waits on all of these. Each is tracked through the coxswain:
+
+- subaya-platform #1158: `suya ci run --ref` must not run a fork's commit with our privileges.
+  Fixed, or written into CONTRIBUTING and the flip runbook.
+- subaya-platform #1159: licence redaction on public check output.
+- subaya-platform #1165 (ci 15): redacts both licence-line forms, and removes log text from GitHub
+  checks on public repos.
+- subaya-platform #1168: full build logs and report bundles redacted in the next runner release.
+- A clean `public-audit` run on `main` just before the flip.
+
+ss 10 must not bundle a Libero build log or report bundle onto the public v1 Release until it is
+redacted (row 9).
+
+## After the flip
+
+Filled in by env 4.C.

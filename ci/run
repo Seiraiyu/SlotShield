@@ -283,6 +283,12 @@ run_host() { # a lane = "host" job: a committed command on Subaya's hosted host 
   status=$(jq -r '.item.status' "$OUT/report.json")
   code=$(jq -r '.item.result.exit_code // empty' "$OUT/report.json")
   "$SUYA" host fetch "$id" --kind log -o "$OUT/log.txt" >/dev/null 2>&1 || true
+  # A job with artifact_glob returns files (suya host run --help: a leading out/ selects /out):
+  # unpack them into ci/out/<job>/artifacts/ next to log.txt (design 1711, public-audit).
+  if job_get "$job" artifact_glob >/dev/null 2>&1; then
+    "$SUYA" host fetch "$id" -o "$OUT/artifacts" >/dev/null 2>&1 \
+      || say "$job: host run $id: fetching its artifacts into $OUT/artifacts failed"
+  fi
   check=$(grep -m 1 "^REPO_CHECK name=$job " "$OUT/log.txt" 2>/dev/null || true)
 
   verdict=pass detail=$check
