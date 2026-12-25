@@ -1202,6 +1202,46 @@ The bench gained three changes, all in `ss_dma_twin`. `a_clr_empties` checks `cl
 
 `dma-plain-fifo` doesn't use `ss_dma_twin`, so it wasn't rerun.
 
+## UVM seam: the fatal catcher before `run_test()` and late errors
+
+ss 4.A's first `dma-smoke` run (sim 23549, before its test existed) asked for an unknown `+UVM_TESTNAME`. uvm-core raised `UVM_FATAL [INVTST]` before any test was built, so `ss_base_test`'s catcher wasn't installed yet: the run ended in `$finish`, exit 0, with no `TB_RESULT`. `ci/run` failed it from the UVM report summary; Subaya's PR check fails it too, because it requires a `TB_RESULT ... errors=0` line. A second gap was the one Subaya's coxswain asked us to check: before this change, `ss_base_test::report_phase` (main 51f47b9, `verif/uvm_common/ss_uvm_pkg.sv` lines 65-70) was the only place `UVM_ERROR` + `UVM_FATAL` reached `errors=`, so an error reported after it (in `final_phase`) printed `TB_RESULT ... errors=0` and exited 0, which the PR check would pass.
+
+The fix (c23c8a2) is one shared task, `ss_uvm_pkg::ss_run()`, that every bench top now ends with instead of its own `run_test()` lines: it installs the catcher before `run_test()`, and after it folds any errors or fatals not yet counted into `errors=` before `tb_done()`. `report_phase` and `ss_run` share one running count, so no report is counted twice. Two `manual` negatives prove both gaps, red first at ed25b5c and red as designed at c23c8a2. Every other UVM job and negative was rerun at c23c8a2.
+
+| Job | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `neg-uvm-bogus-test` — **red first**: `INVTST` fatal (`UVM_FATAL : 1`), no `TB_RESULT`, exit 0; `ci/run` failed it only from the UVM summary, the PR check would have passed it | sim 23559 | ed25b5c | fail (expected text missing) | `3f3f610f084c773753d3511553f601eb168e39d3b1876eabb4decf62823798d7` |
+| `neg-uvm-late-error` — **red first**: `UVM_ERROR : 1` (`LATE_ERROR`, final_phase) yet `TB_RESULT ... checks=64 errors=0`, exit 0 | sim 23560 | ed25b5c | fail (expected text missing) | `271f3cb418e5b82af9743e3a9338e04c026acf7716749c1f2d817190447f0384` |
+| `neg-uvm-bogus-test` — red as designed: `TB_RESULT ... test=ss_no_such_test seed=1 checks=0 errors=1`, `$fatal` | sim 23561 | c23c8a2 | fail | `2c1f50eadc1cb2ab747a7b3e28552046e52a974a8439da89ef0de94f287f878b` |
+| `neg-uvm-late-error` — red as designed: `TB_RESULT ... checks=64 errors=1`, `$fatal` | sim 23563 | c23c8a2 | fail | `a710a36a1bcc5bba118d298aeb1f4ba4e2ac08d0fea014ce5ec6f0d6c2adc9d6` |
+| `uvm-smoke`, 64 checks | sim 23564 | c23c8a2 | pass | `eaa7b9108763dc269565c25cc6a6f6869852f971b60e051dba1d4e0bdb4e18ca` |
+| `uvm-backdoor-probe`, 6 | sim 23571 | c23c8a2 | pass | `7e3bc9a156d38962fc2163a5fb0dac1d645d310d34c306b69d3c3caf41529702` |
+| `kat-uvm-stub-nist`, 898 | sim 23567 | c23c8a2 | pass | `d8fdf594031a18e19f51005d39394086ae5b94302b349776fbd96afb8e69cd94` |
+| `kat-uvm-stub-rand`, 655 | sim 23568 | c23c8a2 | pass | `7d2ec2e3db3e95df6573c89d3cdad60c64b7d11a67fc6264028466807e7af7db` |
+| `kat-uvm-lat-unit`, 4 | sim 23570 | c23c8a2 | pass | `06a6a52211939ca95faca6dd2deb8ce4f36a42e818d6062b80eed941ff37bd09` |
+| `keccak-uvm-sha3-256`, 907 | sim 23572 | c23c8a2 | pass | `de6dd662a74880908578d94c680390452c365d16ebd2a7b83f2ed01ec596c856` |
+| `keccak-uvm-sha3-512`, 517 | sim 23573 | c23c8a2 | pass | `5649d572d7912558da10629b8fdad46963725b12281860168a2cda122d369d87` |
+| `keccak-uvm-shake128`, 3008 | sim 23575 | c23c8a2 | pass | `ae1998702197a17c56ee8b354e1e3afa04dc22de812e72145cddc84191628c6f` |
+| `keccak-uvm-shake256`, 1482 | sim 23576 | c23c8a2 | pass | `213aa510db2fad8ed52a7d794a3af2cbe01e8704dd0e1c08f561c54aaf156391` |
+| `keccak-uvm-mlkem-keygen`, 2206 | sim 23577 | c23c8a2 | pass | `81f4b9c14291b3a2ac276f38bd33c380f442f038fbcd55cdcb33480e9d51d63e` |
+| `keccak-uvm-mlkem-encaps`, 4656 | sim 23578 | c23c8a2 | pass | `e9b86cf952030f7e1e4ab1afd70ad498df5d879bc0777522c78e5fb395ae9259` |
+| `keccak-uvm-mlkem-decaps`, 4790 | sim 23579 | c23c8a2 | pass | `9781ff1cac758f06cec31f67901febc4e25d8a74e00edc0a62b30097d27c90a4` |
+| `keccak-uvm-rand`, 1433 | sim 23580 | c23c8a2 | pass | `eaa81cfd9f1a9f46aea8af7bbac5e68e86445931ed43ed2b374c907068b8bd67` |
+| `neg-uvm-error`, red as designed | sim 23581 | c23c8a2 | fail | `67ef3cd822103090460be2a4dda44b8634aabea8dc4484131b0ef004c3ef78f6` |
+| `neg-uvm-fatal`, red as designed | sim 23582 | c23c8a2 | fail | `3caf49aff42ff25d3c02a25f17c47b3df5547cc1a67c9c99442bab595d3b4853` |
+| `neg-uvm-hang`, red as designed | sim 23583 | c23c8a2 | fail | `a2f29f74e2824b98e3eb45f0d4eaaf8d48a8b3d84b4f54f573d2e4e8482a7575` |
+| `neg-uvm-no-checks`, red as designed | sim 23584 | c23c8a2 | fail | `a1e6ec51fb37ab96cfed8fd384fb66e4671753ce3cb2e5bbbea1bd4c819a21c9` |
+| `neg-kat-uvm-flip`, red as designed | sim 23596 | c23c8a2 | fail | `5f0e43612b919655bfdb2236dfdd38741bba8540fe17ab857ca7341721ac8204` |
+| `neg-kat-uvm-leak`, red as designed | sim 23597 | c23c8a2 | fail | `34abf976befa7487d71e3b7defc46c2c6ac5f2455a36e1b1f89c7b4d6a355922` |
+| `neg-kat-uvm-nocheck`, red as designed | sim 23598 | c23c8a2 | fail | `b77004783c5c98f8972dde60f7194bbedfeffceb38e659e0a7ea7b334ddfb3b6` |
+| `neg-kat-uvm-proto`, red as designed | sim 23599 | c23c8a2 | fail | `f15ac1a2896b191e633f706e5e2e810ae9476bc328f94a8b6e48de99566a4751` |
+| `neg-kat-uvm-lat-unit`, red as designed | sim 23600 | c23c8a2 | fail | `903b0f4d9e85ebcb38e1b8963875e5c78457155fca2c99fd62ec6149b9591bfb` |
+| `neg-keccak-uvm-flip`, red as designed | sim 23601 | c23c8a2 | fail | `0af57a2022995e85095c421f3d6dd985604b74e8015c5cb4ac90d307d8eccefc` |
+| `neg-keccak-uvm-nocheck`, red as designed | sim 23603 | c23c8a2 | fail | `ea3e86bafef01a726113d2cc97c0f5ff6c611a7a0794ac0315319b6250ca9a91` |
+| `neg-keccak-uvm-leak` (set `pending`) — still blocked on RyuSimAlt #909, the same compile error as sim 23370; not a result of this change | sim 23602 | c23c8a2 | fail (compile) | `b747874c511c5660922070106148ae4efc340313c03af24666fbe585bfdd15bc` |
+| `lint-sv`, 0 violations | lint 23565 | c23c8a2 | pass | `d090598ae78905ac21075d39686e2d3975d56f5fc4ac2eaee890161f9beee3db` |
+| `reuse-lint` | host 23566 | c23c8a2 | pass | `ddd8d6f8615a10c1be0466ce6c8e1a0f3cf908823de75b8d149a3613283ebfd8` |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
