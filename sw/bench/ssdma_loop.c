@@ -13,7 +13,8 @@
      latency     one 1600-byte packet at a time, 10000 times: p50 and p99
      all         the four above (the default)
      red         a buffer at an unmapped IOVA must halt H2C with ERR_DATA; then soft reset and a green
-                 batch (expect one DMAR fault in the kernel log on the kit)
+                 batch (expect DMAR faults naming our device in the kernel log on the kit)
+     id          stop after the soft reset and ring setup: print the ID and LINK registers (plan 4.C R3)
    The last line is SSDMA_RESULT mode=<m> bytes=<n> errors=<n> and the mode's figures; the exit status
    is 0 only for errors=0. The tool reports; plan 4.C judges the figures against design 1670's bars. */
 #define _POSIX_C_SOURCE 200809L
@@ -269,9 +270,17 @@ static int red(struct run *r) {
   return 0;
 }
 
+/* setup() has already checked ID; print it with LINK, the LTSSM state SsPcieTop synchronises in. */
+static int ident(struct run *r) {
+  uint64_t id = reg(r, SSDMA_OFF_R_ID), link = reg(r, SSDMA_OFF_R_LINK);
+  printf("id: BAR0 ID 0x%016llx, LINK 0x%llx\n", (unsigned long long)id, (unsigned long long)link);
+  add(r, " id=0x%016llx link=0x%llx", (unsigned long long)id, (unsigned long long)link);
+  return 0;
+}
+
 static void usage(void) {
   fprintf(stderr, "usage: ssdma-loop (--bdf <dddd:bb:dd.f> --group /dev/vfio/<n> | --fake)\n"
-                  "                  [--mode all|sweep|throughput|rate|latency|red] [--gib G] [--seed S]"
+                  "                  [--mode all|sweep|throughput|rate|latency|red|id] [--gib G] [--seed S]"
                   " [--arena-mb N]\n");
   exit(2);
 }
@@ -306,7 +315,7 @@ int main(int argc, char **argv) {
   all = !strcmp(mode, "all");
   if ((!fake && (!bdf || !group)) || !(gib > 0) || arena_mb < 4 || arena_mb > 1024 ||
       !(all || !strcmp(mode, "sweep") || !strcmp(mode, "throughput") || !strcmp(mode, "rate") ||
-        !strcmp(mode, "latency") || !strcmp(mode, "red")))
+        !strcmp(mode, "latency") || !strcmp(mode, "red") || !strcmp(mode, "id")))
     usage();
   if (!(r = calloc(1, sizeof *r))) return 1;
   alen = (size_t)arena_mb << 20;
@@ -328,6 +337,7 @@ int main(int argc, char **argv) {
   if (!rc && (all || !strcmp(mode, "rate"))) rc = rate(r);
   if (!rc && (all || !strcmp(mode, "latency"))) rc = latency(r);
   if (!rc && !strcmp(mode, "red")) rc = red(r);
+  if (!rc && !strcmp(mode, "id")) rc = ident(r);
   ssdma_reset(&r->d, 100);
   if (fake) ssdma_fake_free(&fk);
   else ssdma_vfio_close(&vf);
