@@ -80,6 +80,11 @@ extract() { # the normalised flow into $T/flow
       printf '# Set SS_BUILD_COMMIT to 8 hex digits (git rev-parse --short=8 HEAD) to stamp the build.\n'
     fi
     printf '# The programming file is out/<top>.job.\n'
+    printf "# ci/flow's edits that make Subaya's output standalone: export_prog_job's -export_dir was\n"
+    printf "# the build runner's own work path and is now ./out.\n"
+    if grep -q -- '-hdl_param -set ' "$T/raw"; then
+      printf "# The commit generic's baked-in literal now comes from SS_BUILD_COMMIT.\n"
+    fi
     sed -E -e 's#-export_dir \{[^}]*\}#-export_dir {./out}#' \
            -e "s#\\{\\./_shared/#{$up/#g" \
            -e '/^close \[open \{\.\/\.subaya_flow_done\} w\]$/d' "$T/raw" |
