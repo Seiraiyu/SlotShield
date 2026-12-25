@@ -4,7 +4,8 @@
 // built-in reset and bit-bash sequences, straight after reset with both channels off, minus the
 // registers decision 19 lists; then every rule the fields can't express, as ss_dma_tb's regs
 // scenario checks them: strobes, aliasing, read-only and unmapped words, RING_BASE and RING_LOG2
-// drops, writes dropped while enabled, TAIL as a doorbell, a halt, soft reset, INCR and FIXED bursts.
+// drops, writes dropped while enabled, TAIL as a doorbell, a halt, soft reset, INCR and FIXED bursts,
+// and the bursts again with the BAR0 master stalling (ss_pcie_resp_tb's checks; plan 4.B Task 4).
 class ss_dma_regs_test extends ss_dma_base_test;
   `uvm_component_utils(ss_dma_regs_test)
 
@@ -127,5 +128,30 @@ class ss_dma_regs_test extends ss_dma_base_test;
     h.rd(rm.cycles, v);
     h.rd(rm.cycles, v2);
     ss_check(v2 > v, "CYCLES counts");
+    // The same bursts with the master stalling: 0-3 idle cycles before each address, W beat, B and
+    // R beat (ss_axi_mst_driver.stalls). These are ss_pcie_resp_tb's bursts checks, which retired
+    // with SsPcieAxiResp (plan 4.B Task 4).
+    env.bar.drv.stalls = 1'b1;
+    d.delete(); s.delete();
+    d.push_back(64'h1111); s.push_back(8'hFF);
+    d.push_back(64'h2222); s.push_back(8'hFF);
+    d.push_back(64'h3333); s.push_back(8'hFF);
+    burst(1'b1, 32'h000, 2'b01, 8'd0, d, s, q);
+    d.delete(); s.delete();
+    burst(1'b0, 32'h000, 2'b01, 8'd3, d, s, q);
+    ss_check(q[0] == ssDmaPkg::ID_VALUE, "stalled INCR read beat 0: ID, read-only");
+    ss_check(q[1] == 64'h2222, "stalled INCR read beat 1: SCRATCH took the write burst's beat 1");
+    ss_check(q[2] == 64'h11, "stalled INCR read beat 2: LINK, read-only");
+    ss_check(q[3] == 64'd0, "stalled INCR read beat 3: unmapped");
+    burst(1'b0, 32'h008, 2'b00, 8'd2, d, s, q);
+    ss_check((q[0] == 64'h2222) && (q[1] == 64'h2222) && (q[2] == 64'h2222),
+             "stalled FIXED read repeats SCRATCH");
+    for (int k = 0; k < 20; k++) begin
+      bit [63:0] r = {$urandom, $urandom};
+      raw_wr(32'h008, r);
+      raw_rd(32'h008, v);
+      ss_check(v == r, $sformatf("stalled SCRATCH round trip %0d", k));
+    end
+    env.bar.drv.stalls = 1'b0;
   endtask
 endclass

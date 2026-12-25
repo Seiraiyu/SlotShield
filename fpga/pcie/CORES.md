@@ -129,7 +129,7 @@ Source: `designer/SsPcieTop/SsPcieTop_pinrpt_name.rpt`. Every pin is Fixed. The 
 
 ## The AXI slave (ss 4.A, builds 858-859)
 
-Design 1670's DMA bus-masters into PF_PCIE through its AXI slave port. Build 858 read the parameter names from the core definition (`coredefs.txt`, PF_PCIE line). Build 859 configured them in a probe-only copy of the component (`fpga/core-probe/pcie-dma/PF_PCIE_C0.tcl`) and read the result back. `fpga/pcie/components` is unchanged until plan 4.B.
+Design 1670's DMA bus-masters into PF_PCIE through its AXI slave port. Build 858 read the parameter names from the core definition (`coredefs.txt`, PF_PCIE line). Build 859 configured them in a probe-only copy of the component (`fpga/core-probe/pcie-dma/PF_PCIE_C0.tcl`) and read the result back. Plan 4.B put these values into `fpga/pcie/components/PF_PCIE_C0.tcl` (commit 2ce54da). The components check, core-probe build 886, reads every one back from the real component (`SLAVE_STATE_TABLE_0` Enabled, `SLAVE_SIZE_TABLE_0` 4 GB, both address tables 0x0000, `CLASS_CODE` 0x108000), with the 29 `PCIESS_AXI_1_S_*` ports. The first full build with them is `pcie-regen` build 888: timing met, worst slack 4.077 ns on `clk_axi_100m`, 0 unconstrained paths.
 
 **Parameters** (PCIE_1; PCIE_0 has the same set):
 
@@ -163,3 +163,5 @@ There are no `*LOCK`, `*CACHE`, `*PROT` or `*QOS` ports, so nothing to tie off. 
 **Go/no-go for the DMA RTL (plan 1672, Task 2):** 64-bit data, 32-bit address, a 4-bit ID. All three hold, so `SsDmaTop` keeps design 1670's addressing and ID scheme.
 
 **Unknown until hardware:** whether a window with source and translated base 0 really passes AXI addresses through as host bus addresses. That is plan 4.C's first bench check.
+
+Whether `4 GB` generates as a window size: yes (core-probe build 886, `pcie-regen` build 888).
