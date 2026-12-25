@@ -1,0 +1,62 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# ci/host/bench-build.sh: the bench-build check (design 1670, "Host tool: bench-build"; plan 4.B).
+# Runs on Subaya's host lane, no hardware:
+#   1. sw/bench/ssdma_regs.h must equal a fresh gen_regs.py run over rtl/dma/ssDmaPkg.sv;
+#   2. sw/bench builds with -Wall -Wextra -Werror (sw/bench/build.sh);
+#   3. the unit tests pass (ssdma-test, against the in-memory fake);
+#   4. ssdma-loop --fake passes in every mode, and in red mode;
+#   5. the root helper passes its fake-sysfs test.
+# Ends with one line: REPO_CHECK name=bench-build result=pass|fail|error
+set -u
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+B=$ROOT/sw/bench
+out() { echo "REPO_CHECK name=bench-build result=$1${2:+ detail=$2}"; }
+
+CC=$(command -v cc || command -v gcc || command -v clang || true)
+if [ -z "$CC" ]; then
+  out error "no C compiler (cc, gcc or clang) on the host image"
+  exit 1
+fi
+echo "compiler: $CC: $("$CC" --version 2>&1 | head -n 1)"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/bench-build.XXXXXX") || { out error "mktemp failed"; exit 1; }
+printf '#include <linux/vfio.h>\nint main(void) { return VFIO_API_VERSION == 0; }\n' > "$TMP/probe.c"
+if ! "$CC" -std=c11 -o "$TMP/probe" "$TMP/probe.c"; then
+  out error "the host image has no <linux/vfio.h> (Linux UAPI headers)"
+  exit 1
+fi
+
+if ! python3 "$B/gen_regs.py" "$ROOT/rtl/dma/ssDmaPkg.sv" > "$TMP/ssdma_regs.h"; then
+  out fail "gen_regs.py failed"
+  exit 1
+fi
+if ! cmp -s "$TMP/ssdma_regs.h" "$B/ssdma_regs.h"; then
+  diff -u "$B/ssdma_regs.h" "$TMP/ssdma_regs.h"
+  out fail "sw/bench/ssdma_regs.h is stale: rerun sw/bench/gen_regs.py"
+  exit 1
+fi
+if ! CC=$CC sh "$B/build.sh"; then
+  out fail "sw/bench does not build cleanly"
+  exit 1
+fi
+if ! "$B/ssdma-test"; then
+  out fail "unit tests"
+  exit 1
+fi
+for mode in all red; do
+  if ! "$B/ssdma-loop" --fake --mode "$mode" --gib 0.0625 > "$TMP/loop-$mode.txt" 2>&1 \
+     || ! grep -q "^SSDMA_RESULT mode=$mode .*errors=0" "$TMP/loop-$mode.txt"; then
+    cat "$TMP/loop-$mode.txt"
+    out fail "ssdma-loop --fake --mode $mode"
+    exit 1
+  fi
+  grep '^SSDMA_RESULT' "$TMP/loop-$mode.txt"
+done
+if ! sh "$B/root/ss-pcie-helper_test.sh"; then
+  out fail "ss-pcie-helper test"
+  exit 1
+fi
+rm -rf "$TMP"
+out pass

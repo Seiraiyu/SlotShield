@@ -945,6 +945,16 @@ sets    = ["pr"]
 timeout = "10m"
 command = "sh ci/host/kat-regen.sh"
 
+# ss 4.B (design 1670, "Host tool: bench-build"): sw/bench's header against ssDmaPkg, a -Werror build,
+# the unit tests, ssdma-loop on the in-memory fake and the root helper's fake-sysfs test. pr: design
+# 1670 names it as the stage's one host build-and-test job under lean CI. A required check: after
+# changing the pr set, run ci/protect.
+[job."bench-build"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "15m"
+command = "sh ci/host/bench-build.sh"
+
 # env 2.C: the bench acceptance checker against fixed transcripts (plan 1661 Task 1).
 # nightly, not pr: lean CI keeps pr to lint, host checks, the seam smoke and one smoke sim per block.
 [job."uart-check-test"]
