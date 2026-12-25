@@ -45,7 +45,7 @@ if ! "$B/ssdma-test"; then
   out fail "unit tests"
   exit 1
 fi
-for mode in all red; do
+for mode in all red id; do
   if ! "$B/ssdma-loop" --fake --mode "$mode" --gib 0.0625 > "$TMP/loop-$mode.txt" 2>&1 \
      || ! grep -q "^SSDMA_RESULT mode=$mode .*errors=0" "$TMP/loop-$mode.txt"; then
     cat "$TMP/loop-$mode.txt"
