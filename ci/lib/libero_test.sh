@@ -29,12 +29,14 @@ case $1 in
       report) n=$(cat "$STUB/report_n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB/report_n"
               if [ -f "$STUB/report.$n.json" ]; then cp "$STUB/report.$n.json" "$STUB/report.last"; fi
               cat "$STUB/report.last" ;;
-      fetch)  out=; while [ $# -gt 0 ]; do [ "$1" = --out ] && out=$2; shift; done
-              echo "stub artifact" > "$out" ;;
+      fetch)  out= kind=; while [ $# -gt 0 ]; do case $1 in --out) out=$2 ;; --kind) kind=$2 ;; esac; shift; done
+              if [ "$kind" = log ] && [ -f "$STUB/log.txt" ]; then cp "$STUB/log.txt" "$out"; else echo "stub artifact" > "$out"; fi ;;
     esac ;;
   *) echo "stub suya: unexpected call: $*" >&2; exit 9 ;;
 esac
 EOF
+# The stub claims the pinned version, so ci/run's minimum-version check passes whatever the pin.
+sed -i "s/suya 0.41.0 (stub)/suya $(cat "$ROOT/ci/suya.version") (stub)/" "$T/bin/suya"
 chmod +x "$T/bin/suya"
 
 # ── the throwaway repo: HEAD plus the working tree's ci/, with two test jobs ──
@@ -60,6 +62,15 @@ app           = "t-cmd"
 path          = "fpga/t-cmd"
 command       = "sh probe.sh"
 artifact_glob = "out/probe.txt"
+
+[job."t-gen-cmd"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "1h"
+app           = "t-gen"
+path          = "fpga/t-gen"
+command       = "sh build.sh"
+artifact_glob = "out/top.job"
 EOF
 git -C "$T/repo" add -A
 git -C "$T/repo" -c user.name=test -c user.email=test@invalid commit -q -m "test: HEAD plus the working tree's ci/ and two test jobs"
@@ -155,6 +166,36 @@ expect "no newer build still reports none started" 1 "Subaya started no build" -
 
 reset_stub; report 1 succeeded met '["x"]' fpga/nowhere
 expect "--follow refuses an unknown App"  2 "matches no Libero job"              -- --follow 909
+
+# Two jobs on one App dir (bringup and bringup-flow, env 4.B): --follow judges a build as the
+# job that submitted it (its result.json names the build), not the first job with that path.
+reset_stub; echo 30 > "$STUB/ci_sleep"; echo '{}' > "$STUB/suite.json"
+echo '{"data":[{"id":"915","status":"running"}]}' > "$STUB/list_after.json"
+report 1 running none '[]'
+expect "exit 3 for the second job on one App dir" 3 "ci/run --follow 915"       -- t-gen-cmd
+reset_stub; report 1 succeeded none '["out/top.job"]'
+expect "--follow judges it as the job that submitted it" 0 "artifact: out/top.job" -- --follow 915
+
+# env 4.B: an App with a committed flow passes only while Subaya generates exactly that flow.
+cat > "$T/flow.log" <<'EOF'
+[libero] build.tcl:
+[libero]   new_project -location {./libero_prj} -name {top} -hdl {VERILOG} -family {PolarFire} -die {MPF300T} -package {FCG484} -speed {-1} -die_voltage {1.0} -part_range {EXT}
+[libero]   import_files -hdl_source {./top.sv}
+[libero]   export_prog_job -job_file_name {top} -export_dir {/runner/work/1/out} -bitstream_file_type {TRUSTED_FACILITY} -bitstream_file_components {FABRIC}
+[libero]   close [open {./.subaya_flow_done} w]
+[libero] timing=met
+EOF
+mkdir -p "$T/repo/fpga/t-gen/flow"
+(cd "$T/repo" && sh ci/flow extract t-gen --log "$T/flow.log") > "$T/repo/fpga/t-gen/flow/build.tcl"
+git -C "$T/repo" add fpga/t-gen/flow/build.tcl
+git -C "$T/repo" -c user.name=test -c user.email=test@invalid commit -q -m "test: t-gen's committed flow"
+git -C "$T/repo" push -q -f origin HEAD:refs/heads/test
+
+reset_stub; cp "$T/flow.log" "$STUB/log.txt"; suite t-gen success 913; report 1 succeeded met '["out/top.job"]'
+expect "a committed flow that matches passes" 0 "fpga/t-gen/flow/build.tcl matches"  -- t-gen
+
+reset_stub; sed 's#{./top.sv}#{./top2.sv}#' "$T/flow.log" > "$STUB/log.txt"; suite t-gen success 914; report 1 succeeded met '["out/top.job"]'
+expect "a drifted flow fails"                1 "run ci/flow write t-gen"            -- t-gen
 
 reset_stub; suite t-gen success 910; report 1 succeeded met '["out/top.job"]'
 git -C "$T/repo" -c user.name=test -c user.email=test@invalid commit -q --allow-empty -m "test: unpushed"

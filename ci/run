@@ -423,6 +423,22 @@ libero_judge() { # libero_judge <job> <lane> <build id> [<check conclusion>]: fe
   elif [ -n "$concl" ] && [ "$concl" != success ]; then
     verdict=fail detail="Subaya's check concluded '$concl' though the build report reads as a pass (a Subaya disagreement: file it): $detail"
   fi
+  # env 4.B (design 1711, Q2453): an App with a committed flow (fpga/<app>/flow/build.tcl, from
+  # ci/flow) passes only while Subaya generates exactly that flow, at the commit it built.
+  if [ "$verdict" = pass ] && [ "$lane" = libero ]; then
+    fpath=$(job_get "$job" path)/flow/build.tcl
+    if [ -z "${COMMIT:-}" ]; then
+      detail="$detail; $fpath not checked (the build's commit is unknown)"
+    elif git -C "$ROOT" cat-file -e "$COMMIT:$fpath" 2>/dev/null; then
+      frc=0
+      sh "$ROOT/ci/flow" check "$job" --log "$OUT/log.txt" --at "$COMMIT" > "$OUT/flow.diff" 2>&1 || frc=$?
+      if [ "$frc" -eq 0 ]; then
+        detail="$detail, $fpath matches"
+      else
+        verdict=fail detail="$fpath differs from the flow Subaya generated, or ci/flow failed (ci/out/$job/flow.diff): run ci/flow write $job and commit: $detail"
+      fi
+    fi
+  fi
   # The artifact comes back labelled firmware.elf (subaya-platform #898): it is the .job, or the probe's file.
   art=$OUT/artifact; [ "$lane" = libero ] && art=$OUT/bitstream.job
   "$SUYA" build fetch "$id" --kind elf --out "$art" >/dev/null 2>&1 || true
@@ -487,9 +503,19 @@ follow() { # follow <build id>: wait for a Libero build ci/run started, then jud
   "$SUYA" build report "$id" --json > "${TMPDIR:-/tmp}/ci-follow.$$" 2>/dev/null || die "no build $id on Subaya"
   dir=$(jq -r '.item.recipe.dir // empty' "${TMPDIR:-/tmp}/ci-follow.$$"); rm -f "${TMPDIR:-/tmp}/ci-follow.$$"
   job=
-  for j in $(jobs_all); do
-    if is_libero_lane "$(job_get "$j" lane)" && [ "$(job_get "$j" path)" = "$dir" ]; then job=$j; break; fi
+  # The job whose exit-3 result.json names this build submitted it: two jobs can share an App
+  # dir (bringup and bringup-flow, env 4.B), so the path alone can name the wrong one.
+  for r in "$OUTROOT"/*/result.json; do
+    [ -f "$r" ] || continue
+    [ "$(jq -r '.run_id // empty' "$r" 2>/dev/null)" = "$id" ] || continue
+    j=${r%/result.json}; j=${j##*/}
+    if is_libero_lane "$(job_get "$j" lane 2>/dev/null)"; then job=$j; break; fi
   done
+  if [ -z "$job" ]; then
+    for j in $(jobs_all); do
+      if is_libero_lane "$(job_get "$j" lane)" && [ "$(job_get "$j" path)" = "$dir" ]; then job=$j; break; fi
+    done
+  fi
   [ -n "$job" ] || die "build $id (App dir '$dir') matches no Libero job's path in ci/jobs.toml"
   lane=$(job_get "$job" lane)
   OUT="$OUTROOT/$job"; mkdir -p "$OUT"
