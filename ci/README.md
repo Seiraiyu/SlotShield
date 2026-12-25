@@ -1306,25 +1306,25 @@ The DMA's UVM environment (design 1670; plan 1672 revision 2, Tasks 13–18), bu
 
 The whole environment was then drafted and run on a second scratch branch (tag `evidence/ss-4a-uvm-draft`, 39b0d62). Revision 2's decisions come from those runs, but scratch runs aren't evidence: every row below was rerun on `cox/ss-4a`.
 
-**Commits.** The PR merges by squash. The tag `evidence/ss-4a` points at its final head, and the run commits below are all its ancestors.
+**Commits.** The PR merges by squash. The runs before the rebase onto `main` d1fc08f (PR #53) name the pre-rebase commit → its twin after the rebase. The tag `evidence/ss-4a-pre-rebase` (d4074be) holds the pre-rebase commits. `evidence/ss-4a` holds the final head, which the final-head rows cite. After the rebase, `ss_dma_uvm_tb` ends in `ss_uvm_pkg::ss_run()` (PR #53).
 
 | Check | Run | Commit | Result | Log sha256 |
 |---|---|---|---|---|
-| `dma-regs` — red first: `ci/run` refused to stage (`verif/dma/uvm` not in HEAD), so no sim was created | — | 04b8bd6 | fail | — |
-| `dma-regs` — frontdoor reset, read/write and bit-bash sequences, plus a doorbell halt; 119 checks | sim 23519 | c1abbb6 | pass | `4c6f6652f635a51b36c5ff02f60911c673251825acbe7cad9ae45a0f0796b8d2` |
-| `lint-sv` | lint 23520 | c1abbb6 | pass | `c6874f2f325fb9bc72ae23f3b029a045977bb30d25314d4f563fb4cb31cdb794` |
-| `reuse-lint` | host 23521 | c1abbb6 | pass | `b0f41f880911afff34e0fedcf52b42d0f39ed714ac9b7fc2ae49a6d466216962` |
-| `dma-smoke` — red first: no test yet. `UVM_FATAL [INVTST]` came before any test existed, with exit 0 and no `TB_RESULT`; `ci/run` failed it from the UVM summary. That gap was fixed for every UVM bench in PR #53 | sim 23549 | 9777db4 | fail | `90d01aff7aa0fe8ac9443749a7f01c8fb498c28a213a7efcc9dff696e34a4fc3` |
-| `dma-smoke`, 10691 checks | sim 23551 | 4c5cec0 | pass | `c32603358ef0f2ecf8a8eeba7ef0ee72cda4a92304f70398a708cb1ecf5edbaf` |
-| `dma-sg-random`, 300 packets, 415867 checks; 331 s simulating, 405 s on the runner | sim 23552 | 4c5cec0 | pass | `57174e77f406934ad593d867e597262eec62aba490d1f0363ef25d8f5cd68356` |
-| `dma-ring-wrap`, 26835 checks | sim 23553 | 4c5cec0 | pass | `5a5afd572b8bdf783907437a92eb8affd99f5a17167376e631ea08a6f6cebdd2` |
-| `dma-backpressure`, 11048 checks | sim 23554 | 4c5cec0 | pass | `5a56edb2f399e43da05a78ad303077f07943c2d867bfd368440b5b77791822b8` |
-| `dma-noninterference`, 40003 checks | sim 23555 | 4c5cec0 | pass | `721113e40f7392fe28c171b17be51706a176a9a3b981d1e6842adbee53487ba9` |
-| `dma-errors` — Subaya's submit timed out and no run was created ([subaya-platform #1157](https://github.com/Seiraiyu/subaya-platform/issues/1157)) | — | 4c5cec0 | not run | — |
-| `dma-errors`, 15255 checks (the retry) | sim 23562 | 1c27f25 | pass | `d0be2ffdb40d438036f867295a2ee4ddb4feb79140a6703995a2ef19b62b5404` |
-| `neg-dma-uvm-leak` — red as designed: `NONINTERFERENCE` at time 665 | sim 23557 | 1c27f25 | fail | `5213b08c88f0e450ad944489c6dc5031fb52db97ee557cd69d2a3568f517f543` |
-| `neg-dma-uvm-corrupt` — red as designed: 3 × `DMA_DATA`, `errors=3` | sim 23558 | 1c27f25 | fail | `f64ada2a5c1a3953b97814cd8f7c1e6d0ecfdb5e28631f7d45603f6a5b25afb1` |
-| `dma-smoke` warm, timed for Task 18: 43 s wall, 27 s on the runner, object cache 88/0 | sim 23627 | 1c27f25 | pass | `9cc24c31d00b5a32a8b972c0cb90dde10674dd9d66ca2bd1a858f9b3c71e43fa` |
+| `dma-regs` — red first: `ci/run` refused to stage (`verif/dma/uvm` not in HEAD), so no sim was created | — | 04b8bd6 → e9363e2 | fail | — |
+| `dma-regs` — frontdoor reset, read/write and bit-bash sequences, plus a doorbell halt; 119 checks | sim 23519 | c1abbb6 → 3489c00 | pass | `4c6f6652f635a51b36c5ff02f60911c673251825acbe7cad9ae45a0f0796b8d2` |
+| `lint-sv` | lint 23520 | c1abbb6 → 3489c00 | pass | `c6874f2f325fb9bc72ae23f3b029a045977bb30d25314d4f563fb4cb31cdb794` |
+| `reuse-lint` | host 23521 | c1abbb6 → 3489c00 | pass | `b0f41f880911afff34e0fedcf52b42d0f39ed714ac9b7fc2ae49a6d466216962` |
+| `dma-smoke` — red first: no test yet. `UVM_FATAL [INVTST]` came before any test existed, with exit 0 and no `TB_RESULT`. Both judges fail a run with no `TB_RESULT` line (subaya-platform #1172), so this was a missing result line, not a false pass. PR #53 ("UVM seam" above) closed the gap for every UVM bench | sim 23549 | 9777db4 → ae1929f | fail | `90d01aff7aa0fe8ac9443749a7f01c8fb498c28a213a7efcc9dff696e34a4fc3` |
+| `dma-smoke`, 10691 checks | sim 23551 | 4c5cec0 → 31418a6 | pass | `c32603358ef0f2ecf8a8eeba7ef0ee72cda4a92304f70398a708cb1ecf5edbaf` |
+| `dma-sg-random`, 300 packets, 415867 checks; 331 s simulating, 405 s on the runner | sim 23552 | 4c5cec0 → 31418a6 | pass | `57174e77f406934ad593d867e597262eec62aba490d1f0363ef25d8f5cd68356` |
+| `dma-ring-wrap`, 26835 checks | sim 23553 | 4c5cec0 → 31418a6 | pass | `5a5afd572b8bdf783907437a92eb8affd99f5a17167376e631ea08a6f6cebdd2` |
+| `dma-backpressure`, 11048 checks | sim 23554 | 4c5cec0 → 31418a6 | pass | `5a56edb2f399e43da05a78ad303077f07943c2d867bfd368440b5b77791822b8` |
+| `dma-noninterference`, 40003 checks | sim 23555 | 4c5cec0 → 31418a6 | pass | `721113e40f7392fe28c171b17be51706a176a9a3b981d1e6842adbee53487ba9` |
+| `dma-errors` — Subaya's submit timed out and no run was created ([subaya-platform #1157](https://github.com/Seiraiyu/subaya-platform/issues/1157)) | — | 4c5cec0 → 31418a6 | not run | — |
+| `dma-errors`, 15255 checks (the retry) | sim 23562 | 1c27f25 → e97244c | pass | `d0be2ffdb40d438036f867295a2ee4ddb4feb79140a6703995a2ef19b62b5404` |
+| `neg-dma-uvm-leak` — red as designed: `NONINTERFERENCE` at time 665 | sim 23557 | 1c27f25 → e97244c | fail | `5213b08c88f0e450ad944489c6dc5031fb52db97ee557cd69d2a3568f517f543` |
+| `neg-dma-uvm-corrupt` — red as designed: 3 × `DMA_DATA`, `errors=3` | sim 23558 | 1c27f25 → e97244c | fail | `f64ada2a5c1a3953b97814cd8f7c1e6d0ecfdb5e28631f7d45603f6a5b25afb1` |
+| `dma-smoke` warm, timed for Task 18: 43 s wall, 27 s on the runner, object cache 88/0 | sim 23627 | 1c27f25 → e97244c | pass | `9cc24c31d00b5a32a8b972c0cb90dde10674dd9d66ca2bd1a858f9b3c71e43fa` |
 
 `dma-smoke` became the DMA block's `pr` smoke (Task 18), because its warm run is far inside the coxswain's ~5 min bar. An earlier timed warm run (sim 23569) took 1214 s, but only because it queued behind 29 seam jobs.
 
@@ -1354,7 +1354,7 @@ The whole environment was then drafted and run on a second scratch branch (tag `
 | subaya-platform #1080 | `runner-home1` has 7 sim slots. With about 30 runs pending, a run can wait past `ci/run`'s 15 min job timeout and be cancelled unplaced (sims 11653, 11705). Subaya's agreed workaround until the extra slots are live: `CI_WAIT=60m` raises only `ci/run`'s client wait (a waiting run isn't charged sim time, and Subaya's own capacity wait is 3 h). Job timeouts in `ci/jobs.toml` are unchanged. Runs go serially, one job at a time |
 | subaya-platform #1080 (claim wait) | `ci/run`'s claim check gave a sim job 300 s to be placed, and the limit was hard-coded per job, so a run waiting in a full `runner-home1` queue was cancelled at 5 min (sim 12748). Subaya's agreed workaround until its sim 13 fair queue lands: `CI_CLAIM_WAIT=<dur>` raises the sim claim limit (default 300 s, unchanged); use it with `CI_WAIT`, which still caps the whole wait. Host and lint jobs keep using their job timeout as the claim limit |
 | subaya-platform #1084 | an unplaced run reads `running` with no `started_at` (filed from sim 11586) |
-| subaya-platform #1157 | a `suya sim run` submit timed out awaiting headers (`golden-kat-sha3-512` in the 2.4.1 re-pin's nightly set, 2026-12-24); no run was created, and one re-run passed (sim 22905). `ci/run` reports it as a refusal |
+| subaya-platform #1157 | a `suya sim run` submit timed out awaiting headers (`golden-kat-sha3-512` in the 2.4.1 re-pin's nightly set, 2026-12-24); no run was created, and one re-run passed (sim 22905). `ci/run` reports it as a refusal. Hit again by ss 4.A (`dma-errors` at 4c5cec0 → 31418a6); our instance is added to the issue |
 | subaya-platform #1045 | an unplaceable run reads `running` and re-stamps `started_at`; `ci/run`'s claim check can't fire, so the job waits for its own timeout |
 | RyuSimAlt #888 | fixed in RyuSim 2.4.1: a failed assertion with no action block exited 0 (IEEE 1800-2017 16.14.1); now it exits 1 and the run fails on Subaya's own status (`neg-sim-bad-assert` sim 22976). Before 2.4.1 only `ci/run`'s log backstop caught it (sim 7775) |
 | subaya-platform #983 | no ninja in the RyuSim image; every compile warns and falls back to cmake's default driver |
@@ -1371,7 +1371,6 @@ The whole environment was then drafted and run on a second scratch branch (tag `
 | RyuSimAlt #909 | a virtual interface assigned an interface instance (`v = i`, or `uvm_config_db::set(..., kif)`) fails codegen when the module is not the top: "HierRef outside module scope has no per-instance binding" (IEEE 1800-2017 25.9, 23.3). Reproducer: sim 23375 passes as top, sim 23387 fails under a wrapper. Blocks `neg-keccak-uvm-leak` (sim 23370, a wrapper top with `LEAK=1`). Waiting on the fix, with no bench reshape (coxswain, 2026-12-24) |
 | RyuSimAlt #910 | `pkg::cls::static_fn(ifc_inst)` is emitted as a member call on the interface (`no member named 'hold_pkg_set' in Ifc`, sim 23374; IEEE 1800-2017 8.10, 8.23). Found while reducing #909; doesn't affect our benches, which use `uvm_config_db#(...)::set` |
 | RyuSimAlt #913 | an interface function that calls a module function by hierarchical name is refused when a package class reaches it through a virtual interface (IEEE 1800-2017 25.9, 23.6). Sim 23450 is refused; the same call made directly passes in sim 23434. Found by ss 4.A's gate probe; not blocking, because the DMA UVM bench uses a class declared inside the bench module instead (plan 1672, revision 2) |
-| subaya-platform #1157 | `suya sim run`'s submit sometimes times out awaiting headers and creates no run; a retry succeeds. Hit once by ss 4.A (`dma-errors` at 4c5cec0); our instance is added to the issue |
 | RyuSimAlt #901 | under RyuSim 2.4.0, a testbench `@(posedge clk)` continuation read a register after that edge's nonblocking update (IEEE 1800-2017 4.4.2, 10.4.2), and an unrelated `$display` hid it; every ss 4 BAR0 read came back one word high (sims 19256-19262; reproducer 19269 vs 19264). David chose to wait for the fix, not change the bench. Fixed for us by the 2.4.1-44e4a2d image (`-nba-elision` off, PR #44): ss 4.A.0's runs are green on it |
 | subaya-platform #1111 | the Libero reports bundle has no per-instance utilisation report, so ss 2.B's Libero table gives whole-top figures (filed from build 823) |
 | subaya-platform #1112 | Synplify's `run_options.txt` says `-package FCG1152` while the device, P&R and bitstream are FCG484; Subaya's recipe passes FCG484 to `new_project`, so it looks like Libero's own choice (filed from build 823) |

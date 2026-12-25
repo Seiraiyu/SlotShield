@@ -169,8 +169,6 @@ module ss_dma_uvm_tb;
     uvm_config_db#(virtual ss_axi_if)::set(null, "uvm_test_top.env.bar*", "vif", bar_if);
     uvm_config_db#(virtual ss_axi_if)::set(null, "uvm_test_top.env.dma*", "vif", dma_if);
     uvm_config_db#(ss_dma_mem_api)::set(null, "uvm_test_top.env", "mem", impl);
-    uvm_root::get().set_finish_on_completion(0);
-    run_test();
-    ss_tb_pkg::tb_done();
+    ss_uvm_pkg::ss_run();
   end
 endmodule
