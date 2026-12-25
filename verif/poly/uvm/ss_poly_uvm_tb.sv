@@ -120,8 +120,6 @@ module ss_poly_uvm_tb;
     uvm_config_db#(virtual ss_poly_unit_if)::set(null, "uvm_test_top.env.*", "elem_vif", el_if);
     uvm_config_db#(virtual ss_poly_unit_if)::set(null, "uvm_test_top.env.*", "cbd_vif", cbd_if);
     uvm_config_db#(virtual ss_poly_unit_if)::set(null, "uvm_test_top.env.*", "sample_ntt_vif", snt_if);
-    uvm_root::get().set_finish_on_completion(0);
-    run_test();
-    ss_tb_pkg::tb_done();
+    ss_uvm_pkg::ss_run();
   end
 endmodule
