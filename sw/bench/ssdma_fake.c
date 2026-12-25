@@ -1,0 +1,231 @@
+/* SPDX-FileCopyrightText: 2026 The SlotShield authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* ssdma_fake.c: see ssdma_fake.h. */
+#define _POSIX_C_SOURCE 200809L
+#include "ssdma_fake.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static uint8_t *fk_va(struct ssdma_fake *f, uint64_t a, uint64_t n) {
+  if (a < f->iova || n > f->arena_len || a - f->iova > f->arena_len - n) return NULL;
+  return f->arena + (a - f->iova);
+}
+
+static void fk_status(uint8_t *slot, uint32_t st) {
+  __atomic_store_n((uint32_t *)(void *)(slot + 0x10), st, __ATOMIC_RELEASE);
+}
+
+/* ssDmaPkg::f_check with a 32-bit AXI address. */
+static uint64_t fk_check(uint64_t addr, uint32_t len) {
+  if (len == 0 || len > SSDMA_MAX_LEN || (len & 7u) != 0) return SSDMA_ERR_LEN;
+  if ((addr & 7u) != 0 || addr >> 32 != 0 || (addr + len - 1) >> 32 != 0) return SSDMA_ERR_ADDR;
+  return SSDMA_ERR_NONE;
+}
+
+/* A halt: the slot's status gets ERR (not for a fetch error: there is no slot), ERR records the code
+   and the descriptor index, and the channel's enable clears. */
+static int fk_halt(struct ssdma_fake *f, int ch, uint64_t code, uint8_t *slot) {
+  if (slot) fk_status(slot, (uint32_t)(SSDMA_ST_DONE | SSDMA_ST_ERR));
+  f->err[ch] = code | (uint64_t)f->head[ch] << 16;
+  f->halted[ch] = 1;
+  f->en &= ~(1ull << ch);
+  return 0;
+}
+
+static uint8_t *fk_slot(struct ssdma_fake *f, int ch) {
+  uint64_t idx = f->head[ch] & ((1ull << f->log2[ch]) - 1);
+  return fk_va(f, f->base[ch] + idx * SSDMA_DESC_BYTES, SSDMA_DESC_BYTES);
+}
+
+static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) {
+  if (f->len + n > f->cap) {
+    size_t cap = (f->len + n) * 2;
+    uint8_t *q = realloc(f->fifo, cap);
+    if (!q) return -1;
+    f->fifo = q;
+    f->cap = cap;
+  }
+  memcpy(f->fifo + f->len, p, n);
+  f->len += n;
+  f->open += n;
+  if (eop) {
+    if (f->npkt == f->pcap) {
+      size_t cap = f->pcap ? f->pcap * 2 : 64;
+      uint32_t *q = realloc(f->pkt, cap * sizeof *q);
+      if (!q) return -1;
+      f->pkt = q;
+      f->pcap = cap;
+    }
+    f->pkt[f->npkt++] = f->open;
+    f->open = 0;
+  }
+  return 0;
+}
+
+static int fk_h2c(struct ssdma_fake *f) {
+  struct ssdma_desc x;
+  uint8_t *slot, *src;
+  uint64_t code;
+  int eop;
+  if (!(f->en & 1u) || f->head[0] == f->tail[0]) return 0;
+  if (!(slot = fk_slot(f, 0))) return fk_halt(f, 0, SSDMA_ERR_FETCH, NULL);
+  ssdma_desc_unpack(&x, slot);
+  if ((code = fk_check(x.addr, x.len)) != SSDMA_ERR_NONE) return fk_halt(f, 0, code, slot);
+  if (!(src = fk_va(f, x.addr, x.len))) return fk_halt(f, 0, SSDMA_ERR_DATA, slot);
+  eop = (x.flags & SSDMA_FLAG_EOP) != 0;
+  if (fk_push(f, src, x.len, eop)) return fk_halt(f, 0, SSDMA_ERR_DATA, slot);
+  fk_status(slot, (uint32_t)SSDMA_ST_DONE | (eop ? (uint32_t)SSDMA_ST_EOP : 0u) | x.len);
+  f->head[0]++;
+  f->bytes[0] += x.len;
+  f->busy[0] += x.len / 8 + 16;
+  return 1;
+}
+
+/* C2H starts a buffer only once H2C has delivered a whole packet (the fake's simplification). */
+static int fk_c2h(struct ssdma_fake *f) {
+  struct ssdma_desc x;
+  uint8_t *slot, *dst;
+  uint64_t code;
+  uint32_t n;
+  int eop;
+  if (!(f->en & 2u) || f->head[1] == f->tail[1] || f->npkt == 0) return 0;
+  if (!(slot = fk_slot(f, 1))) return fk_halt(f, 1, SSDMA_ERR_FETCH, NULL);
+  ssdma_desc_unpack(&x, slot);
+  if ((code = fk_check(x.addr, x.len)) != SSDMA_ERR_NONE) return fk_halt(f, 1, code, slot);
+  if (!(dst = fk_va(f, x.addr, x.len))) return fk_halt(f, 1, SSDMA_ERR_DATA, slot);
+  n = f->pkt[0] < x.len ? f->pkt[0] : x.len;
+  memcpy(dst, f->fifo + f->rd, n);
+  if (f->corrupt) {
+    dst[0] ^= 1u;
+    f->corrupt = 0;
+  }
+  f->rd += n;
+  f->pkt[0] -= n;
+  eop = f->pkt[0] == 0;
+  if (eop) {
+    f->npkt--;
+    memmove(f->pkt, f->pkt + 1, f->npkt * sizeof *f->pkt);
+  }
+  if (f->rd == f->len) f->rd = f->len = 0;
+  fk_status(slot, (uint32_t)SSDMA_ST_DONE | (eop ? (uint32_t)SSDMA_ST_EOP : 0u) | n);
+  f->head[1]++;
+  f->bytes[1] += n;
+  f->busy[1] += n / 8 + 16;
+  return 1;
+}
+
+static void fk_run(struct ssdma_fake *f) {
+  if (f->stall) return;
+  while (fk_h2c(f) | fk_c2h(f)) {
+  }
+}
+
+/* Soft reset: power-on state, except RING_BASE and RING_LOG2, which survive it (SsDmaRegs). */
+static void fk_reset(struct ssdma_fake *f) {
+  f->en = 0;
+  for (int ch = 0; ch < 2; ch++) {
+    f->halted[ch] = 0;
+    f->tail[ch] = 0;
+    f->head[ch] = 0;
+    f->bytes[ch] = 0;
+    f->busy[ch] = 0;
+    f->err[ch] = 0;
+  }
+  f->rd = 0;
+  f->len = 0;
+  f->npkt = 0;
+  f->open = 0;
+}
+
+static int fk_chan(uint32_t off) {
+  if ((off & ~0x3fu) == SSDMA_OFF_R_H2C_BLK) return 0;
+  if ((off & ~0x3fu) == SSDMA_OFF_R_C2H_BLK) return 1;
+  return -1;
+}
+
+static uint64_t fk_rd(void *ctx, uint32_t off) {
+  struct ssdma_fake *f = ctx;
+  int ch;
+  off &= 0xff8u; /* the 4 KiB window aliases; 64-bit words */
+  f->cycles += 50;
+  switch (off) {
+  case SSDMA_OFF_R_ID: return SSDMA_ID_VALUE;
+  case SSDMA_OFF_R_SCRATCH: return f->scratch;
+  case SSDMA_OFF_R_LINK: return 0;
+  case SSDMA_OFF_R_CTRL: return f->en;
+  case SSDMA_OFF_R_STATUS: return (uint64_t)f->halted[0] << 8 | (uint64_t)f->halted[1] << 9;
+  case SSDMA_OFF_R_CYCLES: return f->cycles;
+  default: break;
+  }
+  if ((ch = fk_chan(off)) < 0) return 0;
+  switch (off & 0x3fu) {
+  case SSDMA_OFF_C_BASE: return f->base[ch];
+  case SSDMA_OFF_C_LOG2: return f->log2[ch];
+  case SSDMA_OFF_C_TAIL: return f->tail[ch];
+  case SSDMA_OFF_C_HEAD: return f->head[ch];
+  case SSDMA_OFF_C_BYTES: return f->bytes[ch];
+  case SSDMA_OFF_C_BUSY: return f->busy[ch];
+  case SSDMA_OFF_C_ERR: return f->err[ch];
+  default: return 0;
+  }
+}
+
+static void fk_wr(void *ctx, uint32_t off, uint64_t v) {
+  struct ssdma_fake *f = ctx;
+  int ch;
+  off &= 0xff8u;
+  if (off == SSDMA_OFF_R_SCRATCH) {
+    f->scratch = v;
+    return;
+  }
+  if (off == SSDMA_OFF_R_CTRL) {
+    if (v & 0x100u) {
+      fk_reset(f);
+    } else {
+      f->en = v & 3u & ~((uint64_t)f->halted[0] | (uint64_t)f->halted[1] << 1);
+      fk_run(f);
+    }
+    return;
+  }
+  if ((ch = fk_chan(off)) < 0) return;
+  switch (off & 0x3fu) {
+  case SSDMA_OFF_C_BASE:
+    if (!(f->en >> ch & 1u) && v >> 32 == 0) f->base[ch] = v & ~0xfffull;
+    break;
+  case SSDMA_OFF_C_LOG2:
+    if (!(f->en >> ch & 1u) && v >= 1 && v <= 12) f->log2[ch] = v;
+    break;
+  case SSDMA_OFF_C_TAIL:
+    f->tail[ch] = (uint16_t)v;
+    fk_run(f);
+    break;
+  default:
+    break;
+  }
+}
+
+int ssdma_fake_init(struct ssdma_fake *f, struct ssdma_dev *d, size_t arena_len, uint64_t iova) {
+  memset(f, 0, sizeof *f);
+  if (arena_len == 0 || (arena_len & 0xfffu) != 0) return -1;
+  if (!(f->arena = aligned_alloc(4096, arena_len))) return -1;
+  memset(f->arena, 0, arena_len);
+  f->iova = iova;
+  f->arena_len = arena_len;
+  f->log2[0] = 1;
+  f->log2[1] = 1;
+  d->ctx = f;
+  d->rd = fk_rd;
+  d->wr = fk_wr;
+  d->arena = f->arena;
+  d->arena_iova = iova;
+  d->arena_len = arena_len;
+  return 0;
+}
+
+void ssdma_fake_free(struct ssdma_fake *f) {
+  free(f->arena);
+  free(f->fifo);
+  free(f->pkt);
+  memset(f, 0, sizeof *f);
+}
