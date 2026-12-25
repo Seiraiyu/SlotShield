@@ -11,7 +11,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/helper-test.XXXXXX") || exit 1
 H=$T/helper
 fails=0
 sed -e "s|^SYS=/sys\$|SYS=$T/sys|" -e "s|^DEVDIR=/dev/vfio\$|DEVDIR=$T/dev/vfio|" \
-    -e "s|^OWNER=stonelyd\$|OWNER=$(id -un)|" -e 's|^MODPROBE="modprobe vfio-pci"$|MODPROBE=true|' \
+    -e "s|^OWNER=stonelyd\$|OWNER=$(id -u)|" -e 's|^MODPROBE="modprobe vfio-pci"$|MODPROBE=true|' \
     -e 's|^LSPCI=lspci$|LSPCI="echo lspci"|' "$D/ss-pcie-helper" > "$H" || exit 1
 n=$(diff "$D/ss-pcie-helper" "$H" | grep -c '^>')
 if [ "$n" -ne 5 ]; then
