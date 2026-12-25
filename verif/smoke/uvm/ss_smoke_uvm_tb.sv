@@ -40,8 +40,6 @@ module ss_smoke_uvm_tb;
     ss_tb_pkg::tb_start("ss_smoke_uvm_tb", test);
     uvm_config_db#(virtual ss_stream_if)::set(null, "uvm_test_top.env.in_agent*",  "vif", in_if);
     uvm_config_db#(virtual ss_stream_if)::set(null, "uvm_test_top.env.out_agent*", "vif", out_if);
-    uvm_root::get().set_finish_on_completion(0);
-    run_test();
-    ss_tb_pkg::tb_done();
+    ss_uvm_pkg::ss_run();
   end
 endmodule

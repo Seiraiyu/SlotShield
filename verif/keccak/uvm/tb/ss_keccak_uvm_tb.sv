@@ -50,8 +50,6 @@ module ss_keccak_uvm_tb #(
     ss_tb_pkg::tb_start(LEAK ? "ss_keccak_uvm_leak_tb" : "ss_keccak_uvm_tb", test);
     void'($urandom(ss_tb_pkg::tb_seed));
     uvm_config_db#(virtual ss_keccak_if)::set(null, "uvm_test_top.env.agent*", "vif", kif);
-    uvm_root::get().set_finish_on_completion(0);
-    run_test();
-    ss_tb_pkg::tb_done();
+    ss_uvm_pkg::ss_run();
   end
 endmodule

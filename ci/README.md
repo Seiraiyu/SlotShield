@@ -112,12 +112,18 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
 
 ## UVM testbenches (env 1.B)
 
-- Extend `ss_uvm_pkg::ss_base_test` (`verif/uvm_common/`). It turns every
-  `UVM_FATAL` into `TB_RESULT` + `$fatal` (a report catcher), sets the phase
-  timeout (`SS_PHASE_TIMEOUT`, default time units), and hands checks and the
-  `UVM_ERROR` count to `ss_tb_pkg` in `report_phase`.
-- The bench top calls `ss_tb_pkg::tb_start`, then
-  `uvm_root::get().set_finish_on_completion(0); run_test(); ss_tb_pkg::tb_done();`.
+- Extend `ss_uvm_pkg::ss_base_test` (`verif/uvm_common/`). It sets the phase
+  timeout (`SS_PHASE_TIMEOUT`, default time units) and hands checks and the
+  `UVM_ERROR` + `UVM_FATAL` counts to `ss_tb_pkg` in `report_phase`.
+- The bench top calls `ss_tb_pkg::tb_start`, sets its `uvm_config_db` entries,
+  then ends with `ss_uvm_pkg::ss_run();`. Never call `run_test()` yourself.
+  `ss_run` installs the fatal catcher (every `UVM_FATAL` becomes `TB_RESULT` +
+  `$fatal`) *before* `run_test()`, so a fatal raised before any test exists
+  (an unknown `+UVM_TESTNAME`, `INVTST`) still fails the run; stock uvm-core
+  would `$finish` with exit 0 and no `TB_RESULT`. After `run_test()` it folds
+  any `UVM_ERROR`/`UVM_FATAL` reported after `report_phase` (a `final_phase`
+  error) into `errors=`, then calls `ss_tb_pkg::tb_done()`. Red proofs:
+  `neg-uvm-bogus-test` and `neg-uvm-late-error` (manual set).
 - Count every check: `ss_check(ok, what)` in a test, a scoreboard's own counter
   returned from `extra_checks()`. A run with zero checks fails.
 - Declare no time units anywhere: uvm-core has none, so every delay and the
