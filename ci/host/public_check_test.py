@@ -125,5 +125,7 @@ class AfterFlip(unittest.TestCase):
 if __name__ == "__main__":
     r = unittest.main(exit=False, verbosity=2).result
     ok = r.wasSuccessful()
-    print(f"REPO_CHECK name=public-check-test result={'pass' if ok else 'fail'} tests={r.testsRun}")
+    print(f"public-check-test: {r.testsRun} tests")
+    # ci/run passes a host check only when its REPO_CHECK line ends in result=pass
+    print(f"REPO_CHECK name=public-check-test result={'pass' if ok else 'fail'}")
     sys.exit(0 if ok else 1)
