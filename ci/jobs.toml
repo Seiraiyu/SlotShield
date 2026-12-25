@@ -1092,7 +1092,7 @@ plusargs = ["+UVM_TESTNAME=ss_dma_regs_test"]
 
 [job."dma-smoke"]
 lane     = "sim"
-sets     = ["nightly"]
+sets     = ["pr"]
 timeout  = "60m"
 top      = "ss_dma_uvm_tb"
 tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
