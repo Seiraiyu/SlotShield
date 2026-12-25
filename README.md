@@ -72,15 +72,26 @@ don't:
 ### Simulate
 
 Every simulation is a job in [`ci/jobs.toml`](ci/jobs.toml), run on Subaya by
-`ci/run`. `ci/run` uploads the commit at `HEAD`, so commit first.
+`ci/run`. Before the first run:
 
-    ci/run --list              # every job, with its lane and sets
-    ci/run plain-smoke         # one job
-    ci/run --set pr            # the set every pull request runs as GitHub checks
+- log in with `suya login` (`suya auth status` shows who you are);
+- your Subaya account needs access to the project this repo is bound to, whose
+  id is in [`ci/subaya.project`](ci/subaya.project). Without that access, `ci/run`
+  can't start a job: Subaya projects are per organisation.
 
-Each job writes `ci/out/<job>/result.json`: the `verdict` (`pass` or `fail`), the
-Subaya `run_id`, the `commit`, the RyuSim version (`ryusim_pin`) and the log's
-`log_sha256`. Those four are what a pull request cites as evidence.
+`ci/run` uploads the commit at `HEAD`, so commit first. A simulation needs no
+push; a bitstream build does (below).
+
+    ci/run --list              # every job: name, lane, catalogue (jobs or negative), sets
+    ci/run plain-smoke         # one job: seconds to a few minutes
+    ci/run --set pr            # the set every pull request runs as GitHub checks: about 5 minutes
+
+Each job writes `ci/out/<job>/result.json`. **It is overwritten by the next run
+of that job**, including one inside a set, so note what you will cite first. It
+holds the `verdict` (`pass` or `fail`), and the four things a pull request cites
+in its description for each run it relies on: the Subaya `run_id`, the `commit`,
+the RyuSim version (`ryusim_pin`) and the log's `log_sha256`. `ci/run` also
+prints `suya sim report <id>`, which shows any run (sim, lint or host) on Subaya.
 [`ci/README.md`](ci/README.md) explains the lanes, the sets and how a run is judged.
 
 ### Build a bitstream
