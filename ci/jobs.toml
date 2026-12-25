@@ -1058,6 +1058,13 @@ sets    = ["manual"]
 timeout = "10m"
 command = "python3 -I ci/host/public_audit_test.py"
 
+# env 4.B (design 1711): unit tests for ci/public-check, every GitHub answer from a fixture.
+[job."public-check-test"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "10m"
+command = "python3 -I ci/host/public_check_test.py"
+
 # env 4 (design 1711): the pre-publication audit. Manual only: it needs two org secrets David sets
 # (a read-only, single-repo GitHub token and a read-only Subaya token), and it runs twice, in 4.A
 # and just before the flip (4.C). Report: ci/out/public-audit/artifacts/audit-report.json.
