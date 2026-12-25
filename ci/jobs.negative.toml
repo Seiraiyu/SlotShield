@@ -443,6 +443,77 @@ include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_commo
 uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
 plusargs   = ["+UVM_TESTNAME=ss_smoke_late_err_test"]
 
+# ss 3.C Phase 7: the UVM poly env can fail. +poly_flip=2 flips bit 0 of the third NTT result
+# (keygen tcId of the first case); +poly_leak=2 adds one cycle to its measured latency.
+[job."neg-poly-uvm-flip"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "30m"
+expect     = "fail"
+expect_log = "DUT vs traced golden model"
+top        = "ss_poly_uvm_tb"
+tb         = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex", "+kat_cases=25", "+poly_kinds=ntt", "+poly_flip=2"]
+
+[job."neg-poly-uvm-leak"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "30m"
+expect     = "fail"
+expect_log = "ntt jobs took 2 different latencies"
+top        = "ss_poly_uvm_tb"
+tb         = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex"]
+include    = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi    = "verif/third_party/uvm-core/src/dpi"
+plusargs   = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex", "+kat_cases=25", "+poly_kinds=ntt", "+poly_leak=2"]
+
+# PR #40 review, nit 3: the basemul, CBD and SampleNTT trace replays can fail. +corrupt=2 flips the
+# second replayed op's expected value, as neg-poly-trace-corrupt does for the NTT.
+[job."neg-poly-trace-basemul-corrupt"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "CHECK FAILED"
+top        = "ss_poly_basemul_tb"
+tb         = "verif/poly/tb/ss_poly_basemul_tb.sv"
+sources    = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include    = ["verif/common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs   = ["+test=trace", "+chains=1", "+corrupt=2"]
+
+[job."neg-poly-trace-cbd-corrupt"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "CHECK FAILED"
+top        = "ss_poly_cbd_tb"
+tb         = "verif/poly/tb/ss_poly_cbd_tb.sv"
+sources    = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include    = ["verif/common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs   = ["+test=trace", "+chains=1", "+corrupt=2"]
+
+[job."neg-poly-trace-sample-ntt-corrupt"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "CHECK FAILED"
+top        = "ss_poly_sample_ntt_tb"
+tb         = "verif/poly/tb/ss_poly_sample_ntt_tb.sv"
+sources    = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly"]
+include    = ["verif/common"]
+dpi        = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs   = ["+test=trace", "+chains=1", "+corrupt=2"]
+
 # ss 4.A (plan 4.A Task 16): the UVM env's two checkers shown failing on purpose: the lockstep
 # comparison against SsDmaLeakyLoop's payload-dependent stall, the scoreboard against one flipped read bit.
 [job."neg-dma-uvm-leak"]
