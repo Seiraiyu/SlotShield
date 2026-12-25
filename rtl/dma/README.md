@@ -2,7 +2,7 @@
 
 ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the AMBA AXI4 specification and design 1670. No third-party RTL; Microchip's PF_PCIE is generated from configuration under `fpga/`, never copied here.
 
-**Status: verified in plain SV (ss_dma_tb, nightly); UVM verification pending (plan 4.A Tasks 13–17).** Every `dma-plain-*` scenario is green on RyuSim 2.4.1-44e4a2d (runs in `ci/README.md`, "ss 4.A.0 results"). Under 2.4.0 they were red from [RyuSimAlt #901](https://github.com/Seiraiyu/RyuSimAlt/issues/901), a simulator scheduling bug, not ours.
+**Status: verified in UVM on RyuSim (frontdoor only) and plain SV.** The UVM environment `verif/dma/uvm/` (plan 1672 Tasks 13–18) and every `dma-plain-*` scenario are green on RyuSim 2.4.1-44e4a2d; `dma-smoke` is the block's `pr` check, the rest run `nightly` (runs in `ci/README.md`, "ss 4.A.0 results" and "ss 4.A results"). Under 2.4.0 the plain runs were red from [RyuSimAlt #901](https://github.com/Seiraiyu/RyuSimAlt/issues/901), a simulator scheduling bug, not ours.
 
 | File | What it is |
 |------|------------|
