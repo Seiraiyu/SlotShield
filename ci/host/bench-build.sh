@@ -8,7 +8,8 @@
 #   2. sw/bench builds with -Wall -Wextra -Werror (sw/bench/build.sh);
 #   3. the unit tests pass (ssdma-test, against the in-memory fake);
 #   4. ssdma-loop --fake passes in every mode, and in red mode;
-#   5. the root helper passes its fake-sysfs test.
+#   5. the root helper passes its fake-sysfs test;
+#   6. run-loopback.sh's modes pass their test against fakes.
 # Ends with one line: REPO_CHECK name=bench-build result=pass|fail|error
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -56,6 +57,10 @@ for mode in all red id; do
 done
 if ! sh "$B/root/ss-pcie-helper_test.sh"; then
   out fail "ss-pcie-helper test"
+  exit 1
+fi
+if ! sh "$B/run-loopback_test.sh"; then
+  out fail "run-loopback test"
   exit 1
 fi
 rm -rf "$TMP"
