@@ -41,8 +41,6 @@ module ss_kat_stub_tb;
     ss_tb_pkg::tb_start("ss_kat_stub_tb", test);
     uvm_config_db#(virtual ss_stream_if)::set(null, "uvm_test_top.env.agent*", "req_vif", req_if);
     uvm_config_db#(virtual ss_stream_if)::set(null, "uvm_test_top.env.agent*", "rsp_vif", rsp_if);
-    uvm_root::get().set_finish_on_completion(0);
-    run_test();
-    ss_tb_pkg::tb_done();
+    ss_uvm_pkg::ss_run();
   end
 endmodule

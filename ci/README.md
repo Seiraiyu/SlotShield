@@ -107,20 +107,35 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
 - Use `verif/common`: `ss_tb_pkg::tb_start(tb, test)`, `` `SS_CHECK``/`` `SS_CHECK_EQ``
   from `ss_tb_defs.svh`, one `ss_tb_watchdog`, and end with `ss_tb_pkg::tb_done()`.
 - A run passes only with one `TB_RESULT tb=… test=… seed=… checks=N errors=0` line,
-  N > 0, and exit 0. Every failure ends in `$fatal`, because Subaya's PR
-  check sees only the exit status.
+  N > 0, and exit 0. Every failure ends in `$fatal`, so the exit status says it too.
+  Subaya's PR check (`judgeSim`) passes a run only when it succeeded, has a passed
+  testcase and no failed-assertion line, and prints `TB_RESULT` ending `errors=0`.
+  It doesn't read the UVM report summary ([subaya-platform #1172](https://github.com/Seiraiyu/subaya-platform/issues/1172) asks it to),
+  so the `TB_RESULT` line must count every error: a bench that prints `errors=0`
+  despite errors is a false pass.
 - Concurrent assertions need `else $error(...)`. RyuSim may exit 0 on a failed
   assertion without one; `ci/run` fails it from the log, the PR check would not.
 - Drive and sample at negedges.
 
 ## UVM testbenches (env 1.B)
 
-- Extend `ss_uvm_pkg::ss_base_test` (`verif/uvm_common/`). It turns every
-  `UVM_FATAL` into `TB_RESULT` + `$fatal` (a report catcher), sets the phase
-  timeout (`SS_PHASE_TIMEOUT`, default time units), and hands checks and the
-  `UVM_ERROR` count to `ss_tb_pkg` in `report_phase`.
-- The bench top calls `ss_tb_pkg::tb_start`, then
-  `uvm_root::get().set_finish_on_completion(0); run_test(); ss_tb_pkg::tb_done();`.
+- Extend `ss_uvm_pkg::ss_base_test` (`verif/uvm_common/`). It sets the phase
+  timeout (`SS_PHASE_TIMEOUT`, default time units) and hands checks and the
+  `UVM_ERROR` + `UVM_FATAL` counts to `ss_tb_pkg` in `report_phase`.
+- The bench top calls `ss_tb_pkg::tb_start`, sets its `uvm_config_db` entries,
+  then ends with `ss_uvm_pkg::ss_run();`. Never call `run_test()` yourself.
+  `ss_run` installs the fatal catcher (every `UVM_FATAL` becomes `TB_RESULT` +
+  `$fatal`) *before* `run_test()`, so a fatal raised before any test exists
+  (an unknown `+UVM_TESTNAME`, `INVTST`) still fails the run; stock uvm-core
+  would `$finish` with exit 0 and no `TB_RESULT`. After `run_test()` it folds
+  any `UVM_ERROR`/`UVM_FATAL` reported after `report_phase` (a `final_phase`
+  error) into `errors=`, then calls `ss_tb_pkg::tb_done()`. Red proofs:
+  `neg-uvm-bogus-test` and `neg-uvm-late-error` (manual set).
+- Never end a run inside UVM. Don't use `+UVM_MAX_QUIT_COUNT`/`set_max_quit_count`,
+  a `UVM_EXIT` action (`+uvm_set_action`), `die()` or `$finish` in a test.
+  `uvm_root::die()` ends in `$finish`, so `ss_run` never gets back from
+  `run_test()`: the run exits 0 with no `TB_RESULT` line. Both judges fail it,
+  because they need `TB_RESULT ... errors=0`, but the log won't say why.
 - Count every check: `ss_check(ok, what)` in a test, a scoreboard's own counter
   returned from `extra_checks()`. A run with zero checks fails.
 - Declare no time units anywhere: uvm-core has none, so every delay and the
@@ -1198,6 +1213,86 @@ The bench gained three changes, all in `ss_dma_twin`. `a_clr_empties` checks `cl
 | `neg-dma-plain-corrupt`, red as designed (`CHECK FAILED`) | sim 23420 | f8a0824 | fail | `bac97d532ca9c3eb8d4481a6ab2986bc06b9750f1a2d972add06d81b70c286bc` |
 
 `dma-plain-fifo` doesn't use `ss_dma_twin`, so it wasn't rerun.
+
+## UVM seam: the fatal catcher before `run_test()` and late errors
+
+ss 4.A's first `dma-smoke` run (sim 23549, before its test existed) asked for an unknown `+UVM_TESTNAME`. uvm-core raised `UVM_FATAL [INVTST]` before any test was built, so `ss_base_test`'s catcher wasn't installed yet: the run ended in `$finish`, exit 0, with no `TB_RESULT`. `ci/run` failed it from the UVM report summary; Subaya's PR check fails it too, because it requires a `TB_RESULT ... errors=0` line (`judgeSim`, [subaya-platform #1172](https://github.com/Seiraiyu/subaya-platform/issues/1172)), so this gap was a missing result line, not a false pass. The second gap was a real false pass on the PR gate, and it is the one Subaya's coxswain asked us to check: before this change, `ss_base_test::report_phase` (main 51f47b9, `verif/uvm_common/ss_uvm_pkg.sv` lines 65-70) was the only place `UVM_ERROR` + `UVM_FATAL` reached `errors=`, so an error reported after it (in `final_phase`) printed `TB_RESULT ... errors=0` and exited 0, which the PR check would pass.
+
+The fix (c23c8a2) is one shared task, `ss_uvm_pkg::ss_run()`, that every bench top now ends with instead of its own `run_test()` lines: it installs the catcher before `run_test()`, and after it folds any errors or fatals not yet counted into `errors=` before `tb_done()`. `report_phase` and `ss_run` share one running count, so no report is counted twice. Two `manual` negatives prove both gaps, red first at ed25b5c and red as designed at c23c8a2. Every other UVM job and negative was rerun at c23c8a2.
+
+| Job | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `neg-uvm-bogus-test` — **red first**: `INVTST` fatal (`UVM_FATAL : 1`), no `TB_RESULT`, exit 0. Subaya's own status for the run is `succeeded`; both judges fail it only because the `TB_RESULT` line is missing (`ci/run` also reads the UVM summary; `judgeSim` doesn't, #1172). Not a false pass, but the log doesn't say why it failed | sim 23559 | ed25b5c | fail (expected text missing) | `3f3f610f084c773753d3511553f601eb168e39d3b1876eabb4decf62823798d7` |
+| `neg-uvm-late-error` — **red first**: `UVM_ERROR : 1` (`LATE_ERROR`, final_phase) yet `TB_RESULT ... checks=64 errors=0`, exit 0. `ci/run` failed it from the UVM summary; Subaya's PR check would have **passed** it (the real false pass) | sim 23560 | ed25b5c | fail (expected text missing) | `271f3cb418e5b82af9743e3a9338e04c026acf7716749c1f2d817190447f0384` |
+| `neg-uvm-bogus-test` — red as designed: `TB_RESULT ... test=ss_no_such_test seed=1 checks=0 errors=1`, `$fatal` | sim 23561 | c23c8a2 | fail | `2c1f50eadc1cb2ab747a7b3e28552046e52a974a8439da89ef0de94f287f878b` |
+| `neg-uvm-late-error` — red as designed: `TB_RESULT ... checks=64 errors=1`, `$fatal` | sim 23563 | c23c8a2 | fail | `a710a36a1bcc5bba118d298aeb1f4ba4e2ac08d0fea014ce5ec6f0d6c2adc9d6` |
+| `uvm-smoke`, 64 checks | sim 23564 | c23c8a2 | pass | `eaa7b9108763dc269565c25cc6a6f6869852f971b60e051dba1d4e0bdb4e18ca` |
+| `uvm-backdoor-probe`, 6 | sim 23571 | c23c8a2 | pass | `7e3bc9a156d38962fc2163a5fb0dac1d645d310d34c306b69d3c3caf41529702` |
+| `kat-uvm-stub-nist`, 898 | sim 23567 | c23c8a2 | pass | `d8fdf594031a18e19f51005d39394086ae5b94302b349776fbd96afb8e69cd94` |
+| `kat-uvm-stub-rand`, 655 | sim 23568 | c23c8a2 | pass | `7d2ec2e3db3e95df6573c89d3cdad60c64b7d11a67fc6264028466807e7af7db` |
+| `kat-uvm-lat-unit`, 4 | sim 23570 | c23c8a2 | pass | `06a6a52211939ca95faca6dd2deb8ce4f36a42e818d6062b80eed941ff37bd09` |
+| `keccak-uvm-sha3-256`, 907 | sim 23572 | c23c8a2 | pass | `de6dd662a74880908578d94c680390452c365d16ebd2a7b83f2ed01ec596c856` |
+| `keccak-uvm-sha3-512`, 517 | sim 23573 | c23c8a2 | pass | `5649d572d7912558da10629b8fdad46963725b12281860168a2cda122d369d87` |
+| `keccak-uvm-shake128`, 3008 | sim 23575 | c23c8a2 | pass | `ae1998702197a17c56ee8b354e1e3afa04dc22de812e72145cddc84191628c6f` |
+| `keccak-uvm-shake256`, 1482 | sim 23576 | c23c8a2 | pass | `213aa510db2fad8ed52a7d794a3af2cbe01e8704dd0e1c08f561c54aaf156391` |
+| `keccak-uvm-mlkem-keygen`, 2206 | sim 23577 | c23c8a2 | pass | `81f4b9c14291b3a2ac276f38bd33c380f442f038fbcd55cdcb33480e9d51d63e` |
+| `keccak-uvm-mlkem-encaps`, 4656 | sim 23578 | c23c8a2 | pass | `e9b86cf952030f7e1e4ab1afd70ad498df5d879bc0777522c78e5fb395ae9259` |
+| `keccak-uvm-mlkem-decaps`, 4790 | sim 23579 | c23c8a2 | pass | `9781ff1cac758f06cec31f67901febc4e25d8a74e00edc0a62b30097d27c90a4` |
+| `keccak-uvm-rand`, 1433 | sim 23580 | c23c8a2 | pass | `eaa81cfd9f1a9f46aea8af7bbac5e68e86445931ed43ed2b374c907068b8bd67` |
+| `neg-uvm-error`, red as designed | sim 23581 | c23c8a2 | fail | `67ef3cd822103090460be2a4dda44b8634aabea8dc4484131b0ef004c3ef78f6` |
+| `neg-uvm-fatal`, red as designed | sim 23582 | c23c8a2 | fail | `3caf49aff42ff25d3c02a25f17c47b3df5547cc1a67c9c99442bab595d3b4853` |
+| `neg-uvm-hang`, red as designed | sim 23583 | c23c8a2 | fail | `a2f29f74e2824b98e3eb45f0d4eaaf8d48a8b3d84b4f54f573d2e4e8482a7575` |
+| `neg-uvm-no-checks`, red as designed | sim 23584 | c23c8a2 | fail | `a1e6ec51fb37ab96cfed8fd384fb66e4671753ce3cb2e5bbbea1bd4c819a21c9` |
+| `neg-kat-uvm-flip`, red as designed | sim 23596 | c23c8a2 | fail | `5f0e43612b919655bfdb2236dfdd38741bba8540fe17ab857ca7341721ac8204` |
+| `neg-kat-uvm-leak`, red as designed | sim 23597 | c23c8a2 | fail | `34abf976befa7487d71e3b7defc46c2c6ac5f2455a36e1b1f89c7b4d6a355922` |
+| `neg-kat-uvm-nocheck`, red as designed | sim 23598 | c23c8a2 | fail | `b77004783c5c98f8972dde60f7194bbedfeffceb38e659e0a7ea7b334ddfb3b6` |
+| `neg-kat-uvm-proto`, red as designed | sim 23599 | c23c8a2 | fail | `f15ac1a2896b191e633f706e5e2e810ae9476bc328f94a8b6e48de99566a4751` |
+| `neg-kat-uvm-lat-unit`, red as designed | sim 23600 | c23c8a2 | fail | `903b0f4d9e85ebcb38e1b8963875e5c78457155fca2c99fd62ec6149b9591bfb` |
+| `neg-keccak-uvm-flip`, red as designed | sim 23601 | c23c8a2 | fail | `0af57a2022995e85095c421f3d6dd985604b74e8015c5cb4ac90d307d8eccefc` |
+| `neg-keccak-uvm-nocheck`, red as designed | sim 23603 | c23c8a2 | fail | `ea3e86bafef01a726113d2cc97c0f5ff6c611a7a0794ac0315319b6250ca9a91` |
+| `neg-keccak-uvm-leak` (set `pending`) — still blocked on RyuSimAlt #909, the same compile error as sim 23370; not a result of this change | sim 23602 | c23c8a2 | fail (compile) | `b747874c511c5660922070106148ae4efc340313c03af24666fbe585bfdd15bc` |
+| `lint-sv`, 0 violations | lint 23565 | c23c8a2 | pass | `d090598ae78905ac21075d39686e2d3975d56f5fc4ac2eaee890161f9beee3db` |
+| `reuse-lint` | host 23566 | c23c8a2 | pass | `ddd8d6f8615a10c1be0466ce6c8e1a0f3cf908823de75b8d149a3613283ebfd8` |
+
+**Review round 1 (6108cc5).** The review asked for four changes:
+- correct the README and the comments on what the judges need (#1172);
+- add a note on runs that end inside UVM;
+- guard `ss_fold_errors` against wrap;
+- make a fatal's `errors=` count the UVM errors reported before it.
+
+Every UVM job and negative was rerun at 6108cc5:
+- Every passing job has the same check count as at c23c8a2.
+- The negatives' `TB_RESULT` lines are unchanged: `neg-uvm-error` 64/64, `neg-uvm-fatal` `errors=1`, `neg-uvm-hang` `errors=1`, `neg-uvm-bogus-test` `checks=0 errors=1` and `neg-uvm-late-error` `checks=64 errors=1`.
+- `neg-keccak-uvm-leak` wasn't rerun, because it is still blocked on #909.
+
+| Job | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `kat-uvm-lat-unit` | sim 23644 | 6108cc5 | pass | `36850f124b4e0d0dffafc8f427d5181bb3300c0be8dcff83a4284afdc8f30a4a` |
+| `kat-uvm-stub-nist` | sim 23642 | 6108cc5 | pass | `e6cbcae277251150053202f6aef4a0ae2943e53f7f291f9fd8c9cec1fb61f98f` |
+| `kat-uvm-stub-rand` | sim 23643 | 6108cc5 | pass | `d35cf14e3c3b212c08076818c102e1bcf42b205fb742eeb732117783f098f400` |
+| `keccak-uvm-mlkem-decaps` | sim 23653 | 6108cc5 | pass | `2312968748aa959355176ecad416a5a41ac52526e13ba9d5ec21113eb42a6c50` |
+| `keccak-uvm-mlkem-encaps` | sim 23652 | 6108cc5 | pass | `bc8403bcb78188c1c4c3fd62f5f6c6f5111c38ccd3b4d295fa566d9f5ad17173` |
+| `keccak-uvm-mlkem-keygen` | sim 23651 | 6108cc5 | pass | `d948c230c8df78d2c4ea9a96d55b736aea86d5871cf46cfd7b6124117f0260d7` |
+| `keccak-uvm-rand` | sim 23654 | 6108cc5 | pass | `995eb3c1fd2cf25352b84922c3ad4f80337e1276d966017d73b09ce2a9c2b8c9` |
+| `keccak-uvm-sha3-256` | sim 23646 | 6108cc5 | pass | `87b12d8d24426fe8528b63f75bc220765a8507f689b87041098ee80cea2c3fe7` |
+| `keccak-uvm-sha3-512` | sim 23647 | 6108cc5 | pass | `48c3d66c452e8cba2e336a37cec2aed1ac810193e0db895f12b3df1db59be1fb` |
+| `keccak-uvm-shake128` | sim 23649 | 6108cc5 | pass | `090ca3bc65d2f888b8d6c50b53195da0a6cbfbd0f31daf5f1db81053ec6e579f` |
+| `keccak-uvm-shake256` | sim 23650 | 6108cc5 | pass | `c4f421d9a19f55e63390a8e9f16e2c7465c9dccb89d36a1be25adb06446ecf28` |
+| `neg-kat-uvm-flip` | sim 23659 | 6108cc5 | fail (as designed) | `c212395440fa74a56d00f75eba6aa8ceab4e00110c84872ecf3137d142e8d965` |
+| `neg-kat-uvm-lat-unit` | sim 23663 | 6108cc5 | fail (as designed) | `f905b5275af97fae2fba7e27f7335f37b424b3688d7f3d66545c0a00cbb83142` |
+| `neg-kat-uvm-leak` | sim 23660 | 6108cc5 | fail (as designed) | `e6fb2d5f6533870f84f7be5e747ac6ce2b7bf5503bd0c3e4df0c2d146b6ea059` |
+| `neg-kat-uvm-nocheck` | sim 23661 | 6108cc5 | fail (as designed) | `0a6f6c743a2e974392ea48332babe47a114a5b50a11709d4e6c1c511236208ed` |
+| `neg-kat-uvm-proto` | sim 23662 | 6108cc5 | fail (as designed) | `001da1bec5bbde5c77c73633981afb8ef068f6488a29f0161574bd23f69c1718` |
+| `neg-keccak-uvm-flip` | sim 23664 | 6108cc5 | fail (as designed) | `530d16b455ef423e1a1a8529493cab86e38c49d2f6e1b47d2aac6fa0869abdbf` |
+| `neg-keccak-uvm-nocheck` | sim 23665 | 6108cc5 | fail (as designed) | `369834e34fbb30b7a379c169fbd26982f2a3d4e9d42c3f5691957a5c87dc7f8f` |
+| `neg-uvm-bogus-test` | sim 23628 | 6108cc5 | fail (as designed) | `36fb4f25133cefda2adda899f1dcf84622cd8e0bf907bb1583b0911e3ee5d693` |
+| `neg-uvm-error` | sim 23655 | 6108cc5 | fail (as designed) | `208c43cf9e44a2d4253178a4d443bfd1b773a21d6ce3f7e2e93f2624c855d70e` |
+| `neg-uvm-fatal` | sim 23656 | 6108cc5 | fail (as designed) | `e0be3981a57a6f6918a38975e5327db95a431231cc42577e6061bccbaeda377b` |
+| `neg-uvm-hang` | sim 23657 | 6108cc5 | fail (as designed) | `05f7f8716b158ac00e7d886e44261138bee6011839b9324cba16d0bb81bd7129` |
+| `neg-uvm-late-error` | sim 23640 | 6108cc5 | fail (as designed) | `5d487ba571c77c02bf8347df5206da1173eeb7b3cb8f586af162448a76991d50` |
+| `neg-uvm-no-checks` | sim 23658 | 6108cc5 | fail (as designed) | `a3cb7b6e58851b2e66ec37453fbc03427d30b59315c6555b82ad8c1ec6b5785d` |
+| `uvm-backdoor-probe` | sim 23645 | 6108cc5 | pass | `915ed39744ddb4f8906c66e3bf2ab56a0580d13d38a7b0725a1e0e5cd1d09b8a` |
+| `uvm-smoke` | sim 23641 | 6108cc5 | pass | `f811b136f4c6b4ff14cd2de20ae125faa63e0b74e743e19983660d2956bf839e` |
 
 ## Subaya and RyuSim issues
 

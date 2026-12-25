@@ -281,6 +281,19 @@ package ss_smoke_uvm_pkg;
     endfunction
   endclass
 
+  // An error reported after report_phase, where ss_base_test's count no longer sees it
+  // (neg-uvm-late-error): it must still reach TB_RESULT's errors=.
+  class ss_smoke_late_err_test extends ss_smoke_test;
+    `uvm_component_utils(ss_smoke_late_err_test)
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+    endfunction
+    virtual function void final_phase(uvm_phase phase);
+      super.final_phase(phase);
+      `uvm_error("LATE_ERROR", "an error reported in final_phase")
+    endfunction
+  endclass
+
   // RyuSimAlt#750 on Subaya: the uvm_hdl backdoor through RyuSim's VPI backend.
   class ss_backdoor_probe_test extends ss_smoke_test;
     `uvm_component_utils(ss_backdoor_probe_test)
