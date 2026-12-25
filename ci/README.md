@@ -87,7 +87,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (80 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and PCIe-responder unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA and bring-up unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `disclosure-check`, and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual` |
 
@@ -97,11 +97,12 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
 | Block | Smoke | Median | Alternatives (median) |
 |-------|-------|--------|-----------------------|
 | bring-up | `bringup-echo` | 51 s | `bringup-banner` 51 s, `bringup-echo-during-banner` 51 s (a tie, broken by the lowest minimum: `bringup-echo` 49 s, level with `-during-banner`; the simpler test wins) |
-| PCIe responder | `pcie-resp-bursts` | 40 s | `pcie-resp-regs` 41 s |
 | Keccak | `keccak-perm` | 46 s | `keccak-sha3-256` 76 s, the rest 83–149 s |
 | poly | `poly-rom` | 33 s | `poly-bank2` 37 s, the rest 43–315 s (`poly-intt-1` 315 s) |
 | golden model | `golden-kat-dkcheck` | 34 s | the other ML-KEM KATs 35–36 s, golden-poly 37–39 s, FIPS 202 KATs 41–42 s |
 | DMA (ss 4.A) | `dma-smoke` (UVM) | 43 s warm | chosen by the coxswain's bar for a UVM smoke, a warm run of about 5 min or less end to end: sim 23627 at 1c27f25 took 43 s wall (27 s on the runner, 5.7 s simulating, object cache 88 hits / 0 misses). A cold compile of a new source set takes about 13 min (sim 23549 at 9777db4, 805 s). The plain `dma-plain-smoke` stays `nightly`: the UVM env is the stage's gate |
+
+The PCIe responder block (`pcie-resp-*`) was retired in plan 4.B with `SsPcieAxiResp`: `SsDmaRegs` replaced it, `dma-regs` and `dma-plain-regs` carry its checks (the mapping is in "ss 4.B results"), and `dma-smoke` exercises BAR0 in `pr`.
 
 ## Testbench rules (design 1536, "Result contract")
 

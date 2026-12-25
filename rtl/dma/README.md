@@ -8,7 +8,7 @@ ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the
 |------|------------|
 | `ssDmaPkg.sv` | the shared numbers: descriptor layout, status bits, error codes, register word indices, AXI IDs, the burst-size rule and the descriptor check |
 | `SsDmaFifo.sv` | a show-ahead FIFO of 64-bit beats plus TLAST, inferred LSRAM; used for H2C's read buffer, C2H's write buffer and the loopback |
-| `SsDmaRegs.sv` | the BAR0 register block, an AXI4 slave behind PF_PCIE's AXI master; replaces env 2.B's `SsPcieAxiResp` in plan 4.B |
+| `SsDmaRegs.sv` | the BAR0 register block, an AXI4 slave behind PF_PCIE's AXI master; replaced env 2.B's `SsPcieAxiResp` in plan 4.B |
 | `SsDmaH2c.sv` | host-to-card channel: fetch descriptor, check it, read its buffer in credit-limited bursts, stream it out, write status back |
 | `SsDmaC2h.sv` | card-to-host channel: fetch descriptor, check it, fill its buffer from the stream in write bursts sized from whole packets, write status back |
 | `SsDmaAxiMux.sv` | shares PF_PCIE's one AXI slave port between the channels (round-robin; W bursts never interleave; R and B routed by ID) and holds the declassification point |
@@ -20,7 +20,7 @@ ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the
 - A descriptor error halts its channel and clears that channel's CTRL enable; only the soft reset (CTRL[8]) recovers. The soft reset waits until neither channel has anything on the AXI port (no request, burst, W beat or response owed), then clears.
 - Rings live in host memory: 32-byte descriptors with the status written back in place, polled by the host (no MSI until ss 6).
 
-**Clocking:** one clock, the 100 MHz AXI clock that `SsPcieTop` already runs `SsPcieAxiResp` on. There's no clock crossing inside the DMA.
+**Clocking:** one clock, the 100 MHz AXI clock that `SsPcieTop` runs BAR0 on. There's no clock crossing inside the DMA.
 
 **Constant time and the one declassification point** (design 1670, "Secrets and constant time"):
 - Payload nets end in `_sec`. Pointers, counts, lengths, addresses and IDs are public, and no `if`, `case`, `?:`, FSM transition or address depends on a `_sec` net. The four greps in `docs/coding-standard.md` check this.
