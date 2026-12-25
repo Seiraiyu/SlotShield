@@ -86,6 +86,13 @@ redacted (row 9).
 | `public-check-test` red | host run 23667 | a5b9563 | fail: `FileNotFoundError` for `ci/public-check`, which didn't exist yet | `a4adf269caa06a7dd900fd13d04f2278976b28362f2b5e4deec18bdc844860c1` |
 | `public-check-test` green | host run 23669 | 9c68e2d | pass, 14 tests. Host run 23668 at 54b35cf passed the tests but printed `tests=14` after `result=pass`, which `ci/run` rightly judged a fail | `f9923d74ab0b25837e852ab17aec41c525cd11117fda7c963c0f8a8d8eb83356` |
 | `ci/public-check` before the flip | run by hand | 9c68e2d | before the settings: exit 1, 4 drifted (`has_wiki`, `has_projects`, `pull_request_creation_policy`, `actions.enabled`). After `gh api` applied them: exit 0, 12 checks. With Wiki turned on again: exit 1, `DRIFT repo.has_wiki: want False, have True`; off again: exit 0. GitHub accepted `pull_request_creation_policy=collaborators_only` on the private repo | — |
+| README "Simulate", followed by a fresh agent from a clone | sim 23675; `--set pr` (plain-smoke sim 23676) | 0f048d8 | all three commands worked as written; `--set pr` 11/11 passed. Its six gaps (login, project access, results overwritten, what a PR cites, `--list` columns, run times) were fixed in the README | `726447d92ff342a9b3c9c0b16f5ba5274634a99da5bf8c7f7183b27d4a3ebbc6` (sim 23675) |
+| The five committed flows (`fpga/*/flow/build.tcl`), from builds 578, 863, 853, 827 and 838 | reuse-lint host run 23885, secret-scan 23886, lint-sv 23887 | c6e6d07 | all pass. Scanned: no licence server, port, host id, licence variable or runner path (David's condition on Q3) | — |
+| Drift check on a real build: `libero-smoke` | build 892 | 8f5014b | pass: timing met (worst slack 8.971 ns) and `fpga/smoke/flow/build.tcl matches` | `1eafdcff1616de5b669b906c0ba1a14ac1653b7bd3ec2524afff5b152eaeab2f` |
+| `bringup-flow`: the committed flow, no generator | build 893 | 8f5014b | pass: timing met; `SsBringupTop.job` sha256 `833f31e6f1945e85c0779667dba4772296e266ac87ae91d3c30a433ca5cd471d` | `d37f63dc4685d58917f52d686454dfc86b89f9d6d46eaf8a41229a3c3dc13431` |
+| README test, green: build 893 programmed remotely | bench run 307 ([record](../hw/runs/hw-307.md)) | 8f5014b | PASS: PROGRAM and VERIFY, then `SLOTSHIELD BRINGUP v1` and `build 8F5014BB`. Nobody at the bench | UART capture `b6bc672fd3fb0840e4038602bd86efa1cfa971c1261b5423da17bcd955bba6ea` |
+| README test, red: a wrong commit id | bench run 308 ([record](../hw/runs/hw-308.md)) | 8f5014b | FAIL as intended: no `build DEADBEEF` within 20 s | UART capture `eddfebe019a8a064bb540c1bf9aab72439a53b883be42e74a9dd0ac067581451` |
+| Disclosure and REUSE after the THIRD_PARTY row | disclosure-check host run 23889, reuse-lint 23890 | 8f5014b | pass | — |
 
 ## After the flip
 
