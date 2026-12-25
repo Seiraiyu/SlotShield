@@ -1251,6 +1251,46 @@ The fix (c23c8a2) is one shared task, `ss_uvm_pkg::ss_run()`, that every bench t
 | `lint-sv`, 0 violations | lint 23565 | c23c8a2 | pass | `d090598ae78905ac21075d39686e2d3975d56f5fc4ac2eaee890161f9beee3db` |
 | `reuse-lint` | host 23566 | c23c8a2 | pass | `ddd8d6f8615a10c1be0466ce6c8e1a0f3cf908823de75b8d149a3613283ebfd8` |
 
+**Review round 1 (6108cc5).** The review asked for four changes:
+- correct the README and the comments on what the judges need (#1172);
+- add a note on runs that end inside UVM;
+- guard `ss_fold_errors` against wrap;
+- make a fatal's `errors=` count the UVM errors reported before it.
+
+Every UVM job and negative was rerun at 6108cc5:
+- Every passing job has the same check count as at c23c8a2.
+- The negatives' `TB_RESULT` lines are unchanged: `neg-uvm-error` 64/64, `neg-uvm-fatal` `errors=1`, `neg-uvm-hang` `errors=1`, `neg-uvm-bogus-test` `checks=0 errors=1` and `neg-uvm-late-error` `checks=64 errors=1`.
+- `neg-keccak-uvm-leak` wasn't rerun, because it is still blocked on #909.
+
+| Job | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `kat-uvm-lat-unit` | sim 23644 | 6108cc5 | pass | `36850f124b4e0d0dffafc8f427d5181bb3300c0be8dcff83a4284afdc8f30a4a` |
+| `kat-uvm-stub-nist` | sim 23642 | 6108cc5 | pass | `e6cbcae277251150053202f6aef4a0ae2943e53f7f291f9fd8c9cec1fb61f98f` |
+| `kat-uvm-stub-rand` | sim 23643 | 6108cc5 | pass | `d35cf14e3c3b212c08076818c102e1bcf42b205fb742eeb732117783f098f400` |
+| `keccak-uvm-mlkem-decaps` | sim 23653 | 6108cc5 | pass | `2312968748aa959355176ecad416a5a41ac52526e13ba9d5ec21113eb42a6c50` |
+| `keccak-uvm-mlkem-encaps` | sim 23652 | 6108cc5 | pass | `bc8403bcb78188c1c4c3fd62f5f6c6f5111c38ccd3b4d295fa566d9f5ad17173` |
+| `keccak-uvm-mlkem-keygen` | sim 23651 | 6108cc5 | pass | `d948c230c8df78d2c4ea9a96d55b736aea86d5871cf46cfd7b6124117f0260d7` |
+| `keccak-uvm-rand` | sim 23654 | 6108cc5 | pass | `995eb3c1fd2cf25352b84922c3ad4f80337e1276d966017d73b09ce2a9c2b8c9` |
+| `keccak-uvm-sha3-256` | sim 23646 | 6108cc5 | pass | `87b12d8d24426fe8528b63f75bc220765a8507f689b87041098ee80cea2c3fe7` |
+| `keccak-uvm-sha3-512` | sim 23647 | 6108cc5 | pass | `48c3d66c452e8cba2e336a37cec2aed1ac810193e0db895f12b3df1db59be1fb` |
+| `keccak-uvm-shake128` | sim 23649 | 6108cc5 | pass | `090ca3bc65d2f888b8d6c50b53195da0a6cbfbd0f31daf5f1db81053ec6e579f` |
+| `keccak-uvm-shake256` | sim 23650 | 6108cc5 | pass | `c4f421d9a19f55e63390a8e9f16e2c7465c9dccb89d36a1be25adb06446ecf28` |
+| `neg-kat-uvm-flip` | sim 23659 | 6108cc5 | fail (as designed) | `c212395440fa74a56d00f75eba6aa8ceab4e00110c84872ecf3137d142e8d965` |
+| `neg-kat-uvm-lat-unit` | sim 23663 | 6108cc5 | fail (as designed) | `f905b5275af97fae2fba7e27f7335f37b424b3688d7f3d66545c0a00cbb83142` |
+| `neg-kat-uvm-leak` | sim 23660 | 6108cc5 | fail (as designed) | `e6fb2d5f6533870f84f7be5e747ac6ce2b7bf5503bd0c3e4df0c2d146b6ea059` |
+| `neg-kat-uvm-nocheck` | sim 23661 | 6108cc5 | fail (as designed) | `0a6f6c743a2e974392ea48332babe47a114a5b50a11709d4e6c1c511236208ed` |
+| `neg-kat-uvm-proto` | sim 23662 | 6108cc5 | fail (as designed) | `001da1bec5bbde5c77c73633981afb8ef068f6488a29f0161574bd23f69c1718` |
+| `neg-keccak-uvm-flip` | sim 23664 | 6108cc5 | fail (as designed) | `530d16b455ef423e1a1a8529493cab86e38c49d2f6e1b47d2aac6fa0869abdbf` |
+| `neg-keccak-uvm-nocheck` | sim 23665 | 6108cc5 | fail (as designed) | `369834e34fbb30b7a379c169fbd26982f2a3d4e9d42c3f5691957a5c87dc7f8f` |
+| `neg-uvm-bogus-test` | sim 23628 | 6108cc5 | fail (as designed) | `36fb4f25133cefda2adda899f1dcf84622cd8e0bf907bb1583b0911e3ee5d693` |
+| `neg-uvm-error` | sim 23655 | 6108cc5 | fail (as designed) | `208c43cf9e44a2d4253178a4d443bfd1b773a21d6ce3f7e2e93f2624c855d70e` |
+| `neg-uvm-fatal` | sim 23656 | 6108cc5 | fail (as designed) | `e0be3981a57a6f6918a38975e5327db95a431231cc42577e6061bccbaeda377b` |
+| `neg-uvm-hang` | sim 23657 | 6108cc5 | fail (as designed) | `05f7f8716b158ac00e7d886e44261138bee6011839b9324cba16d0bb81bd7129` |
+| `neg-uvm-late-error` | sim 23640 | 6108cc5 | fail (as designed) | `5d487ba571c77c02bf8347df5206da1173eeb7b3cb8f586af162448a76991d50` |
+| `neg-uvm-no-checks` | sim 23658 | 6108cc5 | fail (as designed) | `a3cb7b6e58851b2e66ec37453fbc03427d30b59315c6555b82ad8c1ec6b5785d` |
+| `uvm-backdoor-probe` | sim 23645 | 6108cc5 | pass | `915ed39744ddb4f8906c66e3bf2ab56a0580d13d38a7b0725a1e0e5cd1d09b8a` |
+| `uvm-smoke` | sim 23641 | 6108cc5 | pass | `f811b136f4c6b4ff14cd2de20ae125faa63e0b74e743e19983660d2956bf839e` |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
