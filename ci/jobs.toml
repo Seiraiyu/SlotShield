@@ -412,7 +412,7 @@ plusargs = ["+test=trace", "+chains=8"]
 # keygen, encaps and decaps case (plus decaps of each decaps ciphertext with one bit flipped),
 # traced from the golden model and replayed into the unit. nightly under lean CI; poly-rom stays
 # the poly smoke. One job per unit op family (plan decision 12); a family whose whole-set run took
-# over 8 minutes (sims 23332-23463, 594-1039 s), or came within 10 s of it (elem, sim 23828, 475 s), is split into -s<k> shards with +kat_shards/+kat_shard,
+# over 8 minutes (sims 23332-23469, 594-1039 s), or came within 5 s of it (elem, sim 23828, 475 s), is split into -s<k> shards with +kat_shards/+kat_shard,
 # which deal the cases out round-robin across the three files.
 [job."poly-uvm-ntt-nist-s0"]
 lane     = "sim"
