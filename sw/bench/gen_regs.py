@@ -27,6 +27,7 @@ def value(text):
 
 
 def main(path):
+    # The header's own licence lines, as text to print (REUSE-IgnoreStart)
     out = [
         "/* SPDX-FileCopyrightText: 2026 The SlotShield authors */",
         "/* SPDX-License-Identifier: Apache-2.0 */",
@@ -36,6 +37,7 @@ def main(path):
         "#define SSDMA_REGS_H",
         "",
     ]
+    # (REUSE-IgnoreEnd)
     names = 0
     with open(path, encoding="utf-8") as f:
         for line in f:
