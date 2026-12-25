@@ -1101,6 +1101,96 @@ The 7 new `nightly` jobs and the three poly negatives at the final head, each wi
 | `neg-poly-trace-corrupt` — final head | sim 19285 | 0643b14 | failed as designed | `44c75fd51b54681edf7c013fcdd60f84ae156977ee4ef4a8013d1f7d79b2f339` |
 | `neg-poly-ntt-corrupt` — final head | sim 19286 | 0643b14 | failed as designed | `a158d7aa638b2ba43f2177f7754509ac1adab4ca71b6218ff7345bb52f5fb8f8` |
 
+## ss 3.C results
+
+The ss 3 polynomial units are **KAT-green**: every polynomial operation of every NIST ACVP ML-KEM-768 keygen (25), encaps (50) and decaps (52) case is replayed into the unit that does it, under UVM on RyuSim, and checked against the golden model (design 1629; plan 1662, Tasks 9–16). Each decaps case is also run with one ciphertext bit flipped (bit `(37·tcId + 11) mod 8704`), so the implicit-rejection path is covered too. 3.C.0 above built the trace; this is its UVM replay over the NIST cases. No RTL changed in 3.C, so **Libero build 827 is final** ("ss 3.B results").
+
+**How it works.** For each NIST case, `ss_poly_nist_test` runs the golden model with the polynomial trace armed and checks the golden result against NIST (keygen: ek and dk; encaps: c and K; decaps: K, and the tampered decaps must not return K). Each traced op then becomes a job for one of five agents, one per unit, on one bench top, `verif/poly/uvm/ss_poly_uvm_tb.sv`. Every unit sits behind its own `ss_poly_unit_if`. The driver loads the operands, starts the op and reads the result back, and two monitors (request and response) feed that unit's scoreboard. Every op gets six counted checks:
+- `POLY_WIRE`: the operands on the wire are the ones sent;
+- `POLY_TRACE`: the trace record still matches a fresh golden call (`ss_poly_tb_pkg::ptrace_expect`);
+- `POLY_MISMATCH`: the DUT result against the traced golden result, naming the first differing coefficient;
+- `POLY_RANGE`: every output coefficient is in range;
+- `POLY_WRITES`: the unit wrote exactly as many result words as the op needs (NTT/INTT 256 + 192 twiddle-bank writes, the rest 128);
+- `POLY_LATENCY`: the op's cycles against the unit's fixed latency.
+
+The cycles also go to ss 1.B's shared `ss_kat_latency_check` per op kind, so every kind must take one latency across all its ops (constant time). The tampered decaps shares its kind's latency check. SampleNTT's latency excludes its `used/3` cycles of reading public seed bytes, since how many bytes rejection sampling reads depends on the public ρ, not on a secret.
+
+**What it measured** (the whole NIST set, sims 23332–23512 at cf78c49):
+
+| Unit, op kinds | Ops | Latency (cycles) | Checks |
+|---|---|---|---|
+| NTT | 924 | 512 | 5727 |
+| INTT | 720 | 512 | 4503 |
+| basemul (plain) | 2385 | 143 | 14493 |
+| basemul (accumulating) | 2385 | 143 | 14493 |
+| elem: add | 3155 | 135 | 19113 |
+| elem: sub, Compress_d and Decompress_d for d = 1, 4, 10 | 1394 | 135 (all 7 kinds) | 8553 |
+| CBD (η = 2) | 1228 | 131 | 7551 |
+| SampleNTT | 1611 | 3 + `used/3` | 9849 |
+
+Every op kind took exactly one latency. Checks per job = 6 · ops + 127 golden-vs-NIST checks + 52 tampered-decaps checks + 3 case counts + one per latency kind.
+
+**Shards.** Five of the per-family jobs ran over the 8-minute limit as whole sets (ntt 756 s, intt 594 s, basemul 791 s, basemul-acc 832 s, elem-add 1039 s), and elem came within 5 s of it (475 s). Splitting by vector file would not do, because decaps carries about two thirds of the ops. So `ss_poly_nist_test` takes `+kat_shards=<n> +kat_shard=<k>` and runs the cases whose index, counted across the three files, is k mod n. The shards cover the set with no gap and no overlap. Every shard still checks every file's case count, and fails if it ran no case. The shard sums prove it: each family's shards add up to exactly its whole-set count plus the repeated per-run checks, (3 + kinds) · (n − 1) + n:
+
+| Family | Whole set | Shards | Sum |
+|---|---|---|---|
+| ntt | 5727 | 2885 + 2848 | 5733 = 5727 + 4 + 2 |
+| intt | 4503 | 2255 + 2254 | 4509 = 4503 + 4 + 2 |
+| basemul | 14493 | 7277 + 7222 | 14499 = 14493 + 4 + 2 |
+| basemul-acc | 14493 | 4944 + 4780 + 4780 | 14504 = 14493 + 8 + 3 |
+| elem-add | 19113 | 6504 + 6310 + 6310 | 19124 = 19113 + 8 + 3 |
+| elem (7 kinds) | 8553 | 4283 + 4282 | 8565 = 8553 + 10 + 2 |
+
+**Random chains.** `poly-uvm-rand` replays 2 random keygen → encaps → decaps → tampered-decaps chains through the same env, `checks=3532` (586 ops · 6 + 2 chain checks + 14 latency kinds).
+
+**Negatives** (`manual`, in `ci/jobs.negative.toml`):
+- `neg-poly-uvm-flip`: `+poly_flip=2` flips bit 0 of the third NTT result in the response monitor. The scoreboard reports `POLY_MISMATCH` on NIST keygen tcId=26 op 17.
+- `neg-poly-uvm-leak`: `+poly_leak=2` adds a cycle to that op. `POLY_LATENCY` reports 513 against 512, and the shared check reports two ntt latencies.
+- `neg-poly-trace-{basemul,cbd,sample-ntt}-corrupt`: the PR #40 reviewer's nit 3. Each plain trace bench fails at the op whose expected value `+corrupt=2` flipped, as `neg-poly-trace-corrupt` already showed for the NTT.
+
+**Sets (lean CI).** All 17 `poly-uvm-*` jobs are `nightly`, and `poly-rom` stays the poly smoke. Promoting UVM poly jobs to `pr` is stage ss VR's (plan Task 17, deferred).
+
+**Run time.** A UVM poly job's first build after a source change compiles cold, about 13–19 minutes, before the test runs (sims 23287, 23517, 23574, 23746). Builds after that hit the cache, and every warm shard ran 242–396 s. The cold builds recurred on two first shards whose sources had not changed. That looks like runner-home1's object cache, and it went to the subaya-platform coxswain as a finding. It doesn't affect the results.
+
+**Commits.** The roadmap merge squashes the branch, so every cited commit is tagged: cf78c49 `evidence/ss-3c-t14-whole`, deeecc5 `evidence/ss-3c-t14-shards` and `evidence/ss-3c-pre-rebase-1` (the head before the rebase onto d1fc08f), 00fef83 `evidence/ss-3c-ssrun` and ad1293b `evidence/ss-3c-t15`. The final head's tag is in the table at the end. Every run is RyuSim 2.4.1-44e4a2d on runner-home1 through `ci/run`, one at a time.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `kat-uvm-lat-unit`, `record_kind` re-proven before any 3.C change | sim 23281 | fdc2552 | pass, `checks=4` | `0f2bbfdbe34c4f049b2200f602e030b3a8667cbc48425ba849dc45795ace033a` |
+| `golden-poly-trace`, after the `ptrace_expect` refactor | sim 23282 | 9b100e7 | pass, `checks=9161` (unchanged) | `efc237c798a7477c4b5fe89f9f5732524c6dffa882abf39a854893121ae563c7` |
+| `neg-golden-poly-trace`, same refactor | sim 23283 | 9b100e7 | failed as designed, chain 0 keygen op 5 | `13d8dab21a26c938b98824f32660574bf427b338fed678b08b667c0e229e169d` |
+| `poly-uvm-rand`, red first: the bench top not yet in HEAD | (refused by `ci/run`) | e1bbdb1 | red as planned, nothing compiled | — |
+| `poly-uvm-rand`, compile fail, ours: the scoreboard's `check()` and the driver's `run()` overrode `uvm_component`'s legacy virtual `check()`/`run()` with other arguments | sim 23285 | 5c43df2 | fail (`VirtualArgCountMismatch`), fixed by the rename in cf78c49 | not kept |
+| `poly-uvm-rand` | sim 23329 | cf78c49 | pass, `checks=3532` | `c00ed2189ea0e018bb03fceb5fa5be5df26106318877a64e5d70d42e94462421` |
+| `poly-uvm-ntt-nist`, whole set, 756 s | sim 23332 | cf78c49 | pass, `checks=5727` | `808f3fcf9c1ebf549ad62a912e49fcf27a3f060196638b390a278a324f043af8` |
+| `poly-uvm-intt-nist`, whole set, 594 s | sim 23342 | cf78c49 | pass, `checks=4503` | `9379f453b2a8a1930f7bc40a38117aa83c3d54a742766888222f6d41c27fd638` |
+| `poly-uvm-basemul-nist`, whole set, 791 s | sim 23372 | cf78c49 | pass, `checks=14493` | `0fce816452a4958c4fa6242994e236f6df7c8847057aa2d1db0efb4978141cb4` |
+| `poly-uvm-basemul-acc-nist`, whole set, 832 s | sim 23463 | cf78c49 | pass, `checks=14493` | `8d0eb69013da530b059b49afb083f989abac265e9c7c10de46e8288d54a93fa3` |
+| `poly-uvm-elem-add-nist`, whole set, 1039 s | sim 23469 | cf78c49 | pass, `checks=19113` | `dde0f6a4149374ac7e7640c4df6303c654b0dfaad38d5a835653e02d281794d6` |
+| `poly-uvm-elem-nist`, whole set, 434 s | sim 23488 | cf78c49 | pass, `checks=8553` | `f6b00803a2b0bc96b1512d0811e1a80ca3f6495778fa25aaca98ab5aab35b161` |
+| `poly-uvm-cbd-nist`, whole set, 260 s | sim 23511 | cf78c49 | pass, `checks=7551` | `3f325b4c3869c17fd8a7fe6d77e37d6c0ff5e7c4c2fe55082ca45f8f2fdd869b` |
+| `poly-uvm-sample-ntt-nist`, whole set, 381 s | sim 23512 | cf78c49 | pass, `checks=9849` | `ce3e0c4e7a9c3167f9186ec34fc74a9eea57f4dc46ace5e88d981efe6a7a92a2` |
+| `poly-uvm-ntt-nist-s0` | sim 23517 | deeecc5 | pass, `checks=2885` | `fbac35af6e5529f745ec097f1e6692cecbddc41d82fc640cfd8a8d699ffa47e7` |
+| `poly-uvm-ntt-nist-s1` | sim 23556 | deeecc5 | pass, `checks=2848` | `1c646e4d326552dd4d40dc3133ec55361a6309f3d1bfee5a4f3d4ebdbd0246a9` |
+| `poly-uvm-intt-nist-s0` | sim 23574 | deeecc5 | pass, `checks=2255` | `314026a52106af36540403ee10eb70aed2e4715c386a89b558f58d25cea486e3` |
+| `poly-uvm-intt-nist-s1` | sim 23648 | deeecc5 | pass, `checks=2254` | `a7b657e964843f6a3d20436a6cd2996a2ad40d77eefb3dab53aa2341dc7004ec` |
+| `poly-uvm-basemul-nist-s0` | sim 23666 | deeecc5 | pass, `checks=7277` | `2ee64201510f70d9ba4542d08548c85dced66f1bee31b9e69640a1a714e4f57c` |
+| `poly-uvm-basemul-nist-s1` | sim 23673 | deeecc5 | pass, `checks=7222` | `2dbd864542a0fa72546bd8cf39d90b2f39be07a4135d03ac2f453e0e7f70394b` |
+| `poly-uvm-basemul-acc-nist-s0` | sim 23698 | deeecc5 | pass, `checks=4944` | `b68049adce8b9c378eb51736607e7ed7b42604fb98359398dc9c8b5bace9fd10` |
+| `poly-uvm-basemul-acc-nist-s1` | sim 23717 | deeecc5 | pass, `checks=4780` | `224ed22793736daf5bef6a845dedc1463d3fe8632a8635a9a73221a110133d92` |
+| `poly-uvm-basemul-acc-nist-s2` | sim 23742 | deeecc5 | pass, `checks=4780` | `63666b1803956a49b4e3bfd61c18bf022064b91d275d3602166128e32b5a4df1` |
+| `poly-uvm-elem-add-nist-s0` | sim 23743 | deeecc5 | pass, `checks=6504` | `aed92c0dfa4193e57c3e11a8b28b838d9e8aa217a244bc5512effc6ae19c27d3` |
+| `poly-uvm-elem-add-nist-s1` | sim 23744 | deeecc5 | pass, `checks=6310` | `45db37929286352bdbcc890e0d99e73103983ffa7197e7d19baf4a7efb44448a` |
+| `poly-uvm-elem-add-nist-s2` | sim 23745 | deeecc5 | pass, `checks=6310` | `10e74d655ea3e960513bb3949504c17a20ac5f7444d81f8afd617bf51a1a57f7` |
+| all 16 poly UVM jobs after the rebase onto d1fc08f and the switch to `ss_uvm_pkg::ss_run()` (PR #53) | sims 23746–23830 | 00fef83 | 16 pass, check counts unchanged (elem, cbd and sample-ntt +1: the shard's ran-a-case check) | superseded by the final head's runs below; the PR lists each sha256 |
+| `neg-poly-uvm-flip` | sim 23831 | ad1293b | failed as designed: `POLY_MISMATCH`, keygen tcId=26 op 17 | `b77e22289179b8bdc967ff14b287e89729103d93fd75f25e434af9e7d1982421` |
+| `neg-poly-uvm-leak` | sim 23832 | ad1293b | failed as designed: `errors=2`, 513 against 512 cycles | `d9ad5ddd370aa2c4c8bc99e7e93217dbc3e98127965065ce6924a8fe0f468375` |
+| `neg-poly-trace-basemul-corrupt` | sim 23833 | ad1293b | failed as designed: chain 0 keygen op 22 | `de0b9609ac9be1e18644e321e3a2540448411fc7bb639ac482f37fb6089032a1` |
+| `neg-poly-trace-cbd-corrupt` | sim 23834 | ad1293b | failed as designed: chain 0 keygen op 10 | `cb62e47941d89d0916a95d61b5996ebe41a263243f85540c6a26240d54d4c9c3` |
+| `neg-poly-trace-sample-ntt-corrupt` | sim 23835 | ad1293b | failed as designed: chain 0 keygen op 1 | `703f8be919c954fc0538c30d1a95e23a0de1c8029559bb8c8f382c452384f3fd` |
+| `poly-uvm-elem-nist-s0` | sim 23836 | ad1293b | pass, `checks=4283` | `82371cae6e7ad6b9c34ba4b4a78fc199f9e007599b078cbb8a3e6146df07e0a2` |
+| `poly-uvm-elem-nist-s1` | sim 23849 | ad1293b | pass, `checks=4282` | `0849c859646449785c830b90ffbaf5f9fac8831d45fd5ebb570c24b11ca2bade` |
+
 ## ss 4.A.0 results
 
 The scatter-gather DMA (design 1670, plan 1672 Tasks 1–12), verified in plain SV. UVM verification (Tasks 13–17) waits for env 1.B. Sims ran on `runner-home1` through `ci/run` (`CI_CLAIM_WAIT=3600 CI_WAIT=60m`). Lint is svlint 0.9.3-cd4e620, and the core-probe runs are Libero 2026.1 builds on `cox-fpga-1`.
