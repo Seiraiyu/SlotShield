@@ -412,7 +412,7 @@ plusargs = ["+test=trace", "+chains=8"]
 # keygen, encaps and decaps case (plus decaps of each decaps ciphertext with one bit flipped),
 # traced from the golden model and replayed into the unit. nightly under lean CI; poly-rom stays
 # the poly smoke. One job per unit op family (plan decision 12); a family whose whole-set run took
-# over 8 minutes (sims 23332-23463, 594-1039 s) is split into -s<k> shards with +kat_shards/+kat_shard,
+# over 8 minutes (sims 23332-23463, 594-1039 s), or came within 10 s of it (elem, sim 23828, 475 s), is split into -s<k> shards with +kat_shards/+kat_shard,
 # which deal the cases out round-robin across the three files.
 [job."poly-uvm-ntt-nist-s0"]
 lane     = "sim"
@@ -558,7 +558,7 @@ dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golde
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=3", "+kat_shard=2", "+poly_kinds=add"]
 
-[job."poly-uvm-elem-nist"]
+[job."poly-uvm-elem-nist-s0"]
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "60m"
@@ -568,7 +568,19 @@ sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
-plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+poly_kinds=sub:compress:decompress"]
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=0", "+poly_kinds=sub:compress:decompress"]
+
+[job."poly-uvm-elem-nist-s1"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=1", "+poly_kinds=sub:compress:decompress"]
 
 [job."poly-uvm-cbd-nist"]
 lane     = "sim"
