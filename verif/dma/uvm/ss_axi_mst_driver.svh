@@ -4,9 +4,13 @@
 // one write and one read burst at a time), with the plain bench's handshake: AW, then each W beat,
 // then B; or AR, then every R beat. Drives at negedges and sees a handshake through the interface's
 // *_fire. Fills in the item's response: rsp_id, resp, read data, rlast_ok.
+// stalls (off by default) adds 0-3 idle cycles before AW and AR, before every W beat (WVALID low),
+// before BREADY and before every R beat (RREADY low between beats), as ss_pcie_resp_tb's bursts
+// scenario did for SsPcieAxiResp (plan 4.B Task 4).
 class ss_axi_mst_driver extends uvm_driver #(ss_axi_item);
   `uvm_component_utils(ss_axi_mst_driver)
   virtual ss_axi_if vif;
+  bit               stalls = 1'b0;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -18,7 +22,12 @@ class ss_axi_mst_driver extends uvm_driver #(ss_axi_item);
       `uvm_fatal("NOVIF", "ss_axi_mst_driver: no 'vif' in uvm_config_db")
   endfunction
 
+  protected task gap();
+    if (stalls) repeat ($urandom_range(3, 0)) @(negedge vif.clk);
+  endtask
+
   protected task do_write(ss_axi_item it);
+    gap();
     vif.awvalid = 1'b1;
     vif.awid    = it.id;
     vif.awaddr  = it.addr;
@@ -28,6 +37,11 @@ class ss_axi_mst_driver extends uvm_driver #(ss_axi_item);
     do @(negedge vif.clk); while (vif.aw_fire !== 1'b1);
     vif.awvalid = 1'b0;
     foreach (it.data[i]) begin
+      if (stalls) begin
+        vif.wvalid = 1'b0;
+        vif.wlast  = 1'b0;
+        gap();
+      end
       vif.wvalid = 1'b1;
       vif.wdata  = it.data[i];
       vif.wstrb  = it.strb[i];
@@ -36,6 +50,7 @@ class ss_axi_mst_driver extends uvm_driver #(ss_axi_item);
     end
     vif.wvalid = 1'b0;
     vif.wlast  = 1'b0;
+    gap();
     vif.bready = 1'b1;
     do @(negedge vif.clk); while (vif.b_fire !== 1'b1);
     vif.bready = 1'b0;
@@ -44,6 +59,7 @@ class ss_axi_mst_driver extends uvm_driver #(ss_axi_item);
   endtask
 
   protected task do_read(ss_axi_item it);
+    gap();
     vif.arvalid = 1'b1;
     vif.arid    = it.id;
     vif.araddr  = it.addr;
@@ -57,6 +73,11 @@ class ss_axi_mst_driver extends uvm_driver #(ss_axi_item);
     it.resp     = 2'b00;
     it.rlast_ok = 1'b1;
     for (int unsigned i = 0; i <= it.len; i++) begin
+      if (stalls) begin
+        vif.rready = 1'b0;
+        gap();
+        vif.rready = 1'b1;
+      end
       do @(negedge vif.clk); while (vif.r_fire !== 1'b1);
       it.data.push_back(vif.r_data_q);
       it.rsp_id = vif.r_id_q;
