@@ -80,10 +80,17 @@ extract() { # the normalised flow into $T/flow
       printf '# Set SS_BUILD_COMMIT to 8 hex digits (git rev-parse --short=8 HEAD) to stamp the build.\n'
     fi
     printf '# The programming file is out/<top>.job.\n'
-    printf "# ci/flow's edits that make Subaya's output standalone: export_prog_job's -export_dir was\n"
-    printf "# the build runner's own work path and is now ./out.\n"
+    # One line per edit ci/flow made to this App's flow (it can make four; header comment above)
+    printf "# ci/flow's edits that make Subaya's output standalone:\n"
+    printf "#   - export_prog_job's -export_dir was the build runner's own work path; it is ./out.\n"
     if grep -q -- '-hdl_param -set ' "$T/raw"; then
-      printf "# The commit generic's baked-in literal now comes from SS_BUILD_COMMIT.\n"
+      printf "#   - the commit generic's baked-in literal now comes from SS_BUILD_COMMIT.\n"
+    fi
+    if grep -q '{\./_shared/' "$T/raw"; then
+      printf "#   - sources the job copies into the App's _shared/ on the runner are repo paths (%s/).\n" "$up"
+    fi
+    if grep -q '^close \[open {\./\.subaya_flow_done} w\]$' "$T/raw"; then
+      printf "#   - Subaya's done marker (close [open {./.subaya_flow_done} w]) is dropped.\n"
     fi
     sed -E -e 's#-export_dir \{[^}]*\}#-export_dir {./out}#' \
            -e "s#\\{\\./_shared/#{$up/#g" \

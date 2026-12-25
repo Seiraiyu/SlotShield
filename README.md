@@ -127,14 +127,20 @@ from the App's directory:
     mkdir -p out
     SS_BUILD_COMMIT=$(git rev-parse --short=8 HEAD) libero SCRIPT:flow/build.tcl LOGFILE:out/libero.log
 
-The programming file is `out/SsBringupTop.job`. Two edits make Subaya's output
-standalone, and the committed files already have both (their headers say so):
+The programming file is `out/SsBringupTop.job`. Four edits make Subaya's output
+standalone. `ci/flow` makes them, and each file's header lists the ones that
+apply to it:
 
 - `export_prog_job -export_dir` was the build machine's own work directory; it is `./out`.
 - `bringup` stamps its commit into the bitstream. Subaya wrote the commit in as a
   literal; the committed flow reads it from `SS_BUILD_COMMIT` instead (8 hex
   digits, `00000000` if unset). The other Apps have no commit stamp, so they
   need only the `libero` line.
+- Sources from outside the App directory (`rtl/keccak` for `keccak-core`,
+  `rtl/poly` for `poly-synth`, `rtl/dma` for `pcie-regen`) were copied into the
+  App's `_shared/` directory on the build machine; the committed flow names them
+  by their repo paths (`../../rtl/...`), so run it from a full clone.
+- Subaya's own end-of-flow marker (`.subaya_flow_done`) is dropped.
 
 The job `bringup-flow` runs exactly these commands on our build box, and its
 bitstream is programmed and checked on the kit (`docs/public/audit.md`, "env 4.B:
