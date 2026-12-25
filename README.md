@@ -118,9 +118,27 @@ minutes each. Push first: Subaya builds the commit GitHub has.
 The `.job` programming file lands in `ci/out/bringup/bitstream.job`. Place and
 route never runs on pull requests: Libero jobs are run on demand.
 
-**Without Subaya.** Each App's Libero flow will be committed as
-`fpga/<app>/flow/build.tcl`, so you can run it with your own Libero.
-*Pending: the committed flow arrives with env 4.B Task 11.*
+**Without Subaya.** Each App's Libero flow is committed as
+`fpga/<app>/flow/build.tcl`. Subaya generated it from the App's own files, and
+`ci/run` fails any build whose flow no longer matches the committed copy. Run it
+from the App's directory:
+
+    cd fpga/bringup
+    mkdir -p out
+    SS_BUILD_COMMIT=$(git rev-parse --short=8 HEAD) libero SCRIPT:flow/build.tcl LOGFILE:out/libero.log
+
+The programming file is `out/SsBringupTop.job`. Two edits make Subaya's output
+standalone, and the committed files already have both (their headers say so):
+
+- `export_prog_job -export_dir` was the build machine's own work directory; it is `./out`.
+- `bringup` stamps its commit into the bitstream. Subaya wrote the commit in as a
+  literal; the committed flow reads it from `SS_BUILD_COMMIT` instead (8 hex
+  digits, `00000000` if unset). The other Apps have no commit stamp, so they
+  need only the `libero` line.
+
+The job `bringup-flow` runs exactly these commands on our build box, and its
+bitstream is programmed and checked on the kit (`docs/public/audit.md`, "env 4.B:
+public-ready"), which is how we know they work.
 
 ### Program the kit
 
