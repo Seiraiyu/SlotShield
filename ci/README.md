@@ -1191,6 +1191,43 @@ Every op kind took exactly one latency. Checks per job = 6 · ops + 127 golden-v
 | `poly-uvm-elem-nist-s0` | sim 23836 | ad1293b | pass, `checks=4283` | `82371cae6e7ad6b9c34ba4b4a78fc199f9e007599b078cbb8a3e6146df07e0a2` |
 | `poly-uvm-elem-nist-s1` | sim 23849 | ad1293b | pass, `checks=4282` | `0849c859646449785c830b90ffbaf5f9fac8831d45fd5ebb570c24b11ca2bade` |
 
+
+### The final head
+
+Every run below is at 235f55f (tag `evidence/ss-3c-final`), the last commit with code or jobs in it. The commit after it only adds this table. Check counts equal the earlier runs above, and every job ran under the 8-minute limit (longest: `poly-uvm-ntt-nist-s0`, 424 s, with no cold build this time).
+
+| Check | Runs | Result |
+|---|---|---|
+| the lean `pr` set: `CI_CLAIM_WAIT=3600 CI_WAIT=60m ci/run --set pr` | sims 23862–23868, lint 23870, host 23872, 23874, 23876 | `set 'pr': 11 job(s) passed` |
+
+| Check | Run | Result | Log sha256 |
+|---|---|---|---|
+| `golden-poly-trace` | sim 23878 | pass, `checks=9161` | `3cf2decb8f25f76186e6458c321c27e80144176465874561642a41e5e0d2c762` |
+| `kat-uvm-lat-unit` | sim 23880 | pass, `checks=4` | `87f7a25ab61a169d30a56f7417256b8829ade54a0c2b5ce8792b38049de662ed` |
+| `poly-uvm-rand` | sim 23881 | pass, `checks=3532` | `454c9cadff7f33fae3c57b3cf21eb86dc9c9da168e629e94fef2b39f68b2efc1` |
+| `poly-uvm-ntt-nist-s0` | sim 23882 | pass, `checks=2885` | `d3e6b16044734dcf422fbac9502a3156e73dc5c479e3de1aa5b3000c176a7642` |
+| `poly-uvm-ntt-nist-s1` | sim 23883 | pass, `checks=2848` | `3f6277fb5414e87e68bf40635628b51c396cf2d9f5108ad615411a85c7f7fed7` |
+| `poly-uvm-intt-nist-s0` | sim 23884 | pass, `checks=2255` | `c9fe422376804b84ac1eba23cbde556e5a79b1c134e5e44868484c1b94af4752` |
+| `poly-uvm-intt-nist-s1` | sim 23888 | pass, `checks=2254` | `012530350f73f892f3bef3a3d59283e0f49e57c431cdf1a6ef8fb6602d11769a` |
+| `poly-uvm-basemul-nist-s0` | sim 23891 | pass, `checks=7277` | `14afbd8acbb73dc160b98cf9056b926aaea33c1e912f72fd9c1fe624bffa39e9` |
+| `poly-uvm-basemul-nist-s1` | sim 23892 | pass, `checks=7222` | `638ca1de3776cb2ef592a34202b8e77a1419856f5988fa1a56fabe27d0f5d41e` |
+| `poly-uvm-basemul-acc-nist-s0` | sim 23893 | pass, `checks=4944` | `349074e8e9c608154e3316d245c2757e920de6cea6be7aae9760f72feaafceef` |
+| `poly-uvm-basemul-acc-nist-s1` | sim 23894 | pass, `checks=4780` | `648c4b0f2a044de30bc391cd290b208900d3c8389d1374b33842c107d8cf66c1` |
+| `poly-uvm-basemul-acc-nist-s2` | sim 23895 | pass, `checks=4780` | `f6f321ecf468f664cfb1055df02fd9bad706a34869ffb072b6fd1bf3115bf699` |
+| `poly-uvm-elem-add-nist-s0` | sim 23896 | pass, `checks=6504` | `b59ab8041f1ca66654226a2f8081a8a43e636dcc70a38db35bdbeabdf1000941` |
+| `poly-uvm-elem-add-nist-s1` | sim 23897 | pass, `checks=6310` | `3bd904b164eabc1c60d15a11bf01aa7552ec75dab9adfa3d36465addbcf1a7f5` |
+| `poly-uvm-elem-add-nist-s2` | sim 23899 | pass, `checks=6310` | `a56e481a4cc6b53f46f35d60c38694c3f546d53676f0673082ff51ad528b1093` |
+| `poly-uvm-elem-nist-s0` | sim 23911 | pass, `checks=4283` | `38784ad19651a2a41d1aa184c5222a171a05df8602c17c0c8770d2f0193a4e02` |
+| `poly-uvm-elem-nist-s1` | sim 23921 | pass, `checks=4282` | `975c3850bb9c7e0021ed649df82afc37a99121e4e27722f93c34c0dd714870a5` |
+| `poly-uvm-cbd-nist` | sim 23936 | pass, `checks=7552` | `d067d86b771357033c6533816c92d42788fb441823c23eed5a550b581cbab1c0` |
+| `poly-uvm-sample-ntt-nist` | sim 23937 | pass, `checks=9850` | `062936c8755b1d4d9dd91622b5a8d8cd38a2df52fd1cf509e2e77d4cdb8014af` |
+| `neg-golden-poly-trace` | sim 23964 | failed as designed, `checks=459 errors=1` | `f7f7fb2b9d2531b36731ba5244297cf84b332ce92cb24662c1bdcbe39504a54c` |
+| `neg-poly-uvm-flip` | sim 23965 | failed as designed, `checks=928 errors=1` | `bba43ea8458aaa10c7f81ffc4a0ca0a3a8e4a40df25ef2c01c3eff2c19a04f92` |
+| `neg-poly-uvm-leak` | sim 23966 | failed as designed, `checks=928 errors=2` | `9d61a539b5c0f129ef6475ba4967ce45084c643c5f58a789dbbbdbbf70b4743e` |
+| `neg-poly-trace-basemul-corrupt` | sim 23979 | failed as designed, `checks=412 errors=1` | `a5580f774e688e420f492eaddf656f1b1bcce0a026795e6563de771d54e6ccd8` |
+| `neg-poly-trace-cbd-corrupt` | sim 23980 | failed as designed, `checks=139 errors=1` | `807ca13ae750486dd9f0c8a0ff34ac2701d099f2e38262bf965ec6fa57544702` |
+| `neg-poly-trace-sample-ntt-corrupt` | sim 23981 | failed as designed, `checks=256 errors=1` | `8f4a70f5a602c0e9427866bb293665b735c4784b06de41b30305c75a67a281b2` |
+
 ## ss 4.A.0 results
 
 The scatter-gather DMA (design 1670, plan 1672 Tasks 1–12), verified in plain SV. UVM verification (Tasks 13–17) waits for env 1.B. Sims ran on `runner-home1` through `ci/run` (`CI_CLAIM_WAIT=3600 CI_WAIT=60m`). Lint is svlint 0.9.3-cd4e620, and the core-probe runs are Libero 2026.1 builds on `cox-fpga-1`.
