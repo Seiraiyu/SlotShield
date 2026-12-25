@@ -1130,7 +1130,7 @@ The ss 3 polynomial units are **KAT-green**: every polynomial operation of every
 - `POLY_TRACE`: the trace record still matches a fresh golden call (`ss_poly_tb_pkg::ptrace_expect`);
 - `POLY_MISMATCH`: the DUT result against the traced golden result, naming the first differing coefficient;
 - `POLY_RANGE`: every output coefficient is in range;
-- `POLY_WRITES`: the unit wrote exactly as many result words as the op needs (NTT/INTT 256 + 192 twiddle-bank writes, the rest 128);
+- `POLY_WRITES`: the unit made exactly the bank writes the op needs: NTT/INTT 256 write cycles to the result bank and 192 to the source bank (the in-place layers 0–6; the twiddles are in ROM), every other op 128 to the result bank;
 - `POLY_LATENCY`: the op's cycles against the unit's fixed latency.
 
 The cycles also go to ss 1.B's shared `ss_kat_latency_check` per op kind, so every kind must take one latency across all its ops (constant time). The tampered decaps shares its kind's latency check. SampleNTT's latency excludes its `used/3` cycles of reading public seed bytes, since how many bytes rejection sampling reads depends on the public ρ, not on a secret.
@@ -1148,7 +1148,7 @@ The cycles also go to ss 1.B's shared `ss_kat_latency_check` per op kind, so eve
 | CBD (η = 2) | 1228 | 131 | 7551 |
 | SampleNTT | 1611 | 3 + `used/3` | 9849 |
 
-Every op kind took exactly one latency. Checks per job = 6 · ops + 127 golden-vs-NIST checks + 52 tampered-decaps checks + 3 case counts + one per latency kind.
+Every op kind took exactly one latency. Checks per job = 6 · ops + 127 golden-vs-NIST checks + 52 tampered-decaps checks + 3 case counts + one per latency kind. Since the shards were added (deeecc5, `evidence/ss-3c-t14-shards`), every run also has one ran-a-case check, so the final-head whole-set jobs read one more (cbd 7552, sample-ntt 9850).
 
 **Shards.** Five of the per-family jobs ran over the 8-minute limit as whole sets (ntt 756 s, intt 594 s, basemul 791 s, basemul-acc 832 s, elem-add 1039 s), and elem came within 5 s of it (475 s). Splitting by vector file would not do, because decaps carries about two thirds of the ops. So `ss_poly_nist_test` takes `+kat_shards=<n> +kat_shard=<k>` and runs the cases whose index, counted across the three files, is k mod n. The shards cover the set with no gap and no overlap. Every shard still checks every file's case count, and fails if it ran no case. The shard sums prove it: each family's shards add up to exactly its whole-set count plus the repeated per-run checks, (3 + kinds) · (n − 1) + n:
 
