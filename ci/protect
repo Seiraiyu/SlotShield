@@ -2,11 +2,12 @@
 # SPDX-FileCopyrightText: 2026 The SlotShield authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# ci/protect: the GitHub ruleset on main, generated from ci/jobs.toml's pr set (design 1597,
-# "Branch protection"). Run it whenever the pr set changes (CONTRIBUTING.md).
-#   ci/protect           create or update the "main" ruleset
-#   ci/protect --check   compare the live ruleset with the catalogue: exit 0 same, 1 drift, 2 error
-#   ci/protect --print   print the ruleset JSON it would apply
+# ci/protect: the GitHub rulesets: "main", generated from ci/jobs.toml's pr set (design 1597,
+# "Branch protection"), and "tags", which protects v* and evidence/* (design 1711). Run it
+# whenever the pr set changes (CONTRIBUTING.md).
+#   ci/protect           create or update both rulesets
+#   ci/protect --check   compare the live rulesets with the catalogue: exit 0 same, 1 drift, 2 error
+#   ci/protect --print   print the rulesets' JSON it would apply
 # Needs gh logged in with admin on the repo. It never prints the token.
 set -eu
 # The checkout is the one this script lives in, not the caller's cwd (as ci/run, PR #26).
@@ -14,7 +15,6 @@ ROOT=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel) || exit 2
 JOBS=${CI_PROTECT_JOBS:-$ROOT/ci/jobs.toml}   # override only for ci/protect's own drift test
 REPO=${CI_PROTECT_REPO:-Seiraiyu/SlotShield}
 APP_ID=3943508     # subaya-connector: the GitHub App that posts the Subaya checks
-NAME=main
 . "$ROOT/ci/lib/toml.sh"
 
 die() { printf 'ci/protect: %s\n' "$*" >&2; exit 2; }
@@ -27,8 +27,15 @@ pr_jobs() {
   done
 }
 
-# No bypass actors: nobody, subaya-connector included, writes to main except through a PR.
-# Until Subaya platform 2.B, Subaya pushed .subaya/project.toml to main as subaya-connector
+# Two rulesets, both with no bypass actors (design 1711, "GitHub settings and rulesets"):
+#   main: no push except through a PR, the pr set's checks required, pinned to subaya-connector.
+#   tags: refs/tags/v* (the frozen submission tag, rules §8: files must not change after the
+#         deadline) and refs/tags/evidence/* (PRs cite them) can't be deleted or moved by anyone,
+#         the admin included, without first editing this ruleset (which GitHub's audit log records).
+#         Creating a new tag stays open to anyone with write access. So an evidence tag is never
+#         moved: when a cited PR head moves, tag the new head with a suffixed name (-2, -3, ...;
+#         CONTRIBUTING.md, "Evidence tags").
+# main: until Subaya platform 2.B, Subaya pushed .subaya/project.toml to main as subaya-connector
 # (plan 3.B, Decision 5; subaya-platform #1091). Since 2.B (suya v0.40.0) `suya app` and
 # `suya device` open or extend one PR from the branch subaya/project-toml instead, so the
 # bypass is gone: Subaya enables SlotShield but doesn't write to our main (David, lanes rule).
@@ -36,11 +43,13 @@ pr_jobs() {
 # Not strict: a PR needn't be up to date with main before it merges, so one merge doesn't
 # re-run every other open PR's checks. Lean CI (David, 2026-12-23): "dont choke the project
 # down with CI now, lean ci until were near done". Stage ss VR turns it back on.
-ruleset() { # the ruleset JSON for the current pr set
+NAMES="main tags"
+
+ruleset_main() { # the main ruleset for the current pr set
   jobs=$(pr_jobs)
   [ -n "$jobs" ] || die "no job is in the pr set of $JOBS"
-  printf '%s\n' "$jobs" | jq -R . | jq -s --arg name "$NAME" --argjson app "$APP_ID" '{
-    name: $name, target: "branch", enforcement: "active",
+  printf '%s\n' "$jobs" | jq -R . | jq -s --argjson app "$APP_ID" '{
+    name: "main", target: "branch", enforcement: "active",
     conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
     bypass_actors: [],
     rules: [
@@ -55,8 +64,20 @@ ruleset() { # the ruleset JSON for the current pr set
     ]}'
 }
 
+ruleset_tags() {
+  jq -n '{
+    name: "tags", target: "tag", enforcement: "active",
+    conditions: {ref_name: {include: ["refs/tags/v*", "refs/tags/evidence/*"], exclude: []}},
+    bypass_actors: [],
+    rules: [{type: "deletion"}, {type: "non_fast_forward"}, {type: "update"}]}'
+}
+
+ruleset() { # ruleset <name>: its JSON
+  case $1 in main) ruleset_main ;; tags) ruleset_tags ;; *) die "no ruleset '$1'" ;; esac
+}
+
 # The fields that matter, in a stable order, for comparing what we want with what GitHub has
-NORM='{enforcement, include: .conditions.ref_name.include,
+NORM='{enforcement, target, include: .conditions.ref_name.include,
   bypass: ([.bypass_actors[]? | {actor_id, actor_type, bypass_mode}] | sort_by(.actor_id)),
   types: ([.rules[].type] | sort),
   checks: ([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | {context, integration_id}] | sort_by(.context)),
@@ -65,32 +86,39 @@ NORM='{enforcement, include: .conditions.ref_name.include,
 
 # A gh failure (login, network, permissions) is exit 2, never "no ruleset" or drift:
 # apply must not fall through to creating a second ruleset because a list failed.
-live_id() {
-  ids=$(gh api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$NAME\") | .id") ||
+live_id() { # live_id <name>
+  ids=$(gh api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$1\") | .id") ||
     die "cannot list the rulesets on $REPO (gh api failed: is gh logged in, with admin on the repo?)"
   printf '%s\n' "$ids" | head -n 1
 }
 
-want=$(mktemp); have=$(mktemp); trap 'rm -f "$want" "$have" "$have.raw"' EXIT
+check_one() { # check_one <name>: 0 matches, 1 missing or drifted; exit 2 on any gh error
+  id=$(live_id "$1") || exit 2
+  [ -n "$id" ] || { echo "ci/protect: no ruleset named '$1' on $REPO"; return 1; }
+  ruleset "$1" > "$want.full"
+  jq -S "$NORM" "$want.full" > "$want"
+  gh api "repos/$REPO/rulesets/$id" > "$have.raw" || die "cannot read ruleset $id on $REPO"
+  jq -S "$NORM" "$have.raw" > "$have" || die "cannot parse ruleset $id"
+  if diff -u "$have" "$want"; then echo "ci/protect: ruleset $1 ($id) matches"; return 0; fi
+  echo "ci/protect: ruleset $1 ($id) has drifted (- live, + wanted): run ci/protect"; return 1
+}
+
+apply_one() { # apply_one <name>
+  ruleset "$1" > "$want"
+  id=$(live_id "$1") || exit 2
+  if [ -n "$id" ]; then
+    gh api -X PUT "repos/$REPO/rulesets/$id" --input "$want" >/dev/null || die "updating ruleset $1 ($id) failed"
+    echo "ci/protect: updated ruleset $1 ($id)"
+  else
+    gh api -X POST "repos/$REPO/rulesets" --input "$want" --jq "\"ci/protect: created ruleset $1 (\(.id))\"" ||
+      die "creating ruleset $1 failed"
+  fi
+}
+
+want=$(mktemp); have=$(mktemp); trap 'rm -f "$want" "$want.full" "$have" "$have.raw"' EXIT
 case ${1:-apply} in
-  --print) ruleset ;;
-  --check)
-    id=$(live_id) || exit 2
-    [ -n "$id" ] || { echo "ci/protect: no ruleset named '$NAME' on $REPO"; exit 1; }
-    ruleset | jq -S "$NORM" > "$want"
-    gh api "repos/$REPO/rulesets/$id" > "$have.raw" || die "cannot read ruleset $id on $REPO"
-    jq -S "$NORM" "$have.raw" > "$have" || die "cannot parse ruleset $id"
-    if diff -u "$have" "$want"; then echo "ci/protect: ruleset $id matches the pr set"; exit 0; fi
-    echo "ci/protect: ruleset $id has drifted from ci/jobs.toml (- live, + wanted): run ci/protect"; exit 1 ;;
-  apply)
-    ruleset > "$want"
-    id=$(live_id) || exit 2
-    if [ -n "$id" ]; then
-      gh api -X PUT "repos/$REPO/rulesets/$id" --input "$want" >/dev/null || die "updating ruleset $id failed"
-      echo "ci/protect: updated ruleset $id"
-    else
-      gh api -X POST "repos/$REPO/rulesets" --input "$want" --jq '"ci/protect: created ruleset \(.id)"' ||
-        die "creating the ruleset failed"
-    fi ;;
+  --print) for n in $NAMES; do ruleset "$n"; done ;;
+  --check) rc=0; for n in $NAMES; do check_one "$n" || rc=1; done; exit "$rc" ;;
+  apply)   for n in $NAMES; do apply_one "$n"; done ;;
   *) die "usage: ci/protect [--check | --print]" ;;
 esac

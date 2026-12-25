@@ -27,6 +27,10 @@ redacted. How to rerun it: `CI_WAIT=60m ci/run public-audit`. The report is in
 
 Host run 23510 at 6d88db7 (pre-squash, never pushed) found 2 more unfetched ids: build 813 (row 8) and sim 23356, a transient TLS timeout. The job now retries a failed fetch once, and strips URL query strings from fetch errors, because suya's error text includes presigned storage URLs.
 
+The artifacts of host runs 23466 and 23471 predate that fix: their `fetch-errors.txt` holds a
+truncated presigned storage URL (subaya-platform #1171). They stay on Subaya, visible to org
+members only. ss 10 must not bundle them onto the public v1 Release; cite those runs by id only.
+
 Earlier attempts that led to fixes in the script: host run 23433 (check runs answered 403; see row
 12) and host run 23449 (`[extend]` path resolution; no artifacts from a failed run, subaya-platform
 #1167).
@@ -56,18 +60,41 @@ isn't covered by either, so it blocks the audit until it's triaged here.
 
 ## Gates before the flip
 
-The flip (env 4.C) waits on all of these. Each is tracked through the coxswain:
+The flip (env 4.C) waits on all of these. `docs/public/flip.md` step 3 re-checks each one. Each is
+tracked through the coxswain.
 
-- subaya-platform #1158: `suya ci run --ref` must not run a fork's commit with our privileges.
-  Fixed, or written into CONTRIBUTING and the flip runbook.
-- subaya-platform #1159: licence redaction on public check output.
-- subaya-platform #1165 (ci 15): redacts both licence-line forms, and removes log text from GitHub
-  checks on public repos.
-- subaya-platform #1168: full build logs and report bundles redacted in the next runner release.
-- A clean `public-audit` run on `main` just before the flip.
+| Gate | What it gives us | State (2026-12-24) |
+|------|------------------|--------------------|
+| subaya-platform #1160, in #1165 (ci 15.A) | Subaya's own tests show that a PR from a fork runs nothing: `services/platform-api/test/ci-webhook.test.ts` in `Seiraiyu/subaya-platform`, 'fork PRs and other PR actions run nothing' (head repo 999 ≠ base 555, `suiteRequestFor` returns null), with the `opened`, `synchronize`, `reopened` and deleted-fork cases. The positive control is the test beside it, 'a same-repo PR open/synchronize/reopen runs the pr set on the head' | open: #1165 at head 30ae3e6, not merged. Once merged, cite its merge commit and the green CI run of that test here |
+| subaya-platform #1158, in #1165 | `suya ci run --ref` refuses a commit that isn't on the connected repo (`422 ref_not_on_repo`). Until it ships, the rule in CONTRIBUTING ("Never run a fork's commit") and the runbook covers it | open, in #1165 |
+| subaya-platform #1159, in #1165 | a public repo's check shows pass/fail, the lane, the run id and links: no log tail, no runner name, licence patterns redacted | open, in #1165. Must be merged and deployed before the flip |
+| subaya-platform #1168 | full build logs and report bundles redacted in the next runner release (row 9) | open |
+| A clean `public-audit` run on `main` | nothing new since 4.A | run in 4.C |
+
+subaya-platform #1174 (filed by env 4.B) asks Subaya to document these fork-PR rules, so they can be
+cited from its docs rather than its code.
 
 ss 10 must not bundle a Libero build log or report bundle onto the public v1 Release until it is
 redacted (row 9).
+
+## env 4.B: public-ready
+
+| What | Run or id | Commit | Result | Log sha256 |
+|------|-----------|--------|--------|------------|
+| `tags` ruleset created by `ci/protect` | ruleset 30465183 | 7fbdbcb | `ci/protect --check` exit 1 before (`no ruleset named 'tags'`), exit 0 after (`main (30237390) matches`, `tags (30465183) matches`) | — |
+| `tags` ruleset refuses, on the probe tag `evidence/env-4b-ruleset-probe` (4fd0404) | `git push` | — | delete refused: `GH013 … Cannot delete this tag`; move refused: `GH013 … Cannot force-push to this tag`, `Cannot update this protected ref`. The tag still points at 4fd0404 and stays, by design | — |
+| `public-check-test` red | host run 23667 | a5b9563 | fail: `FileNotFoundError` for `ci/public-check`, which didn't exist yet | `a4adf269caa06a7dd900fd13d04f2278976b28362f2b5e4deec18bdc844860c1` |
+| `public-check-test` green | host run 23669 | 9c68e2d | pass, 14 tests. Host run 23668 at 54b35cf passed the tests but printed `tests=14` after `result=pass`, which `ci/run` rightly judged a fail | `f9923d74ab0b25837e852ab17aec41c525cd11117fda7c963c0f8a8d8eb83356` |
+| `ci/public-check` before the flip | run by hand | 9c68e2d | before the settings: exit 1, 4 drifted (`has_wiki`, `has_projects`, `pull_request_creation_policy`, `actions.enabled`). After `gh api` applied them: exit 0, 12 checks. With Wiki turned on again: exit 1, `DRIFT repo.has_wiki: want False, have True`; off again: exit 0. GitHub accepted `pull_request_creation_policy=collaborators_only` on the private repo | — |
+| README "Simulate", followed by a fresh agent from a clone | sim 23675; `--set pr` (plain-smoke sim 23676) | 0f048d8 | all three commands worked as written; `--set pr` 11/11 passed. Its six gaps (login, project access, results overwritten, what a PR cites, `--list` columns, run times) were fixed in the README | `726447d92ff342a9b3c9c0b16f5ba5274634a99da5bf8c7f7183b27d4a3ebbc6` (sim 23675) |
+| The five committed flows (`fpga/*/flow/build.tcl`), first written from builds 578, 863, 853, 827 and 838 | reuse-lint host run 23885, secret-scan 23886, lint-sv 23887 | c6e6d07 | all pass. Scanned: no licence server, port, host id, licence variable or runner path (David's condition on Q3). These runs cover that first version only; the rows below supersede them |
+| `fpga/pcie/flow/build.tcl` refreshed after merging `main` (ss 4.B retired `SsPcieAxiResp`, added `rtl/dma`) | from `pcie-regen` build 891 (commit 333715c: same `fpga/pcie` and `rtl/dma` files as this head) | 239c3e3 | scanned clean, as above |
+| The five flows rewritten with the four-edit header (PR #56 review), from builds 578, 863, **891** (pcie), 827 and 838 | `ci/flow check <job> --build <id>` for all five: each `matches the flow Subaya generated`; reuse-lint host run 23938, secret-scan host run 23951 | fd27df5 | all pass; scanned clean, as above | `1069748e4d67b1dac7f2096006b29eb95b12c3e556e45344916737831044e69a` (reuse-lint), `792e8189a47fee2e6d378cb0cbba8618d71c06b1fe5ddb3ceb3fe2d544ea0455` (secret-scan) |
+| Drift check on a real build: `libero-smoke` | build 892 | 8f5014b | pass: timing met (worst slack 8.971 ns) and `fpga/smoke/flow/build.tcl matches` | `1eafdcff1616de5b669b906c0ba1a14ac1653b7bd3ec2524afff5b152eaeab2f` |
+| `bringup-flow`: the committed flow, no generator | build 893 | 8f5014b | pass: timing met; `SsBringupTop.job` sha256 `833f31e6f1945e85c0779667dba4772296e266ac87ae91d3c30a433ca5cd471d` | `d37f63dc4685d58917f52d686454dfc86b89f9d6d46eaf8a41229a3c3dc13431` |
+| README test, green: build 893 programmed remotely | bench run 307 ([record](../hw/runs/hw-307.md)) | 8f5014b | PASS: PROGRAM and VERIFY, then `SLOTSHIELD BRINGUP v1` and `build 8F5014BB`. Nobody at the bench | UART capture `b6bc672fd3fb0840e4038602bd86efa1cfa971c1261b5423da17bcd955bba6ea` |
+| README test, red: a wrong commit id | bench run 308 ([record](../hw/runs/hw-308.md)) | 8f5014b | FAIL as intended: no `build DEADBEEF` within 20 s | UART capture `eddfebe019a8a064bb540c1bf9aab72439a53b883be42e74a9dd0ac067581451` |
+| Disclosure and REUSE after the THIRD_PARTY row | disclosure-check host run 23889, reuse-lint 23890 | 8f5014b | pass | — |
 
 ## After the flip
 

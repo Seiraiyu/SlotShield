@@ -25,3 +25,6 @@
 *.stp
 # Microchip-generated IP output: committed as generator config, regenerated at build time
 /fpga/**/component/work/
+# A standalone run of fpga/<app>/flow/build.tcl (README, "Without Subaya") writes here
+/fpga/*/libero_prj/
+/fpga/*/out/
