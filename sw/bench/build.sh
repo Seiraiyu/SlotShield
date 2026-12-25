@@ -12,3 +12,6 @@ FLAGS="-std=c11 -O2 -Wall -Wextra -Werror"
 # shellcheck disable=SC2086
 $CC $FLAGS -o "$D/ssdma-test" "$D/ssdma_test.c" "$D/ssdma.c" "$D/ssdma_fake.c"
 echo "build.sh: built ssdma-test with $CC"
+# shellcheck disable=SC2086
+$CC $FLAGS -o "$D/ssdma-loop" "$D/ssdma_loop.c" "$D/ssdma.c" "$D/ssdma_fake.c" "$D/ssdma_vfio.c"
+echo "build.sh: built ssdma-loop with $CC"
