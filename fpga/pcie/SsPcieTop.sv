@@ -1,16 +1,20 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
-// SsPcieTop: env 2.B's PF_PCIE regeneration top level for the MPF300-SPLASH-KIT
-// (design 1537). Ours; the Microchip parts are the *_C0 components Libero generates
-// at build time from components/*.tcl (core facts and every port name below:
-// CORES.md, core-probe build 807). Clocking follows the scheme DG0756 §1.3.2.1
-// describes (read, not copied):
+// SsPcieTop: the PF_PCIE top level for the MPF300-SPLASH-KIT: env 2.B's endpoint and its clocking
+// (design 1537) with ss 4's loopback DMA behind it (design 1670, plan 4.B). Ours; the Microchip parts
+// are the *_C0 components Libero generates at build time from components/*.tcl (core facts and every
+// port name below: CORES.md, core-probe builds 807 and 859). Clocking follows the scheme DG0756
+// §1.3.2.1 describes (read, not copied):
 //   PCIe REFCLK 100 MHz -> PF_XCVR_REF_CLK -> PF_TX_PLL -> PF_PCIE lanes; the TX PLL's
 //   125 MHz is the TL clock once PCIE_INIT_DONE, PF_OSC 160 MHz / 2 = 80 MHz before
 //   (PF_NGMUX). The AXI clock is PF_CCC's 100 MHz from the board's 50 MHz, so the
-//   responder and its reset run with or without a host.
-// The x4 link is PF_PCIE's controller PCIE_1 (x4 does not generate on PCIE_0 in
-// 2.0.121, builds 802-806), so its ports are PCIE_1_* and PCIESS_AXI_1_M_*.
+//   DMA and its reset run with or without a host.
+// The x4 link is PF_PCIE's controller PCIE_1 (x4 does not generate on PCIE_0 in 2.0.121, builds
+// 802-806), so its ports are PCIE_1_*, PCIESS_AXI_1_M_* (BAR0) and PCIESS_AXI_1_S_* (DMA).
+// Data path: BAR0's AXI master -> SsDmaTop's register slave; SsDmaTop's DMA master -> PF_PCIE's AXI
+// slave, whose one address-translation window passes AXI addresses through as host bus addresses;
+// SsDmaTop's H2C stream -> SsDmaLoop's FIFO -> its C2H stream (ss 5 puts the ML-KEM engine there).
+// Everything new runs on the AXI clock. The one crossing is the LTSSM debug bus (below).
 // Pins and their sources: constraints/pcie.pdc.
 `default_nettype none
 module SsPcieTop (
@@ -106,8 +110,8 @@ module SsPcieTop (
     .CLK_OUT(tl_clk)
   );
 
-  // The endpoint. BAR0's AXI master drives SsPcieAxiResp. Its A*SIZE is 2 bits wide
-  // (CORES.md), so the responder's 3-bit size is zero-extended.
+  // BAR0: PF_PCIE's AXI master into SsDmaTop's register slave. Its A*SIZE is 2 bits wide
+  // (CORES.md), so the slave's 3-bit size is zero-extended.
   logic m_awvalid;
   logic m_awready;
   logic m_wvalid;
@@ -137,6 +141,71 @@ module SsPcieTop (
   logic [63:0] m_wdata;
   logic [63:0] m_rdata;
   logic [7:0] m_wstrb;
+
+  // DMA: SsDmaTop's AXI master into PF_PCIE's AXI slave (32-bit address, 64-bit data, 4-bit ID;
+  // CORES.md "The AXI slave", build 859). The slave's A*SIZE is 2 bits; the DMA issues only 8-byte
+  // beats (size 3, 3'b011), which fit, so bit 2 is dropped. The data is _sec: from ss 5 it carries
+  // seeds, keys and shared secrets (design 1670, "Secrets and constant time").
+  logic s_awvalid;
+  logic s_awready;
+  logic s_wvalid;
+  logic s_wready;
+  logic s_wlast;
+  logic s_bvalid;
+  logic s_bready;
+  logic s_arvalid;
+  logic s_arready;
+  logic s_rvalid;
+  logic s_rready;
+  logic s_rlast;
+  logic [3:0] s_awid;
+  logic [3:0] s_bid;
+  logic [3:0] s_arid;
+  logic [3:0] s_rid;
+  logic [31:0] s_awaddr;
+  logic [31:0] s_araddr;
+  logic [7:0] s_awlen;
+  logic [7:0] s_arlen;
+  logic [2:0] s_awsize;
+  logic [2:0] s_arsize;
+  logic [1:0] s_awburst;
+  logic [1:0] s_arburst;
+  logic [1:0] s_bresp;
+  logic [1:0] s_rresp;
+  logic [63:0] s_wdata_sec;
+  logic [63:0] s_rdata_sec;
+  logic [7:0] s_wstrb;
+
+  // The loopback: SsDmaTop's H2C stream through SsDmaLoop's FIFO into its C2H stream. dma_clr is the
+  // soft reset, which empties the FIFO with the channels.
+  logic h2c_tvalid;
+  logic h2c_tready;
+  logic h2c_tlast;
+  logic [63:0] h2c_tdata_sec;
+  logic c2h_tvalid;
+  logic c2h_tready;
+  logic c2h_tlast;
+  logic [63:0] c2h_tdata_sec;
+  logic dma_clr;
+
+  // LTSSM state for BAR0's LINK register. PF_PCIE drives it on its TL side, so it crosses into the
+  // AXI clock through two flops per bit. Bits caught mid-change can read a mix of states for one
+  // cycle: LINK is a debug view and never decides anything (design 1670, "Clock domains"). pcie.sdc
+  // declares the TL and AXI clocks asynchronous.
+  logic [4:0] ltssm;
+  logic [4:0] ltssm_meta;
+  logic [4:0] ltssm_sync;
+  always_ff @(posedge axi_clk, negedge axi_rst_n) begin
+    if (!axi_rst_n) begin
+      ltssm_meta <= '0;
+      ltssm_sync <= '0;
+    end else begin
+      ltssm_meta <= ltssm;
+      ltssm_sync <= ltssm_meta;
+    end
+  end
+
+  // The endpoint.
   PF_PCIE_C0 u_pcie (
     // Clocks and reset.
     .AXI_CLK(axi_clk),
@@ -167,12 +236,12 @@ module SsPcieTop (
     .PCIESS_LANE_TXD2_N(o_txd_n[2]),
     .PCIESS_LANE_TXD3_P(o_txd_p[3]),
     .PCIESS_LANE_TXD3_N(o_txd_n[3]),
-    // No interrupts and no error injection from the fabric in env 2.
+    // No interrupts (MSI is ss 6's) and no error injection from the fabric.
     .PCIE_1_INTERRUPT(8'h00),
     .PCIE_1_M_RDERR(1'b0),
     .PCIE_1_S_WDERR(1'b0),
-    // Status outputs: unused in env 2 (ss 4 reads LTSSM and link-up).
-    .PCIE_1_LTSSM(),
+    // Status: the LTSSM for LINK; the rest unused.
+    .PCIE_1_LTSSM(ltssm),
     .PCIE_1_DLUP_EXIT(),
     .PCIE_1_HOT_RST_EXIT(),
     .PCIE_1_INTERRUPT_OUT(),
@@ -207,41 +276,134 @@ module SsPcieTop (
     .PCIESS_AXI_1_M_RID(m_rid),
     .PCIESS_AXI_1_M_RDATA(m_rdata),
     .PCIESS_AXI_1_M_RRESP(m_rresp),
-    .PCIESS_AXI_1_M_RLAST(m_rlast)
+    .PCIESS_AXI_1_M_RLAST(m_rlast),
+    // DMA AXI slave.
+    .PCIESS_AXI_1_S_AWVALID(s_awvalid),
+    .PCIESS_AXI_1_S_AWREADY(s_awready),
+    .PCIESS_AXI_1_S_AWID(s_awid),
+    .PCIESS_AXI_1_S_AWADDR(s_awaddr),
+    .PCIESS_AXI_1_S_AWLEN(s_awlen),
+    .PCIESS_AXI_1_S_AWSIZE(s_awsize[1:0]),
+    .PCIESS_AXI_1_S_AWBURST(s_awburst),
+    .PCIESS_AXI_1_S_WVALID(s_wvalid),
+    .PCIESS_AXI_1_S_WREADY(s_wready),
+    .PCIESS_AXI_1_S_WDATA(s_wdata_sec),
+    .PCIESS_AXI_1_S_WSTRB(s_wstrb),
+    .PCIESS_AXI_1_S_WLAST(s_wlast),
+    .PCIESS_AXI_1_S_BVALID(s_bvalid),
+    .PCIESS_AXI_1_S_BREADY(s_bready),
+    .PCIESS_AXI_1_S_BID(s_bid),
+    .PCIESS_AXI_1_S_BRESP(s_bresp),
+    .PCIESS_AXI_1_S_ARVALID(s_arvalid),
+    .PCIESS_AXI_1_S_ARREADY(s_arready),
+    .PCIESS_AXI_1_S_ARID(s_arid),
+    .PCIESS_AXI_1_S_ARADDR(s_araddr),
+    .PCIESS_AXI_1_S_ARLEN(s_arlen),
+    .PCIESS_AXI_1_S_ARSIZE(s_arsize[1:0]),
+    .PCIESS_AXI_1_S_ARBURST(s_arburst),
+    .PCIESS_AXI_1_S_RVALID(s_rvalid),
+    .PCIESS_AXI_1_S_RREADY(s_rready),
+    .PCIESS_AXI_1_S_RID(s_rid),
+    .PCIESS_AXI_1_S_RDATA(s_rdata_sec),
+    .PCIESS_AXI_1_S_RRESP(s_rresp),
+    .PCIESS_AXI_1_S_RLAST(s_rlast)
   );
 
-  SsPcieAxiResp #(.ADDR_W(32), .DATA_W(64), .ID_W(4)) u_resp (
+  // The DMA: BAR0 registers, both channels and the AXI mux (rtl/dma, plan 4.A).
+  SsDmaTop #(
+    .BAR_ADDR_W(32),
+    .BAR_ID_W(4),
+    .DMA_ADDR_W(32),
+    .DMA_ID_W(4)
+  ) u_dma (
     .i_clk(axi_clk),
     .i_rst_n(axi_rst_n),
-    .i_awvalid(m_awvalid),
-    .o_awready(m_awready),
-    .i_awid(m_awid),
-    .i_awaddr(m_awaddr),
-    .i_awlen(m_awlen),
-    .i_awsize({1'b0, m_awsize}),
-    .i_awburst(m_awburst),
-    .i_wvalid(m_wvalid),
-    .o_wready(m_wready),
-    .i_wdata(m_wdata),
-    .i_wstrb(m_wstrb),
-    .i_wlast(m_wlast),
-    .o_bvalid(m_bvalid),
-    .i_bready(m_bready),
-    .o_bid(m_bid),
-    .o_bresp(m_bresp),
-    .i_arvalid(m_arvalid),
-    .o_arready(m_arready),
-    .i_arid(m_arid),
-    .i_araddr(m_araddr),
-    .i_arlen(m_arlen),
-    .i_arsize({1'b0, m_arsize}),
-    .i_arburst(m_arburst),
-    .o_rvalid(m_rvalid),
-    .i_rready(m_rready),
-    .o_rid(m_rid),
-    .o_rdata(m_rdata),
-    .o_rresp(m_rresp),
-    .o_rlast(m_rlast)
+    .i_link(ltssm_sync),
+    .i_s_awvalid(m_awvalid),
+    .o_s_awready(m_awready),
+    .i_s_awid(m_awid),
+    .i_s_awaddr(m_awaddr),
+    .i_s_awlen(m_awlen),
+    .i_s_awsize({1'b0, m_awsize}),
+    .i_s_awburst(m_awburst),
+    .i_s_wvalid(m_wvalid),
+    .o_s_wready(m_wready),
+    .i_s_wdata(m_wdata),
+    .i_s_wstrb(m_wstrb),
+    .i_s_wlast(m_wlast),
+    .o_s_bvalid(m_bvalid),
+    .i_s_bready(m_bready),
+    .o_s_bid(m_bid),
+    .o_s_bresp(m_bresp),
+    .i_s_arvalid(m_arvalid),
+    .o_s_arready(m_arready),
+    .i_s_arid(m_arid),
+    .i_s_araddr(m_araddr),
+    .i_s_arlen(m_arlen),
+    .i_s_arsize({1'b0, m_arsize}),
+    .i_s_arburst(m_arburst),
+    .o_s_rvalid(m_rvalid),
+    .i_s_rready(m_rready),
+    .o_s_rid(m_rid),
+    .o_s_rdata(m_rdata),
+    .o_s_rresp(m_rresp),
+    .o_s_rlast(m_rlast),
+    .o_m_arvalid(s_arvalid),
+    .i_m_arready(s_arready),
+    .o_m_arid(s_arid),
+    .o_m_araddr(s_araddr),
+    .o_m_arlen(s_arlen),
+    .o_m_arsize(s_arsize),
+    .o_m_arburst(s_arburst),
+    .i_m_rvalid(s_rvalid),
+    .o_m_rready(s_rready),
+    .i_m_rid(s_rid),
+    .i_m_rdata_sec(s_rdata_sec),
+    .i_m_rresp(s_rresp),
+    .i_m_rlast(s_rlast),
+    .o_m_awvalid(s_awvalid),
+    .i_m_awready(s_awready),
+    .o_m_awid(s_awid),
+    .o_m_awaddr(s_awaddr),
+    .o_m_awlen(s_awlen),
+    .o_m_awsize(s_awsize),
+    .o_m_awburst(s_awburst),
+    .o_m_wvalid(s_wvalid),
+    .i_m_wready(s_wready),
+    .o_m_wdata_sec(s_wdata_sec),
+    .o_m_wstrb(s_wstrb),
+    .o_m_wlast(s_wlast),
+    .i_m_bvalid(s_bvalid),
+    .o_m_bready(s_bready),
+    .i_m_bid(s_bid),
+    .i_m_bresp(s_bresp),
+    .o_h2c_tvalid(h2c_tvalid),
+    .i_h2c_tready(h2c_tready),
+    .o_h2c_tdata_sec(h2c_tdata_sec),
+    .o_h2c_tlast(h2c_tlast),
+    .i_c2h_tvalid(c2h_tvalid),
+    .o_c2h_tready(c2h_tready),
+    .i_c2h_tdata_sec(c2h_tdata_sec),
+    .i_c2h_tlast(c2h_tlast),
+    .o_clr(dma_clr)
+  );
+
+  // The loopback FIFO: 2048 beats (16 KiB) of LSRAM, TLAST kept with each beat.
+  SsDmaLoop #(
+    .DEPTH(2048),
+    .AW(11)
+  ) u_loop (
+    .i_clk(axi_clk),
+    .i_rst_n(axi_rst_n),
+    .i_clr(dma_clr),
+    .i_tvalid(h2c_tvalid),
+    .o_tready(h2c_tready),
+    .i_tdata_sec(h2c_tdata_sec),
+    .i_tlast(h2c_tlast),
+    .o_tvalid(c2h_tvalid),
+    .i_tready(c2h_tready),
+    .o_tdata_sec(c2h_tdata_sec),
+    .o_tlast(c2h_tlast)
   );
 endmodule
 `default_nettype wire

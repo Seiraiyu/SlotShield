@@ -895,13 +895,16 @@ path    = "fpga/keccak-core"
 sources = ["rtl/keccak"]
 
 # env 2.B: PF_PCIE Gen2 x4 endpoint plus its clocking, regenerated at build time by the
-# generated flow (design 1537, "PF_PCIE regeneration"). Built, never programmed in env 2.
+# generated flow (design 1537, "PF_PCIE regeneration"). ss 4.B (design 1670): SsDmaTop and the
+# loopback behind it; rtl/dma is copied into the App's _shared/ and imported (as libero-poly-synth).
+# Built, never programmed, until plan 4.C.
 [job."pcie-regen"]
 lane    = "libero"
 sets    = ["manual"]
 timeout = "2h"
 app     = "pcie-regen"
 path    = "fpga/pcie"
+sources = ["rtl/dma"]
 
 # ss 3.B: one set of polynomial units through Libero at 5.0 ns (design 1629 "How it is measured").
 # sources: rtl/poly is copied into the App's _shared/ and imported in sorted path order.
