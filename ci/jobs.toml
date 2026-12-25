@@ -741,28 +741,6 @@ sources  = ["verif/common", "fpga/bringup/rtl"]
 include  = ["verif/common"]
 plusargs = ["+test=echo_during_banner"]
 
-# env 2.B: SsPcieAxiResp, the AXI4 slave behind PF_PCIE's BAR (design 1537), on RyuSim.
-# Only fpga/pcie/rtl is uploaded: SsPcieTop needs Microchip's cores, which exist only in a Libero build.
-[job."pcie-resp-regs"]
-lane     = "sim"
-sets     = ["nightly"]
-timeout  = "15m"
-top      = "ss_pcie_resp_tb"
-tb       = "verif/pcie/tb/ss_pcie_resp_tb.sv"
-sources  = ["verif/common", "fpga/pcie/rtl"]
-include  = ["verif/common"]
-plusargs = ["+test=regs"]
-
-[job."pcie-resp-bursts"]
-lane     = "sim"
-sets     = ["pr"]
-timeout  = "15m"
-top      = "ss_pcie_resp_tb"
-tb       = "verif/pcie/tb/ss_pcie_resp_tb.sv"
-sources  = ["verif/common", "fpga/pcie/rtl"]
-include  = ["verif/common"]
-plusargs = ["+test=bursts"]
-
 # ss 4 (design 1670, plan 4.A.0): the DMA's plain-SV bench, nightly (lean CI). The block's pr smoke is the
 # UVM dma-smoke, once subaya-platform #1043 lets UVM jobs be PR checks. Every ss_dma_tb job also runs the
 # lockstep non-interference comparison (plan 4.A decision 7), except rollover (+twin=0).
@@ -908,13 +886,16 @@ path    = "fpga/keccak-core"
 sources = ["rtl/keccak"]
 
 # env 2.B: PF_PCIE Gen2 x4 endpoint plus its clocking, regenerated at build time by the
-# generated flow (design 1537, "PF_PCIE regeneration"). Built, never programmed in env 2.
+# generated flow (design 1537, "PF_PCIE regeneration"). ss 4.B (design 1670): SsDmaTop and the
+# loopback behind it; rtl/dma is copied into the App's _shared/ and imported (as libero-poly-synth).
+# Built, never programmed, until plan 4.C.
 [job."pcie-regen"]
 lane    = "libero"
 sets    = ["manual"]
 timeout = "2h"
 app     = "pcie-regen"
 path    = "fpga/pcie"
+sources = ["rtl/dma"]
 
 # ss 3.B: one set of polynomial units through Libero at 5.0 ns (design 1629 "How it is measured").
 # sources: rtl/poly is copied into the App's _shared/ and imported in sorted path order.
@@ -957,6 +938,16 @@ lane    = "host"
 sets    = ["pr"]
 timeout = "10m"
 command = "sh ci/host/kat-regen.sh"
+
+# ss 4.B (design 1670, "Host tool: bench-build"): sw/bench's header against ssDmaPkg, a -Werror build,
+# the unit tests, ssdma-loop on the in-memory fake and the root helper's fake-sysfs test. pr: design
+# 1670 names it as the stage's one host build-and-test job under lean CI. A required check: after
+# changing the pr set, run ci/protect.
+[job."bench-build"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "15m"
+command = "sh ci/host/bench-build.sh"
 
 # env 2.C: the bench acceptance checker against fixed transcripts (plan 1661 Task 1).
 # nightly, not pr: lean CI keeps pr to lint, host checks, the seam smoke and one smoke sim per block.
@@ -1096,3 +1087,82 @@ lane    = "host"
 sets    = ["manual"]
 timeout = "10m"
 command = "sh ci/host/disclosure-check.sh"
+
+# ss 4.A: the DMA's UVM env (design 1670, "Testing approach"; plan 4.A Tasks 14-15). nightly under
+# lean CI; dma-smoke becomes the block's pr smoke in Task 18. timeout: decision 22.
+[job."dma-regs"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_regs_test"]
+
+[job."dma-smoke"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_smoke_test"]
+
+[job."dma-sg-random"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_sg_test"]
+
+[job."dma-ring-wrap"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_wrap_test"]
+
+[job."dma-backpressure"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_bp_test"]
+
+[job."dma-errors"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_errors_test"]
+
+[job."dma-noninterference"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_ni_test"]

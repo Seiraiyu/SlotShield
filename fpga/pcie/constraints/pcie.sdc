@@ -37,7 +37,12 @@ create_generated_clock -name {clk_tl_80m} -divide_by 2 -source [get_pins {u_div/
 # and build 853's coverage reports 0 unconstrained paths without the TL_CLK false path.
 set_false_path -to [get_pins {u_pcie/PF_PCIE_C0_0/PCIE_1/MPERST_N}]
 
-# Not constrained here (ss 4): the PF_NGMUX output (u_tlmux) has no clock of its own; the
-# 80 MHz and 125 MHz TL clocks propagate through it. Build 853's coverage is complete
-# because no fabric logic runs on the TL clock yet. When ss 4 adds TL-clock fabric logic,
-# it should define the mux output (or clock groups for the two sources) explicitly.
+# ss 4 (design 1670, plan 4.B): the TL clocks and the AXI clock are asynchronous. The only fabric path
+# between them is PF_PCIE's PCIE_1_LTSSM into SsPcieTop's two-flop synchroniser (ltssm_meta), a debug
+# view; no fabric logic runs on the TL clock. The TL clock is 80 MHz (clk_tl_80m) until PCIE_INIT_DONE
+# and 125 MHz (clk_tl_125m) after, through u_tlmux; both, their 160 MHz source and the PCIe REFCLK are
+# one group, and the 50 MHz board clock and the 100 MHz AXI clock made from it are the other. So the
+# mux output needs no clock of its own: every path through it is either inside PF_PCIE or cut here.
+set_clock_groups -asynchronous \
+  -group [get_clocks {clk_50m clk_axi_100m}] \
+  -group [get_clocks {refclk_100m clk_tl_125m clk_tl_80m clk_osc_160m}]

@@ -1,0 +1,82 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# ss-pcie-helper: the bench host's root helper for the ss 4 loopback card (design 1670, "Host access on
+# bc2"; David, Q2397). Installed root-owned at /usr/local/sbin/ss-pcie-helper, with one sudoers line
+# letting the bench user run exactly that path (sw/bench/README.md). Four verbs and nothing else:
+#   remove  detach our device from Linux before the kit is reprogrammed
+#   rescan  rescan the PCI bus after programming
+#   bind    bind our device to vfio-pci and give /dev/vfio/<group> to the bench user;
+#           prints "bdf=<dddd:bb:dd.f> group=<n>"
+#   lnk     print lspci -vv for our device
+# "Our device" is the one PCI function with vendor 0x11aa, device 0x1556 and class 0x108000 (design
+# 1670, "PCI identity"); any other count is refused, so it never touches the GPU, the NVMe or anything
+# else. bind refuses a device that shares its IOMMU group. It takes nothing from its caller but the
+# verb: PATH and the constants below are fixed. Its test (ss-pcie-helper_test.sh) replaces only the
+# five constant lines SYS, DEVDIR, OWNER, MODPROBE and LSPCI.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+SYS=/sys
+DEVDIR=/dev/vfio
+OWNER=stonelyd
+MODPROBE="modprobe vfio-pci"
+LSPCI=lspci
+VENDOR=0x11aa
+DEVICE=0x1556
+CLASS=0x108000
+
+die() {
+  echo "ss-pcie-helper: $*" >&2
+  exit 1
+}
+
+# The sysfs path of our one device, or a refusal.
+ours() {
+  n=0
+  found=
+  for d in "$SYS"/bus/pci/devices/*; do
+    [ -r "$d/vendor" ] || continue
+    if [ "$(cat "$d/vendor")" = "$VENDOR" ] && [ "$(cat "$d/device")" = "$DEVICE" ] &&
+       [ "$(cat "$d/class")" = "$CLASS" ]; then
+      n=$((n + 1))
+      found=$d
+    fi
+  done
+  [ "$n" -eq 1 ] || die "expected exactly one $VENDOR:$DEVICE class $CLASS device, found $n"
+  echo "$found"
+}
+
+[ $# -eq 1 ] || die "usage: ss-pcie-helper remove|rescan|bind|lnk"
+case $1 in
+  remove)
+    d=$(ours)
+    echo 1 > "$d/remove"
+    echo "removed $(basename "$d")"
+    ;;
+  rescan)
+    echo 1 > "$SYS/bus/pci/rescan"
+    echo "rescanned"
+    ;;
+  bind)
+    d=$(ours)
+    bdf=$(basename "$d")
+    grp=$(basename "$(readlink "$d/iommu_group")")
+    n=$(ls "$d/iommu_group/devices" | wc -l | tr -d ' ')
+    [ "$n" -eq 1 ] || die "$bdf shares IOMMU group $grp with $((n - 1)) other device(s): VFIO cannot take it safely"
+    $MODPROBE
+    echo vfio-pci > "$d/driver_override"
+    if [ -e "$d/driver" ]; then echo "$bdf" > "$d/driver/unbind"; fi
+    echo "$bdf" > "$SYS/bus/pci/drivers_probe"
+    [ -e "$DEVDIR/$grp" ] || die "$DEVDIR/$grp did not appear after binding $bdf to vfio-pci"
+    chown "$OWNER" "$DEVDIR/$grp"
+    echo "bdf=$bdf group=$grp"
+    ;;
+  lnk)
+    d=$(ours)
+    $LSPCI -vv -s "$(basename "$d")"
+    ;;
+  *)
+    die "unknown verb '$1' (remove|rescan|bind|lnk)"
+    ;;
+esac
