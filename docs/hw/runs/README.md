@@ -20,3 +20,4 @@ Programmer logs carry host paths and the device serial number; the records quote
 | [296](hw-296.md) | 2026-12-23 | env 2.C Task 7: listen-only, expect the stale `build DEADBEEF` | FAIL, on purpose: timeout; 20 steady lines of 861874E5 |
 | [297, 298](hw-297-298.md) | 2026-12-23 | env 2.C Task 8: cancel a listen-only run, then run again | 297 cancelled; 298 admitted at once, PASS |
 | [303](hw-303.md) | 2026-12-24 | env 2.C Task 9: listen-only after David's USB replug | PASS: the image ran through the replug; FlashPro node 0666, not 0660 (88-cyusb.rules) |
+| [305, 306](hw-305-306.md) | 2026-12-25 | ss 4.C Task 5 (R1a): `run-loopback.sh ready` against build 891 | 305 FAIL: the script's tree is only `fpga/pcie` (306 listed it); blocked on subaya-platform #1177 |
