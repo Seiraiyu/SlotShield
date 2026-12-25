@@ -1328,6 +1328,49 @@ The whole environment was then drafted and run on a second scratch branch (tag `
 
 `dma-smoke` became the DMA block's `pr` smoke (Task 18), because its warm run is far inside the coxswain's ~5 min bar. An earlier timed warm run (sim 23569) took 1214 s, but only because it queued behind 29 seam jobs.
 
+### The final head (9016d24)
+
+These runs are at 9016d24: the branch rebased onto `main` d1fc08f, with `ss_dma_uvm_tb` on `ss_run()`. They cover:
+- the `pr` set, 12 jobs including `dma-smoke`;
+- every DMA job in `nightly`, 6 UVM and 9 plain;
+- the four DMA negatives.
+
+The check counts match the earlier runs. The tag `evidence/ss-4a` points at 9016d24.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `lint-sv` | lint 23728 | 9016d24 | pass | `3a7a4d052ad12355028c58e02504ce9b6b772927f7e589f26dfaef5cf08baa41` |
+| `reuse-lint` | host 23730 | 9016d24 | pass | `3a4474aeb0cac8cf8d9a05d88e0946199e4128ded9bf1634e0eec8491f41585c` |
+| `secret-scan` | host 23733 | 9016d24 | pass | `d8f8ac1de700186fbe350ca809729b1277669149c88c9848791af8889ecccf7e` |
+| `kat-regen` | host 23735 | 9016d24 | pass | `41ce57f8fd88e33a6d68ad34747182f97108011c4a535932e365527257251e97` |
+| `plain-smoke`, 310 checks | sim 23710 | 9016d24 | pass | `13fb56dd08522ae8a27f0c19b535416e7c0c4a9050412e6740a849bc358b637f` |
+| `uvm-smoke`, 64 checks | sim 23711 | 9016d24 | pass | `3aa31219fef9275809a2090b912833288c142914d7d832a4d8b015ffd6e35500` |
+| `bringup-echo`, 492 checks | sim 23723 | 9016d24 | pass | `0290198f01e907f61af3cf273f223b36a96fe98a655eb7fa3158b50f49333e6f` |
+| `pcie-resp-bursts`, 150 checks | sim 23726 | 9016d24 | pass | `3b4e845e2ad9511271c65d6c78954e1f46d9179fadc0273f95e943cd305c973a` |
+| `keccak-perm`, 810 checks | sim 23718 | 9016d24 | pass | `5bf4f1b201e342cd379c2e5f28e2c4c979681c66b07bac435428be494e03b730` |
+| `poly-rom`, 511 checks | sim 23721 | 9016d24 | pass | `5046299810e7b453462560a2f61905280b9b14b4560ae9bcbe56fe1074aacdc1` |
+| `golden-kat-dkcheck`, 23 checks | sim 23715 | 9016d24 | pass | `c73474e02c0715b03c70208ff6580766791d5131ba58f6787d2ac4a70cbe6e75` |
+| `dma-smoke`, 10691 checks | sim 23738 | 9016d24 | pass | `d71b0ad5f86526aa3de72a3c71dc2a44eea42fa63b0a91906252ddc2f8251a87` |
+| `dma-regs`, 119 checks | sim 23729 | 9016d24 | pass | `a71591948a46e9d45399eb76d64d9a4011e41f2b6be9366d6720924d5ca16062` |
+| `dma-sg-random`, 415867 checks | sim 23713 | 9016d24 | pass | `8e11fe765ff46bbb993c2b78a6b4073efbdb522a50f22905b2ebdb109628c93a` |
+| `dma-ring-wrap`, 26835 checks | sim 23731 | 9016d24 | pass | `7788c36bb149923da3cc1a78ffb6aae42dc90e70d5f53e0f0bfd4932123146ff` |
+| `dma-backpressure`, 11048 checks | sim 23732 | 9016d24 | pass | `38b1909580257aae38edff7c8f09d7aaa79db1a7680c5d30e38a8404b31a5564` |
+| `dma-errors`, 15255 checks | sim 23734 | 9016d24 | pass | `c2288ee3083a5b7a3cd1867ce540d025c42eb1a82242fa9441e030ce3e21adc4` |
+| `dma-noninterference`, 40003 checks | sim 23736 | 9016d24 | pass | `1531681c24807717b907646e74618acaf40556157175d2a3636a9cce5c987e4e` |
+| `dma-plain-fifo`, 176340 checks | sim 23714 | 9016d24 | pass | `b0a07befefeaa45ee63a2dfe89648c339100fdc0353b82b3cd82840532d44201` |
+| `dma-plain-regs`, 233 checks | sim 23716 | 9016d24 | pass | `ce307387d94f8c67a8f98437bcaec57c22c1a8a481788d43ca9c46629919ab3e` |
+| `dma-plain-smoke`, 4138 checks | sim 23719 | 9016d24 | pass | `8b0d2132703f7089e1c6a2b61635078a1c74242ec7dc8f379b5d5ce94d1b81d3` |
+| `dma-plain-sg`, 160138 checks | sim 23720 | 9016d24 | pass | `f5aa7322e40ae476ef0f2054f6803280c14fc2388d9be220842cdfc8618f182e` |
+| `dma-plain-wrap`, 10767 checks | sim 23722 | 9016d24 | pass | `8c173a3d79fa6aefcde618f3808d30162d158065b9e3cf5eab0dcb1caf75c134` |
+| `dma-plain-backpressure`, 4299 checks | sim 23724 | 9016d24 | pass | `6ac59f8150b1df27bdee999a18d4f4a68f1748f5abf5adae3ce4982b38d75691` |
+| `dma-plain-errors`, 6550 checks | sim 23725 | 9016d24 | pass | `6ba49c2143cb408da7b6c3e563b8949d53edebe3fca5f2f833be4aff93903282` |
+| `dma-plain-reset`, 38297 checks | sim 23727 | 9016d24 | pass | `ac56aeed77ca177db4b8299999b4a5435771ab8d5200ce8507bd9d50919e4033` |
+| `dma-plain-rollover`, 659834 checks | sim 23712 | 9016d24 | pass | `20b709c6cadf960f8d9c9454715d077580f3480ec7ab438b0fdb0ca4c3ae3403` |
+| `neg-dma-plain-leak`, red as designed ('NONINTERFERENCE') | sim 23737 | 9016d24 | fail | `d7517f26dc02254ebd45ad5774aa6044756a0fd7fc2444b9d126568d2bb35a56` |
+| `neg-dma-plain-corrupt`, red as designed ('CHECK FAILED') | sim 23739 | 9016d24 | fail | `a2c3ff6188c482ef9bf8fa00e5a318da32a713211106a340fe38d24a38b44489` |
+| `neg-dma-uvm-leak`, red as designed ('NONINTERFERENCE') | sim 23740 | 9016d24 | fail | `4a91f48c03f0dccefdaf4beba9e4d1771d029a7d665f923acdeeb4a44424c74a` |
+| `neg-dma-uvm-corrupt`, red as designed ('DMA_DATA') | sim 23741 | 9016d24 | fail | `678bbc32d302b0b7bac3f5e3149884088d54c343643264cec572c5da9f7bcacd` |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
