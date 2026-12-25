@@ -1469,10 +1469,45 @@ Filed: [subaya-platform #1176](https://github.com/Seiraiyu/subaya-platform/issue
 | `neg-dma-uvm-leak` | sim 23826 | red as designed: `NONINTERFERENCE` | `aee54ff495bd08c6cbaf670e71ba3edeadee037ca74da8131a5ec6f6fd86b804` |
 | `neg-dma-uvm-corrupt` | sim 23827 | red as designed: 3 of 10691 checks | `8ac0b93c757cd7ba839c826408dc12b4ef457fc2d17a2ed5383503387d8684e2` |
 
+## ss 4.C results
+
+Loopback on the kit (design 1670 phase 6; plan 1726). In progress. The run ids of the bench runs are in `docs/hw/runs/`. Remote runs need no one at the bench (coxswain ruling, plan 4.C), so the coxswain ticks R1 to R7 on the run id and its captures. Only H1 to H4, David's sitting, need a member. The design's wording "with David or Tige at the bench" is superseded by that ruling, which is a note, not a deviation.
+
+**The bench prerequisites (Tasks 1–3).** All host runs are Subaya's host lane.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `bench-build` — Task 1 red: `ssdma-loop --fake --mode id` is refused (no id mode) | host 23869 | 4edcf86 | fail | `6c7dae775e22671b69ef22f19e7956dc28a879f63c5540827e7b8c0cb03a962a` |
+| `bench-build` with `--mode id`: `SSDMA_RESULT mode=id bytes=0 errors=0 id=0x5353504300000002 link=0x0` | host 23871 | bc1efd0 | pass | `0080e6a86c110c3546f65005a3521c71ef524807ce536f2016b85458c8a083d8` |
+| `bench-build` — Task 2 red: `run-loopback_test.sh` fails every case (the old script calls `sudo`, exit 127) | host 23873 | db32b67 | fail | `1f759284e46a81c6c76d71f1e38948ac388559825cae816c023a789b18cfe8a5` |
+| `bench-build` with the bench modes: `run-loopback_test: every case passed` (22 cases; the plan counted 21). 83 s wall, 58 s on the runner, still under the 5-minute `pr` bar | host 23875 | fa1d0a6 | pass | `9052d6caaa0420558873df3cb47a14d6a99e88d4ff743439921c81e244ac3b90` |
+| `reuse-lint` after Task 3's docs (the memlock drop-ins, David's window) | host 23879 | 333715c | pass | `e708649a7ad345b4dc1585449fcd71a197ad8b75dcf58b71ee7392ed1941e8ae` |
+
+**The image (Task 4, R0).** `rtl/` and `fpga/` are unchanged since 0c6b2d9 (`git diff 0c6b2d9 -- rtl fpga` is empty), so this build is 4.B's final image (build 890) rebuilt at the branch head, for the bench runs to name.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `pcie-regen`: timing met, worst slack 4.077 ns on `clk_axi_100m`. 4LUT 3713, DFF 1991, the same as build 890. Libero 2026.1 | build 891 | 333715c | pass | `28fbf14f0fce7fad3ca186e30b77606543a6544f7e49aacaed031590c4a9e16a`; `.job` `699f4a5ccc725fa70a5db868b94b6daf5bd16a310156e2b25f361e8c26c9ed18` |
+
+**The bench runs (Tasks 5–13).**
+
+| Step | What it shows | Bench run | Result |
+|---|---|---|---|
+| R1a | `run-loopback.sh ready` fails before David's window: memlock 8 MiB, no helper | [305, 306](../docs/hw/runs/hw-305-306.md) | **blocked**: the script's tree is only `fpga/pcie`, so `sw/bench` isn't there ([subaya-platform #1177](https://github.com/Seiraiyu/subaya-platform/issues/1177)) |
+| H1 | the kit on its PCIe riser (David or Tige; bc2 powered off) | — | held until #1177 is fixed |
+| R2 | program build 891, PROGRAM and VERIFY pass | — | pending |
+| H2–H4 | David's window: the helper, the memlock drop-ins, a reboot | — | held until #1177 is fixed |
+| R1b, R3 | `ready` passes; enumeration at Gen2 x4, BAR0 assigned, the ID register reads back | — | pending |
+| R4 | the loopback sweep, 10 GiB, `errors=0` | — | pending |
+| R5 | throughput (≥400 MB/s each way, at 64 KiB), packet rate (≥100,000 pkt/s at 1,600 B), latency (recorded, no bar) | — | pending |
+| R6 | the red run: at least one DMAR fault, every one naming our device, with the count | — | pending |
+| R7 | reprogram without a reboot (two runs, subaya-platform #1176) | — | pending |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
 |---|---|
+| subaya-platform #1177 | a `suya hw run` script runs in the build's source tree, which for an App build is only the App's path (`fpga/pcie`), so `sw/bench` isn't there and no bench script can run (runs 305, 306). Blocks ss 4.C from R1a on; not routed around |
 | subaya-platform #1176 | `suya hw run` has no script step before programming, so the PCIe device can't be removed in the same run that reprograms the kit. Until it ships, a reprogram is two runs, a script-only `ss-pcie-helper remove` then the programming run (`sw/bench/README.md`; ss 4.B) |
 | subaya-platform #1105 | the generated Libero flow imported every `constraints/*.pdc` as I/O, which refuses `set_location` (PDCPF-302, build 817). Fixed: `*.fp.pdc` is imported with `-fp_pdc` (accepted on builds 828/837) |
 | subaya-platform #1119 | a transient Synplify licence-checkout failure on `cox-fpga-1` (build 830, also ss 2's 829); cleared by David |
@@ -1527,37 +1562,3 @@ Filed: [subaya-platform #1176](https://github.com/Seiraiyu/subaya-platform/issue
 | subaya-platform #1169 | the host lane uploads no `.git`, so `public-audit` mirrors the repo itself with a read-only org-secret token (`SS_AUDIT_GH`) |
 | subaya-platform #1170 | `suya sim list` stops at 200 rows with no paging, so the audit's check-run stand-in covers every Libero build but only the 200 most recent sim and host runs (`docs/public/audit.md` row 12) |
 | subaya-platform #1171 | suya's fetch errors print presigned storage URLs with their query strings; `public-audit` strips them from `fetch-errors.txt` |
-
-## ss 4.C results
-
-Loopback on the kit (design 1670 phase 6; plan 1726). In progress. The run ids of the bench runs are in `docs/hw/runs/`. Remote runs need no one at the bench (coxswain ruling, plan 4.C), so the coxswain ticks R1 to R7 on the run id and its captures. Only H1 to H4, David's sitting, need a member. The design's wording "with David or Tige at the bench" is superseded by that ruling, which is a note, not a deviation.
-
-**The bench prerequisites (Tasks 1–3).** All host runs are Subaya's host lane.
-
-| Check | Run | Commit | Result | Log sha256 |
-|---|---|---|---|---|
-| `bench-build` — Task 1 red: `ssdma-loop --fake --mode id` is refused (no id mode) | host 23869 | 4edcf86 | fail | `6c7dae775e22671b69ef22f19e7956dc28a879f63c5540827e7b8c0cb03a962a` |
-| `bench-build` with `--mode id`: `SSDMA_RESULT mode=id bytes=0 errors=0 id=0x5353504300000002 link=0x0` | host 23871 | bc1efd0 | pass | `0080e6a86c110c3546f65005a3521c71ef524807ce536f2016b85458c8a083d8` |
-| `bench-build` — Task 2 red: `run-loopback_test.sh` fails every case (the old script calls `sudo`, exit 127) | host 23873 | db32b67 | fail | `1f759284e46a81c6c76d71f1e38948ac388559825cae816c023a789b18cfe8a5` |
-| `bench-build` with the bench modes: `run-loopback_test: every case passed` (22 cases; the plan counted 21). 83 s wall, 58 s on the runner, still under the 5-minute `pr` bar | host 23875 | fa1d0a6 | pass | `9052d6caaa0420558873df3cb47a14d6a99e88d4ff743439921c81e244ac3b90` |
-| `reuse-lint` after Task 3's docs (the memlock drop-ins, David's window) | host 23879 | 333715c | pass | `e708649a7ad345b4dc1585449fcd71a197ad8b75dcf58b71ee7392ed1941e8ae` |
-
-**The image (Task 4, R0).** `rtl/` and `fpga/` are unchanged since 0c6b2d9 (`git diff 0c6b2d9 -- rtl fpga` is empty), so this build is 4.B's final image (build 890) rebuilt at the branch head, for the bench runs to name.
-
-| Check | Run | Commit | Result | Log sha256 |
-|---|---|---|---|---|
-| `pcie-regen`: timing met, worst slack 4.077 ns on `clk_axi_100m`. 4LUT 3713, DFF 1991, the same as build 890. Libero 2026.1 | build 891 | 333715c | pass | `28fbf14f0fce7fad3ca186e30b77606543a6544f7e49aacaed031590c4a9e16a`; `.job` `699f4a5ccc725fa70a5db868b94b6daf5bd16a310156e2b25f361e8c26c9ed18` |
-
-**The bench runs (Tasks 5–13).**
-
-| Step | What it shows | Bench run | Result |
-|---|---|---|---|
-| R1a | `run-loopback.sh ready` fails before David's window: memlock 8 MiB, no helper | [305, 306](../docs/hw/runs/hw-305-306.md) | **blocked**: the script's tree is only `fpga/pcie`, so `sw/bench` isn't there ([subaya-platform #1177](https://github.com/Seiraiyu/subaya-platform/issues/1177)) |
-| H1 | the kit on its PCIe riser (David or Tige; bc2 powered off) | — | held until #1177 is fixed |
-| R2 | program build 891, PROGRAM and VERIFY pass | — | pending |
-| H2–H4 | David's window: the helper, the memlock drop-ins, a reboot | — | held until #1177 is fixed |
-| R1b, R3 | `ready` passes; enumeration at Gen2 x4, BAR0 assigned, the ID register reads back | — | pending |
-| R4 | the loopback sweep, 10 GiB, `errors=0` | — | pending |
-| R5 | throughput (≥400 MB/s each way, at 64 KiB), packet rate (≥100,000 pkt/s at 1,600 B), latency (recorded, no bar) | — | pending |
-| R6 | the red run: at least one DMAR fault, every one naming our device, with the count | — | pending |
-| R7 | reprogram without a reboot (two runs, subaya-platform #1176) | — | pending |
