@@ -27,6 +27,10 @@ redacted. How to rerun it: `CI_WAIT=60m ci/run public-audit`. The report is in
 
 Host run 23510 at 6d88db7 (pre-squash, never pushed) found 2 more unfetched ids: build 813 (row 8) and sim 23356, a transient TLS timeout. The job now retries a failed fetch once, and strips URL query strings from fetch errors, because suya's error text includes presigned storage URLs.
 
+The artifacts of host runs 23466 and 23471 predate that fix: their `fetch-errors.txt` holds a
+truncated presigned storage URL (subaya-platform #1171). They stay on Subaya, visible to org
+members only. ss 10 must not bundle them onto the public v1 Release; cite those runs by id only.
+
 Earlier attempts that led to fixes in the script: host run 23433 (check runs answered 403; see row
 12) and host run 23449 (`[extend]` path resolution; no artifacts from a failed run, subaya-platform
 #1167).
@@ -72,6 +76,16 @@ cited from its docs rather than its code.
 
 ss 10 must not bundle a Libero build log or report bundle onto the public v1 Release until it is
 redacted (row 9).
+
+## env 4.B: public-ready
+
+| What | Run or id | Commit | Result | Log sha256 |
+|------|-----------|--------|--------|------------|
+| `tags` ruleset created by `ci/protect` | ruleset 30465183 | 7fbdbcb | `ci/protect --check` exit 1 before (`no ruleset named 'tags'`), exit 0 after (`main (30237390) matches`, `tags (30465183) matches`) | — |
+| `tags` ruleset refuses, on the probe tag `evidence/env-4b-ruleset-probe` (4fd0404) | `git push` | — | delete refused: `GH013 … Cannot delete this tag`; move refused: `GH013 … Cannot force-push to this tag`, `Cannot update this protected ref`. The tag still points at 4fd0404 and stays, by design | — |
+| `public-check-test` red | host run 23667 | a5b9563 | fail: `FileNotFoundError` for `ci/public-check`, which didn't exist yet | `a4adf269caa06a7dd900fd13d04f2278976b28362f2b5e4deec18bdc844860c1` |
+| `public-check-test` green | host run 23669 | 9c68e2d | pass, 14 tests. Host run 23668 at 54b35cf passed the tests but printed `tests=14` after `result=pass`, which `ci/run` rightly judged a fail | `f9923d74ab0b25837e852ab17aec41c525cd11117fda7c963c0f8a8d8eb83356` |
+| `ci/public-check` before the flip | run by hand | 9c68e2d | before the settings: exit 1, 4 drifted (`has_wiki`, `has_projects`, `pull_request_creation_policy`, `actions.enabled`). After `gh api` applied them: exit 0, 12 checks. With Wiki turned on again: exit 1, `DRIFT repo.has_wiki: want False, have True`; off again: exit 0. GitHub accepted `pull_request_creation_policy=collaborators_only` on the private repo | — |
 
 ## After the flip
 
