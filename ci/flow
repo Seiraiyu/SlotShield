@@ -1,0 +1,105 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# ci/flow: the committed Libero flow of a `libero`-lane App (env 4.B, design 1711, Q2453).
+# Subaya's libero lane generates build.tcl from the App's tree (components/*.tcl, HDL,
+# constraints/) and prints it in the build log after "[libero] build.tcl:", each line prefixed
+# "[libero]   "; it keeps no copy (subaya-platform #1173 asks for one). ci/flow takes it from
+# the log and writes it as fpga/<app>/flow/build.tcl, so anyone with Libero can rebuild the App
+# without Subaya (README, "Building"). ci/run fails a libero build whose committed flow differs.
+#   ci/flow extract <job> [source]           print the normalised flow
+#   ci/flow write <job> [source]             write <path>/flow/build.tcl
+#   ci/flow check <job> [source] [--at C]    compare with the committed flow (the work tree's, or
+#                                            commit C's): exit 0 same, 1 differs, 2 error
+#   source: --log FILE | --build ID (suya build fetch ID --kind log) | default ci/out/<job>/log.txt
+# Normalising, and nothing else:
+#   -export_dir {<the runner's work path>}  -> -export_dir {./out}
+#   {./_shared/<repo path>}                 -> {../../<repo path>} (sources the job copies in)
+#   the commit generic's 32'h<8 hex>         -> $SS_BUILD_COMMIT (8 hex digits; default 00000000)
+#   close [open {./.subaya_flow_done} w]     -> dropped (Subaya's own marker)
+# Only the build.tcl block is read: nothing else in the log (Libero's licence lines among it)
+# is ever copied.
+set -eu
+ROOT=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel) || exit 2
+JOBS=$ROOT/ci/jobs.toml
+SUYA=${SUYA:-$(command -v suya 2>/dev/null || printf '%s' "$HOME/.local/bin/suya")}
+. "$ROOT/ci/lib/toml.sh"
+die() { printf 'ci/flow: %s\n' "$*" >&2; exit 2; }
+usage() { die "usage: ci/flow extract|write|check <job> [--log FILE | --build ID] [--at COMMIT]"; }
+T=$(mktemp -d "${TMPDIR:-/tmp}/ci-flow.XXXXXX"); trap 'rm -rf "$T"' EXIT
+
+[ $# -ge 2 ] || usage
+cmd=$1 job=$2; shift 2
+[ "$(toml_get "$JOBS" "$job" lane 2>/dev/null || true)" = libero ] ||
+  die "$job is not a lane = \"libero\" job in ci/jobs.toml"
+path=$(toml_get "$JOBS" "$job" path) || die "$job has no path"
+app=$(toml_get "$JOBS" "$job" app) || die "$job has no app"
+LOG=$ROOT/ci/out/$job/log.txt AT=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --log)   [ $# -ge 2 ] || usage; LOG=$2; shift 2 ;;
+    --build) [ $# -ge 2 ] || usage
+             "$SUYA" build fetch "$2" --kind log --out "$T/build.log" >/dev/null 2>&1 ||
+               die "cannot fetch build $2's log (suya build fetch $2 --kind log)"
+             LOG=$T/build.log; shift 2 ;;
+    --at)    [ $# -ge 2 ] || usage; AT=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+[ -f "$LOG" ] || die "no log at $LOG: run ci/run $job first, or pass --build <id>"
+
+extract() { # the normalised flow into $T/flow
+  awk '/^\[libero\] build\.tcl:$/ { f = 1; n++; next }
+       f && /^\[libero\]   / { sub(/^\[libero\]   /, ""); print; next }
+       { f = 0 }
+       END { exit (n == 1 ? 0 : 3) }' "$LOG" > "$T/raw" ||
+    die "$LOG: want exactly one '[libero] build.tcl:' block (Subaya's libero-lane log)"
+  grep -q '^new_project ' "$T/raw" || die "$LOG: the build.tcl block has no new_project line"
+  grep -q -- '-export_dir {' "$T/raw" || die "$LOG: the build.tcl block has no -export_dir"
+  up=$(printf '%s' "$path" | sed 's#[^/][^/]*#..#g')
+  {
+    printf '# SPDX-FileCopyrightText: 2026 The SlotShield authors\n'
+    printf '# SPDX-License-Identifier: Apache-2.0\n#\n'
+    printf '# %s/flow/build.tcl: the Libero flow Subaya generated for App %s (job %s),\n' "$path" "$app" "$job"
+    printf '# taken from its build log by `ci/flow write %s`. Not edited by hand: ci/run fails a\n' "$job"
+    printf '# build of this App when the flow Subaya generates differs from this file.\n'
+    printf '# Rebuild without Subaya (Libero SoC 2026.1, a licence covering MPF300T), from %s:\n' "$path"
+    printf '#   mkdir -p out && libero SCRIPT:flow/build.tcl LOGFILE:out/libero.log\n'
+    if grep -q -- '-hdl_param -set ' "$T/raw"; then
+      printf '# Set SS_BUILD_COMMIT to 8 hex digits (git rev-parse --short=8 HEAD) to stamp the build.\n'
+    fi
+    printf '# The programming file is out/<top>.job.\n'
+    sed -E -e 's#-export_dir \{[^}]*\}#-export_dir {./out}#' \
+           -e "s#\\{\\./_shared/#{$up/#g" \
+           -e '/^close \[open \{\.\/\.subaya_flow_done\} w\]$/d' "$T/raw" |
+    awk -v q="'" '
+      /^configure_tool -name \{SYNTHESIZE\} -params \{SYNPLIFY_OPTIONS:set_option -hdl_param -set [A-Za-z_][A-Za-z0-9_]* 32.h[0-9a-f]+\}$/ {
+        g = $0; sub(/^.* -set /, "", g); sub(/ .*$/, "", g)
+        print "if {[info exists ::env(SS_BUILD_COMMIT)]} {set ss_commit $::env(SS_BUILD_COMMIT)} else {set ss_commit 00000000}"
+        print "if {![regexp {^[0-9a-fA-F]{8}$} $ss_commit]} {error \"SS_BUILD_COMMIT must be 8 hex digits\"}"
+        print "configure_tool -name {SYNTHESIZE} -params \"SYNPLIFY_OPTIONS:set_option -hdl_param -set " g " 32" q "h$ss_commit\""
+        next }
+      /-hdl_param -set / { bad = 1 }
+      { print }
+      END { exit (bad ? 4 : 0) }'
+  } > "$T/flow" || die "$LOG: a commit generic in a form ci/flow doesn't know (it knows Verilog 32'h........)"
+}
+
+case $cmd in
+  extract) extract; cat "$T/flow" ;;
+  write)   extract; mkdir -p "$ROOT/$path/flow"; cp "$T/flow" "$ROOT/$path/flow/build.tcl"
+           echo "ci/flow: wrote $path/flow/build.tcl" ;;
+  check)   extract
+           if [ -n "$AT" ]; then
+             git -C "$ROOT" show "$AT:$path/flow/build.tcl" > "$T/have" 2>/dev/null ||
+               { echo "ci/flow: $path/flow/build.tcl is not in commit $AT"; exit 1; }
+           else
+             [ -f "$ROOT/$path/flow/build.tcl" ] || { echo "ci/flow: no $path/flow/build.tcl: run ci/flow write $job"; exit 1; }
+             cp "$ROOT/$path/flow/build.tcl" "$T/have"
+           fi
+           if diff -u "$T/have" "$T/flow"; then echo "ci/flow: $path/flow/build.tcl matches the flow Subaya generated"; exit 0; fi
+           echo "ci/flow: $path/flow/build.tcl differs from the flow Subaya generated (- committed, + generated): run ci/flow write $job and commit"
+           exit 1 ;;
+  *) usage ;;
+esac
