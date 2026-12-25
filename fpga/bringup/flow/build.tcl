@@ -9,9 +9,10 @@
 #   mkdir -p out && libero SCRIPT:flow/build.tcl LOGFILE:out/libero.log
 # Set SS_BUILD_COMMIT to 8 hex digits (git rev-parse --short=8 HEAD) to stamp the build.
 # The programming file is out/<top>.job.
-# ci/flow's edits that make Subaya's output standalone: export_prog_job's -export_dir was
-# the build runner's own work path and is now ./out.
-# The commit generic's baked-in literal now comes from SS_BUILD_COMMIT.
+# ci/flow's edits that make Subaya's output standalone:
+#   - export_prog_job's -export_dir was the build runner's own work path; it is ./out.
+#   - the commit generic's baked-in literal now comes from SS_BUILD_COMMIT.
+#   - Subaya's done marker (close [open {./.subaya_flow_done} w]) is dropped.
 new_project -location {./libero_prj} -name {SsBringupTop} -hdl {VERILOG} -family {PolarFire} -die {MPF300T} -package {FCG484} -speed {-1} -die_voltage {1.0} -part_range {EXT}
 source {./components/PF_INIT_MONITOR_C0.tcl}
 import_files -hdl_source {./SsBringupTop.sv}

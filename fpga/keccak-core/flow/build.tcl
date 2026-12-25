@@ -8,8 +8,10 @@
 # Rebuild without Subaya (Libero SoC 2026.1, a licence covering MPF300T), from fpga/keccak-core:
 #   mkdir -p out && libero SCRIPT:flow/build.tcl LOGFILE:out/libero.log
 # The programming file is out/<top>.job.
-# ci/flow's edits that make Subaya's output standalone: export_prog_job's -export_dir was
-# the build runner's own work path and is now ./out.
+# ci/flow's edits that make Subaya's output standalone:
+#   - export_prog_job's -export_dir was the build runner's own work path; it is ./out.
+#   - sources the job copies into the App's _shared/ on the runner are repo paths (../../).
+#   - Subaya's done marker (close [open {./.subaya_flow_done} w]) is dropped.
 new_project -location {./libero_prj} -name {SsKeccakMeasureTop} -hdl {VERILOG} -family {PolarFire} -die {MPF300T} -package {FCG484} -speed {-1} -die_voltage {1.0} -part_range {EXT}
 import_files -hdl_source {./SsKeccakMeasureTop.sv}
 import_files -hdl_source {../../rtl/keccak/SsKeccakCore.sv}
