@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# build.sh's outputs and run-loopback.sh's captures
+ssdma-test
+ssdma-loop
+out/
