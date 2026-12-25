@@ -40,4 +40,4 @@ No hardware is involved. The VFIO path first runs on the kit in plan 4.C.
 
 ## Reprogramming
 
-Reprogramming drops the PCIe link. Subaya's bench runs have no step before programming (subaya-platform #<n>, Task 11), so a reprogram takes two runs: a script-only run that calls `sudo -n /usr/local/sbin/ss-pcie-helper remove`, then the programming run with `run-loopback.sh`, which rescans. The first enumeration after the kit is put on its riser is a cold boot of bc2 instead (design 1670).
+Reprogramming drops the PCIe link. Subaya's bench runs have no step before programming (subaya-platform #1176), so a reprogram takes two runs: a script-only run that calls `sudo -n /usr/local/sbin/ss-pcie-helper remove`, then the programming run with `run-loopback.sh`, which rescans. The first enumeration after the kit is put on its riser is a cold boot of bc2 instead (design 1670).
