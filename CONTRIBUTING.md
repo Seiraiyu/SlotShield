@@ -10,9 +10,25 @@ Until the frozen submission tag (deadline 2027-03-27), only the authors listed
 in [`AUTHORS`](AUTHORS) commit code. The contest rules require the entry to be
 the registered participants' original work (§12), and the licence they grant
 Microchip and DigiKey (§11) can only cover work they hold the copyright to.
-Issues and bug reports are very welcome. Pull requests from outside are closed
-with a pointer here. After the tag, outside contributions are welcome under the
-repo's licences, and contributors are added to `AUTHORS`.
+Issues and bug reports are very welcome. Opening pull requests is limited to
+collaborators until the tag; if an outside pull request gets in anyway, it is
+closed with a pointer here. After the tag, outside contributions are welcome
+under the repo's licences, and contributors are added to `AUTHORS`.
+
+### Never run a fork's commit
+
+Subaya runs every job in this repo, using the job list in `ci/jobs.toml` *of the
+commit it runs*. A pull request from a fork gets no Subaya checks at all: Subaya
+drops the event, and its own tests show it (`docs/public/audit.md`, "Gates
+before the flip"). That safety ends the moment one of us runs or pushes the
+fork's code ourselves, because from then on it runs with our runners and our
+secrets. So:
+
+- Never run `ci/run`, `suya ci run --ref`, or any other Subaya command on a commit
+  that came from a fork (subaya-platform #1158).
+- Never push a fork's branch into this repository without reviewing every
+  file, `ci/` and `.subaya/` above all.
+- Write access stays with the members in `AUTHORS` (`ci/public-check` checks it).
 
 ## Read first
 
@@ -99,6 +115,24 @@ Anything external that enters the repo or the build gets, **in the same PR**:
 Vendored files are never edited. **No third-party RTL** enters `rtl/` (our
 commitment in Proposal §11; rules §8 and §12 allow no copyrighted material
 without express written permission). Microchip IP is committed only as generator configuration.
+
+## Evidence tags
+
+A pull request cites the commits its runs were made at. A squash merge or a
+rebase would leave those commits unreachable, so each cited commit gets a tag
+under `evidence/`: for example `evidence/ss-2c-green`, or `evidence/ss-3a-final`
+for a PR's merged head.
+
+**Evidence tags are never moved or deleted.** The `tags` ruleset (`ci/protect`)
+refuses both, for everyone. When the head you cite moves (a new push, a rebase,
+review fixes), tag the new commit with a new suffixed name, `-2`, then `-3`, and
+so on (`evidence/ss-3a-final-2`). Cite the newest one, and keep the older tags:
+they are the record of what each earlier citation pointed at.
+
+## Security problems
+
+Report a vulnerability privately, as [`SECURITY.md`](SECURITY.md) says, not in a
+public issue.
 
 ## Secrets
 

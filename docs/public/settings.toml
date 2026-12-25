@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# docs/public/settings.toml: the GitHub settings Seiraiyu/SlotShield must have (env 4, design 1711,
+# "GitHub settings and rulesets"). ci/public-check compares the live repo with this file; the
+# rulesets themselves are ci/protect's. Change a setting here and on GitHub in the same PR.
+
+slug = "Seiraiyu/SlotShield"
+connector_app_id = 3943508        # subaya-connector, the app whose check suites a fork PR must never get
+
+# GET /repos/{slug}: the same before and after the flip
+[repo]
+has_wiki = false                  # empty; docs live in the repo
+has_projects = false              # planning is in Coxswain
+has_discussions = false           # issues are the channel CONTRIBUTING names
+has_issues = true                 # CONTRIBUTING welcomes them
+default_branch = "main"
+pull_request_creation_policy = "collaborators_only"   # outside PRs can't be opened before the tag (CONTRIBUTING)
+
+# GET /repos/{slug}/actions/permissions: no workflows, Subaya is the CI (design research 7)
+[actions]
+enabled = false
+
+[before_flip]
+visibility = "private"
+allow_forking = false             # GitHub ignores it once public: public repos can always be forked
+
+[after_flip]
+visibility = "public"
+secret_scanning = "enabled"                   # Q2290: on with the flip
+secret_scanning_push_protection = "enabled"
+private_vulnerability_reporting = true        # SECURITY.md; GitHub offers it on public repos only
+anonymous_read = true                         # git ls-remote and the README over HTTPS with no credentials
+
+# Everyone with write (push), maintain or admin access. Each author must be a line of AUTHORS.
+# Subaya, answer 3 (design 1711, "Fork pull requests"): push access can change host commands and
+# which secrets a job uses, so write access stays with the registered members.
+[[writers]]
+login = "stonelyd"
+author = "David Stonely"

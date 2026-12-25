@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+"""ci/public-check: compare Seiraiyu/SlotShield's live GitHub state with docs/public/settings.toml
+(env 4, design 1711, "GitHub settings and rulesets").
+
+  ci/public-check                  before the flip: private, forking off, the rest as settings.toml says
+  ci/public-check --public         after the flip: public, secret scanning and push protection on,
+                                   private vulnerability reporting on, anonymous read works
+  ci/public-check --fixture FILE   take every GitHub answer from FILE, a JSON object keyed by API path
+                                   (the tests; nothing reaches GitHub)
+
+Both modes also check write access (only [[writers]], each named in AUTHORS), the rulesets
+(ci/protect --check, or $CI_PUBLIC_PROTECT), and that no pull request from a fork has ever had a
+subaya-connector check suite. One line per check; exit 0 all ok, 1 any drift, 2 an error.
+Needs gh logged in with admin on the repo. Prints no token."""
+import json, os, subprocess, sys, tomllib, urllib.error, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class Error(Exception):
+    pass
+
+
+class GitHub:
+    """GET repos/<slug>/<path> through gh, or from a fixture."""
+
+    def __init__(self, slug, fixture=None):
+        self.slug, self.fixture = slug, fixture
+
+    def _fixture(self, path):
+        if path not in self.fixture:
+            raise Error(f"fixture has no answer for '{path}'")
+        return self.fixture[path]
+
+    def _gh(self, path, paginate):
+        endpoint = f"repos/{self.slug}" + (f"/{path}" if path else "")
+        args = ["gh", "api"] + (["--paginate", "--slurp"] if paginate else []) + [endpoint]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode != 0:
+            last = (r.stderr.strip().splitlines() or ["no output"])[-1]
+            raise Error(f"gh api {endpoint}: exit {r.returncode}: {last}")
+        return json.loads(r.stdout)
+
+    def get(self, path):
+        return self._fixture(path) if self.fixture is not None else self._gh(path, False)
+
+    def list(self, path):
+        if self.fixture is not None:
+            return self._fixture(path)
+        return [item for page in self._gh(path, True) for item in page]
+
+    def anonymous(self):
+        if self.fixture is not None:
+            return self._fixture("anon")
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="/bin/false",
+                   GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        ls = subprocess.run(["git", "ls-remote", f"https://github.com/{self.slug}", "HEAD"],
+                            env=env, capture_output=True, text=True, timeout=60).returncode
+        try:
+            with urllib.request.urlopen(
+                    f"https://raw.githubusercontent.com/{self.slug}/main/README.md", timeout=30) as r:
+                code = r.status
+        except urllib.error.HTTPError as e:
+            code = e.code
+        except OSError:
+            code = 0
+        return {"ls_remote": ls, "readme": code}
+
+
+def checks(s, gh, public):
+    rows = []
+
+    def cmp(name, want, have):
+        rows.append((name, want, have))
+
+    repo = gh.get("")
+    for key, want in s["repo"].items():
+        cmp(f"repo.{key}", want, repo.get(key))
+    mode = s["after_flip" if public else "before_flip"]
+    cmp("repo.visibility", mode["visibility"], repo.get("visibility"))
+    if not public:
+        cmp("repo.allow_forking", mode["allow_forking"], repo.get("allow_forking"))
+    cmp("actions.enabled", s["actions"]["enabled"], gh.get("actions/permissions").get("enabled"))
+    if public:
+        sa = repo.get("security_and_analysis") or {}
+        for key in ("secret_scanning", "secret_scanning_push_protection"):
+            cmp(f"security_and_analysis.{key}", mode[key], (sa.get(key) or {}).get("status"))
+        cmp("private_vulnerability_reporting", mode["private_vulnerability_reporting"],
+            gh.get("private-vulnerability-reporting").get("enabled"))
+        anon = gh.anonymous()
+        cmp("anonymous git ls-remote exit status", 0, anon["ls_remote"])
+        cmp("anonymous README fetch HTTP status", 200, anon["readme"])
+
+    authors = {line.strip() for line in (ROOT / "AUTHORS").read_text().splitlines()}
+    listed = {w["login"] for w in s["writers"]}
+    for w in s["writers"]:
+        cmp(f"writer {w['login']} ({w['author']}) is in AUTHORS", True, w["author"] in authors)
+    for c in gh.list("collaborators?affiliation=all&per_page=100"):
+        p = c.get("permissions") or {}
+        if p.get("push") or p.get("maintain") or p.get("admin"):
+            cmp(f"write access: {c['login']}", "listed in [[writers]]",
+                "listed in [[writers]]" if c["login"] in listed else "not listed")
+    for t in gh.list("teams?per_page=100"):
+        if t.get("permission") in ("push", "maintain", "admin"):
+            cmp(f"write access: team {t['slug']}", "no team with write", t["permission"])
+
+    forks = 0
+    for pr in gh.list("pulls?state=all&per_page=100"):
+        head_repo = (pr.get("head") or {}).get("repo")
+        if head_repo and head_repo.get("full_name") == s["slug"]:
+            continue
+        forks += 1
+        suites = gh.get(f"commits/{pr['head']['sha']}/check-suites?app_id={s['connector_app_id']}")
+        cmp(f"fork PR #{pr['number']}: subaya-connector check suites", 0, suites.get("total_count"))
+    print(f"ci/public-check: {forks} pull request(s) from forks checked")
+
+    protect = os.environ.get("CI_PUBLIC_PROTECT", str(ROOT / "ci/protect"))
+    rc = subprocess.run([protect, "--check"]).returncode
+    if rc not in (0, 1):
+        raise Error(f"{protect} --check: exit {rc}")
+    cmp("rulesets match ci/protect", 0, rc)
+    return rows
+
+
+def main(argv):
+    public = "--public" in argv
+    fixture = None
+    if "--fixture" in argv:
+        fixture = json.loads(Path(argv[argv.index("--fixture") + 1]).read_text())
+    try:
+        s = tomllib.loads((ROOT / "docs/public/settings.toml").read_text())
+        rows = checks(s, GitHub(s["slug"], fixture), public)
+    except (Error, KeyError, OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"ci/public-check: error: {e!r}", file=sys.stderr)
+        return 2
+    bad = 0
+    for name, want, have in rows:
+        if want == have:
+            print(f"ok    {name}")
+        else:
+            bad += 1
+            print(f"DRIFT {name}: want {want!r}, have {have!r}")
+    print(f"ci/public-check: {'after' if public else 'before'} the flip: {len(rows)} checks, {bad} drifted")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -862,6 +862,19 @@ timeout = "2h"
 app     = "bringup"
 path    = "fpga/bringup"
 
+# env 4.B (design 1711, Q2453): the committed fpga/bringup/flow/build.tcl run as a plain command,
+# with no generator: what someone with Libero and no Subaya account runs (README, "Without
+# Subaya"). The .job it makes is what the README test programs (docs/public/audit.md).
+# SUBAYA_COMMIT is the runner's commit; its first 8 hex digits stamp the banner, as bringup does.
+[job."bringup-flow"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "2h"
+app           = "bringup"
+path          = "fpga/bringup"
+command       = "mkdir -p out && SS_BUILD_COMMIT=$(echo $SUBAYA_COMMIT | cut -c1-8) libero SCRIPT:flow/build.tcl LOGFILE:out/libero.log && grep -q 'Timing constraints have been met' out/libero.log && test -s out/SsBringupTop.job"
+artifact_glob = "out/*.job"
+
 # ss 2.B: one SsKeccakCore through Libero at 5.0 ns (design 1630 "Measuring area and Fmax on Libero").
 # sources: rtl/keccak is copied into the App's _shared/ and imported in sorted path order.
 [job."libero-keccak-core"]
@@ -1048,6 +1061,13 @@ lane    = "host"
 sets    = ["manual"]
 timeout = "10m"
 command = "python3 -I ci/host/public_audit_test.py"
+
+# env 4.B (design 1711): unit tests for ci/public-check, every GitHub answer from a fixture.
+[job."public-check-test"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "10m"
+command = "python3 -I ci/host/public_check_test.py"
 
 # env 4 (design 1711): the pre-publication audit. Manual only: it needs two org secrets David sets
 # (a read-only, single-repo GitHub token and a read-only Subaya token), and it runs twice, in 4.A

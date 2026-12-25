@@ -6,7 +6,7 @@ SlotShield is a PCIe-attached post-quantum crypto offload accelerator built in M
 
 It is an entry in the [Microchip PolarFire FPGA Design Contest 2026](https://www.microchip.com/en-us/campaigns/polarfire-fpga-design-contest), Track 3 (High-Speed Fabric Systems), on the PolarFire Splash Kit (MPF300T-1FCG484E). The contest's official rules are Microchip's and are published by Microchip on the [contest page](https://www.microchip.com/en-us/campaigns/polarfire-fpga-design-contest); they are not part of this repository.
 
-> **Status:** development phase. The proposal was selected in December 2026 and the hardware arrives mid-December. No RTL yet.
+> **Status:** development phase; the final submission is due 2027-03-27. What can be built and run today is under [Building](#building).
 
 ## Why
 
@@ -50,11 +50,145 @@ SlotShield also serves as a real-world proving ground for Subaya and RyuSim.
 
 ## Building
 
-*TBD. The build flow is being set up.*
+Everything here runs from a clone of this repository. Some steps need
+[Subaya](https://subaya-dev.com), the platform we build and simulate on, and some
+don't:
 
-- **Simulation:** RyuSim + UVM jobs run through Subaya (`ci/run <job>`). Each pull request runs them as GitHub checks.
-- **Bitstream:** place-and-route runs on our own Subaya build box and is not part of public CI. The repo will contain the full Libero scripts and IP configuration, so you can reproduce the bitstream with your own Libero SoC installation and licence.
-- **Programming the Splash Kit:** instructions to follow.
+| Step | With Subaya | Without Subaya |
+|------|-------------|----------------|
+| Simulate | yes: RyuSim runs on Subaya | no: RyuSim + UVM is our only simulator, and it runs on Subaya |
+| Build a bitstream | yes | yes, with your own Libero SoC |
+| Program the kit | yes, remotely, on our kit | yes, with FlashPro Express, on your kit |
+
+### What you need
+
+- A Microchip PolarFire **Splash Kit** (MPF300T-1FCG484E).
+- **Libero SoC 2026.1** with a licence that covers the MPF300T (a Silver licence
+  is enough), and **FlashPro Express**, which installs with it. Only needed to build
+  or program without Subaya.
+- To use Subaya: an account, and `suya` at least at the version in
+  [`ci/suya.version`](ci/suya.version); plus `git`, `jq` and a POSIX shell.
+
+### Simulate
+
+Every simulation is a job in [`ci/jobs.toml`](ci/jobs.toml), run on Subaya by
+`ci/run`. Before the first run:
+
+- log in with `suya auth login` (`suya auth whoami` shows who you are);
+- your Subaya account needs access to the project this repo is bound to, whose
+  id is in [`ci/subaya.project`](ci/subaya.project). Without that access, `ci/run`
+  can't start a job: Subaya projects are per organisation.
+
+`ci/run` uploads the commit at `HEAD`, so commit first. A simulation needs no
+push; a bitstream build does (below).
+
+    ci/run --list              # every job: name, lane, catalogue (jobs or negative), sets
+    ci/run plain-smoke         # one job: seconds to a few minutes
+    ci/run --set pr            # the set every pull request runs as GitHub checks: about 5 minutes
+
+Each job writes `ci/out/<job>/result.json`. **It is overwritten by the next run
+of that job**, including one inside a set, so note what you will cite first. It
+holds the `verdict` (`pass` or `fail`), and the four things a pull request cites
+in its description for each run it relies on: the Subaya `run_id`, the `commit`,
+the RyuSim version (`ryusim_pin`) and the log's `log_sha256`. `ci/run` also
+prints `suya sim report <id>`, which shows any run (sim, lint or host) on Subaya.
+[`ci/README.md`](ci/README.md) explains the lanes, the sets and how a run is judged.
+
+### Build a bitstream
+
+Each FPGA image is a Subaya *App*: a directory under `fpga/` with its top level,
+its constraints and its Microchip IP *configuration* (`components/*.tcl`; Libero
+generates the cores from it during the build, so no generated IP is in the repo).
+
+| App | Job | Directory | Top | What it is |
+|-----|-----|-----------|-----|------------|
+| `bringup` | `bringup` | `fpga/bringup` | `SsBringupTop` | the bring-up image: heartbeat LED, UART banner and echo at 115200 8N1, printing the commit it was built from |
+| `pcie-regen` | `pcie-regen` | `fpga/pcie` | `SsPcieTop` | the PCIe Gen2 x4 endpoint and its clocking |
+| `keccak-core` | `libero-keccak-core` | `fpga/keccak-core` | `SsKeccakMeasureTop` | one Keccak core, built to measure its area and speed |
+| `poly-synth` | `libero-poly-synth` | `fpga/poly-synth` | `SsPolySynthTop` | the polynomial-arithmetic units, built to measure area and speed |
+| `libero-smoke` | `libero-smoke` | `fpga/smoke` | `counter` | an 8-bit counter that proves the build flow |
+
+**With Subaya.** Libero runs on our build box, one build at a time, about 17
+minutes each. Push first: Subaya builds the commit GitHub has.
+
+    git push -u origin HEAD
+    ci/run bringup                 # waits up to 14 minutes, then prints the build id
+    ci/run --follow <build id>     # if it is still running
+
+The `.job` programming file lands in `ci/out/bringup/bitstream.job`. Place and
+route never runs on pull requests: Libero jobs are run on demand.
+
+**Without Subaya.** Each App's Libero flow is committed as
+`fpga/<app>/flow/build.tcl`. Subaya generated it from the App's own files, and
+`ci/run` fails any build whose flow no longer matches the committed copy. Run it
+from the App's directory:
+
+    cd fpga/bringup
+    mkdir -p out
+    SS_BUILD_COMMIT=$(git rev-parse --short=8 HEAD) libero SCRIPT:flow/build.tcl LOGFILE:out/libero.log
+
+The programming file is `out/SsBringupTop.job`. Four edits make Subaya's output
+standalone. `ci/flow` makes them, and each file's header lists the ones that
+apply to it:
+
+- `export_prog_job -export_dir` was the build machine's own work directory; it is `./out`.
+- `bringup` stamps its commit into the bitstream. Subaya wrote the commit in as a
+  literal; the committed flow reads it from `SS_BUILD_COMMIT` instead (8 hex
+  digits, `00000000` if unset). The other Apps have no commit stamp, so they
+  need only the `libero` line.
+- Sources from outside the App directory (`rtl/keccak` for `keccak-core`,
+  `rtl/poly` for `poly-synth`, `rtl/dma` for `pcie-regen`) were copied into the
+  App's `_shared/` directory on the build machine; the committed flow names them
+  by their repo paths (`../../rtl/...`), so run it from a full clone.
+- Subaya's own end-of-flow marker (`.subaya_flow_done`) is dropped.
+
+The job `bringup-flow` runs exactly these commands on our build box, and its
+bitstream is programmed and checked on the kit (`docs/public/audit.md`, "env 4.B:
+public-ready"), which is how we know they work.
+
+### Program the kit
+
+**Ours: remotely, through Subaya.** Our kit sits on a bench host that Subaya
+drives, and nobody needs to be at the bench:
+
+    suya hw run --runner polarfire-bench-1 --board splash-a --build <bringup build id> \
+      --program splash-a \
+      --uart-expect 'SLOTSHIELD BRINGUP v1' --uart-expect 'build <first 8 hex of the commit, upper case>' \
+      --uart-timeout 120 --wait
+
+It programs and verifies the FPGA with FlashPro Express. The run then passes
+only if the UART prints the banner and the build's own commit. The evidence of a
+programming run is its run id plus the UART capture's sha256 (`suya hw fetch <run id>`).
+[`docs/hw/runs/`](docs/hw/runs/) records each one.
+
+**Yours: FlashPro Express on your own host.** Connect the kit's USB port for the
+embedded FlashPro5, and set the board up as Microchip's *PolarFire Splash Kit User
+Guide* (UG0786) describes. Then, in FlashPro Express:
+
+1. create a job project from the `.job` file;
+2. check that the chain shows the MPF300T;
+3. run the `PROGRAM` action.
+
+On Ubuntu releases newer than Libero supports, [`fpga/prog/fpexpress`](fpga/prog/fpexpress)
+explains the two library problems we hit and works around them. [`fpga/prog/scan-chain.tcl`](fpga/prog/scan-chain.tcl)
+checks the programming chain without programming anything.
+
+### Check that it runs
+
+Open the kit's UART at 115200 8N1. Straight after reset the bring-up image
+prints `SLOTSHIELD BRINGUP v1`, then once a second a status line
+`count <n> build <commit>`, with `<n>` counting up in hex from `00000000`. The
+first byte you send stops both for good, and from then on the image echoes every
+byte back. To judge a saved capture:
+
+    fpga/prog/uart-check <capture> <8 hex digits of the commit, upper case> <minimum status lines>
+
+On our path, the `--uart-expect` patterns above pass or fail the run themselves.
+
+### Host software
+
+The Linux driver (`sw/driver/`) and the OpenSSL provider (`sw/provider/`) aren't
+written yet. Their build and install steps go here when they are.
 
 ## Repository layout
 

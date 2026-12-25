@@ -35,9 +35,12 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
 | `ci/host/bench-build.sh` | the `bench-build` job (ss 4.B) | `sw/bench`'s generated header against `rtl/dma/ssDmaPkg.sv`, a `-Wall -Wextra -Werror` build with the image's `cc` (Debian gcc 12.2.0), `ssdma-test`, `ssdma-loop --fake` in `all` and `red` modes, and `sw/bench/root/ss-pcie-helper_test.sh`. No hardware |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md` |
-| `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict |
+| `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
-| `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set, with no bypass actors (only PRs reach `main`); `--check` reports drift |
+| `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set, and the `tags` ruleset (`v*`, `evidence/*`: no deletion, no update), both with no bypass actors; `--check` reports drift |
+| `ci/public-check` | run by hand (needs repo admin) | the live repo against `docs/public/settings.toml`: settings, write access, rulesets (`ci/protect --check`), fork PRs with a `subaya-connector` suite; `--public` after the flip (env 4, design 1711) |
+| `ci/host/public_check_test.py` | the `public-check-test` job (manual) | unit tests for `ci/public-check`, every GitHub answer from a fixture |
+| `ci/flow` | you, and `ci/run` | the Libero flow Subaya generated for a `libero`-lane App, taken from its build log into `fpga/<app>/flow/build.tcl`; `ci/run` fails a build whose committed flow drifts (`sh ci/lib/flow_test.sh` tests it) |
 
 ## Subaya commands this seam uses
 
@@ -89,7 +92,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
 | `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA and bring-up unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
-| `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `disclosure-check`, and `ci/jobs.negative.toml` |
+| `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual` |
 
 Each block's smoke is its fastest job, by the median run time of its last
@@ -196,6 +199,14 @@ What `ci/run` enforces:
 - **Timing passes only at `met`.** `ci/run` reads `summary.timing` from
   `suya build report` itself, and also fails a build whose Subaya check
   disagrees with the report.
+- **The committed flow matches.** For a `libero` job whose App has `flow/build.tcl`
+  at the built commit, `ci/run` re-extracts the flow from the build log (`ci/flow
+  check`) and fails the build if they differ. Fix it with `ci/flow write <job>`
+  and commit. `bringup-flow` (lane `libero-cmd`) runs the committed bring-up flow
+  with no generator, the README's "Without Subaya" path.
+  Only builds started by `ci/run` are checked: a build started any other way
+  (a bare `suya ci run`, `suya build`, the Subaya UI) isn't drift-checked, so run
+  `ci/flow check <job> --build <id>` on it before citing it.
 
 Results in `ci/out/<job>/`: `result.json` (`run_id` is the build id; `detail`
 has the timing, worst slack, clock and the `.job`'s sha256), `report.json`,
@@ -216,6 +227,12 @@ Subaya run ids are the record: every cited run is linked from its PR with the
 commit, the RyuSim version and the log's sha256, all from `ci/out/<job>/result.json`.
 Nothing is committed to git. For the frozen submission (ss 10), every cited log
 is bundled onto the tag's GitHub Release. Retention: Subaya keeps sim logs, waves and sources for **180 days**, and run rows (id, status, version) forever (`infra/terraform/sim-artifacts` `current_version_retention_days = 180`; `services/platform-api/src/jobs/log-retention.ts`). A run from 2026-12 lasts past judging (2027-05-15). The policy is in Subaya's code, not its user docs.
+
+**Evidence tags never move.** Each commit a PR cites is kept reachable by an
+`evidence/<stage>-<what>` tag. The `tags` ruleset (`ci/protect`) refuses moving
+or deleting any `evidence/*` or `v*` tag, so when the cited head moves, the new
+head gets a new suffixed tag (`-2`, `-3`, …) and the old one stays as the record
+of the earlier citation (CONTRIBUTING.md, "Evidence tags").
 
 ## 1.A results
 
@@ -1527,3 +1544,5 @@ Filed: [subaya-platform #1176](https://github.com/Seiraiyu/subaya-platform/issue
 | subaya-platform #1169 | the host lane uploads no `.git`, so `public-audit` mirrors the repo itself with a read-only org-secret token (`SS_AUDIT_GH`) |
 | subaya-platform #1170 | `suya sim list` stops at 200 rows with no paging, so the audit's check-run stand-in covers every Libero build but only the 200 most recent sim and host runs (`docs/public/audit.md` row 12) |
 | subaya-platform #1171 | suya's fetch errors print presigned storage URLs with their query strings; `public-audit` strips them from `fetch-errors.txt` |
+| subaya-platform #1173 | the generated Libero flow is printed in the build log but kept as no artefact; `ci/flow` takes it from the log. Asks for `suya app flow` and an export with each build |
+| subaya-platform #1174 | Subaya's docs don't say what CI does with pull requests from forks; SlotShield cites Subaya's tests and code instead (`docs/public/audit.md`, "Gates before the flip") |
