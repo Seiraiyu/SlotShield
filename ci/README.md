@@ -104,8 +104,12 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
 - Use `verif/common`: `ss_tb_pkg::tb_start(tb, test)`, `` `SS_CHECK``/`` `SS_CHECK_EQ``
   from `ss_tb_defs.svh`, one `ss_tb_watchdog`, and end with `ss_tb_pkg::tb_done()`.
 - A run passes only with one `TB_RESULT tb=… test=… seed=… checks=N errors=0` line,
-  N > 0, and exit 0. Every failure ends in `$fatal`, because Subaya's PR
-  check sees only the exit status.
+  N > 0, and exit 0. Every failure ends in `$fatal`, so the exit status says it too.
+  Subaya's PR check (`judgeSim`) passes a run only when it succeeded, has a passed
+  testcase and no failed-assertion line, and prints `TB_RESULT` ending `errors=0`.
+  It doesn't read the UVM report summary ([subaya-platform #1172](https://github.com/Seiraiyu/subaya-platform/issues/1172) asks it to),
+  so the `TB_RESULT` line must count every error: a bench that prints `errors=0`
+  despite errors is a false pass.
 - Concurrent assertions need `else $error(...)`. RyuSim may exit 0 on a failed
   assertion without one; `ci/run` fails it from the log, the PR check would not.
 - Drive and sample at negedges.
@@ -124,6 +128,11 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
   any `UVM_ERROR`/`UVM_FATAL` reported after `report_phase` (a `final_phase`
   error) into `errors=`, then calls `ss_tb_pkg::tb_done()`. Red proofs:
   `neg-uvm-bogus-test` and `neg-uvm-late-error` (manual set).
+- Never end a run inside UVM. Don't use `+UVM_MAX_QUIT_COUNT`/`set_max_quit_count`,
+  a `UVM_EXIT` action (`+uvm_set_action`), `die()` or `$finish` in a test.
+  `uvm_root::die()` ends in `$finish`, so `ss_run` never gets back from
+  `run_test()`: the run exits 0 with no `TB_RESULT` line. Both judges fail it,
+  because they need `TB_RESULT ... errors=0`, but the log won't say why.
 - Count every check: `ss_check(ok, what)` in a test, a scoreboard's own counter
   returned from `extra_checks()`. A run with zero checks fails.
 - Declare no time units anywhere: uvm-core has none, so every delay and the
@@ -1204,14 +1213,14 @@ The bench gained three changes, all in `ss_dma_twin`. `a_clr_empties` checks `cl
 
 ## UVM seam: the fatal catcher before `run_test()` and late errors
 
-ss 4.A's first `dma-smoke` run (sim 23549, before its test existed) asked for an unknown `+UVM_TESTNAME`. uvm-core raised `UVM_FATAL [INVTST]` before any test was built, so `ss_base_test`'s catcher wasn't installed yet: the run ended in `$finish`, exit 0, with no `TB_RESULT`. `ci/run` failed it from the UVM report summary; Subaya's PR check fails it too, because it requires a `TB_RESULT ... errors=0` line. A second gap was the one Subaya's coxswain asked us to check: before this change, `ss_base_test::report_phase` (main 51f47b9, `verif/uvm_common/ss_uvm_pkg.sv` lines 65-70) was the only place `UVM_ERROR` + `UVM_FATAL` reached `errors=`, so an error reported after it (in `final_phase`) printed `TB_RESULT ... errors=0` and exited 0, which the PR check would pass.
+ss 4.A's first `dma-smoke` run (sim 23549, before its test existed) asked for an unknown `+UVM_TESTNAME`. uvm-core raised `UVM_FATAL [INVTST]` before any test was built, so `ss_base_test`'s catcher wasn't installed yet: the run ended in `$finish`, exit 0, with no `TB_RESULT`. `ci/run` failed it from the UVM report summary; Subaya's PR check fails it too, because it requires a `TB_RESULT ... errors=0` line (`judgeSim`, [subaya-platform #1172](https://github.com/Seiraiyu/subaya-platform/issues/1172)), so this gap was a missing result line, not a false pass. The second gap was a real false pass on the PR gate, and it is the one Subaya's coxswain asked us to check: before this change, `ss_base_test::report_phase` (main 51f47b9, `verif/uvm_common/ss_uvm_pkg.sv` lines 65-70) was the only place `UVM_ERROR` + `UVM_FATAL` reached `errors=`, so an error reported after it (in `final_phase`) printed `TB_RESULT ... errors=0` and exited 0, which the PR check would pass.
 
 The fix (c23c8a2) is one shared task, `ss_uvm_pkg::ss_run()`, that every bench top now ends with instead of its own `run_test()` lines: it installs the catcher before `run_test()`, and after it folds any errors or fatals not yet counted into `errors=` before `tb_done()`. `report_phase` and `ss_run` share one running count, so no report is counted twice. Two `manual` negatives prove both gaps, red first at ed25b5c and red as designed at c23c8a2. Every other UVM job and negative was rerun at c23c8a2.
 
 | Job | Run | Commit | Result | Log sha256 |
 |---|---|---|---|---|
-| `neg-uvm-bogus-test` — **red first**: `INVTST` fatal (`UVM_FATAL : 1`), no `TB_RESULT`, exit 0; `ci/run` failed it only from the UVM summary, the PR check would have passed it | sim 23559 | ed25b5c | fail (expected text missing) | `3f3f610f084c773753d3511553f601eb168e39d3b1876eabb4decf62823798d7` |
-| `neg-uvm-late-error` — **red first**: `UVM_ERROR : 1` (`LATE_ERROR`, final_phase) yet `TB_RESULT ... checks=64 errors=0`, exit 0 | sim 23560 | ed25b5c | fail (expected text missing) | `271f3cb418e5b82af9743e3a9338e04c026acf7716749c1f2d817190447f0384` |
+| `neg-uvm-bogus-test` — **red first**: `INVTST` fatal (`UVM_FATAL : 1`), no `TB_RESULT`, exit 0. Subaya's own status for the run is `succeeded`; both judges fail it only because the `TB_RESULT` line is missing (`ci/run` also reads the UVM summary; `judgeSim` doesn't, #1172). Not a false pass, but the log doesn't say why it failed | sim 23559 | ed25b5c | fail (expected text missing) | `3f3f610f084c773753d3511553f601eb168e39d3b1876eabb4decf62823798d7` |
+| `neg-uvm-late-error` — **red first**: `UVM_ERROR : 1` (`LATE_ERROR`, final_phase) yet `TB_RESULT ... checks=64 errors=0`, exit 0. `ci/run` failed it from the UVM summary; Subaya's PR check would have **passed** it (the real false pass) | sim 23560 | ed25b5c | fail (expected text missing) | `271f3cb418e5b82af9743e3a9338e04c026acf7716749c1f2d817190447f0384` |
 | `neg-uvm-bogus-test` — red as designed: `TB_RESULT ... test=ss_no_such_test seed=1 checks=0 errors=1`, `$fatal` | sim 23561 | c23c8a2 | fail | `2c1f50eadc1cb2ab747a7b3e28552046e52a974a8439da89ef0de94f287f878b` |
 | `neg-uvm-late-error` — red as designed: `TB_RESULT ... checks=64 errors=1`, `$fatal` | sim 23563 | c23c8a2 | fail | `a710a36a1bcc5bba118d298aeb1f4ba4e2ac08d0fea014ce5ec6f0d6c2adc9d6` |
 | `uvm-smoke`, 64 checks | sim 23564 | c23c8a2 | pass | `eaa7b9108763dc269565c25cc6a6f6869852f971b60e051dba1d4e0bdb4e18ca` |
