@@ -50,7 +50,7 @@ Everything that stays within the proposal (designs, plans, reviewed PR merges, e
 - RTL is KAT-green on RyuSim + UVM, uses no third-party RTL (Proposal §11; rules §8/§12), and engine RTL is constant-time by construction.
 - Merges need Subaya CI green on every `pr`-set job. A timing verdict of `unknown` is not a pass.
 - Designs and plans explain the why well enough for a teammate who didn't watch the work (§13).
-- A step that a human must do or watch on the bench (programming, power, PCIe riser, power measurement) is ticked only after David or Tige confirms it. Other ticks need evidence on the record: a Subaya run or build ID, a committed log, or a member's report naming the result.
+- A step that needs human hands on the bench (PCIe riser, cabling, power, power measurement, anything needing sudo) is ticked only after David or Tige confirms it. Programming and bench runs through Subaya (`suya hw run`) need nobody present (David, 2026-12-23): they are ticked on the hardware run ID plus captured evidence (UART, lspci, kernel log, the tool's result line). Other ticks need evidence on the record: a Subaya run or build ID, a committed log, or a member's report naming the result.
 
 A design or plan that deviates says so in a section of its own, so it goes to David rather than being approved by the coxswain.
 
