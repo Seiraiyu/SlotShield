@@ -1630,8 +1630,12 @@ The job format and the engine program (design 1738 phases 1 and 2; plan 1741). `
 | `mlkem-prog`, red | the test compiles under `-Werror` with no diagnostic; gcc stops on the missing `ss_mlkem_prog_exec.c` | host 24325 | 866b86e | fail as expected | `f4fd4e3a00efa14c9cd45a4127548e2cf146cbd10661c6f2ff2b354e64084c74` |
 | `mlkem-prog` | 167 NIST cases (program and golden both equal NIST), 1,000 random chains with tampered decaps, 125 bad-ek/bad-dk rounds, 9 framing cases: `PROG_RESULT cases=4926 checks=35160 errors=0`, no program faults | host 24386 | b4f0776 | pass | `0206841f5d30550a9757f2b20a73006c9ed08673b65caab6b10a5631516ae32e` |
 | `neg-mlkem-prog` | ENCAPS's first SAMPLE (micro-op 56) with an index byte flipped: `errors=1050`, first `PROG_CHECK FAILED encaps c equals NIST (case 26)` | host 24476 | b4f0776 | fail as expected | `aacadf2a4f8e53339f6196158bbdf8c8493a32fa5ee9dcfbb0edfcf2db2cc00f` |
+| `mlkem-prog` at the docs head (no code change since b4f0776) | the same `PROG_RESULT cases=4926 checks=35160 errors=0` | host 24612 | 77f5af4 | pass | `ad18c019746c614b6cc313380333c8a3a9ceba7ac4aa80c67fa008881db7e688` |
+| `lint-sv` at the docs head | 0 violations in 41 files | lint 24613 | 77f5af4 | pass | `6f299c5ee193e658dd3250baab59e355d1d118b0fe1e3bf09cc77ae47cd223df` |
+| `reuse-lint` at the docs head | the new READMEs carry licence information | host 24614 | 77f5af4 | pass | `11a7b6c8a37fcbfb0d798f1ddda4a35542461bd9d39e3318b9af973985d9da74` |
+| `secret-scan` at the docs head | no secrets | host 24615 | 77f5af4 | pass | `ee8cd1295ffdc0c1bbf0e92d41a7d02df0a1882cc3cfc83698722dcb135c0cfe` |
 
-The cited commits are kept by tags, since the merge squashes the branch: `evidence/ss-5a-t1` (419ac7d), `evidence/ss-5a-red1` (e045ecc), `evidence/ss-5a-red2` (892bcca), `evidence/ss-5a-red3` (866b86e) and `evidence/ss-5a-prog` (b4f0776).
+The cited commits are kept by tags, since the merge squashes the branch: `evidence/ss-5a-t1` (419ac7d), `evidence/ss-5a-red1` (e045ecc), `evidence/ss-5a-red2` (892bcca), `evidence/ss-5a-red3` (866b86e), `evidence/ss-5a-prog` (b4f0776) and `evidence/ss-5a-final` (77f5af4).
 
 **Program size:** KEYGEN 44 micro-ops, ENCAPS 61, DECAPS 85, EKCHECK 6, DKCHECK 5 (201 ROM words of 70 bits). The liveness check proves the 10 polynomial slots enough (design 1738 expected about 12).
 
