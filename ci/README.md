@@ -1493,22 +1493,22 @@ Loopback on the kit (design 1670 phase 6; plan 1726). In progress. The run ids o
 
 | Step | What it shows | Bench run | Result |
 |---|---|---|---|
-| R1a | `run-loopback.sh ready` fails before David's window: memlock 8 MiB, no helper | [305, 306](../docs/hw/runs/hw-305-306.md) | **blocked**: the script's tree is only `fpga/pcie`, so `sw/bench` isn't there ([subaya-platform #1177](https://github.com/Seiraiyu/subaya-platform/issues/1177)) |
-| H1 | the kit on its PCIe riser (David or Tige; bc2 powered off) | — | held until #1177 is fixed |
+| R1a | `run-loopback.sh ready` fails before David's window: memlock 8 MiB, no helper | [309](../docs/hw/runs/hw-309.md) (305, 306 [before #1177](../docs/hw/runs/hw-305-306.md)) | red as expected: `memlock_kib=8192 helper=no device=none detail=memlock_below_64MiB`. Script from the repo at 333715c (`--script-source repo`, suya 0.45.0) |
+| H1 | the kit on its PCIe riser (David or Tige; bc2 powered off) | — | pending |
 | R2 | program build 891, PROGRAM and VERIFY pass | — | pending |
-| H2–H4 | David's window: the helper, the memlock drop-ins, a reboot | — | held until #1177 is fixed |
+| H2–H4 | David's window: the helper, the memlock drop-ins, a reboot | — | pending |
 | R1b, R3 | `ready` passes; enumeration at Gen2 x4, BAR0 assigned, the ID register reads back | — | pending |
 | R4 | the loopback sweep, 10 GiB, `errors=0` | — | pending |
 | R5 | throughput (≥400 MB/s each way, at 64 KiB), packet rate (≥100,000 pkt/s at 1,600 B), latency (recorded, no bar) | — | pending |
 | R6 | the red run: at least one DMAR fault, every one naming our device, with the count | — | pending |
-| R7 | reprogram without a reboot (two runs, subaya-platform #1176) | — | pending |
+| R7 | reprogram without a reboot, in one run (`--pre-script`, subaya-platform #1176) | — | pending |
 
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
 |---|---|
-| subaya-platform #1177 | a `suya hw run` script runs in the build's source tree, which for an App build is only the App's path (`fpga/pcie`), so `sw/bench` isn't there and no bench script can run (runs 305, 306). Blocks ss 4.C from R1a on; not routed around |
-| subaya-platform #1176 | `suya hw run` has no script step before programming, so the PCIe device can't be removed in the same run that reprograms the kit. Until it ships, a reprogram is two runs, a script-only `ss-pcie-helper remove` then the programming run (`sw/bench/README.md`; ss 4.B) |
+| subaya-platform #1177 | fixed (suya 0.45.0, Subaya platform main-af9f6ad): `suya hw run --script-source repo` runs a bench script in the whole repo at the build's commit. Before it, the script's tree was only the App's path (`fpga/pcie`), so `sw/bench` wasn't there (runs 305, 306). Run 309 is the first bench script from the repo |
+| subaya-platform #1176 | fixed (suya 0.45.0): `suya hw run --pre-script` runs a script before programming, so ss 4.C's R7 (remove the device, reprogram, rescan) is one run. Before it, a reprogram took two runs (`sw/bench/README.md`; ss 4.B) |
 | subaya-platform #1105 | the generated Libero flow imported every `constraints/*.pdc` as I/O, which refuses `set_location` (PDCPF-302, build 817). Fixed: `*.fp.pdc` is imported with `-fp_pdc` (accepted on builds 828/837) |
 | subaya-platform #1119 | a transient Synplify licence-checkout failure on `cox-fpga-1` (build 830, also ss 2's 829); cleared by David |
 | subaya-platform #1127 | a Libero CI check stays `queued` after its build finishes, so `suya ci run` never returns (builds 837, 840, 843). `ci/run` recovers the result with `--follow`; PR #32 makes it find the build itself |
