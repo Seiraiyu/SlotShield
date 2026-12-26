@@ -120,4 +120,18 @@ redacted (row 9).
 
 ## After the flip
 
-Filled in by env 4.C.
+env 4.C, 2026-12-26. The runbook is `docs/public/flip.md`. Host runs are Subaya's, on `Seiraiyu/SlotShield`'s project 360.
+
+| Step | What | Evidence |
+|------|------|----------|
+| Trial `public-audit` on `main` | host run 24044, `main` 4a668d2: fail. 4 blocking ids: sims 233, 273, 475 and 594, which are counts and durations after real sim ids | log sha256 `fa460df58b15d17229a2597372fe10b836b439d1c1e4c728575341e778641994`. Accepted under row 6 by PR #59 |
+| Trial `public-audit` with the row 6 entries | host run 24045 at 7cf098a (merged into `main` by PR #59): pass, 0 blocking | log sha256 `63c1db23b6264112f3edd8010b558cbbd7a1e189df018dfd923a617477e27f14` |
+| **Final `public-audit` on `main`** | host run 24279, `main` dfdb01b: **pass**. 183 findings, 0 blocking. Every gitleaks finding in the artifact is redacted (162, 0 unredacted), and the leak guard passed. `main` then moved by one commit, PR #60, a one-line CLAUDE.md change with no ids; the coxswain ruled no re-run was needed | log sha256 `b3221c1f748eb11ef08fc19a75258a164a13251cd9247e2019f29f797401f7ec` |
+| `ci/protect --check`, `ci/public-check` before the flip | 2026-12-26 22:18 UTC: both exit 0. `main` (30237390) and `tags` (30465183) match; 12 checks, 0 drifted | output in the 4.C pull request |
+| Gates | all met ("Gates before the flip" above): #1158, #1159 and #1160 deployed by #1180 (`main-af9f6ad`) | — |
+| Audit tokens revoked | David, relayed by the coxswain on 2026-12-26. `suya org secret rm SS_AUDIT_GH` and `SS_AUDIT_SUYA`: both `removed`, and `suya org secret list` shows no `SS_AUDIT_*` | — |
+| **The flip** | David. First observed public at **2026-12-26T23:25:03Z** (`gh api repos/Seiraiyu/SlotShield`: `"visibility":"public"`); David gave no time of his own | — |
+| Secret scanning, push protection, private vulnerability reporting | on David's go, 2026-12-26: `secret_scanning` and `secret_scanning_push_protection` `enabled`; `private-vulnerability-reporting` `{"enabled":true}` | — |
+| `ci/public-check --public` | 2026-12-26T23:25:39Z: exit 0, 16 checks, 0 drifted. This includes the anonymous `git ls-remote` and README fetch, and 0 fork PRs | output in the 4.C pull request |
+| `public-checks` red while private | host run 24043 at b64d539: fail, `anonymous read refused: … HTTP 404` | log sha256 `9f62aca92b4c0b4c399a5c901b10e59bf318d8b3fc04a50a6727a534706ff4cb`; tag `evidence/env-4c-public-checks-red` |
+| `public-checks` once public | host run 24646 at 2900bdf, started 23:27:04Z: **fail**. 458 `subaya-connector` check runs read with no token, 0 blocking gitleaks findings, 1 showing log text: check run 159679608969 (`uvm-smoke`, failure, on closed PR #45's head `dcd046e`, 2026-12-24). It was never re-pushed in the public form. Its content is a deliberate smoke failure with no credentials or licence lines. Filed as subaya-platform #1183 | log sha256 `f778adb8d04f2bd2d86626f4fa2071d245f7673041da4c5c2f594c102e2fae61` |
