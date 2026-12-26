@@ -1160,6 +1160,15 @@ sets    = ["pr"]
 timeout = "15m"
 command = "sh ci/host/bench-build.sh"
 
+# ss 5.A (design 1738, "Program-level KAT"; plan ss 5.A): the engine program's generator check, then
+# the C interpreter over every NIST ML-KEM-768 case, 1000 random chains, the framing errors and the
+# cycle model. nightly under lean CI: ss 5's pr smoke is plan 5.B's mlkem-smoke.
+[job."mlkem-prog"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "10m"
+command = "sh ci/host/mlkem-prog.sh"
+
 # env 2.C: the bench acceptance checker against fixed transcripts (plan 1661 Task 1).
 # nightly, not pr: lean CI keeps pr to lint, host checks, the seam smoke and one smoke sim per block.
 [job."uart-check-test"]

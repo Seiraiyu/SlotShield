@@ -34,6 +34,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/secrets.sh`, `gitleaks-fetch.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256 in `gitleaks-fetch.sh` (shared with `public-audit`); default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
 | `ci/host/bench-build.sh` | the `bench-build` job (ss 4.B) | `sw/bench`'s generated header against `rtl/dma/ssDmaPkg.sv`, a `-Wall -Wextra -Werror` build with the image's `cc` (Debian gcc 12.2.0), `ssdma-test`, `ssdma-loop --fake` in `all` and `red` modes, and `sw/bench/root/ss-pcie-helper_test.sh`. No hardware |
+| `ci/host/mlkem-prog.sh` | the `mlkem-prog` job and, with `--corrupt`, `neg-mlkem-prog` (ss 5.A) | `rtl/mlkem/tools/mlkem_prog.py --check` (the program's static checks; the three generated files fresh), then the C interpreter over every NIST ML-KEM-768 case (and the golden model against NIST), 1,000 random chains, the framing errors and the cycle model. No simulator, no hardware |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md` |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
@@ -91,7 +92,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA and bring-up unit tests; and the host job `uart-check-test` (env 2.C's bench transcript checker) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA and bring-up unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual` |
 
@@ -1612,6 +1613,46 @@ Filed: [subaya-platform #1176](https://github.com/Seiraiyu/subaya-platform/issue
 | `neg-dma-plain-corrupt` | sim 23824 | red as designed: C2H descriptor 1 word 1 off by one bit | `5e7038607e1bf18ee3a7d6ac56f3a9fd416348d74214bf228df267c31b87e380` |
 | `neg-dma-uvm-leak` | sim 23826 | red as designed: `NONINTERFERENCE` | `aee54ff495bd08c6cbaf670e71ba3edeadee037ca74da8131a5ec6f6fd86b804` |
 | `neg-dma-uvm-corrupt` | sim 23827 | red as designed: 3 of 10691 checks | `8ac0b93c757cd7ba839c826408dc12b4ef457fc2d17a2ed5383503387d8684e2` |
+
+## ss 5.A results
+
+The job format and the engine program (design 1738 phases 1 and 2; plan 1741). `rtl/mlkem/ssMlkemPkg.sv` fixes the job format, the buffer layout and the micro-op encoding. `rtl/mlkem/tools/mlkem_prog.py` holds the program and generates the ROM (`ssMlkemProgPkg.sv`), its C copy (`verif/mlkem/prog/ss_mlkem_prog.h`) and the host header (`sw/bench/ssmlkem_job.h`). A C interpreter (`verif/mlkem/prog/ss_mlkem_prog_exec.c`) runs the program job by job, as the engine will, and `mlkem-prog` runs it over every NIST ML-KEM-768 case before any engine RTL exists. Every run below went through `ci/run` on Subaya, one at a time. The host lane has no simulator, so no RyuSim version applies.
+
+**Why NIST is the independent check.** The interpreter uses the golden model's building blocks (NTT, CBD, SampleNTT, the codecs, the hashes) for each micro-op, and the random chains compare it with the golden model's whole-function ML-KEM. Agreement with golden alone would not catch a bug the two share. So every NIST case goes through both the program and the golden model's own functions, and each must equal NIST byte for byte. A NIST/golden disagreement fails the run even where program and golden agree.
+
+| Run | Shows | Id | Commit | Result | Log sha256 |
+|-----|-------|----|--------|--------|------------|
+| `lint-sv` | `ssMlkemPkg.sv` lint-clean (0 violations in 40 files) | lint 24298 | 419ac7d | pass | `033ab46b756b9ae47c1ea29e95480aa1f36b1fbdc1eb4495eb93fb9a2a6ee923` |
+| `mlkem-prog`, red | the job exists and runs; no generator yet | host 24299 | e045ecc | fail as expected | `092f0026b9e6cf49cb78c9c0bb9c59e2a9e83452af392aa848a98abc2c4562eb` |
+| `mlkem-prog`, red | `--check`: the program passes its static checks, the three generated files are fresh; the build fails, no interpreter or test yet | host 24300 | 892bcca | fail as expected | `1b65a21c205f6c741ed952eac36bda1bf0179a02c931f314bea7f08931034879` |
+| `lint-sv` | `ssMlkemProgPkg.sv` lint-clean (0 violations in 41 files) | lint 24301 | 892bcca | pass | `3e9e5ecc015b7595386a35b661470277f9092cb648a73a7cc23f3c9ce4494bb7` |
+| `reuse-lint` | the generator's printed licence lines are fenced | host 24302 | 892bcca | pass | `60f3533e6dfe02505795bedab023fa50265a2462bb4adb4d3b0140d04d4adcf1` |
+| `mlkem-prog`, red | the test compiles under `-Werror` with no diagnostic; gcc stops on the missing `ss_mlkem_prog_exec.c` | host 24325 | 866b86e | fail as expected | `f4fd4e3a00efa14c9cd45a4127548e2cf146cbd10661c6f2ff2b354e64084c74` |
+| `mlkem-prog` | 167 NIST cases (program and golden both equal NIST), 1,000 random chains with tampered decaps, 125 bad-ek/bad-dk rounds, 9 framing cases: `PROG_RESULT cases=4926 checks=35160 errors=0`, no program faults | host 24386 | b4f0776 | pass | `0206841f5d30550a9757f2b20a73006c9ed08673b65caab6b10a5631516ae32e` |
+| `neg-mlkem-prog` | ENCAPS's first SAMPLE (micro-op 56) with an index byte flipped: `errors=1050`, first `PROG_CHECK FAILED encaps c equals NIST (case 26)` | host 24476 | b4f0776 | fail as expected | `aacadf2a4f8e53339f6196158bbdf8c8493a32fa5ee9dcfbb0edfcf2db2cc00f` |
+| `mlkem-prog` at the docs head (no code change since b4f0776) | the same `PROG_RESULT cases=4926 checks=35160 errors=0` | host 24612 | 77f5af4 | pass | `ad18c019746c614b6cc313380333c8a3a9ceba7ac4aa80c67fa008881db7e688` |
+| `lint-sv` at the docs head | 0 violations in 41 files | lint 24613 | 77f5af4 | pass | `6f299c5ee193e658dd3250baab59e355d1d118b0fe1e3bf09cc77ae47cd223df` |
+| `reuse-lint` at the docs head | the new READMEs carry licence information | host 24614 | 77f5af4 | pass | `11a7b6c8a37fcbfb0d798f1ddda4a35542461bd9d39e3318b9af973985d9da74` |
+| `secret-scan` at the docs head | no secrets | host 24615 | 77f5af4 | pass | `ee8cd1295ffdc0c1bbf0e92d41a7d02df0a1882cc3cfc83698722dcb135c0cfe` |
+
+The cited commits are kept by tags, since the merge squashes the branch: `evidence/ss-5a-t1` (419ac7d), `evidence/ss-5a-red1` (e045ecc), `evidence/ss-5a-red2` (892bcca), `evidence/ss-5a-red3` (866b86e), `evidence/ss-5a-prog` (b4f0776) and `evidence/ss-5a-final` (77f5af4).
+
+**Program size:** KEYGEN 44 micro-ops, ENCAPS 61, DECAPS 85, EKCHECK 6, DKCHECK 5 (201 ROM words of 70 bits). The liveness check proves the 10 polynomial slots enough (design 1738 expected about 12).
+
+**Cycle model (provisional, plan 1741 decision 5),** from run 24386:
+
+| Kind | Jobs | `job_cycles` | `job_cycles − sample_cycles` |
+|------|------|--------------|------------------------------|
+| keygen | 1,025 | 8,910–9,014 | 6,781 |
+| encaps | 1,175 | 11,664–11,768 | 9,535 |
+| decaps | 1,177 | 16,461–16,565 | 14,332 |
+| decaps-tampered | 1,000 | 16,461–16,565 | 14,332 |
+| ekcheck | 270 | 414 | 414 |
+| dkcheck | 270 | 382 | 382 |
+
+Every job of a kind leaves the same value once `sample_cycles` is subtracted, and tampered decaps equals decaps: the program has no step whose time depends on anything but ρ. The figures agree with design 1738's estimate (DECAPS ≈ 16,400 cycles, 164 µs at 100 MHz; meeting the 150 µs objective is ss 7's). They are estimates until plan 5.B pins `LAT_SEQ`, `LAT_CODEC_C`, `LAT_MOVE_C` and the Keccak/sampler overlap to the RTL.
+
+**What this does not show:** anything about RTL. The packages carry no logic and nothing instantiates them yet. The engine's KAT-green evidence is plan 5.B's.
 
 ## Subaya and RyuSim issues
 
