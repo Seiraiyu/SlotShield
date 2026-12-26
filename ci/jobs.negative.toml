@@ -541,3 +541,13 @@ sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_dma_smoke_test", "+corrupt=1"]
+
+# ss 5.A (plan ss 5.A Task 6): mlkem-prog with ENCAPS's first SAMPLE micro-op corrupted (one index
+# byte flipped). The NIST encaps cases must fail, which proves mlkem-prog catches a program bug.
+[job."neg-mlkem-prog"]
+lane       = "host"
+sets       = ["manual"]
+timeout    = "10m"
+command    = "sh ci/host/mlkem-prog.sh --corrupt"
+expect     = "fail"
+expect_log = "PROG_CHECK FAILED"
