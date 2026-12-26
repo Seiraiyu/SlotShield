@@ -30,7 +30,7 @@ No hardware is involved. The VFIO path first runs on the kit in plan 4.C.
 1. **The helper.** Install it root-owned with one sudoers line, so the bench user can run that one path. The exact commands (the helper taken from `main` and checked by sha256): `docs/hw/bench-host-setup.md`, "ss 4: David's window".
 2. **The memlock limit.** VFIO pins the DMA arena (64 MiB by default) against the caller's `RLIMIT_MEMLOCK`.
    - **Why limits.d doesn't work:** the bench runner `polarfire-bench-1` is a systemd *user* service (`~/.config/systemd/user/subaya-runner-polarfire-bench-1.service`, linger on). It starts with the user manager's limit, 8 MiB soft and hard, and `/etc/security/limits.d` doesn't apply to it.
-   - **The fix:** two drop-ins, both `LimitMEMLOCK=256M`: one for `user@1000.service` (root) and one for the runner's unit. A restart of the user manager applies them; the reboot in David's window does that.
+   - **The fix:** two drop-ins, both `LimitMEMLOCK=256M`: one for `user@1000.service` (root) and one for the runner's unit. A restart of the user manager applies them; the cold boot at the end of David's window does that.
    - The exact commands are in `docs/hw/bench-host-setup.md`, "ss 4: David's window". `run-loopback.sh ready` checks the limit the runner really has.
 3. **The IOMMU group.** After the first enumeration, our device must be alone in its group: `ls /sys/bus/pci/devices/<bdf>/iommu_group/devices`. `ss-pcie-helper bind` refuses otherwise. Bring that back as a finding before going further.
 

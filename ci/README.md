@@ -1494,9 +1494,8 @@ Loopback on the kit (design 1670 phase 6; plan 1726). In progress. The run ids o
 | Step | What it shows | Bench run | Result |
 |---|---|---|---|
 | R1a | `run-loopback.sh ready` fails before David's window: memlock 8 MiB, no helper | [309](../docs/hw/runs/hw-309.md) (305, 306 [before #1177](../docs/hw/runs/hw-305-306.md)) | red as expected: `memlock_kib=8192 helper=no device=none detail=memlock_below_64MiB`. Script from the repo at 333715c (`--script-source repo`, suya 0.45.0) |
-| H1 | the kit on its PCIe riser (David or Tige; bc2 powered off) | — | pending |
-| R2 | program build 891, PROGRAM and VERIFY pass | — | pending |
-| H2–H4 | David's window: the helper, the memlock drop-ins, a reboot | — | pending |
+| R2 | program build 891 while the kit is still on its standoffs: PROGRAM and VERIFY pass | [310](../docs/hw/runs/hw-310.md) | pass; `.job` sha256 equals build 891's |
+| H2–H4 | David's one sitting: the helper and the memlock drop-ins over SSH, then bc2 off, the kit onto its riser, and a cold boot (the first enumeration) | — | pending |
 | R1b, R3 | `ready` passes; enumeration at Gen2 x4, BAR0 assigned, the ID register reads back | — | pending |
 | R4 | the loopback sweep, 10 GiB, `errors=0` | — | pending |
 | R5 | throughput (≥400 MB/s each way, at 64 KiB), packet rate (≥100,000 pkt/s at 1,600 B), latency (recorded, no bar) | — | pending |

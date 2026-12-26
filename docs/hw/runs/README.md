@@ -22,3 +22,4 @@ Programmer logs carry host paths and the device serial number; the records quote
 | [303](hw-303.md) | 2026-12-24 | env 2.C Task 9: listen-only after David's USB replug | PASS: the image ran through the replug; FlashPro node 0666, not 0660 (88-cyusb.rules) |
 | [305, 306](hw-305-306.md) | 2026-12-25 | ss 4.C Task 5 (R1a): `run-loopback.sh ready` against build 891 | 305 FAIL: the script's tree is only `fpga/pcie` (306 listed it); blocked on subaya-platform #1177 |
 | [309](hw-309.md) | 2026-12-26 | ss 4.C Task 5 (R1a): `run-loopback.sh ready` from the repo at 333715c (`--script-source repo`), before David's window | FAIL, as expected: memlock 8 MiB, helper may not run, no device |
+| [310](hw-310.md) | 2026-12-26 | ss 4.C Task 7 (R2): PROGRAM build 891 (`SsPcieTop`, the loopback image), kit still on its standoffs | PASS: PROGRAM and VERIFY; no UART (the image drives none) |
