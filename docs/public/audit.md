@@ -76,6 +76,22 @@ coxswain confirmed this through ours on 2026-12-26.
 | subaya-platform #1168 | full build logs and report bundles redacted in a runner release (row 9) | open and not scheduled (2026-12-26). **Doesn't gate the flip**: full logs are members-only and never reach GitHub (row 9), and ss 10 never bundles an unredacted Libero log (below) |
 | A clean `public-audit` run on `main` | nothing new since 4.A | run in 4.C, just before the go message |
 
+The Subaya coxswain also confirmed, through ours on 2026-12-26, that ci 15 is live and safe for a
+public repo. Their acceptance test on a scratch repo showed:
+
+1. a fork PR never dispatches a run;
+2. a public repo, or one whose visibility isn't known, gets the verdict and links only, and checks
+   posted before the flip are re-pushed in that form;
+3. a visibility change is picked up in about 45 s;
+4. Libero's `License: … from server` line is redacted in check text.
+
+Two Subaya issues are still open, and neither blocks the flip:
+- #1163: run artifacts aren't secret-masked. Our own artifacts are covered by `public-audit`'s leak
+  guard, the `finish` check that `/out` holds neither token.
+- #1168: see its row above.
+
+A public repo's run artifacts stay visible to org members only.
+
 subaya-platform #1174 (filed by env 4.B) asks Subaya to document these fork-PR rules, so they can be
 cited from its docs rather than its code.
 
