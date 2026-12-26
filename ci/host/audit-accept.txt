@@ -13,6 +13,10 @@ id build 908      # ci/lib/libero_test.sh: stub
 id build 911      # ci/lib/libero_test.sh: stub
 id build 912      # ci/lib/libero_test.sh: stub
 id sim 421        # "sim 421 s": a duration in ci/README.md
+id sim 233        # "sim 23789, 233 checks": a check count in a commit message (ss 4.B)
+id sim 273        # "sim 23788, 273 checks": a check count in PR #55's body (ss 4.B)
+id sim 475        # "sim 23828, 475 s": a duration in ci/jobs.toml
+id sim 594        # "sims 23332-23469, 594-1039 s": a duration in ci/jobs.toml
 # Runs cancelled before they were placed, so Subaya has no log (row 7)
 id sim 7574
 id sim 11586
