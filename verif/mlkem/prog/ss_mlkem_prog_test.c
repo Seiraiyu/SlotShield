@@ -19,7 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "ss_mlkem.h"
+#include "../../golden/ss_mlkem.h"
 #include "ss_mlkem_prog_exec.h"
 
 #define EKB SS_MLKEM768_EK_BYTES

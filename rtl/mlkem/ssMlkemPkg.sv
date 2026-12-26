@@ -124,12 +124,12 @@ package ssMlkemPkg;
 
   // One micro-op. Field use by kind (a, b, d are operands: a space and an address):
   //   POLY    op = poly_op_e; a = f, b = g, d = result (BMACC: d += f o g); tail0 = d of COMP, DECOMP
-  //   CBD     a = 32-byte seed; tail0 = nonce N (tail_len 1); d = slot
-  //   SAMPLE  a = rho; tail0, tail1 = the two index bytes (tail_len 2); d = slot
+  //   CBD     a = 32-byte seed (n = 4); tail0 = nonce N (tail_len 1); d = slot
+  //   SAMPLE  a = rho (n = 4); tail0, tail1 = the two index bytes (tail_len 2); d = slot
   //   HASH    op = ssKeccakPkg::mode_e; absorbs n words at a, then the tail bytes; d = output,
   //           b_addr = output words
   //   ENCODE  op = d (1, 4, 10, 12); a = slot; d = 4*op words
-  //   DECODE  op = d; a = 4*op words; d = slot; a d = 12 modulus failure sets flag (FL_NONE: ignored)
+  //   DECODE  op = d; a = 4*op words; d = slot; at d = 12 a modulus failure sets flag (FL_NONE: ignored)
   //   CMP     flag |= (n words at a != n words at b)
   //   SELECT  d = flag ? b : a, n words, by mask arithmetic
   //   MASK    d = flag ? 0 : d, n words, by mask arithmetic
@@ -157,3 +157,4 @@ package ssMlkemPkg;
   localparam int unsigned LAT_CODEC_C = 8;    // ENCODE, DECODE: 128 poly words plus this
   localparam int unsigned LAT_MOVE_C  = 4;    // CMP, SELECT, MASK, COPY: n words plus this
 endpackage
+`default_nettype wire

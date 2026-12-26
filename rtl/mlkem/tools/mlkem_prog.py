@@ -10,15 +10,18 @@ implements. This script checks it, then writes three files from it:
   verif/mlkem/prog/ss_mlkem_prog.h   the same table for the C interpreter, with the cycle model
   sw/bench/ssmlkem_job.h             every ssMlkemPkg constant for the host (job format, layout)
 
-usage: python3 rtl/mlkem/tools/mlkem_prog.py           write the three files
-       python3 rtl/mlkem/tools/mlkem_prog.py --check   change nothing; fail if a file differs
+usage: python3 rtl/mlkem/tools/mlkem_prog.py              write the three files
+       python3 rtl/mlkem/tools/mlkem_prog.py --check      change nothing; fail if a file differs
+       python3 rtl/mlkem/tools/mlkem_prog.py --selftest   the checks must reject five bad programs
 
 The encoding, the layout and the cycle-model constants are read from ssMlkemPkg, ssPolyPkg and
 ssKeccakPkg, so this script owns only the program. Before writing anything it checks that every
 field fits its width, every address is inside its memory, no micro-op reads a word or slot that
 nothing earlier in the same job wrote (NTT and INTT clobber their source slot: ss 3), every program
-ends RESPOND, WIPE, END, and RESPOND finds every payload word of the response written. Standard
-library only. mlkem-prog (ci/host/mlkem-prog.sh) runs it with --check on Subaya.
+ends RESPOND, WIPE, END, and RESPOND finds every payload word of the response written. Two rules
+come from the engine's memories (plan 5.B): nothing writes IBUF (the frame parser owns it), and CMP
+and SELECT never take both operands from IBUF or both from OBUF (each has one read port). Standard
+library only. mlkem-prog (ci/host/mlkem-prog.sh) runs it with --selftest and --check on Subaya.
 """
 import difflib
 import os
@@ -51,6 +54,10 @@ TYPE_END = re.compile(r"^\s*\}\s*([a-z][a-z0-9_]*)\s*;")
 
 def die(msg):
     sys.exit("mlkem_prog: " + msg)
+
+
+class ProgError(Exception):
+    """A program broke a rule of check_prog (main turns it into die; --selftest expects it)."""
 
 
 def number(text, names):
@@ -186,10 +193,10 @@ class Prog:
                  d=slot(d), tail0=dval)
 
     def cbd(self, seed, nonce, dst, note):
-        self.add("U_CBD", note, a=seed, tail=(nonce,), d=slot(dst))
+        self.add("U_CBD", note, a=seed, n=4, tail=(nonce,), d=slot(dst))
 
     def sample(self, rho, b32, b33, dst, note):
-        self.add("U_SAMPLE", note, a=rho, tail=(b32, b33), d=slot(dst))
+        self.add("U_SAMPLE", note, a=rho, n=4, tail=(b32, b33), d=slot(dst))
 
     def hash(self, mode, src, n, dst, out_words, note, tail=()):
         self.add("U_HASH", note, op=self.E["MODE_" + mode], a=src, n=n, tail=tail, d=dst,
@@ -376,6 +383,8 @@ def effects(u, c, poly_name):
     if k in ("U_CBD", "U_SAMPLE"):
         if u["tail_len"] != (1 if k == "U_CBD" else 2):
             raise ValueError("wrong number of tail bytes")
+        if n != 4:
+            raise ValueError("the seed is 4 words (n = 4): SsMlkemHashIo absorbs n words, then the tail")
         return buf(u["a"], 4, c), slt(u["d"], c), set()
     if k == "U_HASH":
         out = u["b"][1]
@@ -404,28 +413,72 @@ def effects(u, c, poly_name):
 
 
 def check_prog(name, uops, c, E):
+    """Raises ProgError naming the first broken rule."""
     poly_name = {v: k[2:] for k, v in E.items() if k.startswith("P_")}
     live = buf(("SP_IBUF", 0), c["REQ_WORDS_" + name], c)
     kinds = [u["kind"] for u in uops]
     if kinds[-3:] != ["U_RESPOND", "U_WIPE", "U_END"] or kinds.count("U_END") != 1 \
             or kinds.count("U_RESPOND") != 1 or kinds.count("U_WIPE") != 1:
-        die(f"{name}: a program must end RESPOND, WIPE, END, and have each once")
+        raise ProgError(f"{name}: a program must end RESPOND, WIPE, END, and have each once")
     for i, u in enumerate(uops):
+        where = f"{name} micro-op {i} ({u['note']})"
         try:
             reads, writes, clobbered = effects(u, c, poly_name)
         except ValueError as e:
-            die(f"{name} micro-op {i} ({u['note']}): {e}")
+            raise ProgError(f"{where}: {e}") from None
+        if any(sp == "SP_IBUF" for sp, _ in writes):
+            raise ProgError(f"{where}: writes IBUF, which only the frame parser writes")
+        if u["kind"] in ("U_CMP", "U_SELECT") and u["a"][0] == u["b"][0] and u["a"][0] in ("SP_IBUF", "SP_OBUF"):
+            raise ProgError(f"{where}: both operands are in {u['a'][0]}, which has one read port")
         missing = reads - live
         if missing:
-            die(f"{name} micro-op {i} ({u['note']}): reads {sorted(missing)[:4]} before anything wrote them")
+            raise ProgError(f"{where}: reads {sorted(missing)[:4]} before anything wrote them")
         live = (live - clobbered) | writes
         if u["kind"] == "U_RESPOND":
             words = c[RSP_WORDS[name]] - c["OB_PAYLOAD"]
             need = buf(ob(c["OB_PAYLOAD"]), words, c) if words > 0 else set()
             if need - live:
-                die(f"{name}: RESPOND sends OBUF words nothing wrote: {sorted(need - live)[:4]}")
+                raise ProgError(f"{name}: RESPOND sends OBUF words nothing wrote: {sorted(need - live)[:4]}")
         if u["kind"] == "U_WIPE":
             live = set()
+
+
+def selftest(c, E):
+    """Each bad program must be refused, for the reason named (5.A review nit 2: the checks are live)."""
+    def tiny(build):
+        p = Prog(E)
+        build(p)
+        return p.finish()
+    seed = sd(c["SD_RHO"])
+    cases = [
+        ("a read of a slot nothing wrote", "before anything wrote them", "EKCHECK",
+         tiny(lambda p: p.poly("ADD", "slot 0 + slot 1, both empty", 0, 2, g=1))),
+        ("NTT clobbers its source, which is then read", "before anything wrote them", "EKCHECK",
+         tiny(lambda p: (p.decode(12, ib(c["IB_EK"]), 0, "decode into slot 0"),
+                         p.poly("NTT", "NTT slot 0 -> slot 1 (clobbers 0)", 0, 1),
+                         p.poly("ADD", "reads the clobbered slot 0", 0, 2, g=1)))),
+        ("a micro-op that writes IBUF", "writes IBUF", "DKCHECK",
+         tiny(lambda p: p.hash("SHA3_256", ib(c["IB_DK_EK"]), 148, ib(c["IB_DK_H"]), 4, "H(ek) into IBUF"))),
+        ("CMP with both operands in IBUF", "one read port", "DKCHECK",
+         tiny(lambda p: p.cmp(ib(c["IB_DK_H"]), ib(c["IB_DK_Z"]), 4, "FL_DK", "h against z, both IBUF"))),
+        ("CBD with no nonce byte", "wrong number of tail bytes", "KEYGEN",
+         tiny(lambda p: p.add("U_CBD", "CBD with no tail", a=seed, d=slot(0)))),
+    ]
+    bad = 0
+    for what, reason, op, uops in cases:
+        try:
+            check_prog(op, uops, c, E)
+            print(f"SELFTEST FAILED {what}: accepted")
+            bad += 1
+        except ProgError as e:
+            if reason in str(e):
+                print(f"SELFTEST ok {what}: {e}")
+            else:
+                print(f"SELFTEST FAILED {what}: refused for another reason: {e}")
+                bad += 1
+    print(f"SELFTEST cases={len(cases)} failed={bad}")
+    if bad:
+        sys.exit(1)
 
 
 # ---- Cycle model (provisional until plan 5.B: plan 5.A decision 5) ----
@@ -506,7 +559,7 @@ def emit_sv(flat, starts, c, layout, E):
         if len(line) > 120:
             die(f"note too long for svlint's 120 columns: {line}")
         out.append(line)
-    out += ["  };", "endpackage", ""]
+    out += ["  };", "endpackage", "`default_nettype wire", ""]
     return "\n".join(out)
 
 
@@ -566,15 +619,21 @@ E_ALL = {}
 
 
 def main(argv):
-    if argv[1:] not in ([], ["--check"]):
-        die("usage: mlkem_prog.py [--check]")
+    if argv[1:] not in ([], ["--check"], ["--selftest"]):
+        die("usage: mlkem_prog.py [--check | --selftest]")
     check = argv[1:] == ["--check"]
     c, pc, E, layout, job_enums = load()
     E_ALL.update(E)
+    if argv[1:] == ["--selftest"]:
+        selftest(c, E)
+        return
     flat, starts = [], {}
     for op in OPS:
         uops = PROGRAMS[op](c, E)
-        check_prog(op, uops, c, E)
+        try:
+            check_prog(op, uops, c, E)
+        except ProgError as e:
+            die(str(e))
         starts[op] = len(flat)
         flat += [(op, u) for u in uops]
         before = uops[:[u["kind"] for u in uops].index("U_RESPOND")]

@@ -30,37 +30,37 @@ typedef struct {
 
 static const ss_uop ss_prog[SS_PROG_LEN] = {
   {4, 1, 0, 1, 0, 8, 2, 0, 4, 1, 3, 0, 0, 40}, /* 0 KEYGEN: (rho, sigma) = G(d || k)  (Alg 13) */
-  {2, 0, 2, 4, 0, 0, 3, 8, 0, 1, 0, 0, 0, 163}, /* 1 KEYGEN: s[0] = SamplePolyCBD(PRF(sigma, 0))  (Alg 13) */
+  {2, 0, 2, 4, 0, 0, 3, 8, 4, 1, 0, 0, 0, 163}, /* 1 KEYGEN: s[0] = SamplePolyCBD(PRF(sigma, 0))  (Alg 13) */
   {1, 0, 3, 8, 3, 8, 3, 3, 0, 0, 0, 0, 0, 514}, /* 2 KEYGEN: s-hat[0] = NTT(s[0])  (Alg 13) */
-  {2, 0, 2, 4, 0, 0, 3, 8, 0, 1, 1, 0, 0, 163}, /* 3 KEYGEN: s[1] = SamplePolyCBD(PRF(sigma, 1))  (Alg 13) */
+  {2, 0, 2, 4, 0, 0, 3, 8, 4, 1, 1, 0, 0, 163}, /* 3 KEYGEN: s[1] = SamplePolyCBD(PRF(sigma, 1))  (Alg 13) */
   {1, 0, 3, 8, 3, 8, 3, 4, 0, 0, 0, 0, 0, 514}, /* 4 KEYGEN: s-hat[1] = NTT(s[1])  (Alg 13) */
-  {2, 0, 2, 4, 0, 0, 3, 8, 0, 1, 2, 0, 0, 163}, /* 5 KEYGEN: s[2] = SamplePolyCBD(PRF(sigma, 2))  (Alg 13) */
+  {2, 0, 2, 4, 0, 0, 3, 8, 4, 1, 2, 0, 0, 163}, /* 5 KEYGEN: s[2] = SamplePolyCBD(PRF(sigma, 2))  (Alg 13) */
   {1, 0, 3, 8, 3, 8, 3, 5, 0, 0, 0, 0, 0, 514}, /* 6 KEYGEN: s-hat[2] = NTT(s[2])  (Alg 13) */
-  {2, 0, 2, 4, 0, 0, 3, 8, 0, 1, 3, 0, 0, 163}, /* 7 KEYGEN: e[0] = SamplePolyCBD(PRF(sigma, 3))  (Alg 13) */
+  {2, 0, 2, 4, 0, 0, 3, 8, 4, 1, 3, 0, 0, 163}, /* 7 KEYGEN: e[0] = SamplePolyCBD(PRF(sigma, 3))  (Alg 13) */
   {1, 0, 3, 8, 3, 8, 3, 0, 0, 0, 0, 0, 0, 514}, /* 8 KEYGEN: e-hat[0] = NTT(e[0])  (Alg 13) */
-  {2, 0, 2, 4, 0, 0, 3, 8, 0, 1, 4, 0, 0, 163}, /* 9 KEYGEN: e[1] = SamplePolyCBD(PRF(sigma, 4))  (Alg 13) */
+  {2, 0, 2, 4, 0, 0, 3, 8, 4, 1, 4, 0, 0, 163}, /* 9 KEYGEN: e[1] = SamplePolyCBD(PRF(sigma, 4))  (Alg 13) */
   {1, 0, 3, 8, 3, 8, 3, 1, 0, 0, 0, 0, 0, 514}, /* 10 KEYGEN: e-hat[1] = NTT(e[1])  (Alg 13) */
-  {2, 0, 2, 4, 0, 0, 3, 8, 0, 1, 5, 0, 0, 163}, /* 11 KEYGEN: e[2] = SamplePolyCBD(PRF(sigma, 5))  (Alg 13) */
+  {2, 0, 2, 4, 0, 0, 3, 8, 4, 1, 5, 0, 0, 163}, /* 11 KEYGEN: e[2] = SamplePolyCBD(PRF(sigma, 5))  (Alg 13) */
   {1, 0, 3, 8, 3, 8, 3, 2, 0, 0, 0, 0, 0, 514}, /* 12 KEYGEN: e-hat[2] = NTT(e[2])  (Alg 13) */
-  {3, 0, 2, 0, 0, 0, 3, 7, 0, 2, 0, 0, 0, 35}, /* 13 KEYGEN: A-hat[0][0] = SampleNTT(rho||0||0)  (Alg 13) */
+  {3, 0, 2, 0, 0, 0, 3, 7, 4, 2, 0, 0, 0, 35}, /* 13 KEYGEN: A-hat[0][0] = SampleNTT(rho||0||0)  (Alg 13) */
   {1, 3, 3, 7, 3, 3, 3, 0, 0, 0, 0, 0, 0, 145}, /* 14 KEYGEN: t-hat[0] += A-hat[0][0] o s-hat[0]  (Alg 13) */
-  {3, 0, 2, 0, 0, 0, 3, 7, 0, 2, 1, 0, 0, 35}, /* 15 KEYGEN: A-hat[0][1] = SampleNTT(rho||1||0)  (Alg 13) */
+  {3, 0, 2, 0, 0, 0, 3, 7, 4, 2, 1, 0, 0, 35}, /* 15 KEYGEN: A-hat[0][1] = SampleNTT(rho||1||0)  (Alg 13) */
   {1, 3, 3, 7, 3, 4, 3, 0, 0, 0, 0, 0, 0, 145}, /* 16 KEYGEN: t-hat[0] += A-hat[0][1] o s-hat[1]  (Alg 13) */
-  {3, 0, 2, 0, 0, 0, 3, 7, 0, 2, 2, 0, 0, 35}, /* 17 KEYGEN: A-hat[0][2] = SampleNTT(rho||2||0)  (Alg 13) */
+  {3, 0, 2, 0, 0, 0, 3, 7, 4, 2, 2, 0, 0, 35}, /* 17 KEYGEN: A-hat[0][2] = SampleNTT(rho||2||0)  (Alg 13) */
   {1, 3, 3, 7, 3, 5, 3, 0, 0, 0, 0, 0, 0, 145}, /* 18 KEYGEN: t-hat[0] += A-hat[0][2] o s-hat[2]  (Alg 13) */
   {5, 12, 3, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 138}, /* 19 KEYGEN: ek part 0 = ByteEncode_12(t-hat[0])  (Alg 13) */
-  {3, 0, 2, 0, 0, 0, 3, 7, 0, 2, 0, 1, 0, 35}, /* 20 KEYGEN: A-hat[1][0] = SampleNTT(rho||0||1)  (Alg 13) */
+  {3, 0, 2, 0, 0, 0, 3, 7, 4, 2, 0, 1, 0, 35}, /* 20 KEYGEN: A-hat[1][0] = SampleNTT(rho||0||1)  (Alg 13) */
   {1, 3, 3, 7, 3, 3, 3, 1, 0, 0, 0, 0, 0, 145}, /* 21 KEYGEN: t-hat[1] += A-hat[1][0] o s-hat[0]  (Alg 13) */
-  {3, 0, 2, 0, 0, 0, 3, 7, 0, 2, 1, 1, 0, 35}, /* 22 KEYGEN: A-hat[1][1] = SampleNTT(rho||1||1)  (Alg 13) */
+  {3, 0, 2, 0, 0, 0, 3, 7, 4, 2, 1, 1, 0, 35}, /* 22 KEYGEN: A-hat[1][1] = SampleNTT(rho||1||1)  (Alg 13) */
   {1, 3, 3, 7, 3, 4, 3, 1, 0, 0, 0, 0, 0, 145}, /* 23 KEYGEN: t-hat[1] += A-hat[1][1] o s-hat[1]  (Alg 13) */
-  {3, 0, 2, 0, 0, 0, 3, 7, 0, 2, 2, 1, 0, 35}, /* 24 KEYGEN: A-hat[1][2] = SampleNTT(rho||2||1)  (Alg 13) */
+  {3, 0, 2, 0, 0, 0, 3, 7, 4, 2, 2, 1, 0, 35}, /* 24 KEYGEN: A-hat[1][2] = SampleNTT(rho||2||1)  (Alg 13) */
   {1, 3, 3, 7, 3, 5, 3, 1, 0, 0, 0, 0, 0, 145}, /* 25 KEYGEN: t-hat[1] += A-hat[1][2] o s-hat[2]  (Alg 13) */
   {5, 12, 3, 1, 0, 0, 1, 50, 0, 0, 0, 0, 0, 138}, /* 26 KEYGEN: ek part 1 = ByteEncode_12(t-hat[1])  (Alg 13) */
-  {3, 0, 2, 0, 0, 0, 3, 7, 0, 2, 0, 2, 0, 35}, /* 27 KEYGEN: A-hat[2][0] = SampleNTT(rho||0||2)  (Alg 13) */
+  {3, 0, 2, 0, 0, 0, 3, 7, 4, 2, 0, 2, 0, 35}, /* 27 KEYGEN: A-hat[2][0] = SampleNTT(rho||0||2)  (Alg 13) */
   {1, 3, 3, 7, 3, 3, 3, 2, 0, 0, 0, 0, 0, 145}, /* 28 KEYGEN: t-hat[2] += A-hat[2][0] o s-hat[0]  (Alg 13) */
-  {3, 0, 2, 0, 0, 0, 3, 7, 0, 2, 1, 2, 0, 35}, /* 29 KEYGEN: A-hat[2][1] = SampleNTT(rho||1||2)  (Alg 13) */
+  {3, 0, 2, 0, 0, 0, 3, 7, 4, 2, 1, 2, 0, 35}, /* 29 KEYGEN: A-hat[2][1] = SampleNTT(rho||1||2)  (Alg 13) */
   {1, 3, 3, 7, 3, 4, 3, 2, 0, 0, 0, 0, 0, 145}, /* 30 KEYGEN: t-hat[2] += A-hat[2][1] o s-hat[1]  (Alg 13) */
-  {3, 0, 2, 0, 0, 0, 3, 7, 0, 2, 2, 2, 0, 35}, /* 31 KEYGEN: A-hat[2][2] = SampleNTT(rho||2||2)  (Alg 13) */
+  {3, 0, 2, 0, 0, 0, 3, 7, 4, 2, 2, 2, 0, 35}, /* 31 KEYGEN: A-hat[2][2] = SampleNTT(rho||2||2)  (Alg 13) */
   {1, 3, 3, 7, 3, 5, 3, 2, 0, 0, 0, 0, 0, 145}, /* 32 KEYGEN: t-hat[2] += A-hat[2][2] o s-hat[2]  (Alg 13) */
   {5, 12, 3, 2, 0, 0, 1, 98, 0, 0, 0, 0, 0, 138}, /* 33 KEYGEN: ek part 2 = ByteEncode_12(t-hat[2])  (Alg 13) */
   {10, 0, 2, 0, 0, 0, 1, 146, 4, 0, 0, 0, 0, 10}, /* 34 KEYGEN: ek = ... || rho  (Alg 13) */
@@ -79,42 +79,42 @@ static const ss_uop ss_prog[SS_PROG_LEN] = {
   {10, 0, 0, 149, 0, 0, 2, 8, 4, 0, 0, 0, 0, 10}, /* 47 ENCAPS: m into the seed file, beside h  (Alg 17) */
   {4, 0, 0, 1, 0, 4, 2, 12, 148, 0, 0, 0, 0, 372}, /* 48 ENCAPS: h = H(ek)  (Alg 17) */
   {4, 1, 2, 8, 0, 8, 2, 16, 8, 0, 0, 0, 0, 44}, /* 49 ENCAPS: (K, r) = G(m || H(ek))  (Alg 17) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 0, 0, 0, 163}, /* 50 ENCAPS: y[0] = SamplePolyCBD(PRF(r, 0))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 0, 0, 0, 163}, /* 50 ENCAPS: y[0] = SamplePolyCBD(PRF(r, 0))  (Alg 14) */
   {1, 0, 3, 8, 3, 8, 3, 3, 0, 0, 0, 0, 0, 514}, /* 51 ENCAPS: y-hat[0] = NTT(y[0])  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 1, 0, 0, 163}, /* 52 ENCAPS: y[1] = SamplePolyCBD(PRF(r, 1))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 1, 0, 0, 163}, /* 52 ENCAPS: y[1] = SamplePolyCBD(PRF(r, 1))  (Alg 14) */
   {1, 0, 3, 8, 3, 8, 3, 4, 0, 0, 0, 0, 0, 514}, /* 53 ENCAPS: y-hat[1] = NTT(y[1])  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 2, 0, 0, 163}, /* 54 ENCAPS: y[2] = SamplePolyCBD(PRF(r, 2))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 2, 0, 0, 163}, /* 54 ENCAPS: y[2] = SamplePolyCBD(PRF(r, 2))  (Alg 14) */
   {1, 0, 3, 8, 3, 8, 3, 5, 0, 0, 0, 0, 0, 514}, /* 55 ENCAPS: y-hat[2] = NTT(y[2])  (Alg 14) */
-  {3, 0, 0, 145, 0, 0, 3, 7, 0, 2, 0, 0, 0, 35}, /* 56 ENCAPS: A-hat[0][0] = SampleNTT(rho||0||0)  (Alg 14) */
+  {3, 0, 0, 145, 0, 0, 3, 7, 4, 2, 0, 0, 0, 35}, /* 56 ENCAPS: A-hat[0][0] = SampleNTT(rho||0||0)  (Alg 14) */
   {1, 2, 3, 7, 3, 3, 3, 6, 0, 0, 0, 0, 0, 145}, /* 57 ENCAPS: acc = A-hat[0][0] o y-hat[0]  (Alg 14) */
-  {3, 0, 0, 145, 0, 0, 3, 7, 0, 2, 0, 1, 0, 35}, /* 58 ENCAPS: A-hat[1][0] = SampleNTT(rho||0||1)  (Alg 14) */
+  {3, 0, 0, 145, 0, 0, 3, 7, 4, 2, 0, 1, 0, 35}, /* 58 ENCAPS: A-hat[1][0] = SampleNTT(rho||0||1)  (Alg 14) */
   {1, 3, 3, 7, 3, 4, 3, 6, 0, 0, 0, 0, 0, 145}, /* 59 ENCAPS: acc += A-hat[1][0] o y-hat[1]  (Alg 14) */
-  {3, 0, 0, 145, 0, 0, 3, 7, 0, 2, 0, 2, 0, 35}, /* 60 ENCAPS: A-hat[2][0] = SampleNTT(rho||0||2)  (Alg 14) */
+  {3, 0, 0, 145, 0, 0, 3, 7, 4, 2, 0, 2, 0, 35}, /* 60 ENCAPS: A-hat[2][0] = SampleNTT(rho||0||2)  (Alg 14) */
   {1, 3, 3, 7, 3, 5, 3, 6, 0, 0, 0, 0, 0, 145}, /* 61 ENCAPS: acc += A-hat[2][0] o y-hat[2]  (Alg 14) */
   {1, 1, 3, 6, 3, 6, 3, 9, 0, 0, 0, 0, 0, 514}, /* 62 ENCAPS: NTT^-1(acc)  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 3, 0, 0, 163}, /* 63 ENCAPS: e1[0] = SamplePolyCBD(PRF(r, 3))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 3, 0, 0, 163}, /* 63 ENCAPS: e1[0] = SamplePolyCBD(PRF(r, 3))  (Alg 14) */
   {1, 4, 3, 9, 3, 8, 3, 6, 0, 0, 0, 0, 0, 137}, /* 64 ENCAPS: u[0] = NTT^-1(acc) + e1[0]  (Alg 14) */
   {1, 6, 3, 6, 3, 6, 3, 9, 0, 0, 10, 0, 0, 137}, /* 65 ENCAPS: Compress_10(u[0])  (Alg 14) */
   {5, 10, 3, 9, 0, 0, 1, 2, 0, 0, 0, 0, 0, 138}, /* 66 ENCAPS: c1 part 0 = ByteEncode_10  (Alg 14) */
-  {3, 0, 0, 145, 0, 0, 3, 7, 0, 2, 1, 0, 0, 35}, /* 67 ENCAPS: A-hat[0][1] = SampleNTT(rho||1||0)  (Alg 14) */
+  {3, 0, 0, 145, 0, 0, 3, 7, 4, 2, 1, 0, 0, 35}, /* 67 ENCAPS: A-hat[0][1] = SampleNTT(rho||1||0)  (Alg 14) */
   {1, 2, 3, 7, 3, 3, 3, 6, 0, 0, 0, 0, 0, 145}, /* 68 ENCAPS: acc = A-hat[0][1] o y-hat[0]  (Alg 14) */
-  {3, 0, 0, 145, 0, 0, 3, 7, 0, 2, 1, 1, 0, 35}, /* 69 ENCAPS: A-hat[1][1] = SampleNTT(rho||1||1)  (Alg 14) */
+  {3, 0, 0, 145, 0, 0, 3, 7, 4, 2, 1, 1, 0, 35}, /* 69 ENCAPS: A-hat[1][1] = SampleNTT(rho||1||1)  (Alg 14) */
   {1, 3, 3, 7, 3, 4, 3, 6, 0, 0, 0, 0, 0, 145}, /* 70 ENCAPS: acc += A-hat[1][1] o y-hat[1]  (Alg 14) */
-  {3, 0, 0, 145, 0, 0, 3, 7, 0, 2, 1, 2, 0, 35}, /* 71 ENCAPS: A-hat[2][1] = SampleNTT(rho||1||2)  (Alg 14) */
+  {3, 0, 0, 145, 0, 0, 3, 7, 4, 2, 1, 2, 0, 35}, /* 71 ENCAPS: A-hat[2][1] = SampleNTT(rho||1||2)  (Alg 14) */
   {1, 3, 3, 7, 3, 5, 3, 6, 0, 0, 0, 0, 0, 145}, /* 72 ENCAPS: acc += A-hat[2][1] o y-hat[2]  (Alg 14) */
   {1, 1, 3, 6, 3, 6, 3, 9, 0, 0, 0, 0, 0, 514}, /* 73 ENCAPS: NTT^-1(acc)  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 4, 0, 0, 163}, /* 74 ENCAPS: e1[1] = SamplePolyCBD(PRF(r, 4))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 4, 0, 0, 163}, /* 74 ENCAPS: e1[1] = SamplePolyCBD(PRF(r, 4))  (Alg 14) */
   {1, 4, 3, 9, 3, 8, 3, 6, 0, 0, 0, 0, 0, 137}, /* 75 ENCAPS: u[1] = NTT^-1(acc) + e1[1]  (Alg 14) */
   {1, 6, 3, 6, 3, 6, 3, 9, 0, 0, 10, 0, 0, 137}, /* 76 ENCAPS: Compress_10(u[1])  (Alg 14) */
   {5, 10, 3, 9, 0, 0, 1, 42, 0, 0, 0, 0, 0, 138}, /* 77 ENCAPS: c1 part 1 = ByteEncode_10  (Alg 14) */
-  {3, 0, 0, 145, 0, 0, 3, 7, 0, 2, 2, 0, 0, 35}, /* 78 ENCAPS: A-hat[0][2] = SampleNTT(rho||2||0)  (Alg 14) */
+  {3, 0, 0, 145, 0, 0, 3, 7, 4, 2, 2, 0, 0, 35}, /* 78 ENCAPS: A-hat[0][2] = SampleNTT(rho||2||0)  (Alg 14) */
   {1, 2, 3, 7, 3, 3, 3, 6, 0, 0, 0, 0, 0, 145}, /* 79 ENCAPS: acc = A-hat[0][2] o y-hat[0]  (Alg 14) */
-  {3, 0, 0, 145, 0, 0, 3, 7, 0, 2, 2, 1, 0, 35}, /* 80 ENCAPS: A-hat[1][2] = SampleNTT(rho||2||1)  (Alg 14) */
+  {3, 0, 0, 145, 0, 0, 3, 7, 4, 2, 2, 1, 0, 35}, /* 80 ENCAPS: A-hat[1][2] = SampleNTT(rho||2||1)  (Alg 14) */
   {1, 3, 3, 7, 3, 4, 3, 6, 0, 0, 0, 0, 0, 145}, /* 81 ENCAPS: acc += A-hat[1][2] o y-hat[1]  (Alg 14) */
-  {3, 0, 0, 145, 0, 0, 3, 7, 0, 2, 2, 2, 0, 35}, /* 82 ENCAPS: A-hat[2][2] = SampleNTT(rho||2||2)  (Alg 14) */
+  {3, 0, 0, 145, 0, 0, 3, 7, 4, 2, 2, 2, 0, 35}, /* 82 ENCAPS: A-hat[2][2] = SampleNTT(rho||2||2)  (Alg 14) */
   {1, 3, 3, 7, 3, 5, 3, 6, 0, 0, 0, 0, 0, 145}, /* 83 ENCAPS: acc += A-hat[2][2] o y-hat[2]  (Alg 14) */
   {1, 1, 3, 6, 3, 6, 3, 9, 0, 0, 0, 0, 0, 514}, /* 84 ENCAPS: NTT^-1(acc)  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 5, 0, 0, 163}, /* 85 ENCAPS: e1[2] = SamplePolyCBD(PRF(r, 5))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 5, 0, 0, 163}, /* 85 ENCAPS: e1[2] = SamplePolyCBD(PRF(r, 5))  (Alg 14) */
   {1, 4, 3, 9, 3, 8, 3, 6, 0, 0, 0, 0, 0, 137}, /* 86 ENCAPS: u[2] = NTT^-1(acc) + e1[2]  (Alg 14) */
   {1, 6, 3, 6, 3, 6, 3, 9, 0, 0, 10, 0, 0, 137}, /* 87 ENCAPS: Compress_10(u[2])  (Alg 14) */
   {5, 10, 3, 9, 0, 0, 1, 82, 0, 0, 0, 0, 0, 138}, /* 88 ENCAPS: c1 part 2 = ByteEncode_10  (Alg 14) */
@@ -122,7 +122,7 @@ static const ss_uop ss_prog[SS_PROG_LEN] = {
   {1, 3, 3, 1, 3, 4, 3, 6, 0, 0, 0, 0, 0, 145}, /* 90 ENCAPS: acc += t-hat[1] o y-hat[1]  (Alg 14) */
   {1, 3, 3, 2, 3, 5, 3, 6, 0, 0, 0, 0, 0, 145}, /* 91 ENCAPS: acc += t-hat[2] o y-hat[2]  (Alg 14) */
   {1, 1, 3, 6, 3, 6, 3, 9, 0, 0, 0, 0, 0, 514}, /* 92 ENCAPS: NTT^-1(acc)  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 6, 0, 0, 163}, /* 93 ENCAPS: e2 = SamplePolyCBD(PRF(r, 6))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 6, 0, 0, 163}, /* 93 ENCAPS: e2 = SamplePolyCBD(PRF(r, 6))  (Alg 14) */
   {1, 4, 3, 9, 3, 8, 3, 6, 0, 0, 0, 0, 0, 137}, /* 94 ENCAPS: v = NTT^-1(acc) + e2  (Alg 14) */
   {6, 1, 2, 8, 0, 0, 3, 8, 0, 0, 0, 0, 0, 138}, /* 95 ENCAPS: ByteDecode_1(m)  (Alg 14) */
   {1, 7, 3, 8, 3, 8, 3, 9, 0, 0, 1, 0, 0, 137}, /* 96 ENCAPS: mu = Decompress_1(ByteDecode_1(m))  (Alg 14) */
@@ -163,42 +163,42 @@ static const ss_uop ss_prog[SS_PROG_LEN] = {
   {6, 12, 0, 145, 0, 0, 3, 0, 0, 0, 0, 0, 0, 138}, /* 131 DECAPS: t-hat[0] = ByteDecode_12(ek in dk)  (Alg 14) */
   {6, 12, 0, 193, 0, 0, 3, 1, 0, 0, 0, 0, 0, 138}, /* 132 DECAPS: t-hat[1] = ByteDecode_12(ek in dk)  (Alg 14) */
   {6, 12, 0, 241, 0, 0, 3, 2, 0, 0, 0, 0, 0, 138}, /* 133 DECAPS: t-hat[2] = ByteDecode_12(ek in dk)  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 0, 0, 0, 163}, /* 134 DECAPS: y[0] = SamplePolyCBD(PRF(r, 0))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 0, 0, 0, 163}, /* 134 DECAPS: y[0] = SamplePolyCBD(PRF(r, 0))  (Alg 14) */
   {1, 0, 3, 8, 3, 8, 3, 3, 0, 0, 0, 0, 0, 514}, /* 135 DECAPS: y-hat[0] = NTT(y[0])  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 1, 0, 0, 163}, /* 136 DECAPS: y[1] = SamplePolyCBD(PRF(r, 1))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 1, 0, 0, 163}, /* 136 DECAPS: y[1] = SamplePolyCBD(PRF(r, 1))  (Alg 14) */
   {1, 0, 3, 8, 3, 8, 3, 4, 0, 0, 0, 0, 0, 514}, /* 137 DECAPS: y-hat[1] = NTT(y[1])  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 2, 0, 0, 163}, /* 138 DECAPS: y[2] = SamplePolyCBD(PRF(r, 2))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 2, 0, 0, 163}, /* 138 DECAPS: y[2] = SamplePolyCBD(PRF(r, 2))  (Alg 14) */
   {1, 0, 3, 8, 3, 8, 3, 5, 0, 0, 0, 0, 0, 514}, /* 139 DECAPS: y-hat[2] = NTT(y[2])  (Alg 14) */
-  {3, 0, 0, 289, 0, 0, 3, 7, 0, 2, 0, 0, 0, 35}, /* 140 DECAPS: A-hat[0][0] = SampleNTT(rho||0||0)  (Alg 14) */
+  {3, 0, 0, 289, 0, 0, 3, 7, 4, 2, 0, 0, 0, 35}, /* 140 DECAPS: A-hat[0][0] = SampleNTT(rho||0||0)  (Alg 14) */
   {1, 2, 3, 7, 3, 3, 3, 6, 0, 0, 0, 0, 0, 145}, /* 141 DECAPS: acc = A-hat[0][0] o y-hat[0]  (Alg 14) */
-  {3, 0, 0, 289, 0, 0, 3, 7, 0, 2, 0, 1, 0, 35}, /* 142 DECAPS: A-hat[1][0] = SampleNTT(rho||0||1)  (Alg 14) */
+  {3, 0, 0, 289, 0, 0, 3, 7, 4, 2, 0, 1, 0, 35}, /* 142 DECAPS: A-hat[1][0] = SampleNTT(rho||0||1)  (Alg 14) */
   {1, 3, 3, 7, 3, 4, 3, 6, 0, 0, 0, 0, 0, 145}, /* 143 DECAPS: acc += A-hat[1][0] o y-hat[1]  (Alg 14) */
-  {3, 0, 0, 289, 0, 0, 3, 7, 0, 2, 0, 2, 0, 35}, /* 144 DECAPS: A-hat[2][0] = SampleNTT(rho||0||2)  (Alg 14) */
+  {3, 0, 0, 289, 0, 0, 3, 7, 4, 2, 0, 2, 0, 35}, /* 144 DECAPS: A-hat[2][0] = SampleNTT(rho||0||2)  (Alg 14) */
   {1, 3, 3, 7, 3, 5, 3, 6, 0, 0, 0, 0, 0, 145}, /* 145 DECAPS: acc += A-hat[2][0] o y-hat[2]  (Alg 14) */
   {1, 1, 3, 6, 3, 6, 3, 9, 0, 0, 0, 0, 0, 514}, /* 146 DECAPS: NTT^-1(acc)  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 3, 0, 0, 163}, /* 147 DECAPS: e1[0] = SamplePolyCBD(PRF(r, 3))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 3, 0, 0, 163}, /* 147 DECAPS: e1[0] = SamplePolyCBD(PRF(r, 3))  (Alg 14) */
   {1, 4, 3, 9, 3, 8, 3, 6, 0, 0, 0, 0, 0, 137}, /* 148 DECAPS: u[0] = NTT^-1(acc) + e1[0]  (Alg 14) */
   {1, 6, 3, 6, 3, 6, 3, 9, 0, 0, 10, 0, 0, 137}, /* 149 DECAPS: Compress_10(u[0])  (Alg 14) */
   {5, 10, 3, 9, 0, 0, 1, 6, 0, 0, 0, 0, 0, 138}, /* 150 DECAPS: c1 part 0 = ByteEncode_10  (Alg 14) */
-  {3, 0, 0, 289, 0, 0, 3, 7, 0, 2, 1, 0, 0, 35}, /* 151 DECAPS: A-hat[0][1] = SampleNTT(rho||1||0)  (Alg 14) */
+  {3, 0, 0, 289, 0, 0, 3, 7, 4, 2, 1, 0, 0, 35}, /* 151 DECAPS: A-hat[0][1] = SampleNTT(rho||1||0)  (Alg 14) */
   {1, 2, 3, 7, 3, 3, 3, 6, 0, 0, 0, 0, 0, 145}, /* 152 DECAPS: acc = A-hat[0][1] o y-hat[0]  (Alg 14) */
-  {3, 0, 0, 289, 0, 0, 3, 7, 0, 2, 1, 1, 0, 35}, /* 153 DECAPS: A-hat[1][1] = SampleNTT(rho||1||1)  (Alg 14) */
+  {3, 0, 0, 289, 0, 0, 3, 7, 4, 2, 1, 1, 0, 35}, /* 153 DECAPS: A-hat[1][1] = SampleNTT(rho||1||1)  (Alg 14) */
   {1, 3, 3, 7, 3, 4, 3, 6, 0, 0, 0, 0, 0, 145}, /* 154 DECAPS: acc += A-hat[1][1] o y-hat[1]  (Alg 14) */
-  {3, 0, 0, 289, 0, 0, 3, 7, 0, 2, 1, 2, 0, 35}, /* 155 DECAPS: A-hat[2][1] = SampleNTT(rho||1||2)  (Alg 14) */
+  {3, 0, 0, 289, 0, 0, 3, 7, 4, 2, 1, 2, 0, 35}, /* 155 DECAPS: A-hat[2][1] = SampleNTT(rho||1||2)  (Alg 14) */
   {1, 3, 3, 7, 3, 5, 3, 6, 0, 0, 0, 0, 0, 145}, /* 156 DECAPS: acc += A-hat[2][1] o y-hat[2]  (Alg 14) */
   {1, 1, 3, 6, 3, 6, 3, 9, 0, 0, 0, 0, 0, 514}, /* 157 DECAPS: NTT^-1(acc)  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 4, 0, 0, 163}, /* 158 DECAPS: e1[1] = SamplePolyCBD(PRF(r, 4))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 4, 0, 0, 163}, /* 158 DECAPS: e1[1] = SamplePolyCBD(PRF(r, 4))  (Alg 14) */
   {1, 4, 3, 9, 3, 8, 3, 6, 0, 0, 0, 0, 0, 137}, /* 159 DECAPS: u[1] = NTT^-1(acc) + e1[1]  (Alg 14) */
   {1, 6, 3, 6, 3, 6, 3, 9, 0, 0, 10, 0, 0, 137}, /* 160 DECAPS: Compress_10(u[1])  (Alg 14) */
   {5, 10, 3, 9, 0, 0, 1, 46, 0, 0, 0, 0, 0, 138}, /* 161 DECAPS: c1 part 1 = ByteEncode_10  (Alg 14) */
-  {3, 0, 0, 289, 0, 0, 3, 7, 0, 2, 2, 0, 0, 35}, /* 162 DECAPS: A-hat[0][2] = SampleNTT(rho||2||0)  (Alg 14) */
+  {3, 0, 0, 289, 0, 0, 3, 7, 4, 2, 2, 0, 0, 35}, /* 162 DECAPS: A-hat[0][2] = SampleNTT(rho||2||0)  (Alg 14) */
   {1, 2, 3, 7, 3, 3, 3, 6, 0, 0, 0, 0, 0, 145}, /* 163 DECAPS: acc = A-hat[0][2] o y-hat[0]  (Alg 14) */
-  {3, 0, 0, 289, 0, 0, 3, 7, 0, 2, 2, 1, 0, 35}, /* 164 DECAPS: A-hat[1][2] = SampleNTT(rho||2||1)  (Alg 14) */
+  {3, 0, 0, 289, 0, 0, 3, 7, 4, 2, 2, 1, 0, 35}, /* 164 DECAPS: A-hat[1][2] = SampleNTT(rho||2||1)  (Alg 14) */
   {1, 3, 3, 7, 3, 4, 3, 6, 0, 0, 0, 0, 0, 145}, /* 165 DECAPS: acc += A-hat[1][2] o y-hat[1]  (Alg 14) */
-  {3, 0, 0, 289, 0, 0, 3, 7, 0, 2, 2, 2, 0, 35}, /* 166 DECAPS: A-hat[2][2] = SampleNTT(rho||2||2)  (Alg 14) */
+  {3, 0, 0, 289, 0, 0, 3, 7, 4, 2, 2, 2, 0, 35}, /* 166 DECAPS: A-hat[2][2] = SampleNTT(rho||2||2)  (Alg 14) */
   {1, 3, 3, 7, 3, 5, 3, 6, 0, 0, 0, 0, 0, 145}, /* 167 DECAPS: acc += A-hat[2][2] o y-hat[2]  (Alg 14) */
   {1, 1, 3, 6, 3, 6, 3, 9, 0, 0, 0, 0, 0, 514}, /* 168 DECAPS: NTT^-1(acc)  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 5, 0, 0, 163}, /* 169 DECAPS: e1[2] = SamplePolyCBD(PRF(r, 5))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 5, 0, 0, 163}, /* 169 DECAPS: e1[2] = SamplePolyCBD(PRF(r, 5))  (Alg 14) */
   {1, 4, 3, 9, 3, 8, 3, 6, 0, 0, 0, 0, 0, 137}, /* 170 DECAPS: u[2] = NTT^-1(acc) + e1[2]  (Alg 14) */
   {1, 6, 3, 6, 3, 6, 3, 9, 0, 0, 10, 0, 0, 137}, /* 171 DECAPS: Compress_10(u[2])  (Alg 14) */
   {5, 10, 3, 9, 0, 0, 1, 86, 0, 0, 0, 0, 0, 138}, /* 172 DECAPS: c1 part 2 = ByteEncode_10  (Alg 14) */
@@ -206,7 +206,7 @@ static const ss_uop ss_prog[SS_PROG_LEN] = {
   {1, 3, 3, 1, 3, 4, 3, 6, 0, 0, 0, 0, 0, 145}, /* 174 DECAPS: acc += t-hat[1] o y-hat[1]  (Alg 14) */
   {1, 3, 3, 2, 3, 5, 3, 6, 0, 0, 0, 0, 0, 145}, /* 175 DECAPS: acc += t-hat[2] o y-hat[2]  (Alg 14) */
   {1, 1, 3, 6, 3, 6, 3, 9, 0, 0, 0, 0, 0, 514}, /* 176 DECAPS: NTT^-1(acc)  (Alg 14) */
-  {2, 0, 2, 20, 0, 0, 3, 8, 0, 1, 6, 0, 0, 163}, /* 177 DECAPS: e2 = SamplePolyCBD(PRF(r, 6))  (Alg 14) */
+  {2, 0, 2, 20, 0, 0, 3, 8, 4, 1, 6, 0, 0, 163}, /* 177 DECAPS: e2 = SamplePolyCBD(PRF(r, 6))  (Alg 14) */
   {1, 4, 3, 9, 3, 8, 3, 6, 0, 0, 0, 0, 0, 137}, /* 178 DECAPS: v = NTT^-1(acc) + e2  (Alg 14) */
   {6, 1, 2, 8, 0, 0, 3, 8, 0, 0, 0, 0, 0, 138}, /* 179 DECAPS: ByteDecode_1(m)  (Alg 14) */
   {1, 7, 3, 8, 3, 8, 3, 9, 0, 0, 1, 0, 0, 137}, /* 180 DECAPS: mu = Decompress_1(ByteDecode_1(m))  (Alg 14) */

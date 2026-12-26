@@ -12,8 +12,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "ss_fips202.h"
-#include "ss_mlkem.h"
+#include "../../golden/ss_fips202.h"
+#include "../../golden/ss_mlkem.h"
 #include "ss_mlkem_prog.h"
 
 #define WB 8u          /* bytes per word */

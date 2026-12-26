@@ -6,7 +6,8 @@
 # Runs on Subaya's host lane, with no simulator and no hardware:
 #   1. rtl/mlkem/tools/mlkem_prog.py --selftest: the static checks refuse five bad programs; then
 #      --check: the program passes those checks, and the three files it generates equal a fresh run;
-#   2. the golden model and the interpreter build (our files with -Wall -Wextra -Werror);
+#   2. the golden model and the interpreter build (our files with -Wall -Wextra -Werror, and no -I:
+#      their includes are relative, as the DPI build in ss 5.B's jobs needs);
 #   3. ss-mlkem-prog-test: every NIST ML-KEM-768 case, 1000 random chains (seed 1), the framing
 #      errors and the cycle model.
 # --corrupt runs step 3 with one micro-op corrupted (job neg-mlkem-prog), which must fail.
@@ -51,7 +52,7 @@ for f in ss_mlkem ss_fips202; do
     exit 1
   fi
 done
-if ! "$CC" -std=c11 -O2 -Wall -Wextra -Werror -I"$G" -I"$P" -I"$ROOT/sw/bench" \
+if ! "$CC" -std=c11 -O2 -Wall -Wextra -Werror \
      -o "$TMP/ss-mlkem-prog-test" "$P/ss_mlkem_prog_test.c" "$P/ss_mlkem_prog_exec.c" \
      "$TMP/ss_mlkem.o" "$TMP/ss_fips202.o"; then
   out fail "the interpreter or its test does not build cleanly"

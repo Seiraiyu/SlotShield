@@ -550,4 +550,4 @@ sets       = ["manual"]
 timeout    = "10m"
 command    = "sh ci/host/mlkem-prog.sh --corrupt"
 expect     = "fail"
-expect_log = "PROG_CHECK FAILED"
+expect_log = "PROG_CHECK FAILED encaps c equals NIST"
