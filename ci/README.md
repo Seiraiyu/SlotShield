@@ -1728,9 +1728,17 @@ Every job of a kind leaves the same value once `sample_cycles` is subtracted, an
 
 The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below went through `ci/run` on Subaya, one at a time. Each RyuSim run used the pin in `.suya/toolchain.lock` at its commit, and its row gives the full version: RyuSim 2.4.1-44e4a2d up to the merge of ss 2W (2f33333), and RyuSim 2.4.2-9b1369c from contingency C (61bb737) on. The host and lint lanes have no simulator.
 
-**Where it stands: the RTL is complete, and its UVM KAT gate is blocked on RyuSim.** The engine's UVM bench doesn't build on RyuSim 2.4.1 or 2.4.2: the generated C++ fails to compile (RyuSimAlt#921). The errors test also hits RyuSimAlt#920. Both are scheduled for RyuSim 2.4.3, which ss 2W.B will pin. Under our rules we don't reshape RTL or bench code around a simulator bug, so every engine UVM run (`mlkem-smoke`, the NIST shards, rand, errors, ni and the two negatives) is pending 2.4.3. The rows marked *pending* are filled in then. Libero: the engine measured 180.2 MHz at 5.0 ns (build 933). The coxswain amended the gate to "measured and recorded for ss 7" (below).
+**Where it stands: the RTL is complete, and its UVM KAT gate is blocked on RyuSim.** The engine's UVM bench doesn't build on RyuSim 2.4.1 or 2.4.2: the generated C++ fails to compile (RyuSimAlt#921; `mlkem-smoke` sim 24847 on 2.4.1-44e4a2d, sim 26348 on 2.4.2-9b1369c, which also shows #920). The errors test also hits RyuSimAlt#920. Both are scheduled for RyuSim 2.4.3, which ss 2W.B will pin. Under our rules we don't reshape RTL or bench code around a simulator bug, so every engine UVM run (`mlkem-smoke`, the NIST shards, rand, errors, ni and the two negatives) is pending 2.4.3. The rows marked *pending* are filled in then. Libero: the engine measured 180.2 MHz at 5.0 ns (build 933). The coxswain amended the gate to "measured and recorded for ss 7" (below).
 
 **Merging main (ss 6.A, 6.B), c9bbb1a.** ss 6.A moved the generated host headers to `sw/include/`, so 5.B's references moved with them: the UVM jobs' sources, `ss_mlkem_prog_exec.h`'s include and `ssMlkemPkg.sv`'s header comment. ss 6.B added `SsDmaTop`'s input `i_irq_hw`. No 5.B file elaborates `SsDmaTop` and no 5.B job compiles `rtl/dma`, so nothing needed a tie-off and no DMA job was rerun for 5.B. The Task 17 rows below at c9bbb1a are the reruns.
+
+**The PR #68 review (2026-12-27), rows marked R.** The review found seven things, and all are fixed at 369ec5d:
+- The wipe checker now counts the wipes owed (one per reset, job and error response) against the wipes done. A job that begins with a wipe still owed fails, and the test's end check needs done == owed. It is bound on both twins of `ss_mlkem_ni_tb`, and its negative is `neg-mlkem-uvm-nowipe`. The checker and its negative run with the UVM jobs on 2.4.3.
+- The ROMs accept `RD_LAT` 1 to 4 only. Any other value raises an elaboration `$error`, which `neg-mlkem-rom-badlat` shows.
+- Stale comments are fixed.
+- A false "sim build 933" row is removed, and the RyuSim versions are given in full.
+- Every cited commit is tagged `evidence/ss-5b-<sha>`, with `evidence/ss-5b-red` on b3ce9c3.
+- Design 1738's amendment now covers the throughput claim.
 
 ### Runs
 
@@ -1850,6 +1858,21 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 17 | `bench-build` | after the merge: `sw/bench` against the regenerated `sw/include/ssmlkem_job.h` | host 26155 | c9bbb1a | host | pass | `dfee4a4c2f5be19cb84b38b69806dbd010f6fd703437e23495b09430405219d8` |
 | 17 | `sw-build` | after the merge: `sw/lib` against the same header | host 26156 | c9bbb1a | host | pass | `adfe8ecf47eb6a973048ed1d88259d143ee54fc87caa4c13cc79d7a62ff84f84` |
 | 17 | `mlkem-ct-greps` | after the merge | host 26159 | c9bbb1a | host | pass (D1, D2 only) | `4ca2b3f1decf73ae6f4376fa854211299df9775319c1cf5fe8f1e87be2154541` |
+| R | `lint-sv` | lint after the review fixes | lint 26270 | 369ec5d | svlint 0.9.3 | pass | `92e7ac6aadb4825a059db8b9a257b6adaeba61f4aa73a79160ee8cbc855b488e` |
+| R | `reuse-lint` |  | host 26284 | 369ec5d | host | pass | `11a08deca8b6e11f1daed10896abda016b7b7bdd404b45286a542e74f1608b6e` |
+| R | `mlkem-prog` | the cycle model unchanged (comments only in the units) | host 26285 | 369ec5d | host | pass | `787cd303c962127be636ac96cc5d16cd1ab8d6807a450aeda19e404153b12e5b` |
+| R | `neg-mlkem-prog` |  | host 26287 | 369ec5d | host | fails as it must | `76a3bbfe5524e1692854bea5a7fccebb7602961e970e7067132ddbefcf62741c` |
+| R | `mlkem-ct-greps` | D1, D2 only | host 26288 | 369ec5d | host | pass | `e4dce1e858c37961d25b8ff26d21790440e15a3f55ddd08cbd73bbe710f0677b` |
+| R | `neg-mlkem-rom-badlat` | the ROMs' RD_LAT guard: RD_LAT 5 stops elaboration with both ROMs' `$error` (finding 6) | sim 26289 | 369ec5d | RyuSim 2.4.2-9b1369c | fails as it must | `13a3ae4810b42017a1059ba35c89da554524fd1c474b2a49630688e0d9969e87` |
+| R | `poly-rom` | the ROMs at the default RD_LAT | sim 26290 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `e8eb5a7939ea502deff60a896dfc40305d8c0f158928c9f181401c0fe2d9fffe` |
+| R | `poly-ntt-0` |  | sim 26291 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `33a43cc49576a4bb2f6d6c019fcb3aad0d41687c3308b91dbef101a294163cc2` |
+| R | `poly-basemul` |  | sim 26308 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `a5248efa50e225d39e5394b3aa463815822590195db91f9553f3927a5bc18fbb` |
+| R | `poly-ntt-lat3` |  | sim 26310 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `063f30f3f3bbe629da1ea9d00e71d6c42b66ad8dd2590c7b99b8d28a1a32b1e7` |
+| R | `poly-basemul-lat3` |  | sim 26329 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `ed3d03aa9d9ae58973f8c55de977e49ecb542af0852c59921593b90c606dcf6e` |
+| R | `poly-ntt-lat4` | the engine's RD_LAT | sim 26331 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `714e5765cee1b187090f78b273436e8b90cb6e737c6f61720338deac96e0bcd8` |
+| R | `poly-intt-lat4` |  | sim 26346 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `9369fd3ff868dd62e1837c9d92d4186996d1e433cd6f5c3cbb7d71edb9809367` |
+| R | `poly-basemul-lat4` |  | sim 26347 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `843dade041068905e98fe8dbd615290cd1e7ffce6c0c7c091c15cb71f135fa8f` |
+| R | `mlkem-smoke` | RyuSim 2.4.2 still can't build the UVM bench: RyuSimAlt#920 (`good_packet`'s `ref` queue element) and #921 (`TimeSlotScheduler`) | sim 26348 | 369ec5d | RyuSim 2.4.2-9b1369c | fail (RyuSim emitter bugs; pending 2.4.3) | `2e372448b029245c3449ecd276cfbfd2e0d572aa16e28c50a252b500492bee65` |
 
 **Contingency E: ss 3's jobs rerun at the defaults** (commit 0532464, RyuSim 2.4.2-9b1369c, all pass):
 
