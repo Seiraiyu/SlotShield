@@ -18,7 +18,7 @@
 #include <linux/ioctl.h>
 #include <linux/types.h>
 
-#define SS_UAPI_VERSION 1
+#define SS_UAPI_VERSION 2
 #define SS_MAX_JOB_BYTES 4096 /* one bounce buffer: every request and response fits */
 #define SS_MAX_BATCH 256      /* jobs per SUBMIT, completions per REAP */
 
@@ -82,5 +82,9 @@ struct ss_reap {
 #define SS_IOC_INFO _IOR(SS_IOC_MAGIC, 0, struct ss_info)
 #define SS_IOC_SUBMIT _IOW(SS_IOC_MAGIC, 1, struct ss_submit)
 #define SS_IOC_REAP _IOW(SS_IOC_MAGIC, 2, struct ss_reap)
+/* Debug builds of the driver only (SS_DEBUG; plan 6.C's recovery test); others answer ENOTTY. From
+   now until the card's next reset, finished C2H buffers aren't given back to the card, so jobs pass
+   their deadline and the driver resets the card as it would a wedged one. Version 2 added it. */
+#define SS_IOC_DBG_HOLD _IO(SS_IOC_MAGIC, 3)
 
 #endif

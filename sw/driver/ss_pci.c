@@ -281,6 +281,9 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	dev_info(&pdev->dev, "%s: SSPC v%d, %s image, %u slots, %s mode\n", d->name,
 		 d->ring.version, ss_image_name(d->image), d->ring.n,
 		 d->irq ? "interrupt" : "poll");
+#ifdef SS_DEBUG
+	dev_info(&pdev->dev, "%s: debug build: SS_IOC_DBG_HOLD is available\n", d->name);
+#endif
 	return 0;
 
 err_thread:
