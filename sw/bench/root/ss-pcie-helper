@@ -193,7 +193,6 @@ case $1 in
     B=$(mktemp -d /tmp/ss-drv.XXXXXX)
     trap 'reap || echo "ss-pcie-helper: cannot confirm that no $BUILDER process is left" >&2; rm -rf "$B"' EXIT
     # dash runs no EXIT trap when a signal kills it: make HUP, INT and TERM an exit instead
-    trap 'exit 1' HUP INT TERM
     mkdir "$B/src"
     git -C "$GITDIR" archive "$sha" sw/driver sw/include | tar -x -C "$B/src"
     $CHOWN -R "$BUILDER" "$B/src"
