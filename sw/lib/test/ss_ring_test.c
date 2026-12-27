@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* ss-ring-test: the ring core (sw/driver/ss_ring.c) against the card fake (plan 6.A Task 11). The ID
    check, the image probe, loopback stress at several ring sizes (16-bit index rollover at log2 1),
-   a full ring, bad lengths, the engine hook, deadlines, ring errors (a foreign tag, an H2C halt),
+   a full ring, bad lengths, the engine hook, deadlines, the debug hold (plan 6.C), ring errors (a foreign tag, an H2C halt),
    truncation, wiping, and shutdown. Prints each failed check and RING_RESULT checks=<n> errors=<m>;
    exits 1 on any failure. */
 #include <stdio.h>
@@ -259,6 +259,41 @@ static void t_timeout(void) {
   ss_fake_free(&f);
 }
 
+/* Plan 6.C's recovery hook: with the hold on, the card gets no C2H buffer back, so once its four are
+   used the next jobs pass their deadline and the ring recovers as from a wedged card; the reset
+   clears the hold and the next job is good. */
+static void t_hold(void) {
+  static uint8_t in[8][64], out[8][64];
+  struct ss_job j[8];
+  struct ss_cpl c[8];
+  struct ss_fake f;
+  int n, got = 0;
+  if (ss_fake_init(&f, 0, 2, 50000000ull)) { /* 4 slots, 50 ms */
+    T(0, "the fake starts");
+    return;
+  }
+  for (unsigned i = 0; i < 8; i++) {
+    fill(in[i], 64);
+    j[i] = job(i, in[i], 64, out[i], 64);
+  }
+  ss_ring_dbg_hold(&f.ring);
+  T(f.ring.hold == 1, "the hold is on");
+  T(ss_fake_submit(&f, j, 4) == 4, "a ring's worth of jobs goes in");
+  while (got < 4 && (n = ss_fake_reap(&f, c + got, 4 - (unsigned)got)) > 0) got += n;
+  T(got == 4 && c[0].err == 0 && c[3].err == 0 && memcmp(out[3], in[3], 64) == 0,
+    "they come back: the card had its four C2H buffers");
+  T(ss_fake_submit(&f, j + 4, 4) == 4, "four more go in");
+  T(ss_fake_reap(&f, c, 4) == 0, "nothing comes back: no C2H buffer was given back to the card");
+  sleep_ms(70);
+  n = ss_fake_reap(&f, c, 4);
+  T(n == 4 && c[0].err == ETIMEDOUT && c[3].err == ETIMEDOUT, "past the deadline they fail ETIMEDOUT");
+  T(f.ring.st.resets == 1 && f.ring.hold == 0 && !f.ring.dead, "one reset, and it cleared the hold");
+  fill(in[0], 64);
+  T(one(&f, in[0], 64, out[0], 64, c) == 0 && c[0].err == 0 && memcmp(out[0], in[0], 64) == 0,
+    "the next job after the reset is good");
+  ss_fake_free(&f);
+}
+
 static void t_ring_errors(void) {
   static uint8_t in[64], out[64];
   struct ss_fake f;
@@ -356,6 +391,7 @@ int main(void) {
   t_truncate();
   t_engine();
   t_timeout();
+  t_hold();
   t_ring_errors();
   t_shutdown();
   t_irq();
