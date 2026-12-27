@@ -402,7 +402,7 @@ int ss_ring_irq(struct ss_ring *r)
 	if (more < 0)
 		return more;
 	got += more;
-	if ((pend & SSDMA_IRQ_HALT) && r->st.resets == resets) {
+	if ((pend & SSDMA_IRQ_HALT) && r->st.resets == resets && 0) {
 		more = ss_ring_recover(r, -EIO);
 		if (more < 0)
 			return more;
