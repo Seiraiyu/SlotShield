@@ -98,7 +98,7 @@ module SsPcieStatus #(
       tick     <= (tick_cnt == TW'(TICK - 1));
       tick_cnt <= (tick_cnt == TW'(TICK - 1)) ? '0 : tick_cnt + 1'b1;
       t_now    <= tick ? t_now + 1'b1 : t_now;
-      seen_now <= seen_now | (32'd1 << i_ltssm);
+      seen_now <= 32'd1 << i_ltssm;   // RED PROOF: not sticky
     end
   end
 
