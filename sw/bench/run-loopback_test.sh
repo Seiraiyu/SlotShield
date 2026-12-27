@@ -134,6 +134,8 @@ check "red: the fault is kept in kernel.txt" "$(grep -c 'DMAR' "$T/run/out/kerne
 : > "$T/kernel.txt"
 run red
 expect "red: no DMAR fault fails" 1 "detail=no_dmar_fault"
+run irq
+expect "irq: MSIs counted, no DMAR fault (plan 6.B)" 0 "result=pass" "loop_irq=0" "dmar_ours=0"
 echo "$OURS" > "$T/kernel.txt"
 run sweep 0.0625
 expect "sweep: a DMAR fault on our device fails" 1 "detail=dmar_fault"
