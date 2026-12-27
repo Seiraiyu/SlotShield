@@ -231,6 +231,11 @@ This sitting installs that helper, makes the key, enrols it, and gives the bench
 
 **It takes about 15 minutes, and step 6 reboots bc2.** The reboot stops the bench runner and every Coxswain session on bc2. Tell the coxswain before step 6; nothing may be mid-run then. Work at bc2's own screen and keyboard: step 6 needs the console. The kit stays as it is (switched on, build 932 in flash). Don't touch it.
 
+**How to follow it.** Paste each block into a terminal on bc2 as yourself (`stonelyd`). `sudo` asks for your password the first time.
+- A command with no expected output listed prints nothing when it works.
+- If any command prints an error, or something other than what's listed, stop there and tell the coxswain what it printed. The module is never loaded in this sitting, so stopping part-way leaves bc2 working as before.
+- **If you come back to it after a stop:** start again at step 2. In step 3, `useradd: user 'ss-build' already exists` and `groupadd: group 'slotshield' already exists` are fine on a second pass. Every other line must still match.
+
 **1. Packages.** None: bench run 334 found the kernel headers, `make`, gcc 15.2.0, `sign-file`, `openssl` and `mokutil` installed, and plan 6.C's build-only bench run (339) built the module as the bench user, with modpost silent against bc2's own `Module.symvers`. Kbuild's notices there are harmless: "the compiler differs" names the same gcc 15.2.0-16ubuntu1 differently, and without `pahole` the module simply has no BTF, which it doesn't need.
 
 **2. The reviewed files, from `main`, checked:**
@@ -242,11 +247,11 @@ git show origin/main:sw/driver/70-slotshield.rules > /tmp/70-slotshield.rules
 sha256sum /tmp/ss-pcie-helper /tmp/70-slotshield.rules
 ```
 
-It must print exactly these two lines. If either differs, stop and tell the coxswain.
+The first three lines print nothing. `sha256sum` must print exactly these two lines. If either differs, or `git fetch` prints an error, stop and tell the coxswain: you'd be installing a file nobody reviewed.
 
 ```text
-<HELPER_SHA>  /tmp/ss-pcie-helper
-<RULES_SHA>  /tmp/70-slotshield.rules
+ded581968d857d0546c77080bd6eafab914d2ccc114fe8bcdb537706248c7b69  /tmp/ss-pcie-helper
+e66e940d0c25dca25220dc26bad953673f90b8b3cd0a9ebb809239172662a4b5  /tmp/70-slotshield.rules
 ```
 
 **3. The helper, its build user and what that user may not do, the group and the udev rule.** The sudoers line from ss 4 stays as it is; it already allows the new verbs.
@@ -278,8 +283,8 @@ sudo runuser -u ss-build -- loginctl enable-linger ss-build
 test -e /var/lib/systemd/linger/ss-build && echo Linger=yes || echo Linger=no
 ```
 
-Apart from `sleep 2`, which gives polkit time to load the new rule, the last five commands must print, in order:
-1. `not loaded`;
+The first nine commands (from `install` to the `printf … | sudo tee` that writes the polkit rule) print nothing. `sleep 2` gives polkit time to load the new rule. Then the last five commands must print, in order:
+1. `not loaded`. If `sudo` asks for a password here instead, the ss 4 sudoers line is missing: stop and tell the coxswain;
 2. a number below 1000;
 3. two lines, `/etc/cron.deny:ss-build` and `/etc/at.deny:ss-build`;
 4. an error from `loginctl`, such as `Could not enable linger: Access denied` (that's the polkit rule refusing it);
@@ -314,10 +319,12 @@ sudo chmod 0400 /etc/slotshield/mok/slotshield-mok.priv
 sudo openssl x509 -inform DER -in /etc/slotshield/mok/slotshield-mok.der -noout -subject -enddate -ext extendedKeyUsage
 ```
 
-The last command prints three things:
-- `subject=CN=SlotShield bench module signing (bc2)`;
+`openssl req` prints a row of dots and `+` signs while it makes the key, then a line of dashes; that's normal. The other lines print nothing, except the last command, which prints three things:
+- `subject=CN = SlotShield bench module signing (bc2)` (or the same without spaces around the `=`);
 - a `notAfter=` date in 2036;
-- `X509v3 Extended Key Usage:` followed by `Code Signing, 1.3.6.1.4.1.2312.16.1.2`.
+- `X509v3 Extended Key Usage:` followed, on the next line, by `Code Signing, 1.3.6.1.4.1.2312.16.1.2`.
+
+If any of the three differs, or a line says `error`, stop and tell the coxswain. Nothing is enrolled yet, so the key can be made again.
 
 **5. Ask for enrolment:**
 
@@ -325,13 +332,13 @@ The last command prints three things:
 sudo mokutil --import /etc/slotshield/mok/slotshield-mok.der
 ```
 
-It asks twice for a one-time password. Choose one; you type it once more in step 6, and then it's spent. Then:
+It asks for a one-time password (`input password:`), then for the same again (`input password again:`). Choose any password; you type it once more at the console in step 6, and then it's spent. Keep it until then. Then:
 
 ```sh
 sudo mokutil --list-new | grep 'CN=SlotShield'
 ```
 
-It must print the certificate's subject line: the request is queued for the next boot.
+It must print one line holding `CN=SlotShield bench module signing (bc2)` (mokutil shows it as the certificate's `Subject:`). That means the request is queued for the next boot. If it prints nothing, run the `--import` command once more. If it still prints nothing, stop and tell the coxswain.
 
 **6. Reboot and enrol at the console** (the one physical step). Tell the coxswain "rebooting bc2 now", then:
 
@@ -346,9 +353,13 @@ Before Ubuntu starts, a blue screen titled **Shim UEFI key management** says "Pr
 4. Type the one-time password from step 5.
 5. **Reboot**
 
-If you miss the 10 seconds, bc2 boots normally without the key. Once it's up, run `sudo mokutil --list-new`:
-- if it still shows the SlotShield certificate, reboot again;
-- if it shows nothing, repeat step 5, then step 6.
+If you miss the 10 seconds, bc2 boots normally without the key. That does no harm. Once it's up, run `sudo mokutil --list-new`:
+- if it still shows the SlotShield certificate, the request is still waiting: run `sudo reboot` and catch the blue screen this time;
+- if it shows nothing, the request was dropped: repeat step 5 (a new one-time password), then step 6.
+
+If the password is refused at the blue screen, it lets you try again; after too many failures it reboots without the key, and the second case above applies.
+
+The bench runner and the Coxswain worker come back by themselves after the boot. Tell the coxswain "bc2 is back".
 
 **7. Check, and report.** After bc2 is back:
 
@@ -360,8 +371,13 @@ sudo -n /usr/local/sbin/ss-pcie-helper lnk | grep LnkSta:
 
 They must print, in order:
 - `/etc/slotshield/mok/slotshield-mok.der is already enrolled`;
-- a line holding `(slotshield)`;
-- `LnkSta: Speed 5GT/s, Width x4` (the kit came back at Gen2 x4).
+- a line holding `(slotshield)`, for example `1001(slotshield)`;
+- a line starting `LnkSta:` that holds `Speed 5GT/s` and `Width x4` (the kit came back at Gen2 x4).
+
+What to do if one doesn't:
+- **The first says `is not enrolled`:** the enrolment didn't happen. Repeat step 5, then step 6.
+- **The second prints nothing:** the group change didn't take. Run `sudo usermod -aG slotshield stonelyd` and `sudo reboot`, then check again.
+- **The third shows another speed or width, or nothing:** the key is fine, but the kit's link isn't what it was. Don't touch the kit. Tell the coxswain what it printed; it's checked by a bench run, not by hand.
 
 Paste the three outputs to the coxswain. That is the confirmation the step is ticked on.
 
