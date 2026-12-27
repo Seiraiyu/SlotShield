@@ -227,7 +227,7 @@ This sitting installs that helper, makes the key, enrols it, and gives the bench
 - The bench runner runs as `stonelyd`, and so do the Coxswain members on bc2, and that user can push branches.
 - So any bench script, and anyone who can push a branch, can effectively get root on bc2.
 - What the helper does stop: forks (a pull request's commits are on no branch of ours) and anyone without push access.
-- The tighter mode is one line in the helper: `ACCEPT=main` builds only commits a reviewed PR merged into `main`. Switching needs a new helper on `main` and steps 2 and 3 of this sitting again.
+- The tighter mode is one line in the helper: `ACCEPT=main` builds only commits merged into `main` through a PR with green checks. The `main` ruleset requires no approval, so a holder of the owner's token can still merge its own PR: against the bench user, `main` adds a public PR trail and green CI, not a review. It does keep out scratch branches and anyone without merge rights. Switching needs a new helper on `main` and steps 2 and 3 of this sitting again.
 
 **It takes about 15 minutes, and step 6 reboots bc2.** The reboot stops the bench runner and every Coxswain session on bc2. Tell the coxswain before step 6; nothing may be mid-run then. Work at bc2's own screen and keyboard: step 6 needs the console. The kit stays as it is (switched on, build 932 in flash). Don't touch it.
 
@@ -249,7 +249,7 @@ It must print exactly these two lines. If either differs, stop and tell the coxs
 <RULES_SHA>  /tmp/70-slotshield.rules
 ```
 
-**3. The helper, its build user, the group and the udev rule.** The sudoers line from ss 4 stays as it is; it already allows the new verbs.
+**3. The helper, its build user and what that user may not do, the group and the udev rule.** The sudoers line from ss 4 stays as it is; it already allows the new verbs.
 
 The helper builds the driver as `ss-build`, a system user with no home and no login that exists only for this. A shared user such as `nobody` won't do: another service running as it could swap the module between the build and root signing it.
 
@@ -262,15 +262,36 @@ sudo usermod -aG slotshield stonelyd
 sudo install -o root -g root -m 0644 /tmp/70-slotshield.rules /etc/udev/rules.d/70-slotshield.rules
 sudo udevadm control --reload-rules
 echo ss-build | sudo tee -a /etc/cron.deny /etc/at.deny > /dev/null
+printf '%s\n' '// SlotShield (plan 6.C): ss-build may not turn on linger, so it never gets a systemd user manager' \
+  'polkit.addRule(function (action, subject) {' \
+  '  if (subject.user == "ss-build" &&' \
+  '      (action.id == "org.freedesktop.login1.set-self-linger" ||' \
+  '       action.id == "org.freedesktop.login1.set-user-linger")) {' \
+  '    return polkit.Result.NO;' \
+  '  }' \
+  '});' | sudo tee /etc/polkit-1/rules.d/49-slotshield-ss-build.rules > /dev/null
 sudo -n /usr/local/sbin/ss-pcie-helper drv-unload
 id -u ss-build
 grep -x ss-build /etc/cron.deny /etc/at.deny
+sudo runuser -u ss-build -- loginctl enable-linger ss-build
+test -e /var/lib/systemd/linger/ss-build && echo Linger=yes || echo Linger=no
 ```
 
-The last three commands must print `not loaded`, then a number below 1000, then two lines, `/etc/cron.deny:ss-build` and `/etc/at.deny:ss-build`:
+The last five commands must print, in order:
+1. `not loaded`;
+2. a number below 1000;
+3. two lines, `/etc/cron.deny:ss-build` and `/etc/at.deny:ss-build`;
+4. an error from `loginctl`, such as `Could not enable linger: Access denied` (that's the polkit rule refusing it);
+5. `Linger=no`.
+
+If the fourth prints no error, or the fifth prints `Linger=yes`, run `sudo loginctl disable-linger ss-build`, stop, and tell the coxswain.
+
+What each one proves:
 - `not loaded` proves the new helper runs through sudo without a password;
 - the number is `ss-build`'s uid, and below 1000 means a system user;
-- the deny lines stop `ss-build` scheduling a `cron` or `at` job, which would outlive the helper killing its processes. The helper kills every `ss-build` process before each build, after it, and on every way out, so nothing one build leaves behind reaches the next.
+- the deny lines stop `ss-build` scheduling a `cron` or `at` job, which would outlive the helper killing its processes;
+- the polkit rule stops it turning on linger. Without the rule, logind lets any user do that for itself, and lingering gives the user a `systemd --user` manager at every boot, which could start jobs of its own;
+- the helper kills every `ss-build` process before each build, after it, and on every way out: a failed build, and a hang-up, interrupt or termination (a timed-out or cancelled bench run). So nothing one build leaves behind reaches the next.
 
 The new group reaches the bench runner at the reboot in step 6.
 

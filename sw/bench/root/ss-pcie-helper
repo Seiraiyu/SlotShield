@@ -20,17 +20,22 @@
 #               can have one built and loaded. That includes every process running as the bench
 #               user: Subaya bench runs and the Coxswain members on bc2 both run as stonelyd, which
 #               can push. So any bench script, and anyone who can push a branch, can effectively get
-#               root on bc2. ACCEPT=main narrows it to commits a reviewed PR merged into main (the
-#               main ruleset); switching is the one line below.
+#               root on bc2. ACCEPT=main builds only commits merged into main through a PR with
+#               green checks. The main ruleset requires no approval, so a holder of the owner's
+#               token can still merge its own PR: against the bench user, main adds a public PR
+#               trail and green CI, not a review. Switching is the one line below.
 #               The build runs as $BUILDER, a system user that exists for this alone and runs nothing
 #               else (not the shared nobody, whose other processes could swap the module between
-#               make and root's copy; cron and at are denied to it in the runbook). Every $BUILDER
-#               process is killed before the build, after it, and on every way out, including a
-#               failed make, so nothing one build leaves running can reach a later one. After make,
-#               root kills $BUILDER's processes, makes the whole source tree root's, and only then
-#               takes the module: a regular file at its own path (no symlink at it or above it) that
-#               $BUILDER wrote. poll loads it with irq=0; debug builds it with SS_DEBUG=y (plan 6.C's
-#               recovery hook). Nothing else from the caller reaches make or insmod
+#               make and root's copy; cron, at and linger are denied to it in the runbook). Every
+#               $BUILDER process is killed before the build, after it, and on every way out: a failed
+#               make, and a HUP, INT or TERM (a timed-out or cancelled bench run), which the helper
+#               turns into an exit so its EXIT trap runs; make runs in the background so a signal
+#               needn't wait for it. So nothing one build leaves running can reach a later one. After
+#               make, root kills $BUILDER's processes, makes the whole source tree root's and not
+#               writable by group or others, and only then takes the module: a regular file at its
+#               own path (no symlink at it or above it) that $BUILDER wrote. poll loads it with irq=0;
+#               debug builds it with SS_DEBUG=y (plan 6.C's recovery hook). Nothing else from the
+#               caller reaches make or insmod
 #   drv-unload  rmmod slotshield, if it is loaded
 #   drv-bind    hand our device to slotshield instead of vfio-pci (driver_override, then probe)
 # "Our device" is the one PCI function with vendor 0x11aa, device 0x1556 and class 0x108000 (design
@@ -72,13 +77,21 @@ usage() {
   die "usage: ss-pcie-helper remove|rescan|bind|lnk|drv-unload|drv-bind, or drv-load <commit> [poll] [debug]"
 }
 
-# Kill every $BUILDER process; 0 once none is left. kill -1 signals all of the user's processes in
-# one pass, so a forking process can't slip past it; the loop waits until they are gone.
+# Kill every $BUILDER process; 0 once pgrep says none is left (its exit 1), 1 if some survive 5 s or
+# pgrep fails any other way: it fails closed. kill -1 signals all of the user's processes in one
+# pass, so a forking process can't slip past it; the loop waits until they are gone.
 reap() {
   i=0
   while :; do
     $KILLALL 2> /dev/null || true
-    if ! $PGREP > /dev/null 2>&1; then return 0; fi
+    if $PGREP > /dev/null 2>&1; then
+      :
+    else
+      rc=$?
+      if [ "$rc" -eq 1 ]; then return 0; fi
+      echo "ss-pcie-helper: pgrep failed ($rc)" >&2
+      return 1
+    fi
     i=$((i + 1))
     if [ "$i" -ge 50 ]; then return 1; fi
     sleep 0.1
@@ -174,24 +187,30 @@ case $1 in
     done
     [ -n "$on" ] || die "$sha is not on $where of $REPO: refused"
     # Nothing an earlier build left behind may see this one
-    reap || die "$BUILDER processes survive kill -KILL -1"
+    reap || die "cannot confirm that no $BUILDER process is left"
     B=$(mktemp -d /tmp/ss-drv.XXXXXX)
-    trap 'reap || echo "ss-pcie-helper: $BUILDER processes survive" >&2; rm -rf "$B"' EXIT
+    trap 'reap || echo "ss-pcie-helper: cannot confirm that no $BUILDER process is left" >&2; rm -rf "$B"' EXIT
+    # dash runs no EXIT trap when a signal kills it: make HUP, INT and TERM an exit instead
+    trap 'exit 1' HUP INT TERM
     mkdir "$B/src"
     git -C "$GITDIR" archive "$sha" sw/driver sw/include | tar -x -C "$B/src"
     $CHOWN -R "$BUILDER" "$B/src"
     chmod 0711 "$B"
+    # In the background, so a signal interrupts the wait at once rather than after make
     # shellcheck disable=SC2086
-    if ! $RUNAS make -C "$KDIR" M="$B/src/sw/driver" $mflag modules > "$B/make.log" 2>&1; then
+    $RUNAS make -C "$KDIR" M="$B/src/sw/driver" $mflag modules > "$B/make.log" 2>&1 &
+    if ! wait "$!"; then
       cat "$B/make.log" >&2
       die "slotshield.ko did not build from $sha"
     fi
-    # The build is over: no $BUILDER process is left, then the tree is root's, so nothing can
-    # rename, replace or rewrite anything in it between these checks and root's copy
-    reap || die "$BUILDER processes survive kill -KILL -1"
+    # The build is over: no $BUILDER process is left, then the tree is root's and nobody else may
+    # write in it, so nothing can rename, replace or rewrite anything in it between these checks
+    # and root's copy
+    reap || die "cannot confirm that no $BUILDER process is left"
     ko=$B/src/sw/driver/slotshield.ko
     own=$(stat -c %u "$ko" 2> /dev/null || true)
     $CHOWN -R root:root "$B/src"
+    chmod -R go-w "$B/src"
     [ "$(realpath -e "$ko" 2> /dev/null || true)" = "$ko" ] && [ -f "$ko" ] && [ ! -L "$ko" ] ||
       die "slotshield.ko is not a regular file at its own path (missing, or a symlink at it or above it)"
     [ "$own" = "$(id -u "$BUILDER")" ] || die "slotshield.ko was not written by $BUILDER"

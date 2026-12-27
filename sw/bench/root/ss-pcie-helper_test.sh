@@ -108,7 +108,10 @@ check "and driver_override is not written" \
 # good build takes 0.2 s, time enough for such a process to strike) and signs it; fake insmod and
 # rmmod keep $T/sys/module/slotshield. The fake kill-all and pgrep stand for $BUILDER's processes
 # by the pids the lingering process writes to $LINGER_PIDS (the host lane has no procps; a zombie
-# counts as gone); the fake chown records its calls (the test isn't root).
+# counts as gone). The fake kill-all kills 0.3 s later, in the background, so reap's wait-until-none
+# loop is what makes the processes gone (PR #74's second review). The fake chown records its calls
+# (the test isn't root); a good build leaves its directory 0777 and the module 0666, and the fake
+# insmod records the modes root's copy saw. Branch S's make takes 30 s, for the SIGTERM case.
 R=$T/repo.git
 W=$T/work
 git init -q --bare "$R"
@@ -129,7 +132,7 @@ echo '# evil' >> "$W/sw/driver/Kbuild"
 git -C "$W" -c user.name=t -c user.email=t@t commit -q -am evil
 E=$(git -C "$W" rev-parse HEAD)
 git -C "$W" push -q "$R" HEAD:refs/heads/evil
-for b in parent linger; do
+for b in parent linger slow; do
   git -C "$W" checkout -q "$A"
   echo "# $b" >> "$W/sw/driver/Kbuild"
   git -C "$W" -c user.name=t -c user.email=t@t commit -q -am "$b"
@@ -137,6 +140,7 @@ for b in parent linger; do
 done
 P=$(git -C "$R" rev-parse refs/heads/parent)
 L=$(git -C "$R" rev-parse refs/heads/linger)
+S=$(git -C "$R" rev-parse refs/heads/slow)
 mkdir -p "$T/kdir/scripts"
 cat > "$T/kdir/Makefile" <<'EOF'
 modules:
@@ -145,15 +149,26 @@ modules:
 	elif grep -q linger $(M)/Kbuild; then \
 	  sh -c 'echo $$$$ >> "$(LINGER_PIDS)"; n=0; while [ $$n -lt 500 ]; do for f in /tmp/ss-drv.*/src/sw/driver; do [ -d "$$f" ] && : > "$$f/tampered"; done; n=$$((n + 1)); sleep 0.01; done' ss-linger-marker > /dev/null 2>&1 & \
 	  exit 1; \
-	else sleep 0.2; if [ -e $(M)/tampered ]; then echo tampered; else echo "built [$(SS_DEBUG)]"; fi > $(M)/slotshield.ko; fi
+	elif grep -q slow $(M)/Kbuild; then echo $$$$ >> "$(LINGER_PIDS)"; exec sleep 30; \
+	else sleep 0.2; if [ -e $(M)/tampered ]; then echo tampered; else echo "built [$(SS_DEBUG)]"; fi > $(M)/slotshield.ko; \
+	  chmod 0777 $(M); chmod 0666 $(M)/slotshield.ko; fi
 EOF
 LINGER_PIDS=$T/linger.pids
 export LINGER_PIDS
 cat > "$T/bin/killall" <<EOF
 #!/bin/sh
 echo kill >> "$T/kills"
-for p in \$(cat "$T/linger.pids" 2> /dev/null); do kill -KILL "\$p" 2> /dev/null; done
+(sleep 0.3; for p in \$(cat "$T/linger.pids" 2> /dev/null); do kill -KILL "\$p" 2> /dev/null; done) > /dev/null 2>&1 &
 exit 0
+EOF
+cat > "$T/bin/pgrep-broken" <<'EOF'
+#!/bin/sh
+exit 2
+EOF
+cat > "$T/bin/chown-swap" <<'EOF'
+#!/bin/sh
+# when root takes the tree, swap the module for a symlink: the checks must come after this
+if [ "$2" = root:root ]; then ln -sf /etc/hostname "$3/sw/driver/slotshield.ko"; fi
 EOF
 cat > "$T/bin/pgrep" <<EOF
 #!/bin/sh
@@ -167,7 +182,7 @@ cat > "$T/bin/chown" <<EOF
 #!/bin/sh
 echo "\$*" >> "$T/chowns"
 EOF
-chmod +x "$T/bin/killall" "$T/bin/pgrep" "$T/bin/chown"
+chmod +x "$T/bin/killall" "$T/bin/pgrep" "$T/bin/chown" "$T/bin/pgrep-broken" "$T/bin/chown-swap"
 cat > "$T/kdir/scripts/sign-file" <<'EOF'
 #!/bin/sh
 printf '~Module signature appended~\n' >> "$4"
@@ -175,6 +190,8 @@ EOF
 cat > "$T/bin/insmod" <<EOF
 #!/bin/sh
 echo "insmod \$(head -n 1 "\$1") \${2:-}" >> "$T/calls"
+d=\$(dirname "\$1")
+stat -c %a "\$d/src/sw/driver" "\$d/src/sw/driver/slotshield.ko" | tr '\n' ' ' >> "$T/modes"
 mkdir -p "$T/sys/module/slotshield"
 EOF
 cat > "$T/bin/rmmod" <<EOF
@@ -203,11 +220,13 @@ check "and nothing was built or loaded" "$(cat "$T/calls")" ""
 expect "drv-bind before drv-load is refused" 1 "slotshield is not loaded" -- drv-bind
 : > "$T/kills"
 : > "$T/chowns"
+: > "$T/modes"
 expect "drv-load: a commit on main" 0 "loaded $A build=release mode=irq" -- drv-load "$A"
 check "drv-load: built from the commit, signed, insmod with no parameter" "$(cat "$T/calls")" "insmod built [] "
 check "drv-load: the builder's processes are killed before and after make" \
   "$([ "$(wc -l < "$T/kills")" -ge 3 ] && echo yes || echo "no ($(wc -l < "$T/kills"))")" yes
 check "drv-load: the source tree is root's before the checks" "$(grep -c '^-R root:root /tmp/ss-drv\.' "$T/chowns")" 1
+check "drv-load: nothing in the tree root copies from is writable by group or others" "$(cat "$T/modes")" "755 644 "
 expect "drv-load twice is refused" 1 "already loaded" -- drv-load "$A"
 mkdir -p "$T/sys/bus/pci/drivers/slotshield"
 ln -s "$T/sys/bus/pci/drivers/slotshield" "$T/sys/bus/pci/devices/0000:03:00.0/driver"
@@ -237,7 +256,30 @@ expect "ACCEPT=main: a commit on main" 0 "loaded $A build=release" -- drv-load "
 sh "$H" drv-unload > /dev/null
 sed 's|^BUILDER=[0-9]*$|BUILDER=0|' "$T/helper-all" > "$H"
 expect "drv-load: a module its builder didn't write is refused" 1 "was not written by 0" -- drv-load "$A"
+sed "s|^PGREP=.*|PGREP=$T/bin/pgrep-broken|" "$T/helper-all" > "$H"
+expect "drv-load: a pgrep that fails (exit 2) fails it closed" 1 "cannot confirm that no" -- drv-load "$A"
+sed "s|^CHOWN=.*|CHOWN=$T/bin/chown-swap|" "$T/helper-all" > "$H"
+expect "drv-load: the checks come after root takes the tree" 1 "not a regular file at its own path" -- drv-load "$A"
 cp "$T/helper-all" "$H"
+
+# SIGTERM mid-build (a timed-out or cancelled bench run): the helper must still reap and clean up
+: > "$T/kills"
+n0=$(wc -l < "$T/linger.pids")
+d0=$(ls -d /tmp/ss-drv.* 2> /dev/null | wc -l)
+sh "$H" drv-load "$S" > "$T/term.txt" 2>&1 &
+hp=$!
+i=0
+while [ "$(wc -l < "$T/linger.pids")" -le "$n0" ] && [ "$i" -lt 100 ]; do
+  i=$((i + 1))
+  sleep 0.1
+done
+kill -TERM "$hp"
+trc=0
+wait "$hp" || trc=$?
+check "drv-load: SIGTERM mid-build exits 1 through the traps" "$trc" 1
+check "drv-load: SIGTERM mid-build still kills the builder's processes" \
+  "$([ "$(wc -l < "$T/kills")" -ge 2 ] && echo yes || echo "no ($(wc -l < "$T/kills"))") $("$T/bin/pgrep" || echo gone)" "yes gone"
+check "drv-load: SIGTERM mid-build leaves no build directory" "$(ls -d /tmp/ss-drv.* 2> /dev/null | wc -l)" "$d0"
 "$T/bin/killall"
 
 rm -rf "$T"
