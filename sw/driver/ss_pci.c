@@ -364,3 +364,10 @@ module_exit(ss_exit);
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("SlotShield ML-KEM-768 offload card: DMA rings and a job char device");
 MODULE_AUTHOR("The SlotShield authors");
+
+static int __init ss_mut_init_only(void)
+{
+	return 0;
+}
+
+static int (*ss_mut_ptr)(void) __used = ss_mut_init_only;
