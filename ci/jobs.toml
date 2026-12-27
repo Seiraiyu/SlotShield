@@ -1228,6 +1228,13 @@ sources  = ["verif/common", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv"
 include  = ["verif/common"]
 plusargs = ["+test=all"]
 
+# The coding standard's constant-time greps over rtl/mlkem/: three empty, the fourth D1 and D2 only.
+[job."mlkem-ct-greps"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "10m"
+command = "sh ci/host/mlkem-ct-greps.sh"
+
 # env 2.C: the bench acceptance checker against fixed transcripts (plan 1661 Task 1).
 # nightly, not pr: lean CI keeps pr to lint, host checks, the seam smoke and one smoke sim per block.
 [job."uart-check-test"]
