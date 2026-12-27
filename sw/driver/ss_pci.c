@@ -193,6 +193,9 @@ static void ss_irq_off(struct ssd *d)
  * same and return -ENOTTY otherwise; this refuses first, so nothing else is ever reset. Probe
  * holds the device lock, as pci_reset_function_locked() needs. That sets D0, saves config space,
  * resets and restores it, so the BAR address, the memory enable and the iomap hold afterwards.
+ * Unlike pci_reset_function(), it doesn't take the config-access lock of the bridge above, so the
+ * kernel logs "unlocked secondary bus reset" once per boot. Taking that bridge's locks here, inside
+ * probe, would invert pci_reset_function()'s lock order (bridge before device), so we don't.
  */
 static int ss_id_reset(void *ctx)
 {

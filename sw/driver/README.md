@@ -45,8 +45,8 @@ one `SSDRV_RESULT` line and unloads the module whatever happens. The runs are in
 `docs/hw/runs/hw-339-356.md`.
 
 **When BAR0's ID reads all ones, probe resets the card once** (plan 6.C Task 20). After vfio-pci
-releases the card (a bus reset, its idle D3hot, then D0), its MMIO reads all ones until another bus
-reset; a remove and rescan doesn't cure it (runs 351–354). So `ss_ring_id_check()` resets it with
+releases the card (a bus reset, then, by the kernel's code, an idle D3hot and back to D0 with its
+config space restored), its MMIO reads all ones until another bus reset; a remove and rescan doesn't cure it (runs 351–354). So `ss_ring_id_check()` resets it with
 `pci_reset_function_locked()`, only if the card is alone on its bus below a bridge, and reads the
 ID again; both reads and the reset's return are logged. The cause is a finding for ss 9
 (`docs/hw/runs/hw-339-356.md`).

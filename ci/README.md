@@ -1917,6 +1917,9 @@ tags never move.
 | `sw-build` (Task 20, probe's reset) | 26365 | e64f52c | `187486c5dd0cfb9afd79eea2ab58fa76dcda7e84bf0d62bfcd6129ae0950b68e` | pass |
 | `drv-build` (Task 20, probe's reset) | 26366 | e64f52c | `84482d0f6961b86aebbbbc925d28e051c1abe66fdd2a63a270dc744836045b0b` | pass |
 | mutation `idreset`: the ID check skips its reset (`evidence/ss-6c-mut-idreset`) | 26367 | 6cc4811 | `2d1bf6baec0e0bbdaa6da8f493fe574d0cdab7384f6e8395433989b70b6f1729` | fail, as required |
+| mutation `idgate`: the ID check resets whatever the first read (`evidence/ss-6c-mut-idgate`) | 26386 | 5144828 | `9b5f988fd5b73ef7e97a8d7da7e13ff53d580f9b8611ab5c69b0f5f85f977e62` | fail, as required |
+| mutation `idrc`: the ID check ignores the reset's return (`evidence/ss-6c-mut-idrc`) | 26388 | c138dbd | `4467641b6a7451044ba33edceba9339e012e3e1d55bdd994e37a3fbb628bfce9` | fail, as required |
+| mutation `idreread`: the ID check does not read again after the reset (`evidence/ss-6c-mut-idreread`) | 26390 | f73d79c | `ea70ac4d4c98bc1bcf74ad098f28dab1ffbb766c67bfb8669df0e6f51ff78c05` | fail, as required |
 | `sw-build` (Task 20, `fresh()` reverted) | 26368 | f13b39d | `7150ef2b365ed921d9c0fdf75c7c3d70284f5a0fce0982e81f4df371f8911f66` | pass |
 | `sw-build` (Task 20, `id_reset` in the verdict) | 26369 | 20dbeaf | `0a2594b104734d747a908254cc39baa72e72a3a11dc51873236a2ef8374401d2` | pass |
 
