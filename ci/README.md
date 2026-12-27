@@ -1489,6 +1489,17 @@ Loopback on the kit (design 1670 phase 6; plan 1726). In progress. The run ids o
 |---|---|---|---|---|
 | `pcie-regen`: timing met, worst slack 4.077 ns on `clk_axi_100m`. 4LUT 3713, DFF 1991, the same as build 890. Libero 2026.1 | build 891 | 333715c | pass | `28fbf14f0fce7fad3ca186e30b77606543a6544f7e49aacaed031590c4a9e16a`; `.job` `699f4a5ccc725fa70a5db868b94b6daf5bd16a310156e2b25f361e8c26c9ed18` |
 
+**The diagnostic image (Task 9a).** R3 found no device, and the loopback image can't say why (no UART, and LINK reads only after enumeration). `fpga/pcie-diag` is the same endpoint plus a status line on the console UART: PERST#, the TX PLL lock, PCIE_INIT_DONE and the LTSSM state (`fpga/pcie-diag/README.md`).
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `lint-sv` with `SsPcieDiagTop` and `SsPcieStatus` | lint 24763 | 5e59911 | pass, 0 violations in 41 files (both new files among them) | `a68f56d94054c29285660eb86c8ff37ff5d5d2047b9a83093b1fd410e7a6410e` |
+| `pcie-status`: every line byte for byte through a power-up sequence, the sticky `seen`, a glitch that starts no line, the heartbeat | sim 24764 | 5e59911 | pass, `checks=10423 errors=0`, RyuSim 2.4.1-44e4a2d | `a85c32e88da3fb1162a2d6ca6c987dae81a5285b828f6cc00b2e527ce88469dc` |
+| `pcie-status` red proof: `seen` made non-sticky on purpose (reverted at fbd3997, RTL identical to 5e59911) | sim 24767 | 14b4141 | fail, `errors=7`, as intended | `d92c016b2bbeef540441ae7b941360bb3540e7162288a6425c6a8d0537f48709` |
+| `pcie-diag`: timing met, worst slack 4.027 ns on `clk_axi_100m`. 4LUT 4010, DFF 2194 (891's plus 297 and 203 for the status line). `BUILD_COMMIT` 7f70e88b. `o_uart_tx` on R4. The whole `Design_Initialization_Data_Report` (PCIe controller and bridge, the four XCVR_0 lanes, the TX PLL) is identical to build 891's apart from its header | build 899 | 7f70e88 | pass | `bd580d08fc769ae25a6c4613afec71e5b7d73ea37106f4a7be9bc0a6e13156cd`; `.job` `23cfc86c17544771a9cb087f9168331b0d8a00013f58dc1d89cf5a081fa24763` |
+
+It needed two Subaya bot PRs to `main` before its first build (SlotShield #65 and #66; subaya-platform #1186 and #1187). It is programmed only on the coxswain's go, after David's `lspci -vvv` answer.
+
 **The bench runs (Tasks 5–13).**
 
 | Step | What it shows | Bench run | Result |
