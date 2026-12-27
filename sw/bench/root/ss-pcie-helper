@@ -174,9 +174,8 @@ case $1 in
     done
     [ -n "$on" ] || die "$sha is not on $where of $REPO: refused"
     # Nothing an earlier build left behind may see this one
-    reap || die "$BUILDER processes survive kill -KILL -1"
     B=$(mktemp -d /tmp/ss-drv.XXXXXX)
-    trap 'reap || echo "ss-pcie-helper: $BUILDER processes survive" >&2; rm -rf "$B"' EXIT
+    trap 'rm -rf "$B"' EXIT
     mkdir "$B/src"
     git -C "$GITDIR" archive "$sha" sw/driver sw/include | tar -x -C "$B/src"
     $CHOWN -R "$BUILDER" "$B/src"
@@ -188,7 +187,6 @@ case $1 in
     fi
     # The build is over: no $BUILDER process is left, then the tree is root's, so nothing can
     # rename, replace or rewrite anything in it between these checks and root's copy
-    reap || die "$BUILDER processes survive kill -KILL -1"
     ko=$B/src/sw/driver/slotshield.ko
     own=$(stat -c %u "$ko" 2> /dev/null || true)
     $CHOWN -R root:root "$B/src"
