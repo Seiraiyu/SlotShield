@@ -1721,6 +1721,7 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 19 | `mlkem-codec-mod12` | the §7.2 modulus flag, unchanged | sim 25672 | 529938f | RyuSim 2.4.1 | pass | `66907fbe2b0cd87b37a8f816e74153656cd8764be9725fd7b76a4ce186a1a218` |
 | 19 | `mlkem-cmp` | unchanged | sim 25673 | 529938f | RyuSim 2.4.1 | pass | `85d790be603e74becd895d2f699b56e76be3c7888188b44f600a077394d9c03a` |
 | 19 | `mlkem-ct-greps` | greps 1–3 empty; grep 4 D1 (`SsMlkemFrame.sv:100`) and D2 (`SsMlkemHashIo.sv:116`) only | host 25674 | 529938f | host | pass | `92f4c37fc92ca96e2227a45f7009e76fd2ebe13aedc489e88a68175d5d62e4c0` |
+| 20 | `libero-mlkem-synth` | the PolyFile read register in place. **Timing failed at 5.0 ns: worst slack −0.713 ns** (build 902: −2.013), Fmax about 175 MHz. All 20 worst sign-off paths are now inside the codec: `u_cod/u_ctrl/d_q` (19) or `acc_q` (1) → DECODE's `cnt_after` subtraction → `o_cnt` → the 192-bit shift by `cnt` → `nxt_sec` → `acc_sec_q`. The role-fabric classes of build 902 are gone. 4LUT 24,214 / 25,000, DFF 8,046, Math 46 / 50, LSRAM 4 / 8, **uSRAM 65 / 64** (unchanged, as predicted), IO 11. This path is not one of plan 1746's two contingencies, so the stop rule applies; raised to the coxswain | build 926 | cb0e978 | Libero 2026.1 | fail (timing) | `91f6d893e683817e59b22b97592c4f8a276bd219afc88b7bcdec41a0446f0f0f` |
 
 **Task 18: ss 3's jobs rerun at the defaults** (commit 4bbe9cb, RyuSim 2.4.1, all pass):
 
