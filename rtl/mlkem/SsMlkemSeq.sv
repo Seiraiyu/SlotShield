@@ -61,8 +61,8 @@ module SsMlkemSeq (
     o_idle      = (st_q == S_IDLE);
     o_wipe_en   = (st_q == S_WIPE);
     cnt_job     = !resp_q && (((st_q == S_FETCH) && (rom.kind != U_RESPOND)) || (st_q == S_START) || (st_q == S_WAIT));
-    cnt_smp     = ((st_q == S_FETCH) && (rom.kind == U_SAMPLE)) ||
-                  (((st_q == S_START) || (st_q == S_WAIT)) && (o_uop.kind == U_SAMPLE));
+    cnt_smp     = ((st_q == S_FETCH) && (rom.kind == U_SAMPLE))
+               || (((st_q == S_START) || (st_q == S_WAIT)) && (o_uop.kind == U_SAMPLE));
   end
 
   always_ff @(posedge i_clk, negedge i_rst_n) begin
