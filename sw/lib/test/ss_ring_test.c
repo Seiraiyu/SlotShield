@@ -1,10 +1,10 @@
 /* SPDX-FileCopyrightText: 2026 The SlotShield authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* ss-ring-test: the ring core (sw/driver/ss_ring.c) against the card fake (plan 6.A Task 11). The ID
-   check, the image probe, loopback stress at several ring sizes (16-bit index rollover at log2 1),
-   the ID check's one reset on all ones (plan 6.C Task 20), a full ring, bad lengths, the engine hook, deadlines, the debug hold (plan 6.C), ring errors (a foreign tag, an H2C halt),
-   truncation, wiping, and shutdown. Prints each failed check and RING_RESULT checks=<n> errors=<m>;
-   exits 1 on any failure. */
+   check and its one reset on all ones (plan 6.C Task 20), the image probe, loopback stress at several
+   ring sizes (16-bit index rollover at log2 1), a full ring, bad lengths, the engine hook, deadlines,
+   the debug hold (plan 6.C), ring errors (a foreign tag, an H2C halt), truncation, wiping, and
+   shutdown. Prints each failed check and RING_RESULT checks=<n> errors=<m>; exits 1 on any failure. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
