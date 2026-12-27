@@ -173,6 +173,7 @@ static int ss_ring_start(struct ss_ring *r)
 	if (r->irq_mask)	/* the soft reset cleared IRQ_EN and IRQ_PEND */
 		ss_wr(r, SSDMA_OFF_R_IRQ_EN, r->irq_mask);
 	ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_EN);
+	r->hold = 0;
 	ss_wr(r, SS_C2H_TAIL, r->c_tail);
 	return 0;
 }
@@ -351,7 +352,7 @@ int ss_ring_reap(struct ss_ring *r)
 			break;
 		got++;
 	}
-	if (got) {
+	if (got && !r->hold) {
 		/* the reposted C2H descriptors are in memory before the doorbell */
 		ss_wmb();
 		ss_wr(r, SS_C2H_TAIL, r->c_tail);
@@ -462,4 +463,9 @@ void ss_ring_shutdown(struct ss_ring *r, int err)
 	ss_fail_all(r, err);
 	ss_wipe_all(r);
 	r->dead = 1;
+}
+
+void ss_ring_dbg_hold(struct ss_ring *r)
+{
+	r->hold = 1;
 }

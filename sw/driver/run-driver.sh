@@ -1,0 +1,278 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# run-driver.sh: the ss 6 driver's bench script (design 1765, "Host access on bc2" and "Testing
+# approach"; plan 6.C). A Subaya bench run on bc2 starts it through fetch-run.sh, in a fresh
+# checkout of the commit under test:
+#   run-driver.sh <mode> <commit> [poll] [debug]
+# The module is built, signed and loaded only by the root helper's drv-load, from <commit> (design
+# 1765, "Module signing"); libslotshield and slotshield-tool are built here, as the bench user.
+# Modes:
+#   build     build slotshield.ko against bc2's running kernel, and sw/lib, as the bench user; nothing
+#             is loaded. bc2 has the kernel's Module.symvers, so modpost must be silent
+#   info      load and bind: the link must be 5GT/s x4, /dev/slotshield0 group slotshield mode 0660,
+#             and slotshield-tool info must show the loopback image, register map v3 and the mode
+#   loop      info, then 10 GiB of random loopback packets (slotshield-tool loop 10240)
+#   procs     info, then 8 processes of 1.25 GiB each (procs 8 loop 1280)
+#   recover   (debug) info, then slotshield-tool recover, then loop 1024
+#   reload    info; remove the device under a running loop; rescan and bind again; 10 unload, load,
+#             bind and info cycles; then loop 1024
+#   modes     rate 200000 and latency 10000 in interrupt mode, with the MSI count, then in poll mode
+#   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
+# poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
+# when it ends, whatever happened (an exit trap), and fails on any DMAR fault, or a kernel oops, BUG,
+# WARN or signature refusal, in the run's window of the kernel log. Every mode but build must also
+# find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log the bench user can't
+# read fails the run rather than passing it with nothing seen (PR #74's review).
+# The last line is SSDRV_RESULT mode=<m> result=pass|fail <fields> [detail=<why>]; exit 0 only on pass.
+# Captures in $SSDRV_OUT (default out/): build.txt, lib.txt, load.txt, lspci.txt, tool-<name>.txt,
+# interrupts.txt, reload.txt, vfio-sweep.txt, kernel.txt. Its test (run-driver_test.sh) replaces the
+# commands through the SSDRV_* variables; on the bench they are all unset.
+set -u
+MODE=${1:-}
+SHA=${2:-}
+if [ $# -ge 2 ]; then shift 2; else set --; fi
+OPTS="$*"
+OUT=${SSDRV_OUT:-out}
+SUDO=${SSDRV_SUDO-sudo -n}
+H=${SSDRV_HELPER:-/usr/local/sbin/ss-pcie-helper}
+JOURNAL=${SSDRV_JOURNAL:-journalctl -k --no-pager -o short-iso}
+MAKEKO=${SSDRV_MAKEKO:-make -C sw/driver}
+KO=${SSDRV_KO:-sw/driver/slotshield.ko}
+BUILDLIB=${SSDRV_BUILDLIB:-sh sw/lib/build.sh}
+TOOL=${SSDRV_TOOL:-sw/lib/out/slotshield-tool}
+LOOPBACK=${SSDRV_LOOPBACK:-sh sw/bench/run-loopback.sh}
+DEVNODE=${SSDRV_DEV:-/dev/slotshield0}
+NODEPERM=${SSDRV_NODEPERM:-660 slotshield}
+IRQS=${SSDRV_INTERRUPTS:-/proc/interrupts}
+SETTLE=${SSDRV_SETTLE:-2}
+T0=$(date '+%Y-%m-%d %H:%M:%S')
+FIELDS=
+LOADED=
+BG=
+BAD=0
+DMAR=0
+PROBE=0
+mkdir -p "$OUT"
+
+add() { FIELDS="$FIELDS $*"; }
+
+unload() { # stop our background tool, then the module: on every way out
+  if [ -n "$BG" ]; then
+    kill "$BG" 2> /dev/null
+    wait "$BG" 2> /dev/null
+    BG=
+  fi
+  if [ -n "$LOADED" ]; then
+    $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1 || add unload=fail
+    LOADED=
+  fi
+}
+trap unload EXIT
+
+kernel() { # the run window's kernel lines that matter, and the count of bad ones
+  $JOURNAL --since "$T0" 2>&1 |
+    grep -E 'slotshield|DMAR|AER|BUG:|Oops|WARNING: CPU|Call Trace|general protection|Key was rejected|module verification' \
+    > "$OUT/kernel.txt" || true
+  BAD=$(grep -cE 'BUG:|Oops|WARNING: CPU|Call Trace|general protection|Key was rejected|module verification' "$OUT/kernel.txt" || true)
+  DMAR=$(grep -cE 'DMAR: \[(DMA (Read|Write)|INTR-REMAP)' "$OUT/kernel.txt" || true)
+  PROBE=$(grep -cE 'slotshield[0-9]+: SSPC v3,' "$OUT/kernel.txt" || true)
+  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE"
+}
+
+fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
+  v=$1
+  why=${2:-}
+  unload
+  kernel
+  if [ "$v" = pass ] && [ "$BAD" -gt 0 ]; then v=fail why=kernel_log; fi
+  if [ "$v" = pass ] && [ "$DMAR" -gt 0 ]; then v=fail why=dmar; fi
+  if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$PROBE" -eq 0 ]; then v=fail why=no_probe_line; fi
+  echo "SSDRV_RESULT mode=$MODE result=$v$FIELDS${why:+ detail=$why}"
+  if [ "$v" = pass ]; then exit 0; fi
+  exit 1
+}
+
+lib() { # libslotshield and slotshield-tool, as the bench user
+  if ! $BUILDLIB > "$OUT/lib.txt" 2>&1; then
+    cat "$OUT/lib.txt"
+    fin fail lib_build
+  fi
+}
+
+build() { # the module against the running kernel, as the bench user: it compiles, modpost is silent
+  {
+    echo "kernel: $(uname -r)"
+    echo "cc: $(cc --version 2>&1 | head -n 1)"
+  } > "$OUT/build.txt"
+  if ! $MAKEKO >> "$OUT/build.txt" 2>&1; then
+    cat "$OUT/build.txt"
+    fin fail module_build
+  fi
+  cat "$OUT/build.txt"
+  if grep -Eq ' (warning|error):|WARNING: modpost' "$OUT/build.txt"; then fin fail module_warnings; fi
+  add "kernel=$(uname -r) ko_bytes=$(wc -c < "$KO" | tr -d ' ')"
+  lib
+}
+
+tool() { # tool <name> <args>: slotshield-tool on the card, output in tool-<name>.txt
+  n=$1
+  shift
+  rc=0
+  "$TOOL" --dev "$DEVNODE" "$@" > "$OUT/tool-$n.txt" 2>&1 || rc=$?
+  cat "$OUT/tool-$n.txt"
+  add "$n=$rc"
+  return "$rc"
+}
+
+node() { # wait for the device node: group slotshield, mode 0660
+  i=0
+  until [ -c "$DEVNODE" ]; do
+    i=$((i + 1))
+    if [ "$i" -ge 40 ]; then fin fail no_device_node; fi
+    sleep 0.25
+  done
+  p=$(stat -c '%a %G' "$DEVNODE")
+  if [ "$p" != "$NODEPERM" ]; then
+    add "node=$(echo "$p" | tr ' ' :)"
+    fin fail device_node
+  fi
+}
+
+load() { # drv-load from $SHA with $OPTS, then drv-bind
+  $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1 || true
+  # shellcheck disable=SC2086
+  if ! $SUDO "$H" drv-load "$SHA" $OPTS >> "$OUT/load.txt" 2>&1; then
+    cat "$OUT/load.txt"
+    fin fail drv_load
+  fi
+  LOADED=1
+  if ! $SUDO "$H" drv-bind >> "$OUT/load.txt" 2>&1; then
+    cat "$OUT/load.txt"
+    fin fail drv_bind
+  fi
+  node
+}
+
+info() { # load, then the link and the driver's view of the card
+  load
+  $SUDO "$H" lnk > "$OUT/lspci.txt" 2>&1 || fin fail lnk
+  speed=$(sed -n 's/.*LnkSta:[^,]*Speed \([0-9.]*GT\/s\).*/\1/p' "$OUT/lspci.txt" | head -n 1)
+  width=$(sed -n 's/.*LnkSta:.*Width \(x[0-9]*\).*/\1/p' "$OUT/lspci.txt" | head -n 1)
+  add "speed=${speed:-none} width=${width:-none}"
+  if [ "$speed" != 5GT/s ] || [ "$width" != x4 ]; then fin fail link; fi
+  tool info info || fin fail info
+  want=2
+  case " $OPTS " in *" poll "*) want=1 ;; esac
+  case $(grep '^SSLIB_RESULT' "$OUT/tool-info.txt") in
+    *" image=1 regs=3 "*" drvmode=$want errors=0") ;;
+    *) fin fail info_fields ;;
+  esac
+}
+
+irqs() { # the MSI count of slotshield's vector, summed over the CPUs
+  awk '/slotshield/ { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+$/) s += $i; else break }
+       END { print s + 0 }' "$IRQS"
+}
+
+reload() {
+  info
+  timeout 120 "$TOOL" --dev "$DEVNODE" loop 100000 > "$OUT/tool-busy.txt" 2>&1 &
+  BG=$!
+  sleep "$SETTLE"
+  if ! $SUDO "$H" remove > "$OUT/reload.txt" 2>&1; then
+    cat "$OUT/reload.txt"
+    fin fail remove
+  fi
+  brc=0
+  wait "$BG" || brc=$?
+  BG=
+  cat "$OUT/tool-busy.txt"
+  add "busy=$brc"
+  if [ "$brc" -eq 0 ]; then fin fail busy_loop_finished; fi
+  if [ "$brc" -eq 124 ]; then fin fail busy_loop_hung; fi
+  $SUDO "$H" rescan >> "$OUT/reload.txt" 2>&1 || fin fail rescan
+  i=0
+  until $SUDO "$H" lnk > /dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -ge 20 ]; then fin fail no_device_after_rescan; fi
+    sleep 0.5
+  done
+  if ! $SUDO "$H" drv-bind >> "$OUT/load.txt" 2>&1; then
+    cat "$OUT/load.txt"
+    fin fail rebind
+  fi
+  node
+  tool rebound info || fin fail info_after_rescan
+  c=0
+  while [ "$c" -lt 10 ]; do
+    unload
+    load
+    "$TOOL" --dev "$DEVNODE" info >> "$OUT/tool-cycles.txt" 2>&1 || fin fail "cycle_$c"
+    c=$((c + 1))
+  done
+  add "cycles=$c"
+  tool loop loop 1024 || fin fail loop_after_reload
+}
+
+modes() {
+  OPTS=
+  info
+  a=$(irqs)
+  tool rate-irq rate 200000 || fin fail rate_irq
+  b=$(irqs)
+  grep -E 'CPU|slotshield' "$IRQS" > "$OUT/interrupts.txt" || true
+  add "msi_during_rate=$((b - a))"
+  tool latency-irq latency 10000 || fin fail latency_irq
+  unload
+  OPTS=poll
+  info
+  tool rate-poll rate 200000 || fin fail rate_poll
+  tool latency-poll latency 10000 || fin fail latency_poll
+}
+
+handback() {
+  info
+  tool before loop 256 || fin fail loop_before
+  unload
+  if ! $LOOPBACK sweep 1 > "$OUT/vfio-sweep.txt" 2>&1; then
+    cat "$OUT/vfio-sweep.txt"
+    fin fail vfio_sweep
+  fi
+  grep '^SSBENCH_RESULT' "$OUT/vfio-sweep.txt"
+  add vfio=0
+  info
+  tool after loop 256 || fin fail loop_after
+}
+
+case $SHA in
+  *[!0-9a-f]* | '')
+    echo "SSDRV_RESULT mode=$MODE result=fail detail=bad_commit"
+    exit 1
+    ;;
+esac
+if [ "${#SHA}" -ne 40 ]; then
+  echo "SSDRV_RESULT mode=$MODE result=fail detail=bad_commit"
+  exit 1
+fi
+case $MODE in
+  build) build ;;
+  info) lib; info ;;
+  loop) lib; info; tool loop loop 10240 || fin fail loop ;;
+  procs) lib; info; tool procs procs 8 loop 1280 || fin fail procs ;;
+  recover)
+    case " $OPTS " in *" debug "*) ;; *) fin fail recover_needs_debug ;; esac
+    lib
+    info
+    tool recover recover || fin fail recover
+    tool loop loop 1024 || fin fail loop_after_recover
+    ;;
+  reload) lib; reload ;;
+  modes) lib; modes ;;
+  handback) lib; handback ;;
+  *)
+    echo "usage: run-driver.sh build|info|loop|procs|recover|reload|modes|handback <commit> [poll] [debug]"
+    exit 2
+    ;;
+esac
+fin pass

@@ -10,6 +10,8 @@
        loop MIB         MIB of random loopback packets, 8 B to 4 KiB, every byte compared (loopback)
        rate N           N jobs as fast as they go: 1600-byte echoes (loopback) or encaps (engine)
        latency N        N jobs one at a time: p50 and p99 in microseconds
+       recover          (debug driver builds) a wedged card: jobs time out, the driver resets the
+                        card, every job comes back (loopback; plan 6.C)
        procs P MODE ARG MODE in P processes at once, each with its own context
 
    Ends with: SSLIB_RESULT mode=<mode> <figures> errors=<n>; exit 0 only with errors=0.
@@ -18,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -31,6 +34,7 @@
 #define SEC 1000000000ull
 
 static const char *dev, *fake, *vectors = "verif/kat/vectors";
+static struct ss_fake *fk; /* the fake card behind --fake, for recover's hold */
 static uint64_t seed = 1;
 
 static uint64_t now_ns(void) {
@@ -47,7 +51,7 @@ static uint64_t xs(uint64_t *s) {
 }
 
 static ss_ctx *open_ctx(void) {
-  ss_ctx *c = fake ? ss_fake_open(strcmp(fake, "engine") == 0, 8, NULL) : ss_open(dev);
+  ss_ctx *c = fake ? ss_fake_open(strcmp(fake, "engine") == 0, 8, &fk) : ss_open(dev);
   if (!c) printf("cannot open %s: %s\n", fake ? "the fake card" : dev ? dev : SS_DEFAULT_DEV, strerror(errno));
   return c;
 }
@@ -215,6 +219,99 @@ static int m_latency(ss_ctx *c, unsigned long n) {
   return result("latency", fig, errors);
 }
 
+/* The driver's debug hold (SS_IOC_DBG_HOLD), or the same on the fake's ring core */
+static int hold(ss_ctx *c) {
+  if (fk) {
+    ss_ring_dbg_hold(&fk->ring);
+    return 0;
+  }
+  return ioctl(ss_fd(c), SS_IOC_DBG_HOLD) ? -errno : 0;
+}
+
+/* recover: plan 6.C's recovery check, on a debug build of the driver. With the hold on, the card
+   gets no C2H buffer back, so after a ring's worth of completions the next jobs pass their
+   deadline. The driver must fail them (ETIMEDOUT, or EIO for any not yet due), count a timeout and
+   a reset, and give every job back; ok jobs must carry their bytes back unchanged. */
+static int m_recover(ss_ctx *c) {
+  static uint8_t in[2 * SS_MAX_BATCH][64], out[2 * SS_MAX_BATCH][64];
+  static struct ss_job j[2 * SS_MAX_BATCH];
+  struct ss_cpl cp[SS_MAX_BATCH];
+  struct ss_info a, b;
+  unsigned n, sent = 0, got = 0, ok = 0, tmo = 0, eio = 0;
+  unsigned long errors = 0;
+  uint64_t s = seed, end;
+  char fig[128];
+  int r;
+  if (ss_info(c, &a) || a.image != SS_IMAGE_LOOPBACK) {
+    printf("recover: the card is not the loopback image\n");
+    return result("recover", "", 1);
+  }
+  b = a;
+  n = 2 * a.ring_slots;
+  if (n > 2 * SS_MAX_BATCH) n = 2 * SS_MAX_BATCH;
+  if ((r = hold(c)) != 0) {
+    printf("recover: the hold was refused (%s): not a debug build of the driver\n", strerror(-r));
+    return result("recover", "", 1);
+  }
+  for (unsigned i = 0; i < n; i++) {
+    for (unsigned k = 0; k < 64; k += 8) {
+      uint64_t v = xs(&s);
+      memcpy(in[i] + k, &v, 8);
+    }
+    j[i] = (struct ss_job){i, (uintptr_t)in[i], (uintptr_t)out[i], 64, 64};
+  }
+  end = now_ns() + 30 * SEC;
+  while (got < n && now_ns() < end) {
+    if (sent < n) {
+      r = ss_submit(c, j + sent, n - sent < SS_MAX_BATCH ? n - sent : SS_MAX_BATCH);
+      if (r < 0) {
+        printf("recover: submit: %s\n", strerror(-r));
+        errors++;
+        break;
+      }
+      sent += (unsigned)r;
+    }
+    r = ss_reap(c, cp, SS_MAX_BATCH, 1, 100000000ull);
+    if (r < 0) {
+      printf("recover: reap: %s\n", strerror(-r));
+      errors++;
+      break;
+    }
+    for (int i = 0; i < r; i++) {
+      unsigned x = (unsigned)cp[i].user_tag;
+      if (x >= n) {
+        errors++;
+      } else if (cp[i].err == 0 && cp[i].len == 64 && memcmp(in[x], out[x], 64) == 0) {
+        ok++;
+      } else if (cp[i].err == ETIMEDOUT) {
+        tmo++;
+      } else if (cp[i].err == EIO) {
+        eio++;
+      } else {
+        if (!errors) printf("recover: job %u: err %d len %u\n", x, cp[i].err, cp[i].len);
+        errors++;
+      }
+    }
+    got += (unsigned)r;
+  }
+  if (got != n) {
+    printf("recover: %u of %u jobs came back\n", got, n);
+    errors++;
+  }
+  if (tmo == 0) {
+    printf("recover: no job timed out: the hold did nothing\n");
+    errors++;
+  }
+  if (ss_info(c, &b) || b.resets <= a.resets || b.timeouts <= a.timeouts) {
+    printf("recover: the driver did not count a timeout and a reset\n");
+    errors++;
+  }
+  printf("recover: %u jobs with the hold on: %u ok, %u timed out, %u EIO\n", n, ok, tmo, eio);
+  snprintf(fig, sizeof fig, "jobs=%u ok=%u timedout=%u eio=%u resets=%llu", n, ok, tmo, eio,
+           (unsigned long long)(b.resets - a.resets));
+  return result("recover", fig, errors);
+}
+
 static int run(const char *mode, unsigned long arg) {
   ss_ctx *c = open_ctx();
   int rc;
@@ -225,6 +322,7 @@ static int run(const char *mode, unsigned long arg) {
   else if (!strcmp(mode, "loop")) rc = m_loop(c, arg);
   else if (!strcmp(mode, "rate")) rc = m_rate(c, arg);
   else if (!strcmp(mode, "latency")) rc = m_latency(c, arg);
+  else if (!strcmp(mode, "recover")) rc = m_recover(c);
   else {
     printf("unknown mode %s\n", mode);
     rc = 2;
@@ -255,7 +353,7 @@ static int m_procs(unsigned p, const char *mode, unsigned long arg) {
 
 static int usage(void) {
   fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N]\n"
-                  "       info | kat | chains N | loop MIB | rate N | latency N | procs P MODE [ARG]\n");
+                  "       info | kat | chains N | loop MIB | rate N | latency N | recover | procs P MODE [ARG]\n");
   return 2;
 }
 
