@@ -13,7 +13,7 @@
 //   2 P a constant                    3 P a constant returned with PSLVERR
 //   4 D an address whose target never raises PREADY (abandoned after TIMEOUT access cycles)
 // A reference model counts every completed transfer per entry as the bus shows it, and when each
-// DRI line starts (its source's valid rises) takes the same snapshot the DUT should take. Every
+// DRI line starts (on the edge SsApbProbe's snap marks) takes the same snapshot the DUT should take. Every
 // DRI line is then checked byte for byte; every PCIE line must arrive whole and well-formed.
 // +test= picks the scenario (one ci job):
 //   sweep  three sweeps of the five entries, interleaved with status lines
@@ -123,7 +123,6 @@ module ss_apb_probe_tb;
   typedef struct { int unsigned k; logic [31:0] v, o, a; logic [2:0] e; int unsigned c; } snap_t;
   snap_t want_q[$];
   int unsigned next_k = 0, wait_cnt = 0;
-  bit          prev_a_valid = 0;
   int unsigned n_setup_errors = 0;
 
   initial for (int k = 0; k < N; k++) begin mv[k] = 0; mor[k] = 0; mand[k] = '1; me[k] = 0; mc[k] = 0; end
@@ -133,7 +132,10 @@ module ss_apb_probe_tb;
     automatic bit done = 0, abandoned = 0;
     automatic logic [31:0] d = '0;
     automatic logic [2:0] e = '0;
-    automatic bit snap = a_valid && !prev_a_valid;
+    // The DUT copies an entry out on the clock edge that starts its line, the edge before valid
+    // shows (SsApbProbe's snap). Only that timing comes from inside the DUT; which entry, and what
+    // it should hold, is the model's.
+    automatic bit snap = u_probe.snap;
     automatic snap_t s;
     // APB3 rules the initiator must keep: exactly one select, a known address, reads only.
     if (|psel) begin
@@ -156,7 +158,6 @@ module ss_apb_probe_tb;
       me[k] |= e;
       if (!abandoned) begin mv[k] = d; mor[k] |= d; mand[k] &= d; mc[k]++; end
     end
-    prev_a_valid = a_valid;
   end
 
   // ── the stream, taken with random back-pressure ───────────────────────────────
