@@ -13,6 +13,8 @@
 
 #include "ssdma.h"
 
+#define SSDMA_FAKE_RSP_MAX 4096u /* the engine hook's answer is at most this long */
+
 struct ssdma_fake {
   uint8_t *arena;
   uint64_t iova;
@@ -28,6 +30,11 @@ struct ssdma_fake {
   uint32_t open; /* bytes of the packet still arriving */
   int stall;     /* knob: ignore doorbells, so the tool must time out */
   int corrupt;   /* knob: flip one bit of the next C2H buffer, so the compare must catch it */
+  /* plan 6.A Task 9: the ring core's tests */
+  size_t (*engine)(const uint8_t *req, size_t n, uint8_t *rsp); /* hook: answer each packet as the
+                                                                  ML-KEM engine does (ss_mlkem_prog_job) */
+  int halt;    /* knob: the next H2C descriptor halts the channel with ERR_DATA */
+  int tagflip; /* knob: flip the tag's top bit in the next C2H packet (a generation never issued) */
 };
 
 int ssdma_fake_init(struct ssdma_fake *f, struct ssdma_dev *d, size_t arena_len, uint64_t iova);
