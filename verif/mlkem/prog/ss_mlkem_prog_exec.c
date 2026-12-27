@@ -5,7 +5,7 @@
  * engine's sequencer will (plan 5.B): one micro-op at a time, on IBUF, OBUF, the seed file and the
  * polynomial slots, with the golden model's building blocks (verif/golden) doing each step. Framing
  * follows the job format in ssMlkemPkg. It keeps the cycle model: each micro-op's fixed cycles from
- * the table plus SampleNTT's rho-dependent part. Anything the engine could not do (an operand
+ * the table plus SampleNTT's rho-dependent part (sample_unit_cycles). Anything the engine could not do (an operand
  * outside its memory, a read of a slot holding nothing) is a fault: counted and printed. */
 #include "ss_mlkem_prog_exec.h"
 
@@ -162,6 +162,26 @@ static void poly_op(unsigned pc, const ss_uop *u) {
   }
 }
 
+/* SAMPLE's unit cycles, start to done, for a stream of which SampleNTT consumed `groups` 3-byte
+ * groups: a cycle-by-cycle model of SsMlkemHashIo's SAMPLE path (plan 5.B Task 2). The core offers
+ * its first squeeze beat at SS_SAMPLE_FIRST_BEAT; then one 8-byte lane a cycle while SsPolySampleNtt
+ * has room (nb_mid <= 8 bytes after this cycle's group), 25 cycles from the 21st lane of a block to
+ * the next block's first (24 rounds, one turnaround). SsPolySampleNtt takes one group a cycle from
+ * cycle 2 while it holds 3 bytes, and is done 3 cycles after the cycle that takes the last group.
+ * Every input is rho's (the stream is SHAKE128(rho || j || i)), so this is public time. */
+static uint32_t sample_unit_cycles(unsigned groups) {
+  unsigned nb = 0, lane = 0, used = 0;
+  uint32_t offer = SS_SAMPLE_FIRST_BEAT;
+  for (uint32_t c = 2; c < 100000u; c++) {
+    unsigned can = nb >= 3u, mid = nb - 3u * can;
+    unsigned load = (mid <= 8u) && c >= offer;
+    if (can && ++used == groups) return c + 3u;
+    nb = mid + 8u * load;
+    if (load) offer = (++lane % 21u == 0) ? c + 25u : c + 1u;
+  }
+  return 0;
+}
+
 /* Runs one micro-op (not RESPOND or END). Returns its cycles beyond the table's fixed latency. */
 static uint32_t run_uop(unsigned pc, const ss_uop *u) {
   switch (u->kind) {
@@ -189,8 +209,7 @@ static uint32_t run_uop(unsigned pc, const ss_uop *u) {
       fault(pc, "SampleNTT ran out of XOF stream");
       return 0;
     }
-    /* one cycle per 3-byte group (ssPolyPkg), 24 for each SHAKE128 block after the first */
-    return (uint32_t)(used / 3 + 24 * ((used + 167) / 168 - 1));
+    return sample_unit_cycles((unsigned)(used / 3));
   }
   case SSMLKEM_U_HASH: {
     static uint8_t in[SSMLKEM_BUF_WORDS * WB + 2];

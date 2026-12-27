@@ -152,9 +152,14 @@ package ssMlkemPkg;
   } uop_t;
   localparam int unsigned UOP_BITS = 70;
 
-  // ---- Cycle model. PROVISIONAL until plan 5.B builds the units these name (plan 5.A dec. 5) ----
-  localparam int unsigned LAT_SEQ     = 2;    // sequencer: start, then done to the next fetch
-  localparam int unsigned LAT_CODEC_C = 8;    // ENCODE, DECODE: 128 poly words plus this
-  localparam int unsigned LAT_MOVE_C  = 4;    // CMP, SELECT, MASK, COPY: n words plus this
+  // ---- Cycle model (plan 5.B Task 2: pinned from the RTL; every engine job checks it exactly) ----
+  // A micro-op takes LAT_SEQ (the sequencer's FETCH and START) plus its unit's cycles from start to
+  // done. SAMPLE's unit time depends on rho only and is simulated in C (ss_mlkem_prog_exec.c).
+  localparam int unsigned LAT_SEQ    = 2;    // sequencer: FETCH, START
+  localparam int unsigned LAT_HASH_C = 4;    // SsMlkemHashIo: start to the Keccak command (FIFO fill)
+  localparam int unsigned LAT_ENC_C  = 4;    // ENCODE: 128 poly words plus this (SsMlkemCodecCtrl)
+  localparam int unsigned LAT_DEC_C  = 5;    // DECODE: 128 poly words plus this
+  localparam int unsigned LAT_MOVE_C = 4;    // CMP, SELECT, MASK, COPY: n words plus this (SsMlkemCmp)
+  localparam int unsigned LAT_E2E_C  = 6;    // last request beat to last response beat: J + W + this
 endpackage
 `default_nettype wire

@@ -366,7 +366,7 @@ int main(int argc, char **argv) {
   framing();
   for (int k = 0; k < NKINDS; k++) {
     check(kjobs[k] > 0, "every kind ran", (unsigned long)k);
-    printf("PROG_CYCLES kind=%s jobs=%lu job_cycles=%lu..%lu job_minus_sample=%lu (provisional model)\n", KIND[k],
+    printf("PROG_CYCLES kind=%s jobs=%lu job_cycles=%lu..%lu job_minus_sample=%lu\n", KIND[k],
            kjobs[k], (unsigned long)kmin[k], (unsigned long)kmax[k], (unsigned long)kfixed[k]);
   }
   check(kfixed[DET] == kfixed[DE], "tampered decaps takes as long as decaps", 0);

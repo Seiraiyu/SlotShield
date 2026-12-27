@@ -481,7 +481,7 @@ def selftest(c, E):
         sys.exit(1)
 
 
-# ---- Cycle model (provisional until plan 5.B: plan 5.A decision 5) ----
+# ---- Cycle model (plan 5.B Task 2: pinned from the RTL) ----
 def ceil(a, b):
     return -(-a // b)
 
@@ -495,8 +495,14 @@ def keccak(mode, in_bytes, out_words):
     return 1 + w + (1 if full else 0) + 24 * b + out_words + 24 * s
 
 
+def sample_first_beat(c):
+    """SAMPLE: the unit cycle at which the Keccak core offers its first squeeze beat."""
+    return c["LAT_HASH_C"] + keccak("MODE_SHAKE128", 34, 0)
+
+
 def latency(u, c, pc, E):
-    """The micro-op's fixed cycles. SAMPLE adds used/3 + 24*(ceil(used/168) - 1) in C."""
+    """The micro-op's fixed cycles: LAT_SEQ plus its unit's. SAMPLE's unit part is rho-dependent and
+    simulated in C (sample_unit_cycles in ss_mlkem_prog_exec.c), so its table entry is LAT_SEQ."""
     k, seq = u["kind"], c["LAT_SEQ"]
     mode = {v: m for m, v in E.items() if m in RATE}
     if k == "U_POLY":
@@ -504,13 +510,15 @@ def latency(u, c, pc, E):
         unit = {"NTT": "NTT_CYCLES", "INTT": "NTT_CYCLES", "BM": "BM_CYCLES", "BMACC": "BM_CYCLES"}
         return pc[unit.get(name, "ELEM_CYCLES")] + seq
     if k == "U_CBD":
-        return keccak("MODE_SHAKE256", 33, 0) + pc["CBD_CYCLES"] + seq
+        return c["LAT_HASH_C"] + keccak("MODE_SHAKE256", 33, 0) + pc["CBD_CYCLES"] + seq
     if k == "U_SAMPLE":
-        return keccak("MODE_SHAKE128", 34, 0) + pc["SNTT_CYCLES_C"] + seq
+        return seq
     if k == "U_HASH":
-        return keccak(mode[u["op"]], 8 * u["n"] + u["tail_len"], u["b"][1]) + seq
-    if k in ("U_ENCODE", "U_DECODE"):
-        return pc["N_WORD"] + c["LAT_CODEC_C"] + seq
+        return c["LAT_HASH_C"] + keccak(mode[u["op"]], 8 * u["n"] + u["tail_len"], u["b"][1]) + seq
+    if k == "U_ENCODE":
+        return pc["N_WORD"] + c["LAT_ENC_C"] + seq
+    if k == "U_DECODE":
+        return pc["N_WORD"] + c["LAT_DEC_C"] + seq
     if k in ("U_CMP", "U_SELECT", "U_MASK", "U_COPY"):
         return u["n"] + c["LAT_MOVE_C"] + seq
     return 0
@@ -587,6 +595,7 @@ def emit_prog_h(flat, starts, c, pc, layout, E):
         "} ss_uop;",
         "",
         f"#define SS_PROG_LEN {len(flat)}",
+        f"#define SS_SAMPLE_FIRST_BEAT {sample_first_beat(c)} /* SAMPLE: the core's first squeeze beat */",
     ]
     out += [f"#define SS_PROG_START_{op} {starts[op]}" for op in OPS]
     out += ["", "static const ss_uop ss_prog[SS_PROG_LEN] = {"]
@@ -639,7 +648,7 @@ def main(argv):
         before = uops[:[u["kind"] for u in uops].index("U_RESPOND")]
         fixed = sum(latency(u, c, pc, E) for u in before)
         nsample = sum(u["kind"] == "U_SAMPLE" for u in uops)
-        print(f"{op}: {len(uops)} micro-ops, {fixed} fixed cycles (provisional)"
+        print(f"{op}: {len(uops)} micro-ops, {fixed} fixed cycles"
               + (f" + the rho-dependent part of {nsample} SAMPLEs" if nsample else ""))
     files = {OUT_SV: emit_sv(flat, starts, c, layout, E),
              OUT_PROG_H: emit_prog_h(flat, starts, c, pc, layout, E),

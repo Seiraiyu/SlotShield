@@ -65,8 +65,11 @@
 #define SSMLKEM_SD_KBAR 0x18u
 #define SSMLKEM_UOP_BITS 0x46u
 #define SSMLKEM_LAT_SEQ 0x2u
-#define SSMLKEM_LAT_CODEC_C 0x8u
+#define SSMLKEM_LAT_HASH_C 0x4u
+#define SSMLKEM_LAT_ENC_C 0x4u
+#define SSMLKEM_LAT_DEC_C 0x5u
 #define SSMLKEM_LAT_MOVE_C 0x4u
+#define SSMLKEM_LAT_E2E_C 0x6u
 
 #define SSMLKEM_U_END 0x0u
 #define SSMLKEM_U_POLY 0x1u
