@@ -86,6 +86,7 @@ struct ss_ring {
 	u32 inflight;			/* committed, not yet handed to done() */
 	u64 timeout_ns;
 	int version;			/* the register map's: 2 or 3 */
+	u32 irq_mask;			/* IRQ_EN while interrupts are on (v3), else 0 */
 	int dead;			/* no MMIO from now on */
 	int probe_kind;			/* ss_ring_probe_image()'s answer, -1 while waiting */
 	struct ss_ring_stats st;
@@ -137,5 +138,20 @@ int ss_ring_probe_image(struct ss_ring *r);
  * the ring dead. After it, the memory may be freed.
  */
 void ss_ring_shutdown(struct ss_ring *r, int err);
+
+/*
+ * Interrupts (register map v3, plan 6.B). irq_enable clears IRQ_PEND and writes IRQ_EN = mask
+ * (SSDMA_IRQ_C2H, SSDMA_IRQ_HALT; 0 turns it off); every restart after a recovery writes it again,
+ * since a soft reset clears IRQ_EN. -EOPNOTSUPP on a v2 card.
+ *
+ * ss_ring_irq is an MSI's work, NAPI style: reap; clear what IRQ_PEND shows and read IRQ_PEND
+ * back, so the clear has reached the card before the second reap reads memory; reap again. A
+ * completion that lands during the clear is found by the second reap, and the one after it makes a
+ * fresh edge, because the card lets a clear win over a set in the same cycle (SsDmaRegs). A halt
+ * the reaps didn't already recover from (a descriptor fetch error leaves no status to find)
+ * recovers here. Returns the completions delivered, or a negative errno once the card is dead.
+ */
+int ss_ring_irq_enable(struct ss_ring *r, u32 mask);
+int ss_ring_irq(struct ss_ring *r);
 
 #endif

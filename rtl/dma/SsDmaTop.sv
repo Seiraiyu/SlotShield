@@ -4,6 +4,7 @@
 // port for BAR0 (from PF_PCIE's AXI master), one AXI4 master port for DMA (to PF_PCIE's AXI slave,
 // whose address translation maps AXI addresses straight to host bus addresses), and one stream pair
 // to the user logic: H2C out, C2H in. o_clr is the soft reset, for the user logic's own state.
+// o_irq (ss 6.B) is the completion interrupt; the shell turns it into an MSI (fpga/pcie/SsPcieIrq.sv).
 // Everything runs on one clock (the 100 MHz AXI clock in SsPcieTop).
 `default_nettype none
 module SsDmaTop #(
@@ -15,6 +16,7 @@ module SsDmaTop #(
   input  var logic                  i_clk,
   input  var logic                  i_rst_n,
   input  var logic [4:0]            i_link,
+  input  var logic [7:0]            i_irq_hw,   // ss 6.B: the shell's interrupt-path status (LINK[15:8]); 0 if none
   // BAR0: AXI4 slave.
   input  var logic                  i_s_awvalid,
   output var logic                  o_s_awready,
@@ -84,7 +86,8 @@ module SsDmaTop #(
   output var logic                  o_c2h_tready,
   input  var logic [63:0]           i_c2h_tdata_sec,
   input  var logic                  i_c2h_tlast,
-  output var logic                  o_clr
+  output var logic                  o_clr,
+  output var logic                  o_irq       // ss 6.B: one cycle per interrupt (SsDmaRegs)
 );
   // Registers to channels.
   logic        h_enable;
@@ -114,6 +117,7 @@ module SsDmaTop #(
   logic        c_busy;
   logic        c_halted;
   logic        c_quiet;
+  logic        c_eop_done;
   // Channels to the mux.
   logic                  h_arvalid;
   logic                  h_arready;
@@ -172,9 +176,10 @@ module SsDmaTop #(
     .i_h_err_idx(h_err_idx), .i_h_busy(h_busy), .i_h_halted(h_halted), .i_h_quiet(h_quiet),
     .i_c_head(c_head), .i_c_bytes(c_bytes), .i_c_busy_cycles(c_busy_cycles), .i_c_err(c_err),
     .i_c_err_idx(c_err_idx), .i_c_busy(c_busy), .i_c_halted(c_halted), .i_c_quiet(c_quiet),
+    .i_c_eop_done(c_eop_done), .i_irq_hw(i_irq_hw),
     .o_h_enable(h_enable), .o_h_ring_base(h_ring_base), .o_h_ring_log2(h_ring_log2), .o_h_tail(h_tail),
     .o_c_enable(c_enable), .o_c_ring_base(c_ring_base), .o_c_ring_log2(c_ring_log2), .o_c_tail(c_tail),
-    .o_stop(stop), .o_clr(clr)
+    .o_stop(stop), .o_clr(clr), .o_irq(o_irq)
   );
 
   SsDmaH2c #(.ADDR_W(DMA_ADDR_W)) u_h2c (
@@ -197,6 +202,7 @@ module SsDmaTop #(
     .i_enable(c_enable), .i_ring_base(c_ring_base), .i_ring_log2(c_ring_log2), .i_tail(c_tail),
     .o_head(c_head), .o_bytes(c_bytes), .o_busy_cycles(c_busy_cycles), .o_err(c_err),
     .o_err_idx(c_err_idx), .o_busy(c_busy), .o_halted(c_halted), .o_quiet(c_quiet),
+    .o_eop_done(c_eop_done),
     .o_arvalid(c_arvalid), .i_arready(c_arready), .o_araddr(c_araddr), .o_arlen(c_arlen),
     .i_rvalid(c_rvalid), .o_rready(c_rready), .i_desc_rdata(desc_rdata), .i_rresp(rresp),
     .i_rlast(rlast),

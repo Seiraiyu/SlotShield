@@ -978,6 +978,19 @@ sources  = ["verif/common", "fpga/pcie-diag/rtl", "fpga/bringup/rtl"]
 include  = ["verif/common"]
 plusargs = ["+test=sweep"]
 
+# ss 6.B (plan 6.B Task 7): SsPcieIrq, the shell's interrupt path (o_irq -> IMASK_HOST and ISTATUS_HOST
+# over PF_PCIE's APB link -> one TL-clock pulse on PCIE_1_INTERRUPT[0]), against a model of the bridge
+# from fpga/pcie/CORES.md "Interrupts". Nightly (lean CI): pcie-status is the block's smoke.
+[job."pcie-irq"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_pcie_irq_tb"
+tb       = "verif/pcie/tb/ss_pcie_irq_tb.sv"
+sources  = ["verif/common", "fpga/pcie/SsPcieIrq.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=all"]
+
 # ss 4 (design 1670, plan 4.A.0): the DMA's plain-SV bench, nightly (lean CI). The block's pr smoke is the
 # UVM dma-smoke, once subaya-platform #1043 lets UVM jobs be PR checks. Every ss_dma_tb job also runs the
 # lockstep non-interference comparison (plan 4.A decision 7), except rollover (+twin=0).
@@ -1473,3 +1486,17 @@ sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_dma_ni_test"]
+
+# ss 6.B (design 1765, plan 6.B Task 4): IRQ_EN, IRQ_PEND and o_irq, frontdoor only, with the twin's
+# a_irq_edge/a_irq_pulse SVA. +irq_hw=5A drives SsDmaTop's i_irq_hw so LINK[15:8] is checked.
+# Nightly (lean CI): dma-smoke stays the block's smoke.
+[job."dma-irq"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_irq_test", "+irq_hw=5A"]

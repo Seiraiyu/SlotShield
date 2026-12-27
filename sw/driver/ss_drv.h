@@ -4,12 +4,13 @@
  * ss_drv.h: the SlotShield driver's shared state (design 1765). One struct ssd per card, one
  * struct ssf per open file, one struct ssc per job from SUBMIT to REAP. Locking: d->lock (a mutex)
  * covers the ring core, d->files, d->dead and every ssf's inflight and closed; an ssf's qlock (a
- * spinlock) covers its finished-jobs list. Everything runs in process context: the ioctls and the
- * poll thread.
+ * spinlock) covers its finished-jobs list. Everything runs in process context: the ioctls, the
+ * kernel thread and, in interrupt mode (plan 6.B), the MSI's threaded handler.
  */
 #ifndef SS_DRV_H
 #define SS_DRV_H
 
+#include <linux/interrupt.h>
 #include <linux/kref.h>
 #include <linux/list.h>
 #include <linux/miscdevice.h>
@@ -35,6 +36,8 @@ struct ssd {
 	struct list_head files;		/* open struct ssf */
 	wait_queue_head_t kick;		/* wakes the poll thread when jobs go in */
 	struct task_struct *thread;
+	int irq;			/* the MSI's Linux irq, or 0 in poll mode (plan 6.B) */
+	u64 irqs;			/* MSIs handled, under lock */
 	struct miscdevice misc;
 	char name[24];
 	int index;
@@ -66,5 +69,6 @@ void ss_cdev_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u3
 void ss_mark_dead(struct ssd *d);
 void ss_free(struct kref *kref);
 int ss_thread(void *arg);
+irqreturn_t ss_irq_thread(int irq, void *arg);
 
 #endif

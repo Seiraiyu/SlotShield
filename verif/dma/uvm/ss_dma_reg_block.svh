@@ -5,9 +5,11 @@
 // Left out of the built-in sequences (decision 19): CYCLES (counts every cycle: no reset test, no
 // bit-bash), CTRL (bit 8 starts a soft reset: no bit-bash), each RING_LOG2 (see ss_dma_chan_block).
 // LINK's reset value is the bench's i_link, 0x11.
+// IRQ_PEND (v3) is volatile and W1C, so it is left out of the bit-bash: dma-irq checks it. LINK[15:8] is
+// the bench's i_irq_hw (0 unless +irq_hw=).
 class ss_dma_reg_block extends uvm_reg_block;
   `uvm_object_utils(ss_dma_reg_block)
-  ss_dma_reg        id, scratch, link, ctrl, status, cycles;
+  ss_dma_reg        id, scratch, link, ctrl, status, cycles, irq_en, irq_pend;
   uvm_reg_field     h_en, c_en, rst, h_busy, c_busy, h_halt, c_halt;
   ss_dma_chan_block h2c, c2h;
 
@@ -31,6 +33,7 @@ class ss_dma_reg_block extends uvm_reg_block;
     unused  = scratch.add("scratch", 64, 0, "RW", 0, 0);
     link    = mk("link", ssDmaPkg::R_LINK);
     unused  = link.add("ltssm", 5, 0, "RO", 0, 64'h11);
+    unused  = link.add("irq_hw", 8, 8, "RO", 0, 64'h00);
     ctrl    = mk("ctrl", ssDmaPkg::R_CTRL);
     h_en    = ctrl.add("h_en", 1, 0, "RW", 0, 0);
     c_en    = ctrl.add("c_en", 1, 1, "RW", 0, 0);
@@ -42,6 +45,10 @@ class ss_dma_reg_block extends uvm_reg_block;
     c_halt  = status.add("c_halt", 1, 9, "RO", 1, 0);
     cycles  = mk("cycles", ssDmaPkg::R_CYCLES);
     unused  = cycles.add("cycles", 64, 0, "RO", 1, 0);
+    irq_en   = mk("irq_en", ssDmaPkg::R_IRQ_EN);
+    unused   = irq_en.add("en", 2, 0, "RW", 0, 0);
+    irq_pend = mk("irq_pend", ssDmaPkg::R_IRQ_PEND);
+    unused   = irq_pend.add("pend", 2, 0, "W1C", 1, 0);
     h2c = ss_dma_chan_block::type_id::create("h2c");
     h2c.configure(this);
     h2c.build();
@@ -52,6 +59,7 @@ class ss_dma_reg_block extends uvm_reg_block;
     default_map.add_submap(c2h.default_map, 64'({ssDmaPkg::R_C2H_BLK, 3'd0}) * 8);
     uvm_resource_db#(bit)::set({"REG::", cycles.get_full_name()}, "NO_REG_TESTS", 1);
     uvm_resource_db#(bit)::set({"REG::", ctrl.get_full_name()}, "NO_REG_BIT_BASH_TEST", 1);
+    uvm_resource_db#(bit)::set({"REG::", irq_pend.get_full_name()}, "NO_REG_BIT_BASH_TEST", 1);
     lock_model();
   endfunction
 endclass

@@ -170,6 +170,8 @@ static int ss_ring_start(struct ss_ring *r)
 	r->c_tail = (u16)r->n;
 	/* the C2H descriptors are in memory before the card may fetch them */
 	ss_wmb();
+	if (r->irq_mask)	/* the soft reset cleared IRQ_EN and IRQ_PEND */
+		ss_wr(r, SSDMA_OFF_R_IRQ_EN, r->irq_mask);
 	ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_EN);
 	ss_wr(r, SS_C2H_TAIL, r->c_tail);
 	return 0;
@@ -364,6 +366,48 @@ int ss_ring_reap(struct ss_ring *r)
 ring_error:
 	rc = ss_ring_recover(r, -EIO);
 	return rc < 0 ? rc : got;
+}
+
+int ss_ring_irq_enable(struct ss_ring *r, u32 mask)
+{
+	if (r->dead)
+		return -ENODEV;
+	if (r->version < 3)
+		return -EOPNOTSUPP;
+	r->irq_mask = mask & (u32)(SSDMA_IRQ_C2H | SSDMA_IRQ_HALT);
+	ss_wr(r, SSDMA_OFF_R_IRQ_PEND, SSDMA_IRQ_C2H | SSDMA_IRQ_HALT);
+	ss_wr(r, SSDMA_OFF_R_IRQ_EN, r->irq_mask);
+	return 0;
+}
+
+int ss_ring_irq(struct ss_ring *r)
+{
+	u64 resets = r->st.resets, pend;
+	int got, more;
+
+	got = ss_ring_reap(r);
+	if (got < 0)
+		return got;
+	pend = ss_rd(r, SSDMA_OFF_R_IRQ_PEND);
+	if (pend == ~0ull) {
+		/* all ones: the link is down or the card was reprogrammed */
+		r->dead = 1;
+		return -ENODEV;
+	}
+	if (pend) {
+		ss_wr(r, SSDMA_OFF_R_IRQ_PEND, pend);
+		(void)ss_rd(r, SSDMA_OFF_R_IRQ_PEND);	/* flushes the posted clear */
+	}
+	more = ss_ring_reap(r);
+	if (more < 0)
+		return more;
+	got += more;
+	if ((pend & SSDMA_IRQ_HALT) && r->st.resets == resets) {
+		more = ss_ring_recover(r, -EIO);
+		if (more < 0)
+			return more;
+	}
+	return got;
 }
 
 int ss_ring_probe_image(struct ss_ring *r)

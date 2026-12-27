@@ -14,7 +14,10 @@
      all         the four above (the default)
      red         a buffer at an unmapped IOVA must halt H2C with ERR_DATA; then soft reset and a green
                  batch (expect DMAR faults naming our device in the kernel log on the kit)
-     id          stop after the soft reset and ring setup: print the ID and LINK registers (plan 4.C R3)
+     id          stop after the soft reset and ring setup: print the ID, its version and LINK (plan 4.C R3;
+                 LINK[15:8] is SsPcieIrq's status on v3)
+     irq         register map v3 (plan 6.B): IRQ_EN and IRQ_PEND, one MSI per burst of completions, the
+                 time from doorbell to the MSI's wake-up (p50, p99), and the halt MSI
    The last line is SSDMA_RESULT mode=<m> bytes=<n> errors=<n> and the mode's figures; the exit status
    is 0 only for errors=0. The tool reports; plan 4.C judges the figures against design 1670's bars. */
 #define _POSIX_C_SOURCE 200809L
@@ -42,6 +45,7 @@ struct run {
   size_t src_off, dst_off;
   uint64_t seed;
   unsigned timeout_ms;
+  int version; /* the image's register map: 2 or 3 */
   uint64_t bytes, errors;
   char first[256];
   char line[512];
@@ -73,9 +77,9 @@ static uint64_t reg(const struct run *r, uint32_t off) { return r->d.rd(r->d.ctx
 
 static int setup(struct run *r) {
   uint64_t id = reg(r, SSDMA_OFF_R_ID);
-  if (id != SSDMA_ID_VALUE) {
-    printf("BAR0 ID reads 0x%016llx, not SSPC v2 (0x%016llx): not our image\n", (unsigned long long)id,
-           (unsigned long long)SSDMA_ID_VALUE);
+  r->version = ssdma_id_version(id);
+  if (r->version < 0) {
+    printf("BAR0 ID reads 0x%016llx, not SSPC v2 or v3: not our image\n", (unsigned long long)id);
     return -1;
   }
   if (ssdma_reset(&r->d, 100)) {
@@ -270,17 +274,152 @@ static int red(struct run *r) {
   return 0;
 }
 
-/* setup() has already checked ID; print it with LINK, the LTSSM state SsPcieTop synchronises in. */
+/* setup() has already checked ID; print it with LINK. LINK[7:0] is the LTSSM state SsPcieTop
+   synchronises in; on v3, LINK[15:8] is SsPcieIrq's status (fpga/pcie/SsPcieIrq.sv). */
 static int ident(struct run *r) {
   uint64_t id = reg(r, SSDMA_OFF_R_ID), link = reg(r, SSDMA_OFF_R_LINK);
-  printf("id: BAR0 ID 0x%016llx, LINK 0x%llx\n", (unsigned long long)id, (unsigned long long)link);
-  add(r, " id=0x%016llx link=0x%llx", (unsigned long long)id, (unsigned long long)link);
+  unsigned s = (unsigned)(link >> 8) & 0xffu;
+  printf("id: BAR0 ID 0x%016llx (v%d), LINK 0x%llx\n", (unsigned long long)id, r->version, (unsigned long long)link);
+  add(r, " id=0x%016llx version=%d link=0x%llx", (unsigned long long)id, r->version, (unsigned long long)link);
+  if (r->version >= 3) {
+    printf("id: interrupt path: bridge %s, APB error %u, APB timeout %u, IMASK_HOST written %u, %u pulses (mod 16)\n",
+           (s & 1u) ? "found" : "NOT found", s >> 1 & 1u, s >> 2 & 1u, s >> 3 & 1u, s >> 4);
+    add(r, " irq_bridge=%u irq_apb_err=%u irq_apb_tmo=%u irq_mask=%u", s & 1u, s >> 1 & 1u, s >> 2 & 1u,
+        s >> 3 & 1u);
+  }
   return 0;
+}
+
+/* MSIs within ms (the first) and 2 ms more (any extra) */
+static int msis(struct run *r, unsigned ms) {
+  int a = r->d.irq_wait(r->d.ctx, ms), b;
+  if (a <= 0) return a;
+  b = r->d.irq_wait(r->d.ctx, 2);
+  return b < 0 ? b : a + b;
+}
+
+static void pend_clear(struct run *r, uint64_t bits) {
+  r->d.wr(r->d.ctx, SSDMA_OFF_R_IRQ_PEND, bits);
+  (void)reg(r, SSDMA_OFF_R_IRQ_PEND); /* the read flushes the posted write, as the driver does */
+}
+
+/* One 1600-byte packet by hand: both buffers posted, both doorbells, then the MSI's wake-up.
+   Returns the doorbell-to-wake time in ns, or 0 on any failure (noted). */
+static uint64_t wake_one(struct run *r) {
+  struct ssdma_desc x;
+  uint64_t t0, t1, end;
+  int n, got;
+  memset(r->d.arena + r->src_off, 0x5a, 1600);
+  ssdma_post(&r->d, &r->c, r->d.arena_iova + r->dst_off, 1600, 0);
+  ssdma_doorbell(&r->d, &r->c);
+  ssdma_post(&r->d, &r->h, r->d.arena_iova + r->src_off, 1600, SSDMA_FLAG_EOP);
+  t0 = ssdma_now_ns();
+  ssdma_doorbell(&r->d, &r->h);
+  n = r->d.irq_wait(r->d.ctx, 100);
+  t1 = ssdma_now_ns();
+  if (n != 1) {
+    note(r, n == 0 ? "irq: no MSI within 100 ms of a packet" : "irq: more than one MSI, or an eventfd error");
+    return 0;
+  }
+  got = ssdma_reap(&r->d, &r->c, &x);
+  if (!got || (x.status & (SSDMA_ST_DONE | SSDMA_ST_EOP | SSDMA_ST_ERR | SSDMA_BYTES_MASK)) !=
+                  (SSDMA_ST_DONE | SSDMA_ST_EOP | 1600u)) {
+    note(r, "irq: at the MSI's wake-up the C2H status was not DONE | EOP | 1600 in host memory");
+    return 0;
+  }
+  end = ssdma_now_ns() + 100000000u;
+  while (!ssdma_reap(&r->d, &r->h, &x) && ssdma_now_ns() < end) {
+  }
+  pend_clear(r, SSDMA_IRQ_C2H);
+  return t1 - t0;
+}
+
+static int irq(struct run *r) {
+  uint64_t s = r->seed * 0x9e3779b97f4a7c15ull | 1u, *lat, msi = 0, st;
+  struct ssdma_desc x = { 0, 0, 0, 0 };
+  struct ssdma_result res;
+  unsigned bursts = 0;
+  double p50, p99;
+  int n, halt_msi;
+  if (r->version < 3) {
+    note(r, "irq: the image is register map v2: no interrupts (program a v3 build)");
+    return -1;
+  }
+  if (!r->d.irq_wait) {
+    note(r, "irq: no MSI to wait on");
+    return -1;
+  }
+  (void)r->d.irq_wait(r->d.ctx, 0); /* anything from before setup() */
+  /* 1. Reset values; a completion sets IRQ_PEND[0] and sends nothing while IRQ_EN is 0. */
+  if (reg(r, SSDMA_OFF_R_IRQ_EN) != 0 || reg(r, SSDMA_OFF_R_IRQ_PEND) != 0)
+    note(r, "irq: IRQ_EN or IRQ_PEND not 0 after the soft reset");
+  if (uniform(r, 1, 1600, 1600, &res)) return -1;
+  if (reg(r, SSDMA_OFF_R_IRQ_PEND) != SSDMA_IRQ_C2H) note(r, "irq: a C2H packet did not set IRQ_PEND[0] alone");
+  if (msis(r, 20) != 0) note(r, "irq: an MSI while IRQ_EN is 0");
+  /* 2. Enabling with something pending is an edge: one MSI. */
+  r->d.wr(r->d.ctx, SSDMA_OFF_R_IRQ_EN, SSDMA_IRQ_C2H | SSDMA_IRQ_HALT);
+  if ((n = msis(r, 100)) != 1) note(r, "irq: IRQ_EN written with IRQ_PEND[0] set did not give exactly one MSI");
+  msi += n > 0 ? (uint64_t)n : 0;
+  /* 3. Nothing while IRQ_PEND stays set. */
+  if (uniform(r, 4, 1600, 1600, &res)) return -1;
+  if (msis(r, 20) != 0) note(r, "irq: an MSI while IRQ_PEND[0] stayed set");
+  /* 4. Write 1 to clear; 0 clears nothing; a clear sends nothing. */
+  r->d.wr(r->d.ctx, SSDMA_OFF_R_IRQ_PEND, 0);
+  if (reg(r, SSDMA_OFF_R_IRQ_PEND) != SSDMA_IRQ_C2H) note(r, "irq: writing 0 to IRQ_PEND changed it");
+  pend_clear(r, SSDMA_IRQ_C2H);
+  if (reg(r, SSDMA_OFF_R_IRQ_PEND) != 0) note(r, "irq: writing 1 did not clear IRQ_PEND[0]");
+  if (msis(r, 20) != 0) note(r, "irq: an MSI for a clear");
+  /* 5. 1000 bursts of 1-16 packets: one MSI each, then the driver's clear. */
+  for (unsigned i = 0; i < 1000 && r->errors == 0; i++) {
+    if (uniform(r, (unsigned)(rnd(&s) % 16) + 1, 1600, 1600, &res)) return -1;
+    if ((n = msis(r, 100)) != 1) {
+      char m[96];
+      snprintf(m, sizeof m, "irq: burst %u gave %d MSIs, not 1", i, n);
+      note(r, m);
+    }
+    msi += n > 0 ? (uint64_t)n : 0;
+    bursts++;
+    pend_clear(r, SSDMA_IRQ_C2H);
+  }
+  /* 6. Wake-up: one packet at a time, the MSI as the only signal, the status visible at wake-up. */
+  if (!(lat = malloc(1000 * sizeof *lat))) return -1;
+  for (unsigned i = 0; i < 1000; i++) {
+    if (!(lat[i] = wake_one(r))) {
+      free(lat);
+      return -1;
+    }
+    msi++;
+  }
+  qsort(lat, 1000, sizeof *lat, cmp64);
+  p50 = (double)lat[500] / 1000.0;
+  p99 = (double)lat[990] / 1000.0;
+  free(lat);
+  /* 7. A halt: a 12-byte H2C buffer (ERR_LEN: no DMA, so no DMAR fault) sets IRQ_PEND[1] and sends one. */
+  ssdma_post(&r->d, &r->h, r->d.arena_iova + r->src_off, 12, SSDMA_FLAG_EOP);
+  ssdma_doorbell(&r->d, &r->h);
+  halt_msi = msis(r, 100);
+  st = reg(r, SSDMA_OFF_R_STATUS);
+  (void)ssdma_reap(&r->d, &r->h, &x);
+  if (halt_msi != 1) note(r, "irq: the halt did not give exactly one MSI");
+  if (reg(r, SSDMA_OFF_R_IRQ_PEND) != SSDMA_IRQ_HALT) note(r, "irq: IRQ_PEND is not [1] alone after the halt");
+  if (!(st & 0x100u)) note(r, "irq: STATUS does not show H2C halted");
+  if (setup(r)) {
+    note(r, "irq: the soft reset after the halt failed");
+    return -1;
+  }
+  if (reg(r, SSDMA_OFF_R_IRQ_EN) != 0 || reg(r, SSDMA_OFF_R_IRQ_PEND) != 0)
+    note(r, "irq: soft reset left IRQ_EN or IRQ_PEND set");
+  msi += halt_msi > 0 ? (uint64_t)halt_msi : 0;
+  printf("irq: %u bursts of 1-16 packets with one MSI each; doorbell to the MSI's wake-up, 1000 times: "
+         "p50 %.1f us, p99 %.1f us; the halt's MSI %d\n", bursts, p50, p99, halt_msi);
+  add(r, " msi_bursts=%u msi=%llu wake_p50_us=%.1f wake_p99_us=%.1f halt_msi=%d", bursts, (unsigned long long)msi,
+      p50, p99, halt_msi);
+  return r->errors ? -1 : 0;
 }
 
 static void usage(void) {
   fprintf(stderr, "usage: ssdma-loop (--bdf <dddd:bb:dd.f> --group /dev/vfio/<n> | --fake)\n"
-                  "                  [--mode all|sweep|throughput|rate|latency|red|id] [--gib G] [--seed S]"
+                  "                  [--mode all|sweep|throughput|rate|latency|red|id|irq] [--gib G] [--seed S]"
                   " [--arena-mb N]\n");
   exit(2);
 }
@@ -315,13 +454,20 @@ int main(int argc, char **argv) {
   all = !strcmp(mode, "all");
   if ((!fake && (!bdf || !group)) || !(gib > 0) || arena_mb < 4 || arena_mb > 1024 ||
       !(all || !strcmp(mode, "sweep") || !strcmp(mode, "throughput") || !strcmp(mode, "rate") ||
-        !strcmp(mode, "latency") || !strcmp(mode, "red") || !strcmp(mode, "id")))
+        !strcmp(mode, "latency") || !strcmp(mode, "red") || !strcmp(mode, "id") ||
+        !strcmp(mode, "irq")))
     usage();
   if (!(r = calloc(1, sizeof *r))) return 1;
   alen = (size_t)arena_mb << 20;
   if (fake ? ssdma_fake_init(&fk, &r->d, alen, ARENA_IOVA)
            : ssdma_vfio_open(&vf, &r->d, group, bdf, alen, ARENA_IOVA)) {
     printf("SSDMA_RESULT mode=%s bytes=0 errors=1 open=failed\n", mode);
+    free(r);
+    return 1;
+  }
+  if (!fake && !strcmp(mode, "irq") && ssdma_vfio_irq_on(&vf, &r->d)) {
+    printf("SSDMA_RESULT mode=%s bytes=0 errors=1 open=no_msi\n", mode);
+    ssdma_vfio_close(&vf);
     free(r);
     return 1;
   }
@@ -338,6 +484,7 @@ int main(int argc, char **argv) {
   if (!rc && (all || !strcmp(mode, "latency"))) rc = latency(r);
   if (!rc && !strcmp(mode, "red")) rc = red(r);
   if (!rc && !strcmp(mode, "id")) rc = ident(r);
+  if (!rc && !strcmp(mode, "irq")) rc = irq(r);
   ssdma_reset(&r->d, 100);
   if (fake) ssdma_fake_free(&fk);
   else ssdma_vfio_close(&vf);

@@ -9,12 +9,45 @@
 #   3. builds sw/driver (slotshield.ko) with W=1 and -Werror: any compiler warning or error fails;
 #   4. checkpatch.pl --strict over sw/driver's .c and .h: any ERROR, WARNING or CHECK fails.
 # modpost can't resolve symbols without a full vmlinux (only modules_prepare runs), so
-# KBUILD_MODPOST_WARN=1 turns those into warnings; plan 6.C's build on bc2 does that check.
+# KBUILD_MODPOST_WARN=1 turns those into warnings; plan 6.C's build on bc2 does that check. Every
+# other modpost line (a section mismatch, a missing MODULE_LICENSE, ...) fails the check (plan 6.B,
+# from rev-6a's review of PR #72); a self-test of that filter runs first.
 # Ends with one line: REPO_CHECK name=drv-build result=pass|fail|error
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 DRV=$ROOT/sw/driver
 out() { echo "REPO_CHECK name=drv-build result=$1${2:+ detail=$2}"; }
+
+# modpost_bad <log>: the modpost lines that are not "undefined!" (or the count modpost prints
+# when it stops listing them); empty when the log is clean.
+modpost_bad() {
+  grep -E '(WARNING|ERROR): modpost: ' "$1" \
+    | grep -Ev 'modpost: "[^"]+" \[[^]]+\] undefined!$|modpost: suppressed [0-9]+ unresolved symbol warnings because there were too many\)$'
+}
+
+# The filter's self-test, on lines in the forms Linux 7.0's scripts/mod/modpost.c prints
+ST=$(mktemp -d "${TMPDIR:-/tmp}/drv-build-st.XXXXXX") || { out error "mktemp failed"; exit 1; }
+cat > "$ST/ok.log" <<'EOF'
+  MODPOST Module.symvers
+WARNING: modpost: "pci_enable_device" [/w/sw/driver/slotshield.ko] undefined!
+WARNING: modpost: "misc_register" [/w/sw/driver/slotshield.ko] undefined!
+WARNING: modpost: suppressed 41 unresolved symbol warnings because there were too many)
+  CC [M]  /w/sw/driver/slotshield.mod.o
+EOF
+cat > "$ST/bad.log" <<'EOF'
+WARNING: modpost: "pci_enable_device" [/w/sw/driver/slotshield.ko] undefined!
+WARNING: modpost: /w/sw/driver/slotshield: section mismatch in reference: ss_mut_ptr+0x0 (section: .data) -> ss_mut_init_only (section: .init.text)
+EOF
+cat > "$ST/lic.log" <<'EOF'
+ERROR: modpost: missing MODULE_LICENSE() in /w/sw/driver/slotshield.o
+EOF
+if [ -n "$(modpost_bad "$ST/ok.log")" ] || [ -z "$(modpost_bad "$ST/bad.log")" ] \
+   || [ -z "$(modpost_bad "$ST/lic.log")" ]; then
+  out error "the modpost filter's self-test failed"
+  exit 1
+fi
+rm -rf "$ST"
+echo "modpost filter: self-test passed"
 
 version='' url='' sha256=''
 # shellcheck disable=SC1091
@@ -75,6 +108,13 @@ if grep -Eq ' (warning|error):' "$W/build.log"; then
   out fail "the compiler warned"
   exit 1
 fi
+bad=$(modpost_bad "$W/build.log")
+if [ -n "$bad" ]; then
+  echo "$bad"
+  out fail "modpost warned about more than unresolved symbols"
+  exit 1
+fi
+echo "modpost: only unresolved-symbol warnings ($(grep -c 'undefined!$' "$W/build.log") lines; plan 6.C resolves them on bc2)"
 if [ ! -f "$DRV/slotshield.ko" ]; then
   out fail "no slotshield.ko"
   exit 1

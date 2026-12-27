@@ -13,6 +13,7 @@
 // Errors as SsDmaH2c: a bad descriptor gets an ERR status and halts; a fetch error halts with no
 // status write; a data write error stops new bursts, drains, writes an ERR status and halts; a
 // status write error halts. Only i_clr (soft reset) leaves S_HALT.
+// o_eop_done (ss 6.B) pulses when a status with EOP has been written, for SsDmaRegs' IRQ_PEND[0].
 `default_nettype none
 module SsDmaC2h #(
   parameter int unsigned ADDR_W   = 32,
@@ -35,6 +36,7 @@ module SsDmaC2h #(
   output var logic              o_busy,
   output var logic              o_halted,
   output var logic              o_quiet,
+  output var logic              o_eop_done,  // ss 6.B: one cycle when a status with EOP is written
   // AXI read: descriptor fetches only (ID_C2H_DESC).
   output var logic              o_arvalid,
   input  var logic              i_arready,
@@ -176,6 +178,10 @@ module SsDmaC2h #(
   assign o_busy        = (state != S_IDLE) && (state != S_HALT);
   assign o_halted      = (state == S_HALT);
   assign o_quiet       = (state == S_IDLE) || (state == S_HALT) || ((state == S_DATA) && (outb_q == 5'd0));
+  // ss 6.B: IRQ_PEND[0]'s source. The status write's B came back OKAY for a buffer that ended a
+  // packet, the cycle HEAD moves past it, so the status is in host memory before the bit sets.
+  // Public: state, a handshake, BRESP and the TLAST flag.
+  assign o_eop_done    = (state == S_SB) && i_bvalid && (i_bresp == 2'b00) && !st_err_q && eop_q;
 
   SsDmaFifo #(.DEPTH(IN_DEPTH), .AW(IN_AW)) u_infifo (
     .i_clk(i_clk),

@@ -18,11 +18,14 @@ struct ssdma_vfio {
   size_t arena_len;
   uint64_t iova;
   int mapped;
+  int efd; /* the MSI's eventfd (plan 6.B), -1 until ssdma_vfio_irq_on */
 };
 
 /* group_path is /dev/vfio/<n> (ss-pcie-helper bind prints n), bdf the device's PCI address. */
 int ssdma_vfio_open(struct ssdma_vfio *v, struct ssdma_dev *d, const char *group_path, const char *bdf,
                     size_t arena_len, uint64_t iova);
 void ssdma_vfio_close(struct ssdma_vfio *v);
+/* plan 6.B: the card's one MSI vector as an eventfd (VFIO_DEVICE_SET_IRQS); sets d->irq_wait */
+int ssdma_vfio_irq_on(struct ssdma_vfio *v, struct ssdma_dev *d);
 
 #endif

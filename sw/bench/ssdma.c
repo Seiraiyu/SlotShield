@@ -38,8 +38,14 @@ uint64_t ssdma_now_ns(void) {
   return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 }
 
+int ssdma_id_version(uint64_t id) {
+  uint32_t v = (uint32_t)id;
+  if ((uint32_t)(id >> 32) != 0x53535043u || v < 2 || v > 3) return -1;
+  return (int)v;
+}
+
 int ssdma_check_id(const struct ssdma_dev *d) {
-  return d->rd(d->ctx, SSDMA_OFF_R_ID) == SSDMA_ID_VALUE ? 0 : -1;
+  return ssdma_id_version(d->rd(d->ctx, SSDMA_OFF_R_ID)) < 0 ? -1 : 0;
 }
 
 /* CTRL[8] asks for a soft reset and reads 1 until the card has done it (SsDmaRegs). */

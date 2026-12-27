@@ -21,6 +21,7 @@ source {./components/PF_OSC_C0.tcl}
 source {./components/PF_PCIE_C0.tcl}
 source {./components/PF_TX_PLL_C0.tcl}
 source {./components/PF_XCVR_REF_CLK_C0.tcl}
+import_files -hdl_source {./SsPcieIrq.sv}
 import_files -hdl_source {./SsPcieTop.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaAxiMux.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaC2h.sv}

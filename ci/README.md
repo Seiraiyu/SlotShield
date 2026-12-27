@@ -37,7 +37,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/bench-build.sh` | the `bench-build` job (ss 4.B) | `sw/bench`'s generated header against `rtl/dma/ssDmaPkg.sv`, a `-Wall -Wextra -Werror` build with the image's `cc` (Debian gcc 12.2.0), `ssdma-test`, `ssdma-loop --fake` in `all` and `red` modes, and `sw/bench/root/ss-pcie-helper_test.sh`. No hardware |
 | `ci/host/mlkem-prog.sh` | the `mlkem-prog` job and, with `--corrupt`, `neg-mlkem-prog` (ss 5.A) | `rtl/mlkem/tools/mlkem_prog.py --check` (the program's static checks; the three generated files fresh), then the C interpreter over every NIST ML-KEM-768 case (and the golden model against NIST), 1,000 random chains, the framing errors and the cycle model. No simulator, no hardware |
 | `ci/host/sw-build.sh` | the `sw-build` job (ss 6.A) | `sw/lib`'s `-Wall -Wextra -Werror` build, `ss-ring-test` (the driver's ring core on the card fake), `ss-lib-test` (every NIST ML-KEM-768 case, 300 chains and a batch through libslotshield on the fake engine) and `slotshield-tool --fake` in every mode, plus one red. No kernel, no hardware |
-| `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails), then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
+| `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md` |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
@@ -1763,6 +1763,95 @@ check (`KBUILD_MODPOST_WARN=1`) is plan 6.C's, built against bc2's own headers.
 
 What isn't proven here: anything on bc2 beyond the probe (6.C), interrupts (6.B), and ML-KEM on
 the card (6.D).
+
+## ss 6.B results
+
+Plan ss 6.B (design 1765, plan document 1773): completion interrupts. That covers register map v3
+(`IRQ_EN`, `IRQ_PEND`, `o_irq`), `SsPcieIrq` (an MSI through PF_PCIE's bridge over the APB link), the
+bench tool's `irq` mode, the driver's interrupt mode and the ring core's interrupt work, plus
+rev-6a's modpost nit on `drv-build`. Every sim run is RyuSim **2.4.2-9b1369c** on runner-home1
+through `ci/run`, seed 1. Commits are on `cox/ss-6b`. The mutation commits are tagged
+`evidence/ss-6b-mut-<x>`.
+
+| Check | Run | Commit | Log sha256 | Result |
+|-------|-----|--------|------------|--------|
+| `core-probe` (Task 2): PF_PCIE with the APB link and MSI1 | 930 | a25020d | `646cce77d6ff3de1729235037e2ee79b476016537852f02766ce9c211cc9a059` | pass: both read back as configured; `APB_S_*` and `PCIE_1_INTERRUPT[7:0]` present (`fpga/pcie/CORES.md`, build 930) |
+| `bench-build` (Task 3), first try | 26027 | 25b643f | `f052c0bfe47b0ce925906f7aedee1ee98ebda1d9ff0446ad71b17d62d4deed7d` | fail: `run-loopback_test.sh` pinned the fake's ID at v2, which the plan missed; fixed in 8ed6f3c |
+| `sw-build` (Task 3) | 26028 | 25b643f | `8b5cf4a21e142a0d2aee935dfa1b0270c13f22986aa6eb878d003ae3262fc789` | pass |
+| `bench-build` (Task 3) | 26030 | 8ed6f3c | `58d6d2da7e1fd43bd818d98f55e367b29e36b9b7ce9f5ea47209a7016963d950` | pass |
+| `lint-sv` (Task 3) | 26031 | 8ed6f3c | `37e25f823b8f1db1844ead67e874f62bb46d86fe51845234b02065a11882ebf3` | pass |
+| `dma-irq` red (Task 4) | 26032 | 8ed6f3c | `6569e6e58897b6bd5643b7781e2a5b5ecc9a0b28127ddc21bfc413a96d0c4b99` | fail as predicted: `i_irq_hw`/`o_irq` don't exist yet (PortDoesNotExist) |
+| `dma-irq` green (Task 5) | 26033 | 3f83473 | `8a4cefe1de69a6c0ea5a9c50d1d504c8e4de1c6d6258ecad6fbfcb28b1c24e76` | pass, `checks=64376 errors=0`; no `a_irq_edge`/`a_irq_pulse` failure |
+| `dma-smoke` (Task 5) | 26060 | 3f83473 | `ccd7e1d97ca91a199b74e3ad9204de10b6b5dd1e97ecc212a536884303e81bd5` | pass, `checks=10693 errors=0` |
+| `lint-sv` (Task 5) | 26061 | 3f83473 | `073c43f986aefdca79e0819077884eec80090f784d01c0effc480ef32a8c5f8b` | pass |
+| mutation 5a: a set wins over a same-cycle clear | 26063 | 89cf65f | `18b142f7808064e9d7e02b94895959dfce9f2def936bbfed0a41b601396d8505` | **pass (survived)**, as the plan predicted: random traffic never sets and clears `IRQ_PEND` in the same cycle. Not covered by a directed test; the reason a clear must win is in `rtl/dma/README.md` |
+| mutation 5b: `o_irq` a level, not a pulse | 26067 | da5f3a1 | `977e1145aac62a5aa91aed5ce230af6655bbf6df87d8f5326faec072c29199ed` | fail as required, `checks=74776 errors=10408` (`a_irq_edge`, `a_irq_pulse`, "makes one pulse") |
+| mutation 5c: a halt doesn't set `IRQ_PEND[1]` | 26070 | 655f177 | `bdd3f7d394523a1b81c6042a22ee43121b17dcd9b7d45a035cf8f370574658c9` | fail as required, `checks=64376 errors=2` ("a halt sets IRQ_PEND[1]", "the halt makes one pulse") |
+| `dma-regs` on v3 (Task 6) | 26071 | 5b60ed8 | `77b39a8f34a54b862d1e4f2c06f38692bc8602b9a79536fbf25d0bfe06c4cf58` | pass, `checks=290 errors=0` |
+| `dma-sg-random` on v3 (Task 6) | 26072 | 5b60ed8 | `7b6a4247fe93e7305cf1f31f7af331906c7bf99d594dd29a3d3bd0b0dc39efe0` | pass, `checks=415867 errors=0` |
+| `dma-ring-wrap` on v3 (Task 6) | 26074 | 5b60ed8 | `887a71993f14704aba3230b8803affdfeaa8321e6d3113c8e108f3ce23252180` | pass, `checks=26835 errors=0` |
+| `dma-backpressure` on v3 (Task 6) | 26076 | 5b60ed8 | `ac5a593cdff85716ac7739ecf6ca4c5720e3d57eac79713d275ca006d21248c3` | pass, `checks=11048 errors=0` |
+| `dma-errors` on v3 (Task 6) | 26077 | 5b60ed8 | `f8715b2b2fc3aef527b73bf2cec25b526fb2aaa9658134a11b95e8df625ef033` | pass, `checks=15255 errors=0` |
+| `dma-noninterference` on v3 (Task 6) | 26078 | 5b60ed8 | `aac032e88f351078838a364f6a9c6d508315da90d0820f99865a113f17b50000` | pass, `checks=40003 errors=0` |
+| `dma-plain-fifo` on v3 (Task 6) | 26079 | 5b60ed8 | `3fa9a855fc984d92aa4dde946b46abce8fe46c64c26ecb99ab6778044edbab85` | pass, `checks=176340 errors=0` |
+| `dma-plain-regs` on v3 (Task 6) | 26080 | 5b60ed8 | `a71190520ba26add2f91afceca1d57bb923d0e70f3f99838a266b73efd04ec7e` | pass, `checks=233 errors=0` |
+| `dma-plain-smoke` on v3 (Task 6) | 26082 | 5b60ed8 | `9ccf36dc86e72190a7dc15aba7721bb9958c12ce9549d1b3f7c8e359f40fdd25` | pass, `checks=4138 errors=0` |
+| `dma-plain-sg` on v3 (Task 6) | 26083 | 5b60ed8 | `7623279863caa835a878da7fdd6560687017d55479a2746c90c6311d7f65e984` | pass, `checks=160138 errors=0` |
+| `dma-plain-wrap` on v3 (Task 6) | 26088 | 5b60ed8 | `514e94c2f84fac0d606ee15bd6b755862aab1871bd0c68d7bc2febe969ae3139` | pass, `checks=10767 errors=0` |
+| `dma-plain-backpressure` on v3 (Task 6) | 26089 | 5b60ed8 | `20a314d130bbe514cde3194d0564f7a4cc74d5273809e6736d3bf3f1d2175932` | pass, `checks=4299 errors=0` |
+| `dma-plain-errors` on v3 (Task 6) | 26090 | 5b60ed8 | `6245ce2cf72b5b62815eb7cf67b7e5916735f72afe9f1639aaff75daf9dce291` | pass, `checks=6550 errors=0` |
+| `dma-plain-reset` on v3 (Task 6) | 26091 | 5b60ed8 | `e24a1f9702d7b1a7908995b39942fc8789469c393982cfc5bedc1060edb35241` | pass, `checks=38297 errors=0` |
+| `dma-plain-rollover` on v3 (Task 6) | 26092 | 5b60ed8 | `acdab69c8a99090c530a9c8673af520ca6645b51de30648afb8533dbdd1bea02` | pass, `checks=659834 errors=0` |
+| `mlkem-sys-smoke`, `mlkem-sys-nist` (Task 6) | — | — | — | not run: ss 5's system bench isn't on `main` yet (checked at 4aeee89). Settled by the coxswain (question 2514): whichever of ss 5's PR and this one merges second runs both on the v3 DMA and cites them |
+| `pcie-irq` red (Task 7) | — | 3f83473 | — | refused by `ci/run`: a listed source (`fpga/pcie/SsPcieIrq.sv`) isn't in HEAD yet. No run id, as the plan allows |
+| `pcie-irq` green (Task 8): TL modes 0 (80→125 MHz at `PCIE_INIT_DONE`), 1 (80) and 2 (125), against the 100 MHz AXI clock | 26062 | 5b60ed8 | `1052b675e759d478c6095b3a3560d8d2ed64dbdc8e976d7f4eecea2101f0bc7d` | pass, `checks=93 errors=0` |
+| `lint-sv` (Tasks 8, 9) | 26064 | 5b60ed8 | `f1d47cefc79939474ec6e305d59f0f4b4508e4a33396bbae74fdb03b77410cdc` | pass, 47 files |
+| mutation 8a: no `ISTATUS_HOST` clear before a pulse | 26065 | 1dc1a17 | `17b3ee5b9f6bb701c66537fab3ba0fd8b0f126ba0551d93235048cbaba43d369` | fail as required, `checks=81 errors=9` ("ISTATUS_HOST is cleared before every pulse", "one MSI per pulse") |
+| mutation 8b: a two-TL-cycle pulse | 26066 | 801da2b | `d9dd20e23853a5ba8252ca88e08ece3f47f3afc327fd8d1d088d652b3dc0bed0` | fail as required, `checks=93 errors=6` ("every pulse one TL cycle", in all three modes) |
+| mutation 8c: the pending request cleared at `S_MASK` | 26069 | 3777e62 | `f1d4bc7fa3089b54209e74ccf4a3b97871d1cebf874a49e45e19da369e8fca7c` | **pass (benign)**: an `i_irq` that arrives during MASK/CLR is still followed by that round's pulse, so no completion is lost |
+| `pcie-regen` (Task 10), first build | 931 | e7d633b | `35c76a05ecea62c47453ca2af4fa70a5e5a6007f8c7ba7cda33c3625ec59752d` | timing **failed**, −8.19 ns, only on `SET clk_tl_125m to clk_tl_80m` (u_irq's TL flops through `u_tlmux`). Fixed in a5414c4: `fpga/pcie/CORES.md`, "Timing of the TL side" |
+| `pcie-regen` (Task 10) | 932 | a5414c4 | `9b054ffb6c04fd4f46eb5b488ddabd211c4d865299ffde75e0e02bda506c7dff` | pass, timing **met**: worst setup slack `clk_axi_100m` +3.475, `clk_tl_80m` +10.802, `clk_tl_125m` +6.767 ns; every check constrained; all six inter-clock sets "No Path". 4LUT 3874, DFF 2074 (912: 3713, 1991). `.job` sha256 `bea1e3cea2382862e93b864803eaea21932819ca8b26973a74b5a08f76254470`. `build.tcl` matches the generated flow (`ci/flow check`, by hand: see below) |
+| `bench-build` red (Task 11) | 26035 | 1cc01f4 | `2926d872c02848f0a4829030843cd5acb454142e6a0ccfbb4a71342f9e1c41cb` | fail as predicted: doesn't build (`ssdma_id_version` and the fake's interrupt model missing) |
+| `bench-build` (Task 11) | 26036 | 07530ff | `807964a736bdd722e7cb35962b4f51888cff2ec47848c109d1909edea93560ff` | pass: `ssdma-test` 97 checks, 0 failed |
+| `sw-build` (Task 11) | 26038 | 07530ff | `5e8b757b77e2c9a18e2e96229281194a70d4602126a971e5d8d714bd54177e40` | pass |
+| `bench-build` red (Task 12) | 26039 | 07eec79 | `b97b995b7c6a263e6a4816a8efaa35d41c7a0ad01716728e55cacc61383132ff` | fail as predicted: `ssdma-loop --fake --mode irq` is an unknown mode |
+| `bench-build` (Task 12) | 26040 | 2b2e641 | `490b9767689f583e19e17f3abf1b0e9ff174dc20e061e0ac9e980a7c4d928ebd` | pass: `SSDMA_RESULT mode=irq … errors=0 msi_bursts=1000 msi=2002 halt_msi=1` on the fake; `run-loopback_test.sh` all pass |
+| `sw-build` red (Task 13) | 26042 | d73a325 | `cdcaafa079ece2eef9af93ec7911208e7115b1592672ed237bf688fee4392796` | fail as predicted: `ss_ring_irq*` undeclared |
+| `sw-build` (Task 13) | 26044 | a50fd10 | `21add544896711bd00a5f7fe44d3e379c37c74f31a88adde2daa0fd199bb4e9f` | pass |
+| mutation 13a: `IRQ_PEND`'s read-back removed | 26058 | 15d6144 | `31569d329d373260c33b213b470852411cafe980627a9840120ab35ddd04ff64` | **pass (survived)**: the fake has no posted writes, so a missing read-back can't show there. The kit (hw 336, the `irq` mode's clear and read-back between 1000 bursts) and 6.C's driver runs are its evidence |
+| mutation 13b: the halt rule disabled | 26059 | 5351fc9 | `f32310186163b57a07b69b661bacc068c80684acd9888624452877afe1119ba7` | fail as required (`ss_ring_test.c:335`, "IRQ_PEND[1] with nothing in the rings recovers") |
+| `drv-build` (Task 14) | 26045 | 2cbb3ad | `14cf7b4a17fef28db190716455ca4a95cd9493af27a34dd38c7974645bc12612` | fail: label `err_ida` defined but not used, under `-Werror` (a plan bug); fixed in 5b60ed8 |
+| `sw-build` (Task 14) | 26049 | 2cbb3ad | `649b0d844be299bdc8572f26bdd1b8fa244a5064ffc19c3316e77134664df4b4` | pass |
+| `drv-build` (Task 15) | 26050 | e7d633b | `e696b019d92dfc05d995cf323b2ff64e93e0bc3fc3be3db9a9fa16db96d7e3eb` | fail: the same label |
+| `drv-build` (Tasks 14, 15) | 26054 | 5b60ed8 | `80619ee4c8901c670779227dba411c62463ed4b3131099f9c5490b36d137e341` | pass: `W=1 -Werror`, `checkpatch.pl --strict` clean, the modpost filter's self-test passed, and only the 10 `undefined!` lines (no `Module.symvers`) |
+| mutation drv: a section mismatch only modpost sees | 26057 | bbd97ae | `496e0c5a5fe1595376a50f4a2b414d32f919e51474bba936dc7014c8c06cf2d4` | fail as required: "modpost warned about more than unresolved symbols". An earlier try (26052 at 0bf829d) failed on the `err_ida` label instead, so it didn't test the filter |
+| PROGRAM build 932 with a `remove` pre-script, then `enum` (Task 16) | hw 335 | a5414c4 | see [hw-335-338](../docs/hw/runs/hw-335-338.md) | pass: 5 GT/s x4, ID SSPC v3, `irq_bridge=1 irq_apb_err=0 irq_apb_tmo=0` |
+| `irq` (Task 16) | hw 336 | a5414c4 | see [hw-335-338](../docs/hw/runs/hw-335-338.md) | pass: `msi_bursts=1000 msi=2002 halt_msi=1 errors=0`, wake-up p50 13.1 µs, p99 14.7 µs |
+| `all 2` (Task 16) | hw 337 | a5414c4 | see [hw-335-338](../docs/hw/runs/hw-335-338.md) | pass: 404.3 MB/s, 119,436 pkt/s, latency p50 9.9 µs, p99 10.1 µs (912: 404.0, 119,582, 9.9, 10.4) |
+| `red` (Task 16) | hw 338 | a5414c4 | see [hw-335-338](../docs/hw/runs/hw-335-338.md) | pass: one DMAR fault, ours, then 303,104 bytes clean after a soft reset |
+
+**The flow check on build 932.** Both `pcie-regen` submits timed out on the client
+(`context deadline exceeded` on `POST /ci/runs`, subaya-platform #1157, now Subaya's stage ci 18).
+Each time the server created the build anyway (931 and 932). `ci/run --follow` judged them, but
+`ci/run` never learned their commit, so it skipped `ci/flow check`. `suya build list` gives the
+build's `recipe.commit` (a5414c4 for 932). `ci/flow check pcie-regen --log <log> --at a5414c4`, run
+by hand, printed "fpga/pcie/flow/build.tcl matches the flow Subaya generated". `ci/run --follow`
+could read the commit from the build itself. This is a finding for Subaya, not worked around in
+the seam.
+
+**What the mutations say.** Each red mutation fails on the check written for it. Three survive,
+and each is explained in its row:
+- 5a: no same-cycle set and clear in random traffic;
+- 8c: benign by construction;
+- 13a: the fake can't show a posted write.
+
+The plan said these scratch commits "never leave your machine". They had to leave it: `ci/run`
+uploads only commits that are the tip of a branch on origin. So each was pushed to a
+`cox/ss-6b-mut-<x>` branch, tagged `evidence/ss-6b-mut-<x>` so the cited runs stay reachable on a
+public repo, and the branch was deleted.
+
+What isn't proven here: the driver's interrupt mode on bc2 (only built and unit-tested on the
+fake: 6.C), and ML-KEM on the card with interrupts (6.D, and `mlkem-sys-*` above).
 
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 

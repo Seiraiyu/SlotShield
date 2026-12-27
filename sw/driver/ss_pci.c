@@ -3,9 +3,9 @@
 /*
  * ss_pci.c: the SlotShield driver's PCI side (design 1765). It binds the card, checks the image by
  * BAR0's ID register, allocates the rings and bounce buffers in 32-bit DMA memory, starts the ring
- * core and the poll thread, and registers /dev/slotshield<N>. Remove fails every job in flight
- * with ENODEV, stops the card, frees what probe allocated, and leaves open files returning ENODEV
- * until they close.
+ * core, the MSI when the image has one (plan 6.B) and the kernel thread, and registers
+ * /dev/slotshield<N>. Remove fails every job in flight with ENODEV, stops the card, frees what
+ * probe allocated, and leaves open files returning ENODEV until they close.
  *
  * There is deliberately no MODULE_DEVICE_TABLE: without a modalias nothing auto-loads this module,
  * so it runs only when a bench run loads it (design 1765, "The module never loads at boot").
@@ -13,6 +13,7 @@
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/idr.h>
+#include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/kthread.h>
 #include <linux/ktime.h>
@@ -32,6 +33,10 @@ MODULE_PARM_DESC(ring_log2, "jobs in flight per card: 2^ring_log2, 1 to 12 (defa
 static unsigned int job_timeout_ms = 1000;
 module_param(job_timeout_ms, uint, 0444);
 MODULE_PARM_DESC(job_timeout_ms, "a job not back in this time resets the card (default 1000)");
+
+static bool use_irq = true;
+module_param_named(irq, use_irq, bool, 0444);
+MODULE_PARM_DESC(irq, "use the card's MSI on a v3 image; 0 forces poll mode (default 1)");
 
 static DEFINE_IDA(ss_ida);
 
@@ -133,6 +138,51 @@ static const char *ss_image_name(int image)
 	return "unknown";
 }
 
+/*
+ * Interrupt mode (plan 6.B): one MSI vector, a threaded handler, IRQ_EN for C2H completions and
+ * halts. Returns 0, or a negative errno with nothing left allocated (the card stays in poll mode).
+ */
+static int ss_irq_on(struct ssd *d)
+{
+	struct pci_dev *pdev = d->pdev;
+	int ret;
+
+	if (d->ring.version < 3)
+		return -EOPNOTSUPP;
+	ret = pci_alloc_irq_vectors(pdev, 1, 1, PCI_IRQ_MSI);
+	if (ret < 0)
+		return ret;
+	ret = pci_irq_vector(pdev, 0);
+	if (ret < 0)
+		goto err_vec;
+	d->irq = ret;
+	ret = request_threaded_irq(d->irq, NULL, ss_irq_thread, IRQF_ONESHOT, d->name, d);
+	if (ret)
+		goto err_vec;
+	mutex_lock(&d->lock);
+	ret = ss_ring_irq_enable(&d->ring, SSDMA_IRQ_C2H | SSDMA_IRQ_HALT);
+	mutex_unlock(&d->lock);
+	if (ret) {
+		free_irq(d->irq, d);
+		goto err_vec;
+	}
+	return 0;
+err_vec:
+	d->irq = 0;
+	pci_free_irq_vectors(pdev);
+	return ret;
+}
+
+/* After the card is quiet (ss_mark_dead's soft reset) and the thread has stopped */
+static void ss_irq_off(struct ssd *d)
+{
+	if (!d->irq)
+		return;
+	free_irq(d->irq, d);
+	d->irq = 0;
+	pci_free_irq_vectors(d->pdev);
+}
+
 static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	struct ssd *d;
@@ -206,10 +256,18 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		goto err_ring;
 	d->index = ret;
 	snprintf(d->name, sizeof(d->name), "slotshield%d", d->index);
+	if (use_irq) {
+		ret = ss_irq_on(d);
+		if (ret == -EOPNOTSUPP)
+			dev_info(&pdev->dev, "register map v%d has no interrupt; poll mode\n",
+				 d->ring.version);
+		else if (ret)
+			dev_warn(&pdev->dev, "no MSI (%d); poll mode\n", ret);
+	}
 	d->thread = kthread_run(ss_thread, d, "%s", d->name);
 	if (IS_ERR(d->thread)) {
 		ret = PTR_ERR(d->thread);
-		goto err_ida;
+		goto err_irq;
 	}
 	d->misc.minor = MISC_DYNAMIC_MINOR;
 	d->misc.name = d->name;
@@ -220,13 +278,15 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	ret = misc_register(&d->misc);
 	if (ret)
 		goto err_thread;
-	dev_info(&pdev->dev, "%s: SSPC v%d, %s image, %u slots, poll mode\n", d->name,
-		 d->ring.version, ss_image_name(d->image), d->ring.n);
+	dev_info(&pdev->dev, "%s: SSPC v%d, %s image, %u slots, %s mode\n", d->name,
+		 d->ring.version, ss_image_name(d->image), d->ring.n,
+		 d->irq ? "interrupt" : "poll");
 	return 0;
 
 err_thread:
 	kthread_stop(d->thread);
-err_ida:
+err_irq:
+	ss_irq_off(d);
 	ida_free(&ss_ida, d->index);
 err_ring:
 	mutex_lock(&d->lock);
@@ -253,7 +313,10 @@ static void ss_remove(struct pci_dev *pdev)
 	misc_deregister(&d->misc);
 	kthread_stop(d->thread);
 	mutex_lock(&d->lock);
-	ss_mark_dead(d);
+	ss_mark_dead(d);		/* the soft reset also clears IRQ_EN */
+	mutex_unlock(&d->lock);
+	ss_irq_off(d);			/* waits for a running handler, which sees dead */
+	mutex_lock(&d->lock);
 	pci_clear_master(pdev);		/* even if the reset timed out, the card can't DMA now */
 	ss_free_dma(d);
 	mutex_unlock(&d->lock);
