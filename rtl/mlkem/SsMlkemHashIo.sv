@@ -271,6 +271,10 @@ module SsMlkemHashIo (
       f_data_sec[f_wr_q] <= push_sec;
       f_last[f_wr_q]     <= l2_q;
       f_bytes[f_wr_q]    <= push_bytes;
+    end else begin
+      f_data_sec[f_wr_q] <= f_data_sec[f_wr_q];
+      f_last[f_wr_q]     <= f_last[f_wr_q];
+      f_bytes[f_wr_q]    <= f_bytes[f_wr_q];
     end
   end
 
