@@ -89,6 +89,7 @@ struct ss_ring {
 	u32 irq_mask;			/* IRQ_EN while interrupts are on (v3), else 0 */
 	int dead;			/* no MMIO from now on */
 	int probe_kind;			/* ss_ring_probe_image()'s answer, -1 while waiting */
+	int hold;			/* debug hold: C2H buffers not given back until the next reset */
 	struct ss_ring_stats st;
 };
 
@@ -153,5 +154,13 @@ void ss_ring_shutdown(struct ss_ring *r, int err);
  */
 int ss_ring_irq_enable(struct ss_ring *r, u32 mask);
 int ss_ring_irq(struct ss_ring *r);
+
+/*
+ * The recovery test's wedged card (plan 6.C; reached only through debug builds' SS_IOC_DBG_HOLD).
+ * From now until the next reset, finished C2H buffers are reposted in memory but the card isn't
+ * told (no C2H TAIL write), so it runs out of them, jobs pass their deadline and the ring recovers
+ * as it does from a wedged card. The reset clears the hold.
+ */
+void ss_ring_dbg_hold(struct ss_ring *r);
 
 #endif
