@@ -1624,7 +1624,7 @@ Filed: [subaya-platform #1176](https://github.com/Seiraiyu/subaya-platform/issue
 
 ## ss 4.C results
 
-Loopback on the kit (design 1670 phase 6; plan 1726). In progress. The run ids of the bench runs are in `docs/hw/runs/`. Remote runs need no one at the bench (coxswain ruling, plan 4.C), so the coxswain ticks R1 to R7 on the run id and its captures. Only H1 to H4, David's sitting, need a member. The design's wording "with David or Tige at the bench" is superseded by that ruling, which is a note, not a deviation.
+Loopback on the kit (design 1670 phase 6; plan 1726). **Done: Gen2 x4 loopback green on the kit, build 912.** The run ids of the bench runs are in `docs/hw/runs/`. Remote runs need no one at the bench (coxswain ruling, plan 4.C), so the coxswain ticks R1 to R7 on the run id and its captures. Only H1 to H4, David's sitting, need a member. The design's wording "with David or Tige at the bench" is superseded by that ruling, which is a note, not a deviation.
 
 **The bench prerequisites (Tasks 1–3).** All host runs are Subaya's host lane.
 
@@ -1653,6 +1653,20 @@ Loopback on the kit (design 1670 phase 6; plan 1726). In progress. The run ids o
 
 It needed two Subaya bot PRs to `main` before its first build (SlotShield #65 and #66; subaya-platform #1186 and #1187). It is programmed only on the coxswain's go, after David's `lspci -vvv` answer.
 
+**The root cause, and the fix.** Builds 891 and 899 never trained a link. Microchip's AN4597 demo image did train, in the same slot, which put the fault in our image (`docs/hw/runs/hw-318-322.md`). Diffing our component configuration with the demo's found one PHY difference. Our PF_TX_PLL had `TxPLL_OUT` 5000, but UG0685 (DS50003188K, `CLKS_FROM_TXPLL_TO_PCIE_#`) says a link that mixes Gen1 and Gen2 needs 2500. A Gen2 endpoint is that case, because it trains at Gen1 first. We had misread the setting as the lane rate. Fixed in 0a161e3 in `fpga/pcie` and `fpga/pcie-diag`.
+
+With the fix, the link trained x4 but only at 2.5 GT/s. That was a host cap: bc2's firmware leaves an empty root port's target speed at 2.5 GT/s. Kernel lockdown refused a `setpci` retrain, so we rebooted bc2 with 912 in the kit's flash, and the port then trained at 5 GT/s (`hw-323-324.md`). **The kit must hold a working image when bc2 boots.**
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `pcie-regen` with `TxPLL_OUT` 2500: timing met, worst slack 4.077 ns on `clk_axi_100m`. 4LUT 3713, DFF 1991. Compared with 891's initialization data, one register differs: Q0_PMA_CMN `TXPLL_DIV_1` 0x00320014 → 0x0019000A. No port-width warnings | build 912 | 0a161e3 | pass | `7b3948d6b96152f29fd35461aaeec43fdd36f0b224eb38fdbfc1b3cdcd44d3ac`; `.job` `5f5e29e48b0261ff34e0724b94ca93c23245d36ca49579b12d89aeafe21f1561` |
+| `apb-probe`: `SsApbProbe`, the DRI/PCIESS APB register poller (parked: simmed, not wired into `SsPcieDiagTop`, because the fix made it unnecessary) | sim 25429 | 6a2bbb0 | pass, `checks=89 errors=0`, RyuSim 2.4.1-44e4a2d | `b80c024a632f12f1d477026c36f958c25fd99a18da9aaa3ac033c0298b1a7d3e` |
+| `pcie-status` after the `SsPcieStatusLine`/`SsLineMux` split | sim 25430 | 6a2bbb0 | pass, RyuSim 2.4.1-44e4a2d | `b61ebabfa1e9000cf77e5548ab634d4dcdd3434375f633309fbd8223c8cdda0d` |
+| `lint-sv` | lint 25428 | 6a2bbb0 | pass | `565482421dc6faa6c20df20014723bce511a884aa693d0003a3acc1ba4c0842b` |
+| `apb-probe` on the RyuSim 2.4.2 pin, after merging `main` | sim 25723 | 9cee261 | pass, `checks=89 errors=0`, RyuSim 2.4.2-9b1369c | `6d5c144f697792d50671977b0f3d95deb0e6680a62e3d7edf749e9649bb8e68a` |
+| `pcie-status` on 2.4.2 | sim 25724 | 9cee261 | pass, `checks=10423 errors=0`, RyuSim 2.4.2-9b1369c | `e3dd11bfe3a579128be2aed0e5470ed0e139339c5384307e6776aefc6faa5e65` |
+| `lint-sv` on the merged head | lint 25725 | 9cee261 | pass, 0 violations in 46 files, svlint 0.9.3-cd4e620 | `056a19a63d27041694910b973cba588f820e2040591cc6b3f16795b1fd4f7067` |
+
 **The bench runs (Tasks 5–13).**
 
 | Step | What it shows | Bench run | Result |
@@ -1661,11 +1675,11 @@ It needed two Subaya bot PRs to `main` before its first build (SlotShield #65 an
 | R2 | program build 891 while the kit is still on its standoffs: PROGRAM and VERIFY pass | [310](../docs/hw/runs/hw-310.md) | pass; `.job` sha256 equals build 891's |
 | H1–H4 | David's one sitting: the helper and the memlock drop-ins over SSH, then bc2 off, the kit **directly into a slot (no riser: only x1 risers to hand)** on its own 12 V, and a cold boot | — | done 2026-12-26 (David) |
 | R1b | `ready` passes: memlock 256 MiB, helper runnable | [311](../docs/hw/runs/hw-311-312.md) | pass: `memlock_kib=262144 helper=yes` |
-| R3 | enumeration at Gen2 x4, BAR0 assigned, the ID register reads back | [312](../docs/hw/runs/hw-311-312.md) | **fail**: `no_device_after_rescan`; no link on any empty PCH root port. Under diagnosis |
-| R4 | the loopback sweep, 10 GiB, `errors=0` | — | pending |
-| R5 | throughput (≥400 MB/s each way, at 64 KiB), packet rate (≥100,000 pkt/s at 1,600 B), latency (recorded, no bar) | — | pending |
-| R6 | the red run: at least one DMAR fault, every one naming our device, with the count | — | pending |
-| R7 | reprogram without a reboot, in one run (`--pre-script`, subaya-platform #1176) | — | pending |
+| R3 | enumeration at Gen2 x4, BAR0 assigned, the ID register reads back | [312](../docs/hw/runs/hw-311-312.md), [324](../docs/hw/runs/hw-323-324.md), [325](../docs/hw/runs/hw-325-331.md) | 312 fail (no link, builds 891/899); 324 fail on `link_speed` only (2.5 GT/s, host cap); **325 pass** on 912: `speed=5GT/s width=x4 bar0=8000300000`, ID `0x5353504300000002`, group 29 alone, no DMAR |
+| R4 | the loopback sweep, 10 GiB, `errors=0` | [326](../docs/hw/runs/hw-325-331.md) | **pass**: `bytes=10740886312 errors=0`, no DMAR |
+| R5 | throughput (≥400 MB/s each way, at 64 KiB), packet rate (≥100,000 pkt/s at 1,600 B), latency (recorded, no bar) | [327, 328, 329](../docs/hw/runs/hw-325-331.md) | **pass**: 404.0 MB/s (card H2C 404.0, C2H 404.0), only 1% over the bar, with a shared limit still to identify; 119,582 pkt/s; p50 9.9 µs, p99 10.4 µs |
+| R6 | the red run: at least one DMAR fault, every one naming our device, with the count | [330](../docs/hw/runs/hw-325-331.md) | **pass**: ERR_DATA, H2C halted; **1** DMAR fault (DMA Read, `[85:00.0]`, `0x15000000`, reason 0x71), none other; 303,104 bytes clean after a soft reset; bc2 up |
+| R7 | reprogram without a reboot, in one run (`--pre-script`, subaya-platform #1176) | [331](../docs/hw/runs/hw-325-331.md) | **pass**: `removed 0000:85:00.0`, PROGRAM and VERIFY, rescan at 5GT/s x4 with the same BAR0, sweep 1,113,550,312 bytes `errors=0` |
 
 ## ss 5.A results
 
