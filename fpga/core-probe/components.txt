@@ -3,6 +3,8 @@
 # Component Tcl directories core-probe sources into a fresh project and exports
 # (env 2.B): a parameter that didn't take shows here, not 20 minutes into a build.
 # The job's `sources` key ships fpga/pcie/components to _shared/ in this directory.
-_shared/fpga/pcie/components
+# _shared/fpga/pcie/components  (checked by build 807; off for ss 4.C Task 9a's probe)
 # ss 4.A Task 2: probe-only PF_PCIE with the AXI slave (design 1670)
-pcie-dma
+# pcie-dma  (probed in ss 4.A; off for ss 4.C Task 9a's probe)
+# ss 4.C Task 9a: probe-only PF_PCIE with the lane DRI ports and the APB link
+pcie-dri
