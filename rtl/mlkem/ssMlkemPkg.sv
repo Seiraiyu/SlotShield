@@ -159,7 +159,8 @@ package ssMlkemPkg;
   // BM 145, ELEM 137.
   localparam int unsigned LAT_SEQ    = 2;    // sequencer: FETCH, START
   localparam int unsigned LAT_HASH_C = 4;    // SsMlkemHashIo: start to the Keccak command (FIFO fill)
-  localparam int unsigned ENG_RD_LAT = 4;    // poly read data at a unit: ssPolyPkg::RD_LAT + SsMlkemPolyFile's address and data registers
+  // ENG_RD_LAT: poly read data at a unit, ssPolyPkg::RD_LAT + SsMlkemPolyFile's address and data registers
+  localparam int unsigned ENG_RD_LAT = 4;
   localparam int unsigned LAT_ENC_C  = 6;    // ENCODE: 128 poly words plus this (SsMlkemCodecCtrl)
   localparam int unsigned LAT_DEC_C  = 5;    // DECODE: 128 poly words plus this
   localparam int unsigned LAT_MOVE_C = 4;    // CMP, SELECT, MASK, COPY: n words plus this (SsMlkemCmp)

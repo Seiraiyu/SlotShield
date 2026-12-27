@@ -4,10 +4,10 @@
 // i_start, the direction and d; it never sees a data bit. Everything it decides is a function of d and
 // a cycle counter t (t = 1 in the cycle after i_start):
 //   ENCODE  reads poly word i at t = 1 + i (i < 128); the word arrives at t = 5 + i (SsMlkemPolyFile's
-//           address register, the slot RAM's two and the PolyFile's data register); the datapath appends its 2d bits at bit o_cnt
-//           of the accumulator and, when that reaches 64 bits (o_emit), writes one 64-bit word a
-//           cycle later. 256d bits = 4d words exactly, so the last write is at t = 133. o_done at
-//           t = 134 = ssMlkemPkg::N_WORD + LAT_ENC_C.
+//           address register, the slot RAM's two and the PolyFile's data register); the datapath
+//           appends its 2d bits at bit o_cnt of the accumulator and, when that reaches 64 bits
+//           (o_emit), writes one 64-bit word a cycle later. 256d bits = 4d words exactly, so the
+//           last write is at t = 133. o_done at t = 134 = ssMlkemPkg::N_WORD + LAT_ENC_C.
 //   DECODE  reads buffer word k (k < 4d) whenever fewer than 128 bits are requested but unused; the
 //           word arrives two cycles later (o_dv) and is appended at bit o_cnt (after this cycle's
 //           output). From t = 4 one poly word (2d bits) leaves the accumulator every cycle (o_emit) and
