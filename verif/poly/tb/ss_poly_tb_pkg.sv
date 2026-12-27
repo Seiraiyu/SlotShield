@@ -142,7 +142,6 @@ package ss_poly_tb_pkg;
     bit [8*SS_DK_BYTES-1:0]   dk;
     bit [8*SS_CT_BYTES-1:0]   c, ct;
     bit [8*SS_K_BYTES-1:0]    k, k_dec, k_tam;
-    int unsigned              flip;
     for (int i = 0; i < SS_SEED_BYTES / 4; i++) begin
       d[32*i +: 32] = $urandom;
       z[32*i +: 32] = $urandom;
@@ -157,10 +156,8 @@ package ss_poly_tb_pkg;
     ss_golden_ptrace_begin();
     ss_golden_mlkem768_decaps(dk, c, k_dec);
     ptrace_collect(chain, 2, recs);
-    // The index is drawn first: a compound assignment would evaluate it twice (RyuSimAlt #898).
-    flip     = $urandom_range(8 * SS_CT_BYTES - 1, 0);
-    ct       = c;
-    ct[flip] = ~ct[flip];
+    ct = c;
+    ct[$urandom_range(8 * SS_CT_BYTES - 1, 0)] ^= 1'b1;
     ss_golden_ptrace_begin();
     ss_golden_mlkem768_decaps(dk, ct, k_tam);
     ptrace_collect(chain, 3, recs);
@@ -186,4 +183,47 @@ package ss_poly_tb_pkg;
       end
     end
   endtask
+
+  // a + b and a - b mod q, coefficient by coefficient (the bench's own arithmetic).
+  function automatic poly_t add_q(poly_t f, poly_t g);
+    poly_t h = '0;
+    for (int unsigned i = 0; i < 256; i++) h = set_coef(h, i, (coef(f, i) + coef(g, i)) % Q_TB);
+    return h;
+  endfunction
+
+  function automatic poly_t sub_q(poly_t f, poly_t g);
+    poly_t h = '0;
+    for (int unsigned i = 0; i < 256; i++) h = set_coef(h, i, (coef(f, i) + Q_TB - coef(g, i)) % Q_TB);
+    return h;
+  endfunction
+
+  // Record r's answer from a fresh call of its golden entry point (add and sub in the bench's own
+  // arithmetic): what the trace must equal. used: SampleNTT's bytes consumed, else 0. A d other than
+  // 1, 4 or 10, or an unknown kind, gives '0; callers check those fields themselves. Shared by
+  // ss_golden_poly_tb's trace test and ss_poly_kat_pkg's scoreboard (plan ss 3.C Task 11).
+  function automatic poly_t ptrace_expect(ptrace_t r, output int used);
+    poly_t e = '0;
+    used = 0;
+    case (r.kind)
+      SS_PT_NTT:         ss_golden_ntt(r.f, e);
+      SS_PT_INTT:        ss_golden_ntt_inv(r.f, e);
+      SS_PT_BASEMUL:     ss_golden_basemul(r.f, r.g, e);
+      SS_PT_BASEMUL_ACC: begin
+        ss_golden_basemul(r.f, r.g, e);
+        e = add_q(r.a, e);
+      end
+      SS_PT_ADD:         e = add_q(r.f, r.g);
+      SS_PT_SUB:         e = sub_q(r.f, r.g);
+      SS_PT_COMPRESS:
+        if (r.d == 1 || r.d == 4 || r.d == 10)
+          for (int unsigned i = 0; i < 256; i++) e = set_coef(e, i, ss_golden_compress(coef(r.f, i), r.d));
+      SS_PT_DECOMPRESS:
+        if (r.d == 1 || r.d == 4 || r.d == 10)
+          for (int unsigned i = 0; i < 256; i++) e = set_coef(e, i, ss_golden_decompress(coef(r.f, i), r.d));
+      SS_PT_CBD:         ss_golden_cbd2(r.bytes[8*SS_CBD_BYTES-1:0], e);
+      SS_PT_SAMPLE_NTT:  used = ss_golden_sample_ntt_stream(r.bytes, SS_XOF_MAX, e);
+      default:           e = '0;
+    endcase
+    return e;
+  endfunction
 endpackage

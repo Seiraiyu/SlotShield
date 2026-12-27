@@ -50,7 +50,7 @@ Everything that stays within the proposal (designs, plans, reviewed PR merges, e
 - RTL is KAT-green on RyuSim + UVM, uses no third-party RTL (Proposal §11; rules §8/§12), and engine RTL is constant-time by construction.
 - Merges need Subaya CI green on every `pr`-set job. A timing verdict of `unknown` is not a pass.
 - Designs and plans explain the why well enough for a teammate who didn't watch the work (§13).
-- A step that a human must do or watch on the bench (programming, power, PCIe riser, power measurement) is ticked only after David or Tige confirms it. Other ticks need evidence on the record: a Subaya run or build ID, a committed log, or a member's report naming the result.
+- A step that needs human hands on the bench (PCIe riser, cabling, power, power measurement, anything needing sudo) is ticked only after David or Tige confirms it. Programming and bench runs through Subaya (`suya hw run`) need nobody present (David, 2026-12-23): they are ticked on the hardware run ID plus captured evidence (UART, lspci, kernel log, the tool's result line). Other ticks need evidence on the record: a Subaya run or build ID, a committed log, or a member's report naming the result.
 
 A design or plan that deviates says so in a section of its own, so it goes to David rather than being approved by the coxswain.
 
@@ -89,7 +89,7 @@ Mirror the CI seam of our sibling project `Seiraiyu/fpga-llm`, which uses the sa
   - The full suite, strict branches included, comes back in stage **ss VR**, before submission.
 - **Subaya is the CI.** The `subaya-connector` GitHub App posts one check per `pr`-set job on PRs and pushes to `main`. It uses the Checks API, so `gh run view` doesn't apply: follow the check's link to the Subaya run.
 - **Configuration lives in TOML.** Add CI behaviour as jobs in `ci/jobs.toml`; the repo has no CI YAML.
-- **Public CI** runs the `pr` set: lint, the host checks, the two seam smokes and one smoke sim per block. Under lean CI it is not the KAT gate; the cited `nightly`/`manual` runs are (see above). *(TBD: whether Subaya runs checks on PRs from forks once the repo is public.)*
+- **Public CI** runs the `pr` set: lint, the host checks, the two seam smokes and one smoke sim per block. Under lean CI it is not the KAT gate; the cited `nightly`/`manual` runs are (see above). Subaya never runs a fork's PR (ci 15, subaya-platform #1160, deployed by #1180), and nobody may `ci/run` or `suya ci run` a fork's commit (CONTRIBUTING). On a public repo, checks show the verdict and links only (#1159).
 - **Where things run:** RyuSim runs on the Subaya cluster `runner-home1`. Synthesis, P&R and Microchip IP generation run with Libero SoC on the build box `cox-fpga-1`, which is shared with fpga-llm's Quartus builds.
 - **P&R stays off public CI.** Libero jobs live in the `manual` set and run on demand. The repo holds the scripts (Libero TCL, IP configuration), and anyone reproducing the bitstream brings their own Libero.
 - **Hardware host:** the Splash Kit is attached to `cox-worker-3` (hostname `bc2`). It's on the bench with its own supply, USB via the embedded FlashPro5 (console on `/dev/ttyUSB0`), and later on a PCIe riser. That box programs and verifies the hardware and runs the driver work. Agents may work there through a SlotShield Coxswain session. Driver crashes can take the box down, so expect to rescan or reboot. Privileged setup (`dialout`, udev rules, installing programming tools) needs David, because sudo needs a password. Libero 2026.1's programming tools are installed there (programming only; never build on bc2). Run FlashPro Express only through `fpga/prog/fpexpress`, which works around Ubuntu 26.04. `fpga/prog/scan-chain.tcl` checks the chain without programming anything. Setup and the reasons behind it: `docs/hw/bench-host-setup.md`.
@@ -116,5 +116,5 @@ After milestone 0, follow proposal §7. First get Keccak and NTT KAT-green and p
 ## Repo
 
 - Commit as `David Stonely <david.stonely@seiraiyu.com>` (GitHub `stonelyd`). Worker boxes may have no git identity, so set it repo-local.
-- The repo is private for now and planned to go public. Keep secrets, licence files and tokens out of it from the start.
+- The repo is public (since 2026-12-26, env 4.C). Keep secrets, licence files and tokens out of it: secret scanning and push protection are on, and `ci/public-check --public` checks the settings. `docs/public/flip.md` and `docs/public/audit.md` record how it went public.
 - Layout: `rtl/`, `verif/`, `fpga/`, `ci/`, `sw/driver/`, `sw/lib/`, `sw/provider/`, `docs/`. Each has a README. Naming rules (the `ss_` prefix is the rule, no longer provisional): `docs/coding-standard.md`. Contributor rules, licence headers and third-party intake: `CONTRIBUTING.md`. Disclosure: `NOTICE`, `THIRD_PARTY.md`, `REUSE.toml`.

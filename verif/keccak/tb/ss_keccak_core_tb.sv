@@ -274,7 +274,7 @@ module ss_keccak_core_tb #(
       ss_golden_mlkem768_decaps(dk, ct, k2);
       replay("decaps", j, 18);            // G, J, 9 SampleNTT, 7 PRF
       `SS_CHECK_EQ(k2, k, $sformatf("job %0d: decaps K equals encaps K", j))
-      flip   = $urandom_range(8 * SS_CT_BYTES - 1);   // drawn once, so the bit read is the bit written (RyuSimAlt#898)
+      flip   = $urandom_range(8 * SS_CT_BYTES - 1);   // drawn first: the replay label below reports the bit
       ct_bad = ct;
       ct_bad[flip] ^= 1'b1;
       ss_golden_trace_begin();

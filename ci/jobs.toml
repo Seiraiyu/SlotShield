@@ -19,6 +19,8 @@
 #           include (-I dirs, also listed in sources), dpi (C files compiled as
 #           DPI-C sources; not also listed in sources), uvm_dpi (uvm-core's src/dpi for a
 #           UVM job), plusargs. One job per +test= (or +UVM_TESTNAME=).
+#           trace = false (bare boolean, never quoted): no FST trace, for runs over ~10 min
+#           (RyuSim #916); Subaya honours it, ci/run passes --no-trace. Not with trace_depth.
 # host keys: command ("sh ci/host/<check>.sh"; prints REPO_CHECK name=<job> result=...),
 #           caches (cargo pip hf), timeout (at most 2h). No other keys: S1 refuses unknown ones.
 # lint keys: files (globs), config (.svlint.toml).
@@ -407,6 +409,217 @@ sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fi
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=trace", "+chains=8"]
+
+# ss 3.C Phase 7: the UVM poly KAT env (design 1629, plan 1662). Every polynomial op of every NIST
+# keygen, encaps and decaps case (plus decaps of each decaps ciphertext with one bit flipped),
+# traced from the golden model and replayed into the unit. nightly under lean CI; poly-rom stays
+# the poly smoke. One job per unit op family (plan decision 12); a family whose whole-set run took
+# over 8 minutes (sims 23332-23469, 594-1039 s), or came within 5 s of it (elem, sim 23828, 475 s), is split into -s<k> shards with +kat_shards/+kat_shard,
+# which deal the cases out round-robin across the three files.
+[job."poly-uvm-ntt-nist-s0"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=0", "+poly_kinds=ntt"]
+
+[job."poly-uvm-ntt-nist-s1"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=1", "+poly_kinds=ntt"]
+
+[job."poly-uvm-intt-nist-s0"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=0", "+poly_kinds=intt"]
+
+[job."poly-uvm-intt-nist-s1"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=1", "+poly_kinds=intt"]
+
+[job."poly-uvm-basemul-nist-s0"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=0", "+poly_kinds=basemul"]
+
+[job."poly-uvm-basemul-nist-s1"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=1", "+poly_kinds=basemul"]
+
+[job."poly-uvm-basemul-acc-nist-s0"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=3", "+kat_shard=0", "+poly_kinds=basemul-acc"]
+
+[job."poly-uvm-basemul-acc-nist-s1"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=3", "+kat_shard=1", "+poly_kinds=basemul-acc"]
+
+[job."poly-uvm-basemul-acc-nist-s2"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=3", "+kat_shard=2", "+poly_kinds=basemul-acc"]
+
+[job."poly-uvm-elem-add-nist-s0"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=3", "+kat_shard=0", "+poly_kinds=add"]
+
+[job."poly-uvm-elem-add-nist-s1"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=3", "+kat_shard=1", "+poly_kinds=add"]
+
+[job."poly-uvm-elem-add-nist-s2"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=3", "+kat_shard=2", "+poly_kinds=add"]
+
+[job."poly-uvm-elem-nist-s0"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=0", "+poly_kinds=sub:compress:decompress"]
+
+[job."poly-uvm-elem-nist-s1"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+kat_shards=2", "+kat_shard=1", "+poly_kinds=sub:compress:decompress"]
+
+[job."poly-uvm-cbd-nist"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+poly_kinds=cbd"]
+
+[job."poly-uvm-sample-ntt-nist"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex", "+kat_cases=25:50:52", "+poly_kinds=sample-ntt"]
+
+# Two random chains through all five units at once (ss_poly_rand_test), as the env's quick self-check.
+[job."poly-uvm-rand"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "30m"
+top      = "ss_poly_uvm_tb"
+tb       = "verif/poly/uvm/ss_poly_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "verif/poly/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_poly_rand_test", "+poly_rand=2"]
 
 # The golden model's FIPS 202 code against NIST's SHA-3/SHAKE vectors, and its DPI
 # permutation and call recorder (design 1630, plan ss 2.A); counts from VENDOR.md.
@@ -856,6 +1069,7 @@ plusargs = ["+test=reset"]
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "45m"
+trace    = false
 top      = "ss_dma_tb"
 tb       = "verif/dma/tb/ss_dma_tb.sv"
 sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
@@ -885,6 +1099,19 @@ sets    = ["manual"]
 timeout = "2h"
 app     = "bringup"
 path    = "fpga/bringup"
+
+# env 4.B (design 1711, Q2453): the committed fpga/bringup/flow/build.tcl run as a plain command,
+# with no generator: what someone with Libero and no Subaya account runs (README, "Without
+# Subaya"). The .job it makes is what the README test programs (docs/public/audit.md).
+# SUBAYA_COMMIT is the runner's commit; its first 8 hex digits stamp the banner, as bringup does.
+[job."bringup-flow"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "2h"
+app           = "bringup"
+path          = "fpga/bringup"
+command       = "mkdir -p out && SS_BUILD_COMMIT=$(echo $SUBAYA_COMMIT | cut -c1-8) libero SCRIPT:flow/build.tcl LOGFILE:out/libero.log && grep -q 'Timing constraints have been met' out/libero.log && test -s out/SsBringupTop.job"
+artifact_glob = "out/*.job"
 
 # ss 2.B: one SsKeccakCore through Libero at 5.0 ns (design 1630 "Measuring area and Fmax on Libero").
 # sources: rtl/keccak is copied into the App's _shared/ and imported in sorted path order.
@@ -970,6 +1197,15 @@ lane    = "host"
 sets    = ["pr"]
 timeout = "15m"
 command = "sh ci/host/bench-build.sh"
+
+# ss 5.A (design 1738, "Program-level KAT"; plan ss 5.A): the engine program's generator check, then
+# the C interpreter over every NIST ML-KEM-768 case, 1000 random chains, the framing errors and the
+# cycle model. nightly under lean CI: ss 5's pr smoke is plan 5.B's mlkem-smoke.
+[job."mlkem-prog"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "10m"
+command = "sh ci/host/mlkem-prog.sh"
 
 # env 2.C: the bench acceptance checker against fixed transcripts (plan 1661 Task 1).
 # nightly, not pr: lean CI keeps pr to lint, host checks, the seam smoke and one smoke sim per block.
@@ -1083,6 +1319,29 @@ lane    = "host"
 sets    = ["manual"]
 timeout = "10m"
 command = "python3 -I ci/host/public_audit_test.py"
+
+# env 4.B (design 1711): unit tests for ci/public-check, every GitHub answer from a fixture.
+[job."public-check-test"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "10m"
+command = "python3 -I ci/host/public_check_test.py"
+
+# env 4.C (design 1711, audit.md row 12): what anyone sees of our CI on GitHub, read with no token.
+# Fails on any log line in a subaya-connector check, or any blocking gitleaks finding. While the repo
+# is private the anonymous read is refused (404), which fails it: its red proof.
+[job."public-checks"]
+lane          = "host"
+sets          = ["manual"]
+timeout       = "20m"
+command       = "sh ci/host/public-checks.sh"
+artifact_glob = "out/**"
+
+[job."public-checks-test"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "10m"
+command = "python3 -I ci/host/public_checks_test.py"
 
 # env 4 (design 1711): the pre-publication audit. Manual only: it needs two org secrets David sets
 # (a read-only, single-repo GitHub token and a read-only Subaya token), and it runs twice, in 4.A

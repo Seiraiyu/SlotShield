@@ -133,55 +133,24 @@ module ss_golden_poly_tb;
     end
   endtask
 
-  function automatic poly_t add_q(poly_t f, poly_t g);
-    poly_t h = '0;
-    for (int unsigned i = 0; i < 256; i++) h = set_coef(h, i, (coef(f, i) + coef(g, i)) % Q_TB);
-    return h;
-  endfunction
-
-  function automatic poly_t sub_q(poly_t f, poly_t g);
-    poly_t h = '0;
-    for (int unsigned i = 0; i < 256; i++) h = set_coef(h, i, (coef(f, i) + Q_TB - coef(g, i)) % Q_TB);
-    return h;
-  endfunction
-
-  // Record k against a fresh call of the same entry point; add and sub in the bench's own
-  // arithmetic. +trace_corrupt=<k> flips bit 0 of record k's output first (neg-golden-poly-trace).
+  // Record k against a fresh call of the same entry point (ss_poly_tb_pkg::ptrace_expect).
+  // +trace_corrupt=<k> flips bit 0 of record k's output first (neg-golden-poly-trace).
   task automatic check_rec(ptrace_t r, int unsigned k);
-    poly_t e = '0;
+    poly_t e;
     poly_t out = r.out;
     int    used, ck;
     if ($value$plusargs("trace_corrupt=%d", ck) && ck == k) out[0] = ~out[0];
-    case (r.kind)
-      SS_PT_NTT:         ss_golden_ntt(r.f, e);
-      SS_PT_INTT:        ss_golden_ntt_inv(r.f, e);
-      SS_PT_BASEMUL:     ss_golden_basemul(r.f, r.g, e);
-      SS_PT_BASEMUL_ACC: begin
-        ss_golden_basemul(r.f, r.g, e);
-        e = add_q(r.a, e);
-      end
-      SS_PT_ADD:         e = add_q(r.f, r.g);
-      SS_PT_SUB:         e = sub_q(r.f, r.g);
-      SS_PT_COMPRESS: begin
-        `SS_CHECK(r.d == 1 || r.d == 4 || r.d == 10, $sformatf("%s: d is %0d", r.origin, r.d))
-        for (int unsigned i = 0; i < 256; i++) e = set_coef(e, i, ss_golden_compress(coef(r.f, i), r.d));
-      end
-      SS_PT_DECOMPRESS: begin
-        `SS_CHECK(r.d == 1 || r.d == 4 || r.d == 10, $sformatf("%s: d is %0d", r.origin, r.d))
-        for (int unsigned i = 0; i < 256; i++) e = set_coef(e, i, ss_golden_decompress(coef(r.f, i), r.d));
-      end
-      SS_PT_CBD: begin
-        `SS_CHECK_EQ(r.nbytes, SS_CBD_BYTES, $sformatf("%s: CBD bytes", r.origin))
-        ss_golden_cbd2(r.bytes[8*SS_CBD_BYTES-1:0], e);
-      end
-      SS_PT_SAMPLE_NTT: begin
-        `SS_CHECK(r.used > 0 && r.used <= SS_XOF_MAX,
-                  $sformatf("%s: %0d bytes used, within the %0d a bench feeds", r.origin, r.used, SS_XOF_MAX))
-        used = ss_golden_sample_ntt_stream(r.bytes, SS_XOF_MAX, e);
-        `SS_CHECK_EQ(used, r.used, $sformatf("%s: bytes used", r.origin))
-      end
-      default: tb_fail($sformatf("%s: unknown kind %0d", r.origin, r.kind));
-    endcase
+    if (r.kind < 0 || r.kind >= SS_PT_KINDS) tb_fail($sformatf("%s: unknown kind %0d", r.origin, r.kind));
+    if (r.kind == SS_PT_COMPRESS || r.kind == SS_PT_DECOMPRESS)
+      `SS_CHECK(r.d == 1 || r.d == 4 || r.d == 10, $sformatf("%s: d is %0d", r.origin, r.d))
+    if (r.kind == SS_PT_CBD)
+      `SS_CHECK_EQ(r.nbytes, SS_CBD_BYTES, $sformatf("%s: CBD bytes", r.origin))
+    if (r.kind == SS_PT_SAMPLE_NTT)
+      `SS_CHECK(r.used > 0 && r.used <= SS_XOF_MAX,
+                $sformatf("%s: %0d bytes used, within the %0d a bench feeds", r.origin, r.used, SS_XOF_MAX))
+    e = ptrace_expect(r, used);
+    if (r.kind == SS_PT_SAMPLE_NTT)
+      `SS_CHECK_EQ(used, r.used, $sformatf("%s: bytes used", r.origin))
     check_poly($sformatf("%s (kind %0d, d %0d)", r.origin, r.kind, r.d), out, e);
   endtask
 
