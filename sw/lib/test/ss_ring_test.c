@@ -153,6 +153,32 @@ static void t_full(void) {
   ss_fake_free(&f);
 }
 
+/* The per-file cap (PR #72 review): finished but unreaped jobs count, so a submitter that never
+   reaps stops at one ring's worth instead of growing memory */
+static void t_cap(void) {
+  static uint8_t in[8][64], out[8][64];
+  struct ss_job j[8];
+  struct ss_cpl c[8];
+  struct ss_fake f;
+  if (ss_fake_init(&f, 0, 2, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  for (unsigned i = 0; i < 8; i++) {
+    fill(in[i], 64);
+    j[i] = job(i, in[i], 64, out[i], 64);
+  }
+  T(ss_fake_submit(&f, j, 4) == 4, "a ring of 4 takes 4");
+  T(ss_fake_reap(&f, c, 0) == 0 && f.ring.inflight == 0 && f.qt - f.qh == 4,
+    "all 4 finish and wait, unreaped; their ring slots are free");
+  T(ss_fake_submit(&f, j + 4, 4) == 0, "the file is at its cap: nothing goes in though the ring has room");
+  T(ss_fake_reap(&f, c, 3) == 3, "reap 3");
+  T(ss_fake_submit(&f, j + 4, 4) == 3, "3 go in: inflight 3 + 1 unreaped = the cap");
+  T(ss_fake_submit(&f, j + 7, 1) == 0, "and no more");
+  T(ss_fake_reap(&f, c, 8) == 4, "the rest come back");
+  ss_fake_free(&f);
+}
+
 static void t_lengths(void) {
   static uint8_t in[SS_MAX_JOB_BYTES + 8], out[64];
   static const uint32_t badlen[] = {0, 4, 12, SS_MAX_JOB_BYTES + 8};
@@ -280,6 +306,7 @@ int main(void) {
   t_loop(8, 20000, 512);
   t_loop(12, 9000, 512);
   t_full();
+  t_cap();
   t_lengths();
   t_truncate();
   t_engine();

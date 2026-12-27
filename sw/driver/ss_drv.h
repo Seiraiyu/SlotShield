@@ -24,7 +24,7 @@ struct ssd {
 	struct kref kref;		/* the PCI binding holds one, every open file one */
 	struct pci_dev *pdev;
 	void __iomem *bar;
-	struct mutex lock;		/* the ring core, files, dead, every ssf's inflight and closed */
+	struct mutex lock;		/* ring core, files, dead, each ssf's inflight, closed */
 	struct ss_ring ring;
 	struct ss_ring_plat plat;
 	struct ss_ring_mem mem;

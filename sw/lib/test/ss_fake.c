@@ -140,6 +140,7 @@ int ss_fake_submit(struct ss_fake *f, const struct ss_job *jobs, unsigned n) {
       rc = -ENODEV;
       break;
     }
+    if (ss_ring_file_full(&f->ring, f->ring.inflight, (u32)(f->qt - f->qh))) break; /* as the driver */
     if (!(b = ss_ring_reserve(&f->ring))) break;
     if (!(fj = malloc(sizeof *fj))) {
       rc = -ENOMEM;

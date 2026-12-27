@@ -4,7 +4,8 @@
    library"). Layer 1 moves job packets through /dev/slotshield<N> or any backend. Layer 2 is
    ML-KEM-768 in ss 5's job format (design 1738). A context is one open file: use one per thread.
    The caller supplies every seed (d, z, m); the library draws no randomness (ss 8's provider does,
-   from getrandom()). After any negative return from layer 2's transport, close the context. */
+   from getrandom()). After any negative return from layer 2's transport, close the context:
+   every call but ss_close then returns -EIO. */
 #ifndef SLOTSHIELD_H
 #define SLOTSHIELD_H
 

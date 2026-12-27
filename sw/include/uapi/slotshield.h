@@ -5,8 +5,9 @@
  * and its UAPI"). /dev/slotshield<N> moves job packets: SUBMIT copies requests onto the card's
  * rings, REAP returns completions, poll() says POLLIN when one is ready. The driver reads nothing
  * in a packet but its tag (header bytes 4-7); the format is the library's (ss 5's job format).
- * SUBMIT returns how many jobs it accepted, in order: 0 means the rings are full (REAP, then
- * retry), and a negative errno means the first job couldn't go. REAP writes each response to the
+ * SUBMIT returns how many jobs it accepted, in order: 0 means the rings are full, or this file
+ * already holds ring_slots jobs on the card or finished and unreaped (REAP, then retry), and a
+ * negative errno means the first job couldn't go. REAP writes each response to the
  * out address given at SUBMIT, in the caller's memory, so an open file belongs to one process:
  * don't share it across fork() or SCM_RIGHTS. Bump SS_UAPI_VERSION on any change; the library
  * refuses a mismatch.

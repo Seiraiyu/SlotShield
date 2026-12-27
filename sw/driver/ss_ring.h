@@ -106,6 +106,18 @@ int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
  * One doorbell covers every commit before it.
  */
 u8 *ss_ring_reserve(struct ss_ring *r);
+
+/*
+ * The per-file cap (PR #72 review): one file may hold at most a ring's worth of jobs, counting
+ * those on the card (inflight) and those finished but not yet reaped (queued). A finished job
+ * frees its ring slot, so without the cap a process that submits and never reaps would grow
+ * kernel memory without bound. At the cap SUBMIT accepts nothing more (it returns 0, "REAP,
+ * then retry").
+ */
+static inline int ss_ring_file_full(const struct ss_ring *r, u32 inflight, u32 queued)
+{
+	return inflight + queued >= r->n;
+}
 void ss_ring_unreserve(struct ss_ring *r);
 int ss_ring_commit(struct ss_ring *r, void *owner, void *priv, u32 len);
 void ss_ring_doorbell(struct ss_ring *r);

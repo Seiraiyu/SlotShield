@@ -90,11 +90,13 @@ void ss_close(ss_ctx *c) {
 int ss_info(ss_ctx *c, struct ss_info *out) { return c->ops->info(c->b, out); }
 
 int ss_submit(ss_ctx *c, const struct ss_job *jobs, unsigned n) {
+  if (c->broken) return -EIO; /* a failed batch left jobs whose out buffers are freed: close it */
   if (n == 0 || n > SS_MAX_BATCH) return -EINVAL;
   return c->ops->submit(c->b, jobs, n);
 }
 
 int ss_reap(ss_ctx *c, struct ss_cpl *out, unsigned max, unsigned min, uint64_t timeout_ns) {
+  if (c->broken) return -EIO;
   if (max == 0 || max > SS_MAX_BATCH || min > max) return -EINVAL;
   return c->ops->reap(c->b, out, max, min, timeout_ns);
 }

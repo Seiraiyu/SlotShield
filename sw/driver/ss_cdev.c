@@ -180,10 +180,10 @@ static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 	if (s.flags || !s.n || s.n > SS_MAX_BATCH)
 		return -EINVAL;
 	/*
-	 * The job array is copied before d->lock; each payload is copied under it, straight into its
-	 * bounce buffer, so a request crosses one copy. A payload that faults slowly therefore holds
-	 * d->lock (and the poll thread) for as long as the fault takes: accepted for 6.A, revisit
-	 * if 6.C measures it.
+	 * The job array is copied before d->lock; each payload is copied under it, straight
+	 * into its bounce buffer, so a request crosses one copy. A payload that faults slowly
+	 * therefore holds d->lock (and the poll thread) for as long as the fault takes:
+	 * accepted for 6.A, revisit if 6.C measures it.
 	 */
 	jobs = memdup_array_user(u64_to_user_ptr(s.jobs), s.n, sizeof(*jobs));
 	if (IS_ERR(jobs))
@@ -199,11 +199,15 @@ static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 			ret = -EINVAL;
 			break;
 		}
+		/* the per-file cap (ss_ring.h): at it, accept nothing more until a REAP */
+		if (ss_ring_file_full(&d->ring, f->inflight, READ_ONCE(f->ndone)))
+			break;
 		buf = ss_ring_reserve(&d->ring);
 		if (!buf)
 			break;
 		cap = min_t(u32, j.out_len, SS_MAX_JOB_BYTES);
-		c = kmalloc(struct_size(c, data, cap), GFP_KERNEL);
+		/* charged to the caller's memory cgroup */
+		c = kmalloc(struct_size(c, data, cap), GFP_KERNEL_ACCOUNT);
 		if (!c) {
 			ret = -ENOMEM;
 			break;
@@ -258,7 +262,7 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 		if (r.timeout_ns == SS_REAP_FOREVER) {
 			t = wait_event_interruptible(f->wq, ss_ready(f, r.min));
 		} else {
-			/* a sub-jiffy timeout still waits one jiffy rather than spin; 0 doesn't wait */
+			/* a sub-jiffy timeout waits one jiffy, not spins; 0 doesn't wait */
 			jif = nsecs_to_jiffies(min_t(u64, r.timeout_ns, 3600ULL * NSEC_PER_SEC));
 			if (r.timeout_ns && !jif)
 				jif = 1;

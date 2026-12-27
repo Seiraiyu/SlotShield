@@ -74,6 +74,12 @@ static void t_dead(void) {
   ss_ring_shutdown(&f->ring, -ENODEV);
   T(ss_mlkem768_keygen(c, d, z, ek, dk) == -ENODEV, "a dead card is -ENODEV");
   T(ss_mlkem768_keygen(c, d, z, ek, dk) == -EIO, "and the context refuses further work");
+  {
+    struct ss_job j = {1, (uintptr_t)d, (uintptr_t)ek, 32, 64};
+    struct ss_cpl k;
+    T(ss_submit(c, &j, 1) == -EIO && ss_reap(c, &k, 1, 0, 0) == -EIO,
+      "layer 1 refuses a broken context too (its old out buffers are gone)");
+  }
   T(ss_info(c, &i) == 0 && (i.flags & SS_INFO_DEAD), "INFO says dead");
   ss_close(c);
 }
@@ -92,6 +98,14 @@ int main(int argc, char **argv) {
     ss_check_chains(c, strtoul(argv[2], NULL, 0), strtoull(argv[3], NULL, 0), &t);
     ss_check_batch(c, 100, strtoull(argv[3], NULL, 0) + 1, &t);
     t_raw(c);
+    ss_close(c);
+  }
+  /* A ring of 8, smaller than a batch window of 64: the per-file cap stops SUBMIT, and the
+     window must reap before it retries (PR #72 review) */
+  c = ss_fake_open(1, 3, NULL);
+  T(c != NULL, "a small engine context opens");
+  if (c) {
+    ss_check_batch(c, 100, strtoull(argv[3], NULL, 0) + 2, &t);
     ss_close(c);
   }
   t_loopback();

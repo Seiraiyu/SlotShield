@@ -134,12 +134,28 @@ static int decode(struct ss_mlkem768_op *o, uint32_t tag, const uint8_t *rsp, ui
   return (int)st;
 }
 
-/* One window: up to WIN ops framed, submitted, collected and decoded */
+/* Decode r completions of a window; -EPROTO if one names a job the window doesn't have */
+static int take(struct ss_mlkem768_op *ops, unsigned k, const struct slot *s, const struct ss_cpl *cpl, int r) {
+  for (int i = 0; i < r; i++) {
+    unsigned x = (unsigned)cpl[i].user_tag;
+    if (x >= k) return -EPROTO;
+    if (cpl[i].err)
+      ops[x].result = cpl[i].err == EMSGSIZE ? -EPROTO : -cpl[i].err;
+    else
+      ops[x].result = decode(&ops[x], s[x].tag, s[x].rsp, cpl[i].len);
+  }
+  return 0;
+}
+
+/* One window: up to WIN ops framed, submitted, collected and decoded. When SUBMIT takes nothing
+   (the rings are full, or this file is at its cap of ring_slots jobs on the card or unreaped),
+   the window reaps what has finished before retrying, so it never waits on itself. */
 static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct slot *s) {
   struct ss_job jobs[WIN];
   struct ss_cpl cpl[WIN];
   unsigned sent = 0, got = 0;
   uint64_t end;
+  int r;
   for (unsigned i = 0; i < k; i++) {
     s[i].tag = ctx->next_tag++;
     jobs[i] = (struct ss_job){i, (uintptr_t)s[i].req, (uintptr_t)s[i].rsp,
@@ -147,27 +163,26 @@ static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct sl
   }
   end = now_ns() + SUBMIT_WAIT_NS;
   while (sent < k) {
-    int r = ss_submit(ctx, jobs + sent, k - sent);
+    r = ss_submit(ctx, jobs + sent, k - sent);
     if (r < 0) return r;
     sent += (unsigned)r;
     if (r == 0) {
       if (now_ns() > end) return -EBUSY;
-      nap();
+      if (sent > got) {
+        r = ss_reap(ctx, cpl, sent - got, 0, 0);
+        if (r < 0) return r;
+        if (take(ops, k, s, cpl, r)) return -EPROTO;
+        got += (unsigned)r;
+      }
+      if (r == 0) nap();
     }
   }
   end = now_ns() + REAP_WAIT_NS;
   while (got < k) {
-    int r = ss_reap(ctx, cpl, k - got, 1, REAP_WAIT_NS);
+    r = ss_reap(ctx, cpl, k - got, 1, REAP_WAIT_NS);
     if (r < 0) return r;
     if (r == 0 && now_ns() > end) return -ETIMEDOUT;
-    for (int i = 0; i < r; i++) {
-      unsigned x = (unsigned)cpl[i].user_tag;
-      if (x >= k) return -EPROTO;
-      if (cpl[i].err)
-        ops[x].result = cpl[i].err == EMSGSIZE ? -EPROTO : -cpl[i].err;
-      else
-        ops[x].result = decode(&ops[x], s[x].tag, s[x].rsp, cpl[i].len);
-    }
+    if (take(ops, k, s, cpl, r)) return -EPROTO;
     got += (unsigned)r;
   }
   return 0;
