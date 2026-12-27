@@ -1219,12 +1219,15 @@ command = "sh ci/host/sw-build.sh"
 
 # ss 6.A (design 1765, "Testing"; plan 6.A Task 21): slotshield.ko built with W=1 and -Werror against
 # the upstream kernel pinned in sw/driver/KERNEL (bc2's major.minor), and checkpatch.pl --strict over
-# sw/driver. Fetches and prepares a kernel tree each run. pending: the hosted host image has no
-# flex, bison, bc or libelf and runs as uid 1000 (kmod-probe host run 25786; subaya-platform #1207).
-# When #1207 is fixed it moves to nightly, and to pr if a warm run is <= 5 min (plan 6.A decision 7).
+# sw/driver. Fetches and prepares a kernel tree each run (subaya/host has the kernel build tools
+# since subaya-platform #1207). Only modules_prepare runs, never vmlinux, so there is no kernel
+# Module.symvers and modpost can't resolve the kernel's symbols: KBUILD_MODPOST_WARN=1 makes those
+# warnings. That's safe because this job checks compiling and style only; plan 6.C's build on bc2
+# has the running kernel's full Module.symvers and resolves every symbol. nightly; pr if a warm run
+# is <= 5 min (plan 6.A decision 7).
 [job."drv-build"]
 lane    = "host"
-sets    = ["pending"]
+sets    = ["nightly"]
 timeout = "30m"
 command = "sh ci/host/drv-build.sh"
 

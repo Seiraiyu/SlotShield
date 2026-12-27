@@ -8,7 +8,8 @@
 #   2. x86_64_defconfig and modules_prepare;
 #   3. builds sw/driver (slotshield.ko) with W=1 and -Werror: any compiler warning or error fails;
 #   4. checkpatch.pl --strict over sw/driver's .c and .h: any ERROR, WARNING or CHECK fails.
-# modpost can't resolve symbols without a full vmlinux; plan 6.C's build on bc2 does that check.
+# modpost can't resolve symbols without a full vmlinux (only modules_prepare runs), so
+# KBUILD_MODPOST_WARN=1 turns those into warnings; plan 6.C's build on bc2 does that check.
 # Ends with one line: REPO_CHECK name=drv-build result=pass|fail|error
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
