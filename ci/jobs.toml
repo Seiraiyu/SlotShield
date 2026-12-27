@@ -1118,6 +1118,15 @@ app     = "poly-synth"
 path    = "fpga/poly-synth"
 sources = ["rtl/poly"]
 
+# The engine alone at 5.0 ns for area and Fmax (design 1738, "Libero"): App mlkem-synth.
+[job."libero-mlkem-synth"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "mlkem-synth"
+path    = "fpga/mlkem-synth"
+sources = ["rtl/mlkem", "rtl/poly", "rtl/keccak"]
+
 # svlint over our RTL: rtl/, every App's fpga/<app>/rtl/ and top level (they ship in the
 # bitstream; SlotShield #21), plus the smoke DUT as a canary (design 1597 "svlint config",
 # design 1622). Proven red, then green, in env 5. A required check: after changing the pr set, run ci/protect.
