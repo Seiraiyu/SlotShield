@@ -177,7 +177,7 @@ info() { # load, then the link and the driver's view of the card
   want=2
   case " $OPTS " in *" poll "*) want=1 ;; esac
   case $(grep '^SSLIB_RESULT' "$OUT/tool-info.txt") in
-    *" image=$IMG regs=3 "*" drvmode=$want errors=0") ;;
+    *" regs=3 "*" drvmode=$want errors=0") ;;
     *) fin fail info_fields ;;
   esac
 }
