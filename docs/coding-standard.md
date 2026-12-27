@@ -63,6 +63,10 @@ The greps are a review aid, not a proof. They can't see a `_sec` net connected t
 
 **The one declassification point** (design 1670, "Secrets and constant time"). PF_PCIE's AXI read data carries both DMA descriptors (public) and H2C payload (secret). `rtl/dma/SsDmaAxiMux.sv` assigns it to the public `o_desc_rdata`, masked to zero except on a valid R beat whose AXI ID (public) marks a descriptor fetch, so payload never reaches the public net. The channels read it only in their descriptor states. The fourth grep prints that line and nothing else in `rtl/dma/`. No other block may add one without an approved design that names it.
 
+**The ML-KEM engine's two declassification points** (design 1738, "Constant time by construction", which names them). `rtl/mlkem/` has two, and the fourth grep there prints these two lines and nothing else (`ci/host/mlkem-ct-greps.sh`, job `mlkem-ct-greps`, checks it):
+- **D1**, `rtl/mlkem/SsMlkemFrame.sv`: `hdr = i_tdata_sec & {64{hdr_beat}}`. The request's header beat is public by the job format's contract (magic, version, op, tag; the host never puts a secret there), and the mask zeroes every other beat, so payload never reaches `hdr`. The frame parser's control reads only `hdr`, beat counts and `tlast`.
+- **D2**, `rtl/mlkem/SsMlkemHashIo.sv`: `xof_pub = i_out_data_sec & {64{is_sample}}`. During a SAMPLE micro-op the Keccak core squeezes SHAKE128(ρ ‖ j ‖ i), a function of the public ρ only, into ss 3's SampleNTT, which is variable-time on that public stream by design. The mask, set by the micro-op's public kind, zeroes the core's output during every other micro-op (CBD's and HASH's streams are secret and never reach `xof_pub`).
+
 ## Verification code (`verif/`)
 
 Enforced by review. svlint doesn't lint testbenches.
