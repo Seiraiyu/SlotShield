@@ -62,7 +62,7 @@ struct ssc {
 };
 
 extern const struct file_operations ss_fops;
-void ss_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len);
+void ss_cdev_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len);
 void ss_mark_dead(struct ssd *d);
 void ss_free(struct kref *kref);
 int ss_thread(void *arg);

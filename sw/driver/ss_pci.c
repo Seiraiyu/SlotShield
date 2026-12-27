@@ -184,7 +184,7 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	d->plat.wr = ss_mmio_wr;
 	d->plat.now_ns = ss_now;
 	d->plat.delay_us = ss_delay;
-	d->plat.done = ss_done;
+	d->plat.done = ss_cdev_done;
 	mutex_lock(&d->lock);
 	ret = ss_ring_init(&d->ring, &d->plat, &d->mem, d->jobs, ring_log2,
 			   (u64)job_timeout_ms * NSEC_PER_MSEC);

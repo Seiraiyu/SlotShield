@@ -36,7 +36,7 @@ void ss_mark_dead(struct ssd *d)
 }
 
 /* The ring core's done(), under d->lock */
-void ss_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len)
+void ss_cdev_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len)
 {
 	struct ssf *f = owner;
 	struct ssc *c = priv;
