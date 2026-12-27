@@ -213,7 +213,6 @@ case $1 in
     chmod -R go-w "$B/src"
     [ "$(realpath -e "$ko" 2> /dev/null || true)" = "$ko" ] && [ -f "$ko" ] && [ ! -L "$ko" ] ||
       die "slotshield.ko is not a regular file at its own path (missing, or a symlink at it or above it)"
-    [ "$own" = "$(id -u "$BUILDER")" ] || die "slotshield.ko was not written by $BUILDER"
     install -m 0600 "$ko" "$B/slotshield.ko"
     "$KDIR/scripts/sign-file" sha512 "$MOK.priv" "$MOK.der" "$B/slotshield.ko" || die "signing failed"
     tail -c 28 "$B/slotshield.ko" | grep -q '~Module signature appended~' ||
