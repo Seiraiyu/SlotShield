@@ -10,6 +10,7 @@
 #   3. ss-lib-test: every NIST ML-KEM-768 case, 300 random chains and a batch through the
 #      library, the ring core and ss 5's engine program (the fake engine);
 #   4. slotshield-tool --fake in every mode (recover: plan 6.C's debug hold on the fake), and one red (kat on a loopback card must fail).
+#   5. sw/driver/run-driver_test.sh: the bench script and its bootstrap against fakes (plan 6.C).
 # Ends with one line: REPO_CHECK name=sw-build result=pass|fail|error
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -74,5 +75,9 @@ if $T --fake loopback kat > "$TMP/red.txt" 2>&1 || grep -q '^SSLIB_RESULT mode=k
   exit 1
 fi
 echo "red: kat on a loopback card failed, as it must"
+if ! sh "$ROOT/sw/driver/run-driver_test.sh"; then
+  out fail "run-driver_test.sh"
+  exit 1
+fi
 rm -rf "$TMP"
 out pass
