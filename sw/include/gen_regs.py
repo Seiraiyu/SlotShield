@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 The SlotShield authors
 # SPDX-License-Identifier: Apache-2.0
-"""gen_regs.py: sw/bench/ssdma_regs.h from rtl/dma/ssDmaPkg.sv (design 1670, "Components": the host
-tool takes its numbers from the package). Usage:
+"""gen_regs.py: sw/include/ssdma_regs.h from rtl/dma/ssDmaPkg.sv (design 1670, "Components": the host
+tool takes its numbers from the package; design 1765, "Shared headers": one copy for the bench, the
+driver and the library). Usage:
 
-    python3 sw/bench/gen_regs.py rtl/dma/ssDmaPkg.sv > sw/bench/ssdma_regs.h
+    python3 sw/include/gen_regs.py rtl/dma/ssDmaPkg.sv > sw/include/ssdma_regs.h
 
 Every `localparam` becomes SSDMA_<NAME>. The BAR0 indices also get byte offsets, SSDMA_OFF_<NAME>:
 R_* are word indices (x8), R_*_BLK are index[8:3] (x64), C_* are index[2:0] within a block (x8).
-ci/host/bench-build.sh reruns it and fails if the committed header differs. Stdlib only."""
+ci/host/bench-build.sh reruns it and fails if the committed header differs. The header is
+GPL-2.0-only OR Apache-2.0 so the kernel module can include it. Stdlib only."""
 import re
 import sys
 
@@ -30,8 +32,8 @@ def main(path):
     # The header's own licence lines, as text to print (REUSE-IgnoreStart)
     out = [
         "/* SPDX-FileCopyrightText: 2026 The SlotShield authors */",
-        "/* SPDX-License-Identifier: Apache-2.0 */",
-        "/* ssdma_regs.h: generated from rtl/dma/ssDmaPkg.sv by sw/bench/gen_regs.py. Do not edit:",
+        "/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */",
+        "/* ssdma_regs.h: generated from rtl/dma/ssDmaPkg.sv by sw/include/gen_regs.py. Do not edit:",
         "   bench-build fails when it differs from a fresh run. */",
         "#ifndef SSDMA_REGS_H",
         "#define SSDMA_REGS_H",

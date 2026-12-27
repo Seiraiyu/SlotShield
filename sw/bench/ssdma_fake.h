@@ -4,7 +4,7 @@
    decision 9). It keeps design 1670's register map and ring rules -- status words, EOP, the ERR codes
    and halts, soft reset, ring registers dropped while enabled, the 4 KiB alias -- and moves data at
    each doorbell, synchronously and only in whole packets. It models none of the RTL's timing: it
-   tests the tool, and 4.A's benches test the RTL. Two knobs exercise the tool's failure paths. */
+   tests the tool, and 4.A's benches test the RTL. Two knobs exercise the tool's failure paths; version makes it a v2 card (plan 6.B). */
 #ifndef SSDMA_FAKE_H
 #define SSDMA_FAKE_H
 
@@ -12,6 +12,8 @@
 #include <stdint.h>
 
 #include "ssdma.h"
+
+#define SSDMA_FAKE_RSP_MAX 4096u /* the engine hook's answer is at most this long */
 
 struct ssdma_fake {
   uint8_t *arena;
@@ -28,6 +30,20 @@ struct ssdma_fake {
   uint32_t open; /* bytes of the packet still arriving */
   int stall;     /* knob: ignore doorbells, so the tool must time out */
   int corrupt;   /* knob: flip one bit of the next C2H buffer, so the compare must catch it */
+  /* plan 6.A Task 9: the ring core's tests */
+  size_t (*engine)(const uint8_t *req, size_t n, uint8_t *rsp); /* hook: answer each packet as the
+                                                                  ML-KEM engine does (ss_mlkem_prog_job) */
+  int halt;    /* knob: the next H2C descriptor halts the channel with ERR_DATA */
+  int tagflip; /* knob: flip the tag's top bit in the next C2H packet (a generation never issued) */
+  /* plan 6.B Task 11: register map v3. IRQ_PEND [0] is set by each C2H status with EOP and [1] when
+     a channel halts (the first of the two); an MSI is a rising edge of |(IRQ_PEND & IRQ_EN), counted
+     in msi; irq_wait returns how many came since its last call. A clear wins over a set, as in
+     SsDmaRegs, though the fake never has the two at once. */
+  int version;      /* 2 or 3 (ssdma_fake_init: 3) */
+  uint64_t irq_en, irq_pend;
+  int irq_line;     /* |(IRQ_PEND & IRQ_EN) after the last change */
+  uint64_t msi, msi_seen;
+  uint64_t link;    /* knob: what LINK reads (the shell's i_link and i_irq_hw) */
 };
 
 int ssdma_fake_init(struct ssdma_fake *f, struct ssdma_dev *d, size_t arena_len, uint64_t iova);

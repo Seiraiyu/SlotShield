@@ -24,6 +24,10 @@ struct ssdma_dev {
   uint8_t *arena;                                    /* the arena as the host sees it */
   uint64_t arena_iova;                               /* the card's address of arena[0] */
   size_t arena_len;
+  /* plan 6.B: MSIs since the last call, waiting up to timeout_ms for the first (0: don't wait);
+     0 if none came, -1 on an error. NULL where there is no interrupt (VFIO before
+     ssdma_vfio_irq_on). */
+  int (*irq_wait)(void *ctx, unsigned timeout_ms);
 };
 
 struct ssdma_desc {
@@ -69,6 +73,9 @@ static inline unsigned ssdma_free(const struct ssdma_ring *r) {
 void ssdma_desc_pack(uint8_t out[32], const struct ssdma_desc *d);
 void ssdma_desc_unpack(struct ssdma_desc *d, const uint8_t in[32]);
 uint64_t ssdma_now_ns(void);
+/* 2 or 3 for a SlotShield BAR0 ID ("SSPC" and a version the tool knows), -1 for anything else.
+   v2 is ss 4's map (build 912); v3 adds IRQ_EN and IRQ_PEND (plan 6.B). */
+int ssdma_id_version(uint64_t id);
 int ssdma_check_id(const struct ssdma_dev *d);
 int ssdma_reset(const struct ssdma_dev *d, unsigned timeout_ms);
 void ssdma_enable(const struct ssdma_dev *d, int h2c, int c2h);

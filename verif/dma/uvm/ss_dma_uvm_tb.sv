@@ -8,7 +8,8 @@
 // A's DMA port to the env's passive agent. The memory class below is the env's only way into the
 // twins' memory models. Pick the test with +UVM_TESTNAME= (ss_dma_uvm_pkg).
 // Plusargs: +seed=, +twin=0 (twin B held in reset, no comparison), +leak=1 (SsDmaLeakyLoop leaks:
-// neg-dma-uvm-leak), +corrupt=1 (twin A's memory flips one read bit: neg-dma-uvm-corrupt).
+// neg-dma-uvm-leak), +corrupt=1 (twin A's memory flips one read bit: neg-dma-uvm-corrupt),
+// +irq_hw=<hex> (i_irq_hw, dma-irq).
 `include "uvm_macros.svh"
 
 module ss_dma_uvm_tb;
@@ -27,6 +28,7 @@ module ss_dma_uvm_tb;
   ss_axi_if dma_if (.clk(clk), .rst_n(rst_n));
 
   logic [4:0]   link = 5'h11;
+  logic [7:0]   irq_hw = 8'h00;  // SsDmaTop's i_irq_hw (ss 6.B); +irq_hw=<hex> sets it (dma-irq)
   logic         b_awready, b_wready, b_bvalid, b_arready, b_rvalid, b_rlast;
   logic [3:0]   b_bid, b_rid;
   logic [1:0]   b_bresp, b_rresp;
@@ -34,7 +36,7 @@ module ss_dma_uvm_tb;
   logic [255:0] a_ctrl, b_ctrl;
 
   ss_dma_twin u_a (
-    .clk(clk), .rst_n(rst_n), .leak(leak), .link(link),
+    .clk(clk), .rst_n(rst_n), .leak(leak), .link(link), .irq_hw(irq_hw),
     .s_awvalid(bar_if.awvalid), .s_awready(bar_if.awready), .s_awid(bar_if.awid), .s_awaddr(bar_if.awaddr),
     .s_awlen(bar_if.awlen), .s_awsize(bar_if.awsize), .s_awburst(bar_if.awburst),
     .s_wvalid(bar_if.wvalid), .s_wready(bar_if.wready), .s_wdata(bar_if.wdata), .s_wstrb(bar_if.wstrb),
@@ -45,7 +47,7 @@ module ss_dma_uvm_tb;
     .s_rresp(bar_if.rresp), .s_rlast(bar_if.rlast), .o_ctrl(a_ctrl)
   );
   ss_dma_twin u_b (
-    .clk(clk), .rst_n(rst_b), .leak(leak), .link(link),
+    .clk(clk), .rst_n(rst_b), .leak(leak), .link(link), .irq_hw(irq_hw),
     .s_awvalid(bar_if.awvalid), .s_awready(b_awready), .s_awid(bar_if.awid), .s_awaddr(bar_if.awaddr),
     .s_awlen(bar_if.awlen), .s_awsize(bar_if.awsize), .s_awburst(bar_if.awburst),
     .s_wvalid(bar_if.wvalid), .s_wready(b_wready), .s_wdata(bar_if.wdata), .s_wstrb(bar_if.wstrb),
@@ -108,6 +110,16 @@ module ss_dma_uvm_tb;
     return n_cmp;
   endfunction
 
+  // ss 6.B: twin A's o_irq pulses, for dma-irq through ss_dma_mem_api.irq_count().
+  longint unsigned n_irq = 0;
+  always @(posedge clk) begin
+    if (rst_n && u_a.irq) n_irq <= n_irq + 1;
+  end
+
+  function automatic longint unsigned f_n_irq();
+    return n_irq;
+  endfunction
+
   // The env's way into the twins' memory models (decision 18): declared here so it may name them.
   class ss_dma_mem_impl extends ss_dma_mem_api;
     function new(string name = "ss_dma_mem_impl");
@@ -147,6 +159,10 @@ module ss_dma_uvm_tb;
     virtual function longint unsigned lockstep_cycles();
       return f_n_cmp();
     endfunction
+
+    virtual function longint unsigned irq_count();
+      return f_n_irq();
+    endfunction
   endclass
 
   initial begin
@@ -162,6 +178,7 @@ module ss_dma_uvm_tb;
     ss_tb_pkg::tb_start("ss_dma_uvm_tb", test);
     if ($value$plusargs("twin=%d", v)) twin = (v != 0);
     if ($value$plusargs("leak=%d", v)) leak = (v != 0);
+    if ($value$plusargs("irq_hw=%h", v)) irq_hw = 8'(v);
     u_a.u_mem.seed(ss_tb_pkg::tb_seed);
     u_b.u_mem.seed(ss_tb_pkg::tb_seed);
     if ($value$plusargs("corrupt=%d", v)) u_a.u_mem.set_corrupt(v != 0);

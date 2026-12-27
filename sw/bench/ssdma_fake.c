@@ -16,6 +16,19 @@ static void fk_status(uint8_t *slot, uint32_t st) {
   __atomic_store_n((uint32_t *)(void *)(slot + 0x10), st, __ATOMIC_RELEASE);
 }
 
+/* The MSI edge: |(IRQ_PEND & IRQ_EN) rising */
+static void fk_irq(struct ssdma_fake *f) {
+  int line = (f->irq_pend & f->irq_en) != 0;
+  if (line && !f->irq_line) f->msi++;
+  f->irq_line = line;
+}
+
+static void fk_irq_set(struct ssdma_fake *f, uint64_t bits) {
+  if (f->version < 3) return;
+  f->irq_pend |= bits;
+  fk_irq(f);
+}
+
 /* ssDmaPkg::f_check with a 32-bit AXI address. */
 static uint64_t fk_check(uint64_t addr, uint32_t len) {
   if (len == 0 || len > SSDMA_MAX_LEN || (len & 7u) != 0) return SSDMA_ERR_LEN;
@@ -28,6 +41,7 @@ static uint64_t fk_check(uint64_t addr, uint32_t len) {
 static int fk_halt(struct ssdma_fake *f, int ch, uint64_t code, uint8_t *slot) {
   if (slot) fk_status(slot, (uint32_t)(SSDMA_ST_DONE | SSDMA_ST_ERR));
   f->err[ch] = code | (uint64_t)f->head[ch] << 16;
+  if (!f->halted[0] && !f->halted[1]) fk_irq_set(f, SSDMA_IRQ_HALT);
   f->halted[ch] = 1;
   f->en &= ~(1ull << ch);
   return 0;
@@ -38,7 +52,7 @@ static uint8_t *fk_slot(struct ssdma_fake *f, int ch) {
   return fk_va(f, f->base[ch] + idx * SSDMA_DESC_BYTES, SSDMA_DESC_BYTES);
 }
 
-static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) {
+static int fk_room(struct ssdma_fake *f, size_t n) {
   if (f->len + n > f->cap) {
     size_t cap = (f->len + n) * 2;
     uint8_t *q = realloc(f->fifo, cap);
@@ -46,10 +60,24 @@ static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) 
     f->fifo = q;
     f->cap = cap;
   }
+  return 0;
+}
+
+static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) {
+  if (fk_room(f, n)) return -1;
   memcpy(f->fifo + f->len, p, n);
   f->len += n;
   f->open += n;
   if (eop) {
+    if (f->engine) { /* the packet leaves the FIFO and the engine's answer takes its place */
+      uint8_t rsp[SSDMA_FAKE_RSP_MAX];
+      size_t m = f->engine(f->fifo + f->len - f->open, f->open, rsp);
+      f->len -= f->open;
+      if (m == 0 || m > sizeof rsp || fk_room(f, m)) return -1;
+      memcpy(f->fifo + f->len, rsp, m);
+      f->len += m;
+      f->open = (uint32_t)m;
+    }
     if (f->npkt == f->pcap) {
       size_t cap = f->pcap ? f->pcap * 2 : 64;
       uint32_t *q = realloc(f->pkt, cap * sizeof *q);
@@ -73,6 +101,10 @@ static int fk_h2c(struct ssdma_fake *f) {
   ssdma_desc_unpack(&x, slot);
   if ((code = fk_check(x.addr, x.len)) != SSDMA_ERR_NONE) return fk_halt(f, 0, code, slot);
   if (!(src = fk_va(f, x.addr, x.len))) return fk_halt(f, 0, SSDMA_ERR_DATA, slot);
+  if (f->halt) {
+    f->halt = 0;
+    return fk_halt(f, 0, SSDMA_ERR_DATA, slot);
+  }
   eop = (x.flags & SSDMA_FLAG_EOP) != 0;
   if (fk_push(f, src, x.len, eop)) return fk_halt(f, 0, SSDMA_ERR_DATA, slot);
   fk_status(slot, (uint32_t)SSDMA_ST_DONE | (eop ? (uint32_t)SSDMA_ST_EOP : 0u) | x.len);
@@ -100,6 +132,10 @@ static int fk_c2h(struct ssdma_fake *f) {
     dst[0] ^= 1u;
     f->corrupt = 0;
   }
+  if (f->tagflip && n >= 8) {
+    dst[7] ^= 0x80u; /* header byte 7: the tag's top bit */
+    f->tagflip = 0;
+  }
   f->rd += n;
   f->pkt[0] -= n;
   eop = f->pkt[0] == 0;
@@ -109,6 +145,7 @@ static int fk_c2h(struct ssdma_fake *f) {
   }
   if (f->rd == f->len) f->rd = f->len = 0;
   fk_status(slot, (uint32_t)SSDMA_ST_DONE | (eop ? (uint32_t)SSDMA_ST_EOP : 0u) | n);
+  if (eop) fk_irq_set(f, SSDMA_IRQ_C2H);
   f->head[1]++;
   f->bytes[1] += n;
   f->busy[1] += n / 8 + 16;
@@ -136,6 +173,9 @@ static void fk_reset(struct ssdma_fake *f) {
   f->len = 0;
   f->npkt = 0;
   f->open = 0;
+  f->irq_en = 0;
+  f->irq_pend = 0;
+  f->irq_line = 0;
 }
 
 static int fk_chan(uint32_t off) {
@@ -150,12 +190,14 @@ static uint64_t fk_rd(void *ctx, uint32_t off) {
   off &= 0xff8u; /* the 4 KiB window aliases; 64-bit words */
   f->cycles += 50;
   switch (off) {
-  case SSDMA_OFF_R_ID: return SSDMA_ID_VALUE;
+  case SSDMA_OFF_R_ID: return 0x5353504300000000ull | (uint64_t)f->version;
   case SSDMA_OFF_R_SCRATCH: return f->scratch;
-  case SSDMA_OFF_R_LINK: return 0;
+  case SSDMA_OFF_R_LINK: return f->link;
   case SSDMA_OFF_R_CTRL: return f->en;
   case SSDMA_OFF_R_STATUS: return (uint64_t)f->halted[0] << 8 | (uint64_t)f->halted[1] << 9;
   case SSDMA_OFF_R_CYCLES: return f->cycles;
+  case SSDMA_OFF_R_IRQ_EN: return f->version >= 3 ? f->irq_en : 0;
+  case SSDMA_OFF_R_IRQ_PEND: return f->version >= 3 ? f->irq_pend : 0;
   default: break;
   }
   if ((ch = fk_chan(off)) < 0) return 0;
@@ -177,6 +219,13 @@ static void fk_wr(void *ctx, uint32_t off, uint64_t v) {
   off &= 0xff8u;
   if (off == SSDMA_OFF_R_SCRATCH) {
     f->scratch = v;
+    return;
+  }
+  if (off == SSDMA_OFF_R_IRQ_EN || off == SSDMA_OFF_R_IRQ_PEND) {
+    if (f->version < 3) return;
+    if (off == SSDMA_OFF_R_IRQ_EN) f->irq_en = v & 3u;
+    else f->irq_pend &= ~(v & 3u);
+    fk_irq(f);
     return;
   }
   if (off == SSDMA_OFF_R_CTRL) {
@@ -205,6 +254,15 @@ static void fk_wr(void *ctx, uint32_t off, uint64_t v) {
   }
 }
 
+/* The fake moves data at each doorbell, so every MSI has already happened: nothing to wait for. */
+static int fk_irq_wait(void *ctx, unsigned timeout_ms) {
+  struct ssdma_fake *f = ctx;
+  uint64_t n = f->msi - f->msi_seen;
+  (void)timeout_ms;
+  f->msi_seen = f->msi;
+  return n > 1000000u ? 1000000 : (int)n;
+}
+
 int ssdma_fake_init(struct ssdma_fake *f, struct ssdma_dev *d, size_t arena_len, uint64_t iova) {
   memset(f, 0, sizeof *f);
   if (arena_len == 0 || (arena_len & 0xfffu) != 0) return -1;
@@ -214,9 +272,11 @@ int ssdma_fake_init(struct ssdma_fake *f, struct ssdma_dev *d, size_t arena_len,
   f->arena_len = arena_len;
   f->log2[0] = 1;
   f->log2[1] = 1;
+  f->version = 3;
   d->ctx = f;
   d->rd = fk_rd;
   d->wr = fk_wr;
+  d->irq_wait = fk_irq_wait;
   d->arena = f->arena;
   d->arena_iova = iova;
   d->arena_len = arena_len;

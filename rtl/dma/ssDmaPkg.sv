@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
 // ssDmaPkg: constants shared by the ss 4 scatter-gather DMA (design 1670, "Register map" and
-// "Descriptor and ring format"): the descriptor layout, status bits, error codes, register word
-// indices, AXI IDs, and the burst-size rule. The UVM register model (plan 4.A, gate part) and the
-// host tool (plan 4.B) take their offsets from here.
+// "Descriptor and ring format"; design 1765 for v3's interrupt registers): the descriptor layout,
+// status bits, error codes, register word indices, AXI IDs, and the burst-size rule. The UVM
+// register model (plan 4.A, gate part) and the host tool (plan 4.B) take their offsets from here.
 `default_nettype none
 package ssDmaPkg;
   // Beats are 64 bits; every length and address is a multiple of 8 bytes (design 1670).
@@ -40,6 +40,8 @@ package ssDmaPkg;
   localparam bit [8:0] R_CTRL    = 9'h004;  // 0x020
   localparam bit [8:0] R_STATUS  = 9'h005;  // 0x028
   localparam bit [8:0] R_CYCLES  = 9'h006;  // 0x030
+  localparam bit [8:0] R_IRQ_EN   = 9'h007;  // 0x038 (v3, ss 6.B)
+  localparam bit [8:0] R_IRQ_PEND = 9'h008;  // 0x040 (v3, ss 6.B)
   localparam bit [5:0] R_H2C_BLK = 6'h04;   // index[8:3] of 0x100-0x13F
   localparam bit [5:0] R_C2H_BLK = 6'h08;   // index[8:3] of 0x200-0x23F
   localparam bit [2:0] C_BASE    = 3'd0;    // +0x00 RING_BASE
@@ -49,7 +51,10 @@ package ssDmaPkg;
   localparam bit [2:0] C_BYTES   = 3'd4;    // +0x20 BYTES
   localparam bit [2:0] C_BUSY    = 3'd5;    // +0x28 BUSY_CYCLES
   localparam bit [2:0] C_ERR     = 3'd6;    // +0x30 ERR
-  localparam bit [63:0] ID_VALUE = 64'h5353_5043_0000_0002;  // "SSPC", version 2
+  // IRQ_EN and IRQ_PEND bits (v3, ss 6.B; design 1765, "Completion interrupts in the DMA").
+  localparam bit [1:0] IRQ_C2H  = 2'b01;    // [0] C2H wrote a status with EOP
+  localparam bit [1:0] IRQ_HALT = 2'b10;    // [1] a channel halted
+  localparam bit [63:0] ID_VALUE = 64'h5353_5043_0000_0003;  // "SSPC", version 3 (IRQ_EN, IRQ_PEND)
 
   // Beats in the next burst: the beats left, capped at MAX_BURST_BEATS and at the 4 KiB boundary
   // (AXI4 forbids crossing it). addr_w is the address's bits [11:3]. Public inputs only.

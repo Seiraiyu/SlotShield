@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 The SlotShield authors */
-/* SPDX-License-Identifier: Apache-2.0 */
-/* ssdma_regs.h: generated from rtl/dma/ssDmaPkg.sv by sw/bench/gen_regs.py. Do not edit:
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
+/* ssdma_regs.h: generated from rtl/dma/ssDmaPkg.sv by sw/include/gen_regs.py. Do not edit:
    bench-build fails when it differs from a fresh run. */
 #ifndef SSDMA_REGS_H
 #define SSDMA_REGS_H
@@ -35,6 +35,10 @@
 #define SSDMA_OFF_R_STATUS 0x028u
 #define SSDMA_R_CYCLES 0x6ULL
 #define SSDMA_OFF_R_CYCLES 0x030u
+#define SSDMA_R_IRQ_EN 0x7ULL
+#define SSDMA_OFF_R_IRQ_EN 0x038u
+#define SSDMA_R_IRQ_PEND 0x8ULL
+#define SSDMA_OFF_R_IRQ_PEND 0x040u
 #define SSDMA_R_H2C_BLK 0x4ULL
 #define SSDMA_OFF_R_H2C_BLK 0x100u
 #define SSDMA_R_C2H_BLK 0x8ULL
@@ -53,6 +57,8 @@
 #define SSDMA_OFF_C_BUSY 0x028u
 #define SSDMA_C_ERR 0x6ULL
 #define SSDMA_OFF_C_ERR 0x030u
-#define SSDMA_ID_VALUE 0x5353504300000002ULL
+#define SSDMA_IRQ_C2H 0x1ULL
+#define SSDMA_IRQ_HALT 0x2ULL
+#define SSDMA_ID_VALUE 0x5353504300000003ULL
 
 #endif

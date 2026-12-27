@@ -1,0 +1,104 @@
+/* SPDX-FileCopyrightText: 2026 The SlotShield authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* ss_lib.c: libslotshield's layer 1 (design 1765, "The library"): contexts, and the kernel
+   backend over /dev/slotshield<N>'s ioctls (uapi/slotshield.h). */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#include "ss_lib_int.h"
+
+struct kb {
+  int fd;
+};
+
+static int kb_info(void *b, struct ss_info *out) {
+  return ioctl(((struct kb *)b)->fd, SS_IOC_INFO, out) ? -errno : 0;
+}
+
+static int kb_submit(void *b, const struct ss_job *jobs, unsigned n) {
+  struct ss_submit s = {(uintptr_t)jobs, n, 0};
+  int r = ioctl(((struct kb *)b)->fd, SS_IOC_SUBMIT, &s);
+  return r < 0 ? -errno : r;
+}
+
+static int kb_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint64_t timeout_ns) {
+  struct ss_reap r = {(uintptr_t)out, timeout_ns, max, min};
+  int n;
+  do {
+    n = ioctl(((struct kb *)b)->fd, SS_IOC_REAP, &r);
+  } while (n < 0 && errno == EINTR);
+  return n < 0 ? -errno : n;
+}
+
+static int kb_fd(void *b) { return ((struct kb *)b)->fd; }
+
+static void kb_close(void *b) {
+  close(((struct kb *)b)->fd);
+  free(b);
+}
+
+static const struct ss_backend kb_ops = {kb_info, kb_submit, kb_reap, kb_fd, kb_close};
+
+ss_ctx *ss_open_backend(const struct ss_backend *ops, void *b) {
+  ss_ctx *c = calloc(1, sizeof *c);
+  if (!c) return NULL;
+  c->ops = ops;
+  c->b = b;
+  c->next_tag = 1;
+  return c;
+}
+
+ss_ctx *ss_open(const char *path) {
+  struct kb *k = malloc(sizeof *k);
+  struct ss_info i;
+  ss_ctx *c;
+  int e;
+  if (!k) {
+    errno = ENOMEM;
+    return NULL;
+  }
+  k->fd = open(path ? path : SS_DEFAULT_DEV, O_RDWR | O_CLOEXEC);
+  if (k->fd < 0) {
+    e = errno;
+    free(k);
+    errno = e;
+    return NULL;
+  }
+  if (!(c = ss_open_backend(&kb_ops, k))) {
+    kb_close(k);
+    errno = ENOMEM;
+    return NULL;
+  }
+  e = ss_info(c, &i);
+  if (e || i.uapi_version != SS_UAPI_VERSION) {
+    ss_close(c);
+    errno = e ? -e : EPROTO;
+    return NULL;
+  }
+  return c;
+}
+
+void ss_close(ss_ctx *c) {
+  if (!c) return;
+  c->ops->close(c->b);
+  free(c);
+}
+
+int ss_info(ss_ctx *c, struct ss_info *out) { return c->ops->info(c->b, out); }
+
+int ss_submit(ss_ctx *c, const struct ss_job *jobs, unsigned n) {
+  if (c->broken) return -EIO; /* a failed batch left jobs whose out buffers are freed: close it */
+  if (n == 0 || n > SS_MAX_BATCH) return -EINVAL;
+  return c->ops->submit(c->b, jobs, n);
+}
+
+int ss_reap(ss_ctx *c, struct ss_cpl *out, unsigned max, unsigned min, uint64_t timeout_ns) {
+  if (c->broken) return -EIO;
+  if (max == 0 || max > SS_MAX_BATCH || min > max) return -EINVAL;
+  return c->ops->reap(c->b, out, max, min, timeout_ns);
+}
+
+int ss_fd(ss_ctx *c) { return c->ops->fd(c->b); }

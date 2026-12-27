@@ -334,6 +334,7 @@ module SsPcieDiagTop #(
     .i_clk(axi_clk),
     .i_rst_n(axi_rst_n),
     .i_link(ltssm_sync),
+    .i_irq_hw(8'h00),
     .i_s_awvalid(m_awvalid),
     .o_s_awready(m_awready),
     .i_s_awid(m_awid),
@@ -400,7 +401,8 @@ module SsPcieDiagTop #(
     .o_c2h_tready(c2h_tready),
     .i_c2h_tdata_sec(c2h_tdata_sec),
     .i_c2h_tlast(c2h_tlast),
-    .o_clr(dma_clr)
+    .o_clr(dma_clr),
+    .o_irq()
   );
 
   // The loopback FIFO: 2048 beats (16 KiB) of LSRAM, TLAST kept with each beat.

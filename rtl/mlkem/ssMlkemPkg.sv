@@ -3,7 +3,7 @@
 // ssMlkemPkg: the ML-KEM-768 engine's job format, buffer layout, micro-op encoding and cycle-model
 // constants (design 1738, "Job format" and "The program"; plan ss 5.A). One source for the RTL
 // (plan 5.B), the program generator rtl/mlkem/tools/mlkem_prog.py and the host header it writes,
-// sw/bench/ssmlkem_job.h. Everything here is public. A word is 64 bits, byte j at bits [8j+7:8j];
+// sw/include/ssmlkem_job.h. Everything here is public. A word is 64 bits, byte j at bits [8j+7:8j];
 // every address below is a word address.
 `default_nettype none
 package ssMlkemPkg;

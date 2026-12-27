@@ -9,8 +9,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/vfio.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -47,6 +49,7 @@ int ssdma_vfio_open(struct ssdma_vfio *v, struct ssdma_dev *d, const char *group
 
   memset(v, 0, sizeof *v);
   v->container = v->group = v->device = -1;
+  v->efd = -1;
   v->bar = v->arena = MAP_FAILED;
   if (getrlimit(RLIMIT_MEMLOCK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < arena_len)
     FAIL("RLIMIT_MEMLOCK is %llu bytes and the arena %zu: VFIO pins the arena, so raise this user's "
@@ -94,7 +97,61 @@ int ssdma_vfio_open(struct ssdma_vfio *v, struct ssdma_dev *d, const char *group
   return 0;
 }
 
+static int vf_irq_wait(void *ctx, unsigned timeout_ms) {
+  struct ssdma_vfio *v = ctx;
+  struct pollfd p = { .fd = v->efd, .events = POLLIN };
+  uint64_t n;
+  int rc = poll(&p, 1, (int)timeout_ms);
+  if (rc < 0) return -1;
+  if (rc == 0) return 0;
+  if (read(v->efd, &n, sizeof n) != (ssize_t)sizeof n) return errno == EAGAIN ? 0 : -1;
+  return n > 1000000u ? 1000000 : (int)n;
+}
+
+/* The kernel's VFIO documentation, "VFIO_DEVICE_SET_IRQS": MSI index, one vector, an eventfd as
+   its trigger. VFIO writes the MSI capability (address, data, enable); the card sends to it. */
+int ssdma_vfio_irq_on(struct ssdma_vfio *v, struct ssdma_dev *d) {
+  struct vfio_irq_info info = { .argsz = sizeof info, .index = VFIO_PCI_MSI_IRQ_INDEX };
+  union {
+    struct vfio_irq_set s;
+    uint8_t b[sizeof(struct vfio_irq_set) + sizeof(int32_t)];
+  } u;
+  int32_t fd;
+  if (ioctl(v->device, VFIO_DEVICE_GET_IRQ_INFO, &info) < 0 || info.count < 1 ||
+      !(info.flags & VFIO_IRQ_INFO_EVENTFD)) {
+    fprintf(stderr, "ssdma-loop: vfio: the device has no MSI vector VFIO can signal (count %u)\n", info.count);
+    return -1;
+  }
+  if ((v->efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) < 0) {
+    fprintf(stderr, "ssdma-loop: vfio: eventfd: %s\n", strerror(errno));
+    return -1;
+  }
+  memset(&u, 0, sizeof u);
+  u.s.argsz = sizeof u.b;
+  u.s.flags = VFIO_IRQ_SET_DATA_EVENTFD | VFIO_IRQ_SET_ACTION_TRIGGER;
+  u.s.index = VFIO_PCI_MSI_IRQ_INDEX;
+  u.s.start = 0;
+  u.s.count = 1;
+  fd = v->efd;
+  memcpy(u.s.data, &fd, sizeof fd);
+  if (ioctl(v->device, VFIO_DEVICE_SET_IRQS, &u.s) < 0) {
+    fprintf(stderr, "ssdma-loop: vfio: VFIO_DEVICE_SET_IRQS (MSI): %s\n", strerror(errno));
+    close(v->efd);
+    v->efd = -1;
+    return -1;
+  }
+  d->irq_wait = vf_irq_wait;
+  return 0;
+}
+
 void ssdma_vfio_close(struct ssdma_vfio *v) {
+  if (v->efd >= 0) { /* MSI off before the eventfd goes */
+    struct vfio_irq_set s = { .argsz = sizeof s, .flags = VFIO_IRQ_SET_DATA_NONE | VFIO_IRQ_SET_ACTION_TRIGGER,
+                              .index = VFIO_PCI_MSI_IRQ_INDEX, .start = 0, .count = 0 };
+    ioctl(v->device, VFIO_DEVICE_SET_IRQS, &s);
+    close(v->efd);
+    v->efd = -1;
+  }
   if (v->mapped) {
     struct vfio_iommu_type1_dma_unmap u = { .argsz = sizeof u, .iova = v->iova, .size = v->arena_len };
     ioctl(v->container, VFIO_IOMMU_UNMAP_DMA, &u);

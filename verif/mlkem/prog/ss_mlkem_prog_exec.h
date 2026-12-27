@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "../../../sw/bench/ssmlkem_job.h"
+#include "../../../sw/include/ssmlkem_job.h"
 
 /* One job packet (req_len bytes) through the program, as the engine does it. Writes the response
  * packet to rsp, which must hold SSMLKEM_RSP_WORDS_KEYGEN words, and returns its length in bytes. */

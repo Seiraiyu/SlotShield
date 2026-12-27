@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# slotshield.ko (design 1765): the PCI side, the char device and the ring core. The shared headers
+# (register map, job format, UAPI) come from sw/include; warnings are errors.
+obj-m := slotshield.o
+slotshield-y := ss_pci.o ss_cdev.o ss_ring.o
+ccflags-y := -I$(src)/../include -Werror

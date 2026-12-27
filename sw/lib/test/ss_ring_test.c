@@ -1,0 +1,364 @@
+/* SPDX-FileCopyrightText: 2026 The SlotShield authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* ss-ring-test: the ring core (sw/driver/ss_ring.c) against the card fake (plan 6.A Task 11). The ID
+   check, the image probe, loopback stress at several ring sizes (16-bit index rollover at log2 1),
+   a full ring, bad lengths, the engine hook, deadlines, ring errors (a foreign tag, an H2C halt),
+   truncation, wiping, and shutdown. Prints each failed check and RING_RESULT checks=<n> errors=<m>;
+   exits 1 on any failure. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "ss_fake.h"
+#include "ss_mlkem.h"
+#include "ssmlkem_job.h"
+
+#define SEC 1000000000ull
+
+static unsigned checks, fails;
+#define T(cond, what)                                       \
+  do {                                                      \
+    checks++;                                               \
+    if (!(cond)) {                                          \
+      fails++;                                              \
+      printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, what); \
+    }                                                       \
+  } while (0)
+
+static uint64_t rng = 88172645463325252ull;
+static uint64_t rnd(void) { /* xorshift64: test data, not a cryptographic RNG */
+  rng ^= rng << 13;
+  rng ^= rng >> 7;
+  rng ^= rng << 17;
+  return rng;
+}
+
+static void fill(uint8_t *b, size_t n) {
+  for (size_t i = 0; i < n; i++) b[i] = (uint8_t)rnd();
+}
+
+static void put64(uint8_t *b, uint64_t v) {
+  for (unsigned j = 0; j < 8; j++) b[j] = (uint8_t)(v >> (8 * j));
+}
+
+static int wiped(const struct ss_fake *f) {
+  for (int ch = 0; ch < 2; ch++)
+    for (uint32_t i = 0; i < f->ring.n; i++)
+      for (uint32_t k = 0; k < SS_RING_BUF_BYTES; k++)
+        if (f->buf[ch][i][k]) return 0;
+  return 1;
+}
+
+static void sleep_ms(unsigned ms) {
+  struct timespec t = {0, (long)ms * 1000000};
+  nanosleep(&t, NULL);
+}
+
+static struct ss_job job(uint64_t tag, const uint8_t *in, uint32_t len, uint8_t *out, uint32_t out_len) {
+  struct ss_job j = {tag, (uintptr_t)in, (uintptr_t)out, len, out_len};
+  return j;
+}
+
+/* One job in, one completion out */
+static int one(struct ss_fake *f, const uint8_t *in, uint32_t len, uint8_t *out, uint32_t out_len,
+               struct ss_cpl *c) {
+  struct ss_job j = job(7, in, len, out, out_len);
+  if (ss_fake_submit(f, &j, 1) != 1) return -1;
+  return ss_fake_reap(f, c, 1) == 1 ? 0 : -1;
+}
+
+static void t_id(void) {
+  T(ss_ring_id_version(0x5353504300000002ull) == 2, "ID SSPC v2 accepted");
+  T(ss_ring_id_version(0x5353504300000003ull) == 3, "ID SSPC v3 accepted (plan 6.B)");
+  T(ss_ring_id_version(0x5353504300000001ull) < 0, "ID SSPC v1 refused");
+  T(ss_ring_id_version(0x5353504300000004ull) < 0, "ID SSPC v4 refused");
+  T(ss_ring_id_version(0) < 0 && ss_ring_id_version(~0ull) < 0, "0 and all-ones refused");
+}
+
+static void t_probe(void) {
+  static const unsigned l[] = {1, 2, 8, 12};
+  struct ss_fake f;
+  for (unsigned i = 0; i < 4; i++) {
+    T(ss_fake_init(&f, 0, l[i], SEC) == 0 && f.image == SS_IMAGE_LOOPBACK, "loopback image found");
+    ss_fake_free(&f);
+  }
+  T(ss_fake_init(&f, 1, 8, SEC) == 0 && f.image == SS_IMAGE_ENGINE, "engine image found");
+  ss_fake_free(&f);
+}
+
+/* Random packets in batches of up to the ring size, every byte compared, the caller's tag back. */
+static void t_loop(unsigned log2, unsigned jobs, unsigned maxw) {
+  static uint8_t in[256][SS_MAX_JOB_BYTES], out[256][SS_MAX_JOB_BYTES];
+  struct ss_job j[256];
+  struct ss_cpl c[256];
+  struct ss_fake f;
+  unsigned done = 0, bad = 0, batch;
+  if (ss_fake_init(&f, 0, log2, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  batch = f.ring.n < 256 ? f.ring.n : 256;
+  while (done < jobs) {
+    unsigned k = jobs - done < batch ? jobs - done : batch, got = 0;
+    for (unsigned i = 0; i < k; i++) {
+      uint32_t len = 8u * (1u + (uint32_t)(rnd() % maxw));
+      fill(in[i], len);
+      j[i] = job(done + i, in[i], len, out[i], SS_MAX_JOB_BYTES);
+    }
+    if (ss_fake_submit(&f, j, k) != (int)k) {
+      T(0, "a batch no bigger than the ring is accepted whole");
+      break;
+    }
+    while (got < k) {
+      int r = ss_fake_reap(&f, c + got, k - got);
+      if (r <= 0) break;
+      got += (unsigned)r;
+    }
+    if (got != k) {
+      T(0, "every job of the batch completes");
+      break;
+    }
+    for (unsigned i = 0; i < k; i++) {
+      unsigned x = (unsigned)(c[i].user_tag - done);
+      if (x >= k || c[i].err || c[i].len != j[x].in_len || memcmp(out[x], in[x], c[i].len)) bad++;
+    }
+    done += k;
+  }
+  T(bad == 0, "every echoed byte equal, the caller's tag restored (design 1765, \"Tags\")");
+  T(f.ring.st.completed == (uint64_t)jobs + 1, "completed counts every job and the probe");
+  T(f.ring.inflight == 0, "nothing left in flight");
+  T(wiped(&f), "every bounce buffer wiped after its job (design 1765, \"Wiping\")");
+  ss_fake_free(&f);
+}
+
+static void t_full(void) {
+  static uint8_t in[8][64], out[8][64];
+  struct ss_job j[8];
+  struct ss_cpl c[8];
+  struct ss_fake f;
+  if (ss_fake_init(&f, 0, 2, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  for (unsigned i = 0; i < 8; i++) {
+    fill(in[i], 64);
+    j[i] = job(i, in[i], 64, out[i], 64);
+  }
+  T(ss_fake_submit(&f, j, 5) == 4, "a ring of 4 takes 4 (design 1765, \"Flow control\")");
+  T(ss_fake_submit(&f, j + 4, 1) == 0, "nothing more until something is reaped");
+  T(ss_fake_reap(&f, c, 8) == 4, "the 4 complete");
+  T(ss_fake_submit(&f, j + 4, 1) == 1, "room again after reaping");
+  T(ss_fake_reap(&f, c, 8) == 1, "and it completes");
+  ss_fake_free(&f);
+}
+
+/* The per-file cap (PR #72 review): finished but unreaped jobs count, so a submitter that never
+   reaps stops at one ring's worth instead of growing memory */
+static void t_cap(void) {
+  static uint8_t in[8][64], out[8][64];
+  struct ss_job j[8];
+  struct ss_cpl c[8];
+  struct ss_fake f;
+  if (ss_fake_init(&f, 0, 2, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  for (unsigned i = 0; i < 8; i++) {
+    fill(in[i], 64);
+    j[i] = job(i, in[i], 64, out[i], 64);
+  }
+  T(ss_fake_submit(&f, j, 4) == 4, "a ring of 4 takes 4");
+  T(ss_fake_reap(&f, c, 0) == 0 && f.ring.inflight == 0 && f.qt - f.qh == 4,
+    "all 4 finish and wait, unreaped; their ring slots are free");
+  T(ss_fake_submit(&f, j + 4, 4) == 0, "the file is at its cap: nothing goes in though the ring has room");
+  T(ss_fake_reap(&f, c, 3) == 3, "reap 3");
+  T(ss_fake_submit(&f, j + 4, 4) == 3, "3 go in: inflight 3 + 1 unreaped = the cap");
+  T(ss_fake_submit(&f, j + 7, 1) == 0, "and no more");
+  T(ss_fake_reap(&f, c, 8) == 4, "the rest come back");
+  ss_fake_free(&f);
+}
+
+static void t_lengths(void) {
+  static uint8_t in[SS_MAX_JOB_BYTES + 8], out[64];
+  static const uint32_t badlen[] = {0, 4, 12, SS_MAX_JOB_BYTES + 8};
+  struct ss_fake f;
+  struct ss_job j;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  for (unsigned i = 0; i < 4; i++) {
+    j = job(1, in, badlen[i], out, sizeof out);
+    T(ss_fake_submit(&f, &j, 1) == -EINVAL, "a bad length is refused");
+  }
+  T(ss_ring_reserve(&f.ring) != NULL, "the core reserves");
+  T(ss_ring_commit(&f.ring, &f, NULL, 12) == -EINVAL, "the core refuses a length not a multiple of 8");
+  T(f.ring.inflight == 0, "nothing was posted");
+  ss_fake_free(&f);
+}
+
+static void t_truncate(void) {
+  static uint8_t in[64], out[16];
+  struct ss_fake f;
+  struct ss_cpl c;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  fill(in, sizeof in);
+  T(one(&f, in, 64, out, 16, &c) == 0 && c.err == EMSGSIZE && c.len == 64, "a long response is EMSGSIZE");
+  T(memcmp(out, in, 16) == 0, "and its first out_len bytes arrive");
+  ss_fake_free(&f);
+}
+
+static void t_engine(void) {
+  static uint8_t req[72], rsp[SS_MAX_JOB_BYTES], ek[1184], dk[2400];
+  struct ss_fake f;
+  struct ss_cpl c;
+  if (ss_fake_init(&f, 1, 8, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  put64(req, SSMLKEM_REQ_MAGIC | (uint64_t)SSMLKEM_VERSION << 16 | (uint64_t)SSMLKEM_OP_KEYGEN << 24 |
+                 (uint64_t)0xCAFEF00Du << 32);
+  fill(req + 8, 64);
+  T(one(&f, req, sizeof req, rsp, sizeof rsp, &c) == 0 && c.err == 0, "a keygen job completes");
+  T(c.len == SSMLKEM_RSP_WORDS_KEYGEN * 8u, "with the keygen response length");
+  T(rsp[0] == 0x53 && rsp[1] == 0x52, "magic SR (the engine, not an echo)");
+  T(rsp[4] == 0x0D && rsp[5] == 0xF0 && rsp[6] == 0xFE && rsp[7] == 0xCA, "the request's tag restored");
+  ss_mlkem768_keygen_internal(ek, dk, req + 8, req + 40);
+  T(memcmp(rsp + 16, ek, 1184) == 0 && memcmp(rsp + 16 + 1184, dk, 2400) == 0, "ek and dk equal the golden model");
+  ss_fake_free(&f);
+}
+
+static void t_timeout(void) {
+  static uint8_t in[3][64], out[3][64];
+  struct ss_job j[3];
+  struct ss_cpl c[3];
+  struct ss_fake f;
+  int n;
+  if (ss_fake_init(&f, 0, 3, 50000000ull)) { /* 50 ms */
+    T(0, "the fake starts");
+    return;
+  }
+  for (unsigned i = 0; i < 3; i++) j[i] = job(i, in[i], 64, out[i], 64);
+  f.card.stall = 1;
+  T(ss_fake_submit(&f, j, 3) == 3, "3 jobs go in");
+  T(ss_fake_reap(&f, c, 3) == 0, "nothing before the deadline");
+  sleep_ms(70);
+  n = ss_fake_reap(&f, c, 3);
+  T(n == 3 && c[0].err == ETIMEDOUT && c[1].err == ETIMEDOUT && c[2].err == ETIMEDOUT,
+    "past the deadline every job fails ETIMEDOUT (design 1765, \"Timeouts\")");
+  T(f.ring.st.timeouts == 3 && f.ring.st.resets == 1 && !f.ring.dead, "one reset, and the card is back");
+  f.card.stall = 0;
+  fill(in[0], 64);
+  T(one(&f, in[0], 64, out[0], 64, c) == 0 && c[0].err == 0 && memcmp(out[0], in[0], 64) == 0,
+    "the next job after the reset is good");
+  T(wiped(&f), "the reset wiped every buffer");
+  ss_fake_free(&f);
+}
+
+static void t_ring_errors(void) {
+  static uint8_t in[64], out[64];
+  struct ss_fake f;
+  struct ss_cpl c;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  fill(in, 64);
+  f.card.tagflip = 1;
+  T(one(&f, in, 64, out, 64, &c) == 0 && c.err == EIO, "a completion with a foreign tag is a ring error: EIO");
+  T(f.ring.st.ring_errors == 1 && f.ring.st.resets == 1, "counted, and the card reset");
+  T(one(&f, in, 64, out, 64, &c) == 0 && c.err == 0, "the next job is good");
+  f.card.halt = 1;
+  T(one(&f, in, 64, out, 64, &c) == 0 && c.err == EIO, "an H2C halt (DMA error) is a ring error: EIO");
+  T(f.ring.st.ring_errors == 2 && f.ring.st.resets == 2, "counted, and the card reset");
+  T(one(&f, in, 64, out, 64, &c) == 0 && c.err == 0 && memcmp(out, in, 64) == 0, "the next job is good");
+  ss_fake_free(&f);
+}
+
+static void t_shutdown(void) {
+  static uint8_t in[2][64], out[2][64];
+  struct ss_job j[2] = {job(1, in[0], 64, out[0], 64), job(2, in[1], 64, out[1], 64)};
+  struct ss_cpl c[2];
+  struct ss_fake f;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  f.card.stall = 1;
+  T(ss_fake_submit(&f, j, 2) == 2, "2 jobs go in");
+  ss_ring_shutdown(&f.ring, -ENODEV);
+  T(ss_fake_reap(&f, c, 2) == 2 && c[0].err == ENODEV && c[1].err == ENODEV, "shutdown fails them ENODEV");
+  T(ss_ring_reserve(&f.ring) == NULL && ss_ring_reap(&f.ring) == -ENODEV, "a dead ring takes nothing");
+  T(ss_fake_submit(&f, j, 1) == -ENODEV && ss_fake_reap(&f, c, 1) == -ENODEV, "SUBMIT and REAP say ENODEV");
+  T(wiped(&f), "shutdown wiped every buffer");
+  ss_fake_free(&f);
+}
+
+/* plan 6.B Task 13: IRQ_EN, the NAPI-style handler (reap, clear IRQ_PEND, read back, reap) and the
+   halt rule, on the v3 fake. f.card.msi counts the MSIs the card would send. */
+static void t_irq(void) {
+  static uint8_t in[3][64], out[3][64];
+  struct ss_job j[3] = {job(1, in[0], 64, out[0], 64), job(2, in[1], 64, out[1], 64), job(3, in[2], 64, out[2], 64)};
+  struct ss_cpl c[3];
+  struct ss_fake f;
+  uint64_t msi;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  for (int k = 0; k < 3; k++) fill(in[k], 64);
+  T(f.ring.version == 3, "irq: the fake is a v3 card");
+  T(ss_ring_irq_enable(&f.ring, SSDMA_IRQ_C2H | SSDMA_IRQ_HALT) == 0, "irq: enabled");
+  T(f.card.irq_en == 3 && f.card.irq_pend == 0, "irq: IRQ_EN written; what the image probe left in IRQ_PEND cleared");
+  msi = f.card.msi;
+  T(ss_fake_submit(&f, j, 3) == 3 && f.card.msi == msi + 1 && f.card.irq_pend == SSDMA_IRQ_C2H,
+    "irq: three jobs, one MSI, IRQ_PEND[0]");
+  T(ss_ring_irq(&f.ring) == 3, "irq: the handler delivers all three");
+  T(f.card.irq_pend == 0, "irq: and clears IRQ_PEND");
+  T(ss_fake_reap(&f, c, 3) == 3 && c[0].err == 0 && c[2].err == 0, "irq: REAP returns them");
+  T(ss_fake_submit(&f, j, 1) == 1 && f.card.msi == msi + 2, "irq: the next job makes a fresh MSI");
+  T(ss_ring_irq(&f.ring) == 1 && ss_fake_reap(&f, c, 1) == 1, "irq: and is delivered");
+  T(ss_ring_irq(&f.ring) == 0, "irq: a spurious MSI delivers nothing and does no harm");
+  /* An H2C halt with an ERR status in its slot: the first reap recovers, and IRQ_EN comes back. */
+  f.card.halt = 1;
+  T(ss_fake_submit(&f, j, 1) == 1 && f.card.msi == msi + 3 && f.card.irq_pend == SSDMA_IRQ_HALT,
+    "irq: an H2C halt sets IRQ_PEND[1] and sends an MSI");
+  T(ss_ring_irq(&f.ring) == 0 && f.ring.st.resets == 1, "irq: the handler recovers once");
+  T(f.card.irq_en == 3 && f.card.irq_pend == 0, "irq: the recovery's soft reset is followed by IRQ_EN again");
+  T(ss_fake_reap(&f, c, 1) == 1 && c[0].err == EIO, "irq: the halted job fails EIO");
+  /* A halt with no slot status to find (a descriptor fetch error): IRQ_PEND[1] alone recovers. */
+  f.card.irq_pend = SSDMA_IRQ_HALT;
+  T(ss_ring_irq(&f.ring) == 0 && f.ring.st.resets == 2, "irq: IRQ_PEND[1] with nothing in the rings recovers");
+  T(ss_fake_submit(&f, j, 1) == 1 && ss_ring_irq(&f.ring) == 1 && ss_fake_reap(&f, c, 1) == 1 && c[0].err == 0 &&
+        memcmp(out[0], in[0], 64) == 0,
+    "irq: the next job is good");
+  f.ring.version = 2;
+  T(ss_ring_irq_enable(&f.ring, SSDMA_IRQ_C2H) == -EOPNOTSUPP, "irq: a v2 card has no interrupt");
+  f.ring.version = 3;
+  T(ss_ring_irq_enable(&f.ring, 0) == 0 && f.card.irq_en == 0, "irq: mask 0 turns it off");
+  ss_fake_free(&f);
+}
+
+int main(void) {
+  t_id();
+  t_probe();
+  t_loop(1, 70000, 64); /* 70,000 jobs through 2 slots: the 16-bit indices wrap */
+  t_loop(3, 5000, 512);
+  t_loop(8, 20000, 512);
+  t_loop(12, 9000, 512);
+  t_full();
+  t_cap();
+  t_lengths();
+  t_truncate();
+  t_engine();
+  t_timeout();
+  t_ring_errors();
+  t_shutdown();
+  t_irq();
+  printf("RING_RESULT checks=%u errors=%u\n", checks, fails);
+  return fails || checks == 0;
+}

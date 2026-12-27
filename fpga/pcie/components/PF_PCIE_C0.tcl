@@ -18,6 +18,11 @@
 #     descriptor's address is the address the DMA issues (design 1670 "Architecture")
 #   UI_PCIE_1_CLASS_CODE          0x0000 -> 0x108000: encryption/decryption controller, other
 #     (David, Q2398); vendor 0x11AA and device 0x1556 stay the core's defaults
+#   UI_EXPOSE_PCIE_APBLINK_PORTS  false -> true: PF_PCIE's APB3 completer (APB_S_*), through which
+#     SsPcieIrq unmasks and clears the bridge's INT_REQUEST[0] for each MSI (ss 6.B; CORES.md
+#     "Interrupts"; parameter name from core-probe build 908)
+#   UI_PCIE_1_INTERRUPTS          MSI1 (the default, stated because ss 6.B depends on it): one MSI
+#     vector, driven from PCIE_1_INTERRUPT[0] (design 1765, "Out of scope": multiple vectors)
 # Kept at their defaults (CORES.md): End Point, 100 MHz dedicated REFCLK, BAR0 64-bit
 # prefetchable 4 KB (SsDmaRegs' window), BARs 1-5 disabled, slave tables 1-7 disabled.
 create_and_configure_core -core_vlnv {Actel:SgCore:PF_PCIE:2.0.121} -component_name {PF_PCIE_C0} -params {\
@@ -30,4 +35,6 @@ create_and_configure_core -core_vlnv {Actel:SgCore:PF_PCIE:2.0.121} -component_n
   "UI_PCIE_1_SLAVE_SOURCE_ADDRESS_TABLE_0:0x0000" \
   "UI_PCIE_1_SLAVE_TRANS_ADDRESS_TABLE_0:0x0000" \
   "UI_PCIE_1_CLASS_CODE:0x108000" \
+  "UI_PCIE_1_INTERRUPTS:MSI1" \
+  "UI_EXPOSE_PCIE_APBLINK_PORTS:true" \
 }

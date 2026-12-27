@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+/*
+ * ss_cdev.c: /dev/slotshield<N> (design 1765, "The char device and its UAPI"), the ring core's
+ * done() callback, the MSI's threaded handler (interrupt mode, plan 6.B), and the kernel thread
+ * that reaps while jobs are in flight: every poll_us in poll mode, every 10 ms in interrupt mode as
+ * a watchdog for deadlines and lost MSIs. A job's struct ssc is allocated at SUBMIT, so
+ * completing it never allocates; it carries the response from done() to REAP and is freed with
+ * kfree_sensitive().
+ */
+#include <linux/delay.h>
+#include <linux/fs.h>
+#include <linux/kthread.h>
+#include <linux/module.h>
+#include <linux/poll.h>
+#include <linux/slab.h>
+#include <linux/uaccess.h>
+
+#include "ss_drv.h"
+#include "uapi/slotshield.h"
+
+static unsigned int poll_us = 5;
+module_param(poll_us, uint, 0444);
+MODULE_PARM_DESC(poll_us,
+		 "poll mode: microseconds between reaps while jobs are in flight (default 5)");
+
+/* Under d->lock: the card stops, every job in flight fails ENODEV, every waiter wakes */
+void ss_mark_dead(struct ssd *d)
+{
+	struct ssf *f;
+
+	if (d->dead)
+		return;
+	ss_ring_shutdown(&d->ring, -ENODEV);
+	WRITE_ONCE(d->dead, 1);
+	list_for_each_entry(f, &d->files, node)
+		wake_up_interruptible(&f->wq);
+}
+
+/* The ring core's done(), under d->lock */
+void ss_cdev_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len)
+{
+	struct ssf *f = owner;
+	struct ssc *c = priv;
+
+	c->len = len;
+	c->err = -err;
+	if (!err) {
+		memcpy(c->data, rsp, min(len, c->out_len));
+		if (len > c->out_len)
+			c->err = EMSGSIZE;
+	}
+	f->inflight--;
+	if (f->closed) {
+		kfree_sensitive(c);
+		if (!f->inflight)
+			kfree(f);
+		return;
+	}
+	spin_lock(&f->qlock);
+	list_add_tail(&c->node, &f->done);
+	WRITE_ONCE(f->ndone, f->ndone + 1);
+	spin_unlock(&f->qlock);
+	wake_up_interruptible(&f->wq);
+}
+
+static bool ss_has_work(struct ssd *d)
+{
+	return READ_ONCE(d->ring.inflight) && !READ_ONCE(d->dead);
+}
+
+/* The MSI's work, in its thread (request_threaded_irq with no hard handler) */
+irqreturn_t ss_irq_thread(int irq, void *arg)
+{
+	struct ssd *d = arg;
+
+	mutex_lock(&d->lock);
+	d->irqs++;
+	if (!d->dead && ss_ring_irq(&d->ring) < 0) {
+		dev_err(&d->pdev->dev,
+			"the card stopped answering; jobs fail with ENODEV\n");
+		ss_mark_dead(d);
+	}
+	mutex_unlock(&d->lock);
+	return IRQ_HANDLED;
+}
+
+int ss_thread(void *arg)
+{
+	struct ssd *d = arg;
+
+	while (!kthread_should_stop()) {
+		bool busy;
+
+		mutex_lock(&d->lock);
+		if (!d->dead && ss_ring_reap(&d->ring) < 0) {
+			dev_err(&d->pdev->dev,
+				"the card stopped answering; jobs fail with ENODEV\n");
+			ss_mark_dead(d);
+		}
+		busy = !d->dead && d->ring.inflight;
+		mutex_unlock(&d->lock);
+		if (busy && d->irq)
+			wait_event_idle_timeout(d->kick, kthread_should_stop(),
+						msecs_to_jiffies(10));
+		else if (busy)
+			usleep_range(poll_us, poll_us + 10);
+		else
+			wait_event_idle(d->kick, kthread_should_stop() || ss_has_work(d));
+	}
+	return 0;
+}
+
+static int ss_open(struct inode *inode, struct file *file)
+{
+	struct miscdevice *misc = file->private_data;	/* misc_open() sets it */
+	struct ssd *d = container_of(misc, struct ssd, misc);
+	struct ssf *f;
+
+	f = kzalloc_obj(*f, GFP_KERNEL);
+	if (!f)
+		return -ENOMEM;
+	spin_lock_init(&f->qlock);
+	INIT_LIST_HEAD(&f->done);
+	init_waitqueue_head(&f->wq);
+	f->d = d;
+	mutex_lock(&d->lock);
+	if (d->dead) {
+		mutex_unlock(&d->lock);
+		kfree(f);
+		return -ENODEV;
+	}
+	kref_get(&d->kref);
+	list_add_tail(&f->node, &d->files);
+	mutex_unlock(&d->lock);
+	file->private_data = f;
+	return stream_open(inode, file);
+}
+
+static int ss_release(struct inode *inode, struct file *file)
+{
+	struct ssf *f = file->private_data;
+	struct ssd *d = f->d;
+	struct ssc *c, *t;
+	LIST_HEAD(drop);
+	bool free_now;
+
+	mutex_lock(&d->lock);
+	list_del(&f->node);
+	f->closed = 1;
+	spin_lock(&f->qlock);
+	list_splice_init(&f->done, &drop);
+	f->ndone = 0;
+	spin_unlock(&f->qlock);
+	free_now = !f->inflight;
+	mutex_unlock(&d->lock);
+	list_for_each_entry_safe(c, t, &drop, node)
+		kfree_sensitive(c);
+	if (free_now)
+		kfree(f);
+	kref_put(&d->kref, ss_free);
+	return 0;
+}
+
+static long ss_ioctl_info(struct ssf *f, void __user *arg)
+{
+	struct ssd *d = f->d;
+	struct ss_info i = { 0 };
+
+	mutex_lock(&d->lock);
+	i.uapi_version = SS_UAPI_VERSION;
+	i.regs_version = d->ring.version;
+	i.bar0_id = d->bar0_id;
+	i.image = d->image;
+	i.mode = d->irq ? SS_MODE_IRQ : SS_MODE_POLL;
+	i.ring_slots = d->ring.n;
+	i.max_job_bytes = SS_MAX_JOB_BYTES;
+	i.flags = d->dead ? SS_INFO_DEAD : 0;
+	i.inflight = d->ring.inflight;
+	i.submitted = d->ring.st.submitted;
+	i.completed = d->ring.st.completed;
+	i.timeouts = d->ring.st.timeouts;
+	i.resets = d->ring.st.resets;
+	i.ring_errors = d->ring.st.ring_errors;
+	i.irqs = d->irqs;
+	mutex_unlock(&d->lock);
+	return copy_to_user(arg, &i, sizeof(i)) ? -EFAULT : 0;
+}
+
+static long ss_ioctl_submit(struct ssf *f, void __user *arg)
+{
+	struct ssd *d = f->d;
+	struct ss_job *jobs, j;
+	struct ss_submit s;
+	struct ssc *c;
+	u32 i, ok = 0, cap;
+	long ret = 0;
+	u8 *buf;
+
+	if (copy_from_user(&s, arg, sizeof(s)))
+		return -EFAULT;
+	if (s.flags || !s.n || s.n > SS_MAX_BATCH)
+		return -EINVAL;
+	/*
+	 * The job array is copied before d->lock; each payload is copied under it, straight
+	 * into its bounce buffer, so a request crosses one copy. A payload that faults slowly
+	 * therefore holds d->lock (and the poll thread) for as long as the fault takes:
+	 * accepted for 6.A, revisit if 6.C measures it.
+	 */
+	jobs = memdup_array_user(u64_to_user_ptr(s.jobs), s.n, sizeof(*jobs));
+	if (IS_ERR(jobs))
+		return PTR_ERR(jobs);
+	mutex_lock(&d->lock);
+	for (i = 0; i < s.n; i++) {
+		if (d->dead) {
+			ret = -ENODEV;
+			break;
+		}
+		j = jobs[i];
+		if (j.in_len < SS_RING_MIN_JOB || j.in_len > SS_MAX_JOB_BYTES || j.in_len % 8) {
+			ret = -EINVAL;
+			break;
+		}
+		/* the per-file cap (ss_ring.h): at it, accept nothing more until a REAP */
+		if (ss_ring_file_full(&d->ring, f->inflight, READ_ONCE(f->ndone)))
+			break;
+		buf = ss_ring_reserve(&d->ring);
+		if (!buf)
+			break;
+		cap = min_t(u32, j.out_len, SS_MAX_JOB_BYTES);
+		/* charged to the caller's memory cgroup */
+		c = kmalloc(struct_size(c, data, cap), GFP_KERNEL_ACCOUNT);
+		if (!c) {
+			ret = -ENOMEM;
+			break;
+		}
+		c->user_tag = j.user_tag;
+		c->out = j.out;
+		c->out_len = cap;
+		if (copy_from_user(buf, u64_to_user_ptr(j.in), j.in_len)) {
+			ss_ring_unreserve(&d->ring);
+			kfree(c);
+			ret = -EFAULT;
+			break;
+		}
+		ret = ss_ring_commit(&d->ring, f, c, j.in_len);
+		if (ret) {
+			kfree(c);
+			break;
+		}
+		f->inflight++;
+		ok++;
+	}
+	if (ok)
+		ss_ring_doorbell(&d->ring);
+	mutex_unlock(&d->lock);
+	kfree(jobs);
+	if (ok)
+		wake_up(&d->kick);
+	return ok ? ok : ret;
+}
+
+static bool ss_ready(struct ssf *f, u32 min)
+{
+	return READ_ONCE(f->ndone) >= min || READ_ONCE(f->d->dead);
+}
+
+static long ss_ioctl_reap(struct ssf *f, void __user *arg)
+{
+	struct ss_cpl __user *out;
+	struct ss_reap r;
+	struct ss_cpl cpl;
+	unsigned long jif;
+	struct ssc *c;
+	long t;
+	u32 n;
+
+	if (copy_from_user(&r, arg, sizeof(r)))
+		return -EFAULT;
+	if (!r.max || r.max > SS_MAX_BATCH || r.min > r.max)
+		return -EINVAL;
+	out = u64_to_user_ptr(r.cpls);
+	if (r.min) {
+		if (r.timeout_ns == SS_REAP_FOREVER) {
+			t = wait_event_interruptible(f->wq, ss_ready(f, r.min));
+		} else {
+			/* a sub-jiffy timeout waits one jiffy, not spins; 0 doesn't wait */
+			jif = nsecs_to_jiffies(min_t(u64, r.timeout_ns, 3600ULL * NSEC_PER_SEC));
+			if (r.timeout_ns && !jif)
+				jif = 1;
+			t = wait_event_interruptible_timeout(f->wq, ss_ready(f, r.min), jif);
+		}
+		if (t < 0)
+			return t;
+	}
+	for (n = 0; n < r.max; n++) {
+		spin_lock(&f->qlock);
+		c = list_first_entry_or_null(&f->done, struct ssc, node);
+		if (c) {
+			list_del(&c->node);
+			WRITE_ONCE(f->ndone, f->ndone - 1);
+		}
+		spin_unlock(&f->qlock);
+		if (!c)
+			break;
+		cpl.user_tag = c->user_tag;
+		cpl.err = c->err;
+		cpl.len = c->len;
+		if ((!c->err || c->err == EMSGSIZE) &&
+		    copy_to_user(u64_to_user_ptr(c->out), c->data, min(c->len, c->out_len)))
+			cpl.err = EFAULT;
+		if (copy_to_user(out + n, &cpl, sizeof(cpl))) {
+			/* not delivered: back to the head of the queue, for the next REAP */
+			spin_lock(&f->qlock);
+			list_add(&c->node, &f->done);
+			WRITE_ONCE(f->ndone, f->ndone + 1);
+			spin_unlock(&f->qlock);
+			return n ? n : -EFAULT;
+		}
+		kfree_sensitive(c);
+	}
+	if (!n && READ_ONCE(f->d->dead))
+		return -ENODEV;
+	return n;
+}
+
+static long ss_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+	struct ssf *f = file->private_data;
+	void __user *p = (void __user *)arg;
+
+	switch (cmd) {
+	case SS_IOC_INFO:
+		return ss_ioctl_info(f, p);
+	case SS_IOC_SUBMIT:
+		return ss_ioctl_submit(f, p);
+	case SS_IOC_REAP:
+		return ss_ioctl_reap(f, p);
+	default:
+		return -ENOTTY;
+	}
+}
+
+static __poll_t ss_poll(struct file *file, poll_table *wait)
+{
+	struct ssf *f = file->private_data;
+	__poll_t m = 0;
+
+	poll_wait(file, &f->wq, wait);
+	if (READ_ONCE(f->ndone))
+		m |= EPOLLIN | EPOLLRDNORM;
+	if (READ_ONCE(f->d->dead))
+		m |= EPOLLERR;
+	return m;
+}
+
+const struct file_operations ss_fops = {
+	.owner = THIS_MODULE,
+	.open = ss_open,
+	.release = ss_release,
+	.unlocked_ioctl = ss_ioctl,
+	.compat_ioctl = compat_ptr_ioctl,
+	.poll = ss_poll,
+};

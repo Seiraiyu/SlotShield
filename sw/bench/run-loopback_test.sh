@@ -111,7 +111,7 @@ expect "probe: our device, alone in group 7" 0 "device=0000:03:00.0" "group=7" "
 run enum
 expect "enum: 5GT/s x4, BAR0 assigned, ID read" 0 "result=pass" "speed=5GT/s" "width=x4" "bar0=6000000000" "loop_id=0"
 check "enum: rescan, lnk, bind, lnk in that order" "$(tr '\n' ' ' < "$T/calls")" "rescan lnk bind lnk "
-check "enum: the ID register in the capture" "$(grep -c 'id=0x5353504300000002' "$T/run/out/ssdma-id.txt")" 1
+check "enum: the ID register in the capture" "$(grep -c 'id=0x5353504300000003' "$T/run/out/ssdma-id.txt")" 1
 lspci_file 5GT/s x1 6000000000
 run enum
 expect "enum: a x1 link fails" 1 "detail=link_width" "width=x1"
@@ -134,6 +134,8 @@ check "red: the fault is kept in kernel.txt" "$(grep -c 'DMAR' "$T/run/out/kerne
 : > "$T/kernel.txt"
 run red
 expect "red: no DMAR fault fails" 1 "detail=no_dmar_fault"
+run irq
+expect "irq: MSIs counted, no DMAR fault (plan 6.B)" 0 "result=pass" "loop_irq=0" "dmar_ours=0"
 echo "$OURS" > "$T/kernel.txt"
 run sweep 0.0625
 expect "sweep: a DMAR fault on our device fails" 1 "detail=dmar_fault"

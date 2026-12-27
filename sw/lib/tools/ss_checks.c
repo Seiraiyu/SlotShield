@@ -1,0 +1,160 @@
+/* SPDX-FileCopyrightText: 2026 The SlotShield authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* ss_checks.c: see ss_checks.h. */
+#include "ss_checks.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "ss_mlkem.h"
+#include "ss_vectors.h"
+
+#define EK SS_EK_BYTES
+#define DK SS_DK_BYTES
+#define CT SS_CT_BYTES
+
+void ss_tally_check(struct ss_tally *t, int ok, const char *what, unsigned long id) {
+  t->checks++;
+  if (ok) return;
+  t->errors++;
+  if (t->errors <= 20) printf("CHECK FAILED %s (case %lu)\n", what, id);
+}
+
+static uint64_t xs(uint64_t *s) { /* xorshift64: test inputs only, not a cryptographic RNG */
+  *s ^= *s << 13;
+  *s ^= *s >> 7;
+  *s ^= *s << 17;
+  return *s;
+}
+
+static void fill(uint8_t *b, size_t n, uint64_t *s) {
+  for (size_t i = 0; i < n; i++) b[i] = (uint8_t)xs(s);
+}
+
+int ss_check_nist(ss_ctx *c, const char *dir, struct ss_tally *t) {
+  static uint8_t ek[EK], dk[DK], ct[CT], k[32];
+  struct ss_vecs v;
+  int missing = 0;
+  if (ss_vecs_load(&v, dir, "mlkem768_keygen.hex", 1) == 0) {
+    for (unsigned i = 0; i < v.count; i++) {
+      const uint8_t *r = ss_vec(&v, i);
+      unsigned long tc = ss_le32(r);
+      ss_tally_check(t, ss_mlkem768_keygen(c, r + 8, r + 40, ek, dk) == SS_OK, "keygen status", tc);
+      ss_tally_check(t, memcmp(ek, r + 72, EK) == 0 && memcmp(dk, r + 72 + EK, DK) == 0, "keygen ek, dk equal NIST", tc);
+      t->cases++;
+    }
+    ss_vecs_free(&v);
+  } else {
+    missing++;
+  }
+  if (ss_vecs_load(&v, dir, "mlkem768_encaps.hex", 2) == 0) {
+    for (unsigned i = 0; i < v.count; i++) {
+      const uint8_t *r = ss_vec(&v, i), *e = r + 8, *m = e + EK, *cc = m + 32, *kk = cc + CT;
+      unsigned long tc = ss_le32(r);
+      ss_tally_check(t, ss_mlkem768_encaps(c, e, m, ct, k) == SS_OK, "encaps status", tc);
+      ss_tally_check(t, memcmp(ct, cc, CT) == 0 && memcmp(k, kk, 32) == 0, "encaps c, K equal NIST", tc);
+      t->cases++;
+    }
+    ss_vecs_free(&v);
+  } else {
+    missing++;
+  }
+  if (ss_vecs_load(&v, dir, "mlkem768_decaps.hex", 3) == 0) {
+    for (unsigned i = 0; i < v.count; i++) {
+      const uint8_t *r = ss_vec(&v, i), *d = r + 72, *cc = d + DK, *kk = cc + CT;
+      unsigned long tc = ss_le32(r);
+      ss_tally_check(t, ss_mlkem768_decaps(c, d, cc, k) == SS_OK, "decaps status (implicit rejection included)", tc);
+      ss_tally_check(t, memcmp(k, kk, 32) == 0, "decaps K equals NIST", tc);
+      t->cases++;
+    }
+    ss_vecs_free(&v);
+  } else {
+    missing++;
+  }
+  if (ss_vecs_load(&v, dir, "mlkem768_ekcheck.hex", 4) == 0) {
+    for (unsigned i = 0; i < v.count; i++) {
+      const uint8_t *r = ss_vec(&v, i);
+      ss_tally_check(t, ss_mlkem768_check_ek(c, r + 8) == (r[7] ? SS_OK : SS_EK_INVALID), "ek check equals NIST", ss_le32(r));
+      t->cases++;
+    }
+    ss_vecs_free(&v);
+  } else {
+    missing++;
+  }
+  if (ss_vecs_load(&v, dir, "mlkem768_dkcheck.hex", 5) == 0) {
+    for (unsigned i = 0; i < v.count; i++) {
+      const uint8_t *r = ss_vec(&v, i);
+      ss_tally_check(t, ss_mlkem768_check_dk(c, r + 8) == (r[7] ? SS_OK : SS_DK_INVALID), "dk check equals NIST", ss_le32(r));
+      t->cases++;
+    }
+    ss_vecs_free(&v);
+  } else {
+    missing++;
+  }
+  ss_tally_check(t, missing == 0, "every vector file loaded", 0);
+  return missing ? -1 : 0;
+}
+
+void ss_check_chains(ss_ctx *c, unsigned long n, uint64_t seed, struct ss_tally *t) {
+  static uint8_t d[32], z[32], m[32], ek[EK], dk[DK], ct[CT], k[32], k2[32];
+  static uint8_t gek[EK], gdk[DK], gct[CT], gk[32], ct2[CT], ek2[EK], dk2[DK];
+  uint64_t s = seed ? seed : 1;
+  for (unsigned long i = 0; i < n; i++) {
+    fill(d, 32, &s);
+    fill(z, 32, &s);
+    fill(m, 32, &s);
+    ss_tally_check(t, ss_mlkem768_keygen(c, d, z, ek, dk) == SS_OK, "chain keygen status", i);
+    ss_mlkem768_keygen_internal(gek, gdk, d, z);
+    ss_tally_check(t, memcmp(ek, gek, EK) == 0 && memcmp(dk, gdk, DK) == 0, "chain keygen equals golden", i);
+    ss_tally_check(t, ss_mlkem768_encaps(c, ek, m, ct, k) == SS_OK, "chain encaps status", i);
+    ss_mlkem768_encaps_internal(gk, gct, ek, m);
+    ss_tally_check(t, memcmp(ct, gct, CT) == 0 && memcmp(k, gk, 32) == 0, "chain encaps equals golden", i);
+    ss_tally_check(t, ss_mlkem768_decaps(c, dk, ct, k2) == SS_OK && memcmp(k2, k, 32) == 0, "chain decaps recovers K", i);
+    memcpy(ct2, ct, CT);
+    ct2[xs(&s) % CT] ^= (uint8_t)(1u << (xs(&s) % 8));
+    ss_tally_check(t, ss_mlkem768_decaps(c, dk, ct2, k2) == SS_OK, "tampered decaps is SS_OK (implicit rejection)", i);
+    ss_mlkem768_decaps_internal(gk, dk, ct2);
+    ss_tally_check(t, memcmp(k2, gk, 32) == 0, "tampered decaps K equals golden (K-bar)", i);
+    ss_tally_check(t, ss_mlkem768_check_ek(c, ek) == SS_OK && ss_mlkem768_check_dk(c, dk) == SS_OK, "good ek, dk pass their checks", i);
+    if (i % 8 == 7) {
+      memcpy(ek2, ek, EK);
+      ek2[0] = 0xff;
+      ek2[1] |= 0x0f; /* the first 12-bit coefficient becomes 4095 >= q */
+      ss_tally_check(t, ss_mlkem768_ek_check(ek2) == 0, "the bad ek fails the golden check", i);
+      ss_tally_check(t, ss_mlkem768_encaps(c, ek2, m, ct, k) == SS_EK_INVALID, "encaps of a bad ek is SS_EK_INVALID", i);
+      ss_tally_check(t, ss_mlkem768_check_ek(c, ek2) == SS_EK_INVALID, "check_ek of a bad ek is SS_EK_INVALID", i);
+      memcpy(dk2, dk, DK);
+      dk2[DK - 64] ^= 1; /* H(ek) inside dk */
+      ss_tally_check(t, ss_mlkem768_decaps(c, dk2, ct, k) == SS_DK_INVALID, "decaps with a bad dk is SS_DK_INVALID", i);
+      ss_tally_check(t, ss_mlkem768_check_dk(c, dk2) == SS_DK_INVALID, "check_dk of a bad dk is SS_DK_INVALID", i);
+    }
+    t->cases++;
+  }
+}
+
+void ss_check_batch(ss_ctx *c, unsigned n, uint64_t seed, struct ss_tally *t) {
+  struct ss_mlkem768_op *ops = calloc(n, sizeof *ops);
+  uint8_t *in = calloc(n, 64), *ek = calloc(n, EK), *dk = calloc(n, DK);
+  static uint8_t gek[EK], gdk[DK];
+  uint64_t s = seed ? seed : 1;
+  if (!ops || !in || !ek || !dk) {
+    ss_tally_check(t, 0, "batch memory", 0);
+  } else {
+    fill(in, (size_t)n * 64, &s);
+    for (unsigned i = 0; i < n; i++)
+      ops[i] = (struct ss_mlkem768_op){SS_OP_KEYGEN, in + 64 * i, in + 64 * i + 32, ek + (size_t)EK * i, dk + (size_t)DK * i, 0};
+    ss_tally_check(t, ss_mlkem768_batch(c, ops, n) == 0, "a batch's transport succeeds", 0);
+    for (unsigned i = 0; i < n; i++) {
+      ss_mlkem768_keygen_internal(gek, gdk, in + 64 * i, in + 64 * i + 32);
+      ss_tally_check(t, ops[i].result == SS_OK && memcmp(ek + (size_t)EK * i, gek, EK) == 0 &&
+                            memcmp(dk + (size_t)DK * i, gdk, DK) == 0,
+                     "each batched keygen equals golden", i);
+    }
+    t->cases += n;
+  }
+  free(ops);
+  free(in);
+  free(ek);
+  free(dk);
+}
