@@ -14,6 +14,7 @@ module ss_dma_twin #(
   input  logic         rst_n,
   input  logic         leak,
   input  logic [4:0]   link,
+  input  logic [7:0]   irq_hw,    // SsDmaTop's i_irq_hw (ss 6.B): the shell's status, LINK[15:8]
   input  logic         s_awvalid,
   output logic         s_awready,
   input  logic [3:0]   s_awid,
@@ -55,9 +56,10 @@ module ss_dma_twin #(
   logic [63:0] m_rdata, m_wdata;
   logic        h_tvalid, h_tready, h_tlast, c_tvalid, c_tready, c_tlast, clr;
   logic [63:0] h_tdata, c_tdata;
+  logic        irq;               // SsDmaTop's o_irq (ss 6.B)
 
   SsDmaTop u_dut (
-    .i_clk(clk), .i_rst_n(rst_n), .i_link(link),
+    .i_clk(clk), .i_rst_n(rst_n), .i_link(link), .i_irq_hw(irq_hw),
     .i_s_awvalid(s_awvalid), .o_s_awready(s_awready), .i_s_awid(s_awid), .i_s_awaddr(s_awaddr),
     .i_s_awlen(s_awlen), .i_s_awsize(s_awsize), .i_s_awburst(s_awburst),
     .i_s_wvalid(s_wvalid), .o_s_wready(s_wready), .i_s_wdata(s_wdata), .i_s_wstrb(s_wstrb), .i_s_wlast(s_wlast),
@@ -77,7 +79,7 @@ module ss_dma_twin #(
     .i_m_bvalid(m_bvalid), .o_m_bready(m_bready), .i_m_bid(m_bid), .i_m_bresp(m_bresp),
     .o_h2c_tvalid(h_tvalid), .i_h2c_tready(h_tready), .o_h2c_tdata_sec(h_tdata), .o_h2c_tlast(h_tlast),
     .i_c2h_tvalid(c_tvalid), .o_c2h_tready(c_tready), .i_c2h_tdata_sec(c_tdata), .i_c2h_tlast(c_tlast),
-    .o_clr(clr)
+    .o_clr(clr), .o_irq(irq)
   );
 
   SsDmaLeakyLoop #(.DEPTH(LOOP_DEPTH), .AW(LOOP_AW)) u_loop (
@@ -179,6 +181,21 @@ module ss_dma_twin #(
       ss_tb_pkg::tb_fail("soft reset with the DMA port busy");
     end
 
+  // ss 6.B (design 1765, "When the card fires"): o_irq is high for one cycle exactly on each rising
+  // edge of |(IRQ_PEND & IRQ_EN), and never two cycles running. The registers are named through the
+  // hierarchy because they are the property's definition; dma-irq checks them from BAR0.
+  logic irq_lvl;
+  logic irq_lvl_q;
+  assign irq_lvl = |(u_dut.u_regs.irq_pend_q & u_dut.u_regs.irq_en_q);
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) irq_lvl_q <= 1'b0;
+    else irq_lvl_q <= irq_lvl;
+  end
+  a_irq_edge: assert property (@(posedge clk) disable iff (!rst_n) irq == (irq_lvl && !irq_lvl_q))
+    else begin $error("o_irq is not the rising edge of IRQ_PEND & IRQ_EN"); `SS_CHECK(0, "o_irq on the edge only") end
+  a_irq_pulse: assert property (@(posedge clk) disable iff (!rst_n) irq |=> !irq)
+    else begin $error("o_irq high two cycles running"); `SS_CHECK(0, "o_irq is one cycle") end
+
   // Every public control signal, for the lockstep comparison. Payload (RDATA on the DMA port, WDATA,
   // TDATA) is left out; everything else is in.
   assign o_ctrl = 256'({
@@ -186,6 +203,6 @@ module ss_dma_twin #(
     m_awvalid, m_awready, m_awid, m_awaddr, m_awlen, m_wvalid, m_wready, m_wlast, m_wstrb,
     m_bvalid, m_bready, m_bid, m_bresp,
     s_awready, s_wready, s_bvalid, s_arready, s_rvalid, s_rlast, s_rdata,
-    h_tvalid, h_tready, h_tlast, c_tvalid, c_tready, c_tlast, clr
+    h_tvalid, h_tready, h_tlast, c_tvalid, c_tready, c_tlast, clr, irq
   });
 endmodule

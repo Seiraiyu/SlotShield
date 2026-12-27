@@ -3,7 +3,7 @@
 // ss_dma_regs_test (dma-regs): the register map through the model's frontdoor. First uvm_reg's
 // built-in reset and bit-bash sequences, straight after reset with both channels off, minus the
 // registers decision 19 lists; then every rule the fields can't express, as ss_dma_tb's regs
-// scenario checks them: strobes, aliasing, read-only and unmapped words, RING_BASE and RING_LOG2
+// scenario checks them: strobes, aliasing, read-only and unmapped words, IRQ_EN/IRQ_PEND (v3), RING_BASE and RING_LOG2
 // drops, writes dropped while enabled, TAIL as a doorbell, a halt, soft reset, INCR and FIXED bursts,
 // and the bursts again with the BAR0 master stalling (ss_pcie_resp_tb's checks; plan 4.B Task 4).
 class ss_dma_regs_test extends ss_dma_base_test;
@@ -83,6 +83,14 @@ class ss_dma_regs_test extends ss_dma_base_test;
     raw_wr(32'h0F8, 64'hDEAD);
     raw_rd(32'h0F8, v);
     ss_check(v == 64'd0, "an unmapped offset reads 0 and drops writes");
+    // v3 (ss 6.B): IRQ_EN keeps bits [1:0]; IRQ_PEND can't be set by a write. dma-irq covers the rest.
+    raw_wr(32'h038, 64'hFFFF_FFFF_FFFF_FFFF);
+    raw_rd(32'h038, v);
+    ss_check(v == 64'h3, "IRQ_EN (0x038) keeps bits [1:0]");
+    raw_wr(32'h038, 64'h0);
+    raw_wr(32'h040, 64'hFFFF_FFFF_FFFF_FFFF);
+    raw_rd(32'h040, v);
+    ss_check(v == 64'h0, "IRQ_PEND (0x040) is not set by a write");
     // RING_BASE and RING_LOG2 rules.
     h.wr(rm.h2c.base, 64'h0000_0012_3456_7ABC);
     h.expect_reg(rm.h2c.base, 0, "RING_BASE with bits above the DMA address width is dropped");

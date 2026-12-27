@@ -56,6 +56,7 @@ module ss_dma_tb;
   logic [1:0]  awburst = 2'b01, arburst = 2'b01;
   logic [63:0] wdata = '0;
   logic [4:0]  link = 5'h11;
+  logic [7:0]  irq_hw = 8'h00;   // SsDmaTop's i_irq_hw (ss 6.B): LINK[15:8] reads 0 on this bench
   logic        a_awready, a_wready, a_bvalid, a_arready, a_rvalid, a_rlast;
   logic        b_awready, b_wready, b_bvalid, b_arready, b_rvalid, b_rlast;
   logic [3:0]  a_bid, a_rid, b_bid, b_rid;
@@ -64,7 +65,7 @@ module ss_dma_tb;
   logic [255:0] a_ctrl, b_ctrl;
 
   ss_dma_twin u_a (
-    .clk(clk), .rst_n(rst_n), .leak(leak), .link(link),
+    .clk(clk), .rst_n(rst_n), .leak(leak), .link(link), .irq_hw(irq_hw),
     .s_awvalid(awvalid), .s_awready(a_awready), .s_awid(awid), .s_awaddr(awaddr), .s_awlen(awlen),
     .s_awsize(awsize), .s_awburst(awburst), .s_wvalid(wvalid), .s_wready(a_wready), .s_wdata(wdata),
     .s_wstrb(wstrb), .s_wlast(wlast), .s_bvalid(a_bvalid), .s_bready(bready), .s_bid(a_bid),
@@ -73,7 +74,7 @@ module ss_dma_tb;
     .s_rid(a_rid), .s_rdata(a_rdata), .s_rresp(a_rresp), .s_rlast(a_rlast), .o_ctrl(a_ctrl)
   );
   ss_dma_twin u_b (
-    .clk(clk), .rst_n(rst_b), .leak(leak), .link(link),
+    .clk(clk), .rst_n(rst_b), .leak(leak), .link(link), .irq_hw(irq_hw),
     .s_awvalid(awvalid), .s_awready(b_awready), .s_awid(awid), .s_awaddr(awaddr), .s_awlen(awlen),
     .s_awsize(awsize), .s_awburst(awburst), .s_wvalid(wvalid), .s_wready(b_wready), .s_wdata(wdata),
     .s_wstrb(wstrb), .s_wlast(wlast), .s_bvalid(b_bvalid), .s_bready(bready), .s_bid(b_bid),

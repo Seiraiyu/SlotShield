@@ -1473,3 +1473,17 @@ sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_dma_ni_test"]
+
+# ss 6.B (design 1765, plan 6.B Task 4): IRQ_EN, IRQ_PEND and o_irq, frontdoor only, with the twin's
+# a_irq_edge/a_irq_pulse SVA. +irq_hw=5A drives SsDmaTop's i_irq_hw so LINK[15:8] is checked.
+# Nightly (lean CI): dma-smoke stays the block's smoke.
+[job."dma-irq"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_irq_test", "+irq_hw=5A"]
