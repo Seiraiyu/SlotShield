@@ -233,8 +233,8 @@ err_ring:
 	ss_ring_shutdown(&d->ring, -ENODEV);
 	mutex_unlock(&d->lock);
 err_dma:
+	pci_clear_master(pdev);		/* no bus mastering before the memory goes */
 	ss_free_dma(d);
-	pci_clear_master(pdev);
 err_unmap:
 	pci_iounmap(pdev, d->bar);
 err_region:
@@ -254,9 +254,9 @@ static void ss_remove(struct pci_dev *pdev)
 	kthread_stop(d->thread);
 	mutex_lock(&d->lock);
 	ss_mark_dead(d);
+	pci_clear_master(pdev);		/* even if the reset timed out, the card can't DMA now */
 	ss_free_dma(d);
 	mutex_unlock(&d->lock);
-	pci_clear_master(pdev);
 	pci_iounmap(pdev, d->bar);
 	pci_release_region(pdev, 0);
 	pci_disable_device(pdev);

@@ -6,6 +6,7 @@
  * mode is plan 6.B's). A job's struct ssc is allocated at SUBMIT, so completing it never
  * allocates; it carries the response from done() to REAP and is freed with kfree_sensitive().
  */
+#include <linux/delay.h>
 #include <linux/fs.h>
 #include <linux/kthread.h>
 #include <linux/module.h>
@@ -18,7 +19,8 @@
 
 static unsigned int poll_us = 5;
 module_param(poll_us, uint, 0444);
-MODULE_PARM_DESC(poll_us, "poll mode: microseconds between reaps while jobs are in flight (default 5)");
+MODULE_PARM_DESC(poll_us,
+		 "poll mode: microseconds between reaps while jobs are in flight (default 5)");
 
 /* Under d->lock: the card stops, every job in flight fails ENODEV, every waiter wakes */
 void ss_mark_dead(struct ssd *d)
@@ -28,7 +30,7 @@ void ss_mark_dead(struct ssd *d)
 	if (d->dead)
 		return;
 	ss_ring_shutdown(&d->ring, -ENODEV);
-	d->dead = true;
+	WRITE_ONCE(d->dead, 1);
 	list_for_each_entry(f, &d->files, node)
 		wake_up_interruptible(&f->wq);
 }
@@ -55,7 +57,7 @@ void ss_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len
 	}
 	spin_lock(&f->qlock);
 	list_add_tail(&c->node, &f->done);
-	f->ndone++;
+	WRITE_ONCE(f->ndone, f->ndone + 1);
 	spin_unlock(&f->qlock);
 	wake_up_interruptible(&f->wq);
 }
@@ -74,7 +76,8 @@ int ss_thread(void *arg)
 
 		mutex_lock(&d->lock);
 		if (!d->dead && ss_ring_reap(&d->ring) < 0) {
-			dev_err(&d->pdev->dev, "the card stopped answering; jobs fail with ENODEV\n");
+			dev_err(&d->pdev->dev,
+				"the card stopped answering; jobs fail with ENODEV\n");
 			ss_mark_dead(d);
 		}
 		busy = !d->dead && d->ring.inflight;
@@ -123,7 +126,7 @@ static int ss_release(struct inode *inode, struct file *file)
 
 	mutex_lock(&d->lock);
 	list_del(&f->node);
-	f->closed = true;
+	f->closed = 1;
 	spin_lock(&f->qlock);
 	list_splice_init(&f->done, &drop);
 	f->ndone = 0;
@@ -165,9 +168,8 @@ static long ss_ioctl_info(struct ssf *f, void __user *arg)
 static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 {
 	struct ssd *d = f->d;
-	struct ss_job __user *jobs;
+	struct ss_job *jobs, j;
 	struct ss_submit s;
-	struct ss_job j;
 	struct ssc *c;
 	u32 i, ok = 0, cap;
 	long ret = 0;
@@ -177,17 +179,22 @@ static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 		return -EFAULT;
 	if (s.flags || !s.n || s.n > SS_MAX_BATCH)
 		return -EINVAL;
-	jobs = u64_to_user_ptr(s.jobs);
+	/*
+	 * The job array is copied before d->lock; each payload is copied under it, straight into its
+	 * bounce buffer, so a request crosses one copy. A payload that faults slowly therefore holds
+	 * d->lock (and the poll thread) for as long as the fault takes: accepted for 6.A, revisit
+	 * if 6.C measures it.
+	 */
+	jobs = memdup_array_user(u64_to_user_ptr(s.jobs), s.n, sizeof(*jobs));
+	if (IS_ERR(jobs))
+		return PTR_ERR(jobs);
 	mutex_lock(&d->lock);
 	for (i = 0; i < s.n; i++) {
 		if (d->dead) {
 			ret = -ENODEV;
 			break;
 		}
-		if (copy_from_user(&j, jobs + i, sizeof(j))) {
-			ret = -EFAULT;
-			break;
-		}
+		j = jobs[i];
 		if (j.in_len < SS_RING_MIN_JOB || j.in_len > SS_MAX_JOB_BYTES || j.in_len % 8) {
 			ret = -EINVAL;
 			break;
@@ -221,6 +228,7 @@ static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 	if (ok)
 		ss_ring_doorbell(&d->ring);
 	mutex_unlock(&d->lock);
+	kfree(jobs);
 	if (ok)
 		wake_up(&d->kick);
 	return ok ? ok : ret;
@@ -236,6 +244,7 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 	struct ss_cpl __user *out;
 	struct ss_reap r;
 	struct ss_cpl cpl;
+	unsigned long jif;
 	struct ssc *c;
 	long t;
 	u32 n;
@@ -246,11 +255,15 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 		return -EINVAL;
 	out = u64_to_user_ptr(r.cpls);
 	if (r.min) {
-		if (r.timeout_ns == SS_REAP_FOREVER)
+		if (r.timeout_ns == SS_REAP_FOREVER) {
 			t = wait_event_interruptible(f->wq, ss_ready(f, r.min));
-		else
-			t = wait_event_interruptible_timeout(f->wq, ss_ready(f, r.min),
-				nsecs_to_jiffies(min_t(u64, r.timeout_ns, 3600ULL * NSEC_PER_SEC)));
+		} else {
+			/* a sub-jiffy timeout still waits one jiffy rather than spin; 0 doesn't wait */
+			jif = nsecs_to_jiffies(min_t(u64, r.timeout_ns, 3600ULL * NSEC_PER_SEC));
+			if (r.timeout_ns && !jif)
+				jif = 1;
+			t = wait_event_interruptible_timeout(f->wq, ss_ready(f, r.min), jif);
+		}
 		if (t < 0)
 			return t;
 	}
@@ -259,7 +272,7 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 		c = list_first_entry_or_null(&f->done, struct ssc, node);
 		if (c) {
 			list_del(&c->node);
-			f->ndone--;
+			WRITE_ONCE(f->ndone, f->ndone - 1);
 		}
 		spin_unlock(&f->qlock);
 		if (!c)
@@ -270,9 +283,15 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 		if ((!c->err || c->err == EMSGSIZE) &&
 		    copy_to_user(u64_to_user_ptr(c->out), c->data, min(c->len, c->out_len)))
 			cpl.err = EFAULT;
+		if (copy_to_user(out + n, &cpl, sizeof(cpl))) {
+			/* not delivered: back to the head of the queue, for the next REAP */
+			spin_lock(&f->qlock);
+			list_add(&c->node, &f->done);
+			WRITE_ONCE(f->ndone, f->ndone + 1);
+			spin_unlock(&f->qlock);
+			return n ? n : -EFAULT;
+		}
 		kfree_sensitive(c);
-		if (copy_to_user(out + n, &cpl, sizeof(cpl)))
-			return -EFAULT;
 	}
 	if (!n && READ_ONCE(f->d->dead))
 		return -ENODEV;
@@ -314,5 +333,6 @@ const struct file_operations ss_fops = {
 	.open = ss_open,
 	.release = ss_release,
 	.unlocked_ioctl = ss_ioctl,
+	.compat_ioctl = compat_ptr_ioctl,
 	.poll = ss_poll,
 };

@@ -24,14 +24,14 @@ struct ssd {
 	struct kref kref;		/* the PCI binding holds one, every open file one */
 	struct pci_dev *pdev;
 	void __iomem *bar;
-	struct mutex lock;
+	struct mutex lock;		/* the ring core, files, dead, every ssf's inflight and closed */
 	struct ss_ring ring;
 	struct ss_ring_plat plat;
 	struct ss_ring_mem mem;
 	struct ss_ring_job *jobs;
 	u64 bar0_id;
 	int image;			/* SS_IMAGE_* */
-	bool dead;			/* removed or unreachable: no MMIO, no new jobs */
+	u8 dead;			/* removed or unreachable: no MMIO, no new jobs */
 	struct list_head files;		/* open struct ssf */
 	wait_queue_head_t kick;		/* wakes the poll thread when jobs go in */
 	struct task_struct *thread;
@@ -43,12 +43,12 @@ struct ssd {
 struct ssf {
 	struct ssd *d;
 	struct list_head node;		/* in d->files until release */
-	spinlock_t qlock;
+	spinlock_t qlock;		/* covers done and ndone */
 	struct list_head done;		/* struct ssc, oldest first */
 	unsigned int ndone;
 	wait_queue_head_t wq;
 	unsigned int inflight;		/* jobs on the card */
-	bool closed;			/* released while jobs were in flight: freed by the last */
+	u8 closed;			/* released while jobs were in flight: freed by the last */
 };
 
 struct ssc {
