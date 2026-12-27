@@ -178,9 +178,7 @@ module ss_golden_fips202_tb;
       replay("decaps", j, 18);            // G, J, 9 SampleNTT, 7 PRF
       `SS_CHECK_EQ(k2, k, $sformatf("job %0d: decaps K equals encaps K", j))
       ct_bad = ct;
-      // Local index: RyuSim evaluates a compound assignment's left-hand index twice
-      // (Seiraiyu/RyuSimAlt#898; IEEE 1800-2017 11.4.1: it is evaluated once). Revert in ss 2W.
-      begin int unsigned flip = $urandom_range(8*SS_CT_BYTES - 1); ct_bad[flip] ^= 1'b1; end
+      ct_bad[$urandom_range(8*SS_CT_BYTES - 1)] ^= 1'b1;
       ss_golden_trace_begin();
       ss_golden_mlkem768_decaps(dk, ct_bad, k3);
       replay("decaps-tampered", j, 18);   // the same calls: implicit rejection always computes J

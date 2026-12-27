@@ -142,7 +142,6 @@ package ss_poly_tb_pkg;
     bit [8*SS_DK_BYTES-1:0]   dk;
     bit [8*SS_CT_BYTES-1:0]   c, ct;
     bit [8*SS_K_BYTES-1:0]    k, k_dec, k_tam;
-    int unsigned              flip;
     for (int i = 0; i < SS_SEED_BYTES / 4; i++) begin
       d[32*i +: 32] = $urandom;
       z[32*i +: 32] = $urandom;
@@ -157,10 +156,8 @@ package ss_poly_tb_pkg;
     ss_golden_ptrace_begin();
     ss_golden_mlkem768_decaps(dk, c, k_dec);
     ptrace_collect(chain, 2, recs);
-    // The index is drawn first: a compound assignment would evaluate it twice (RyuSimAlt #898).
-    flip     = $urandom_range(8 * SS_CT_BYTES - 1, 0);
-    ct       = c;
-    ct[flip] = ~ct[flip];
+    ct = c;
+    ct[$urandom_range(8 * SS_CT_BYTES - 1, 0)] ^= 1'b1;
     ss_golden_ptrace_begin();
     ss_golden_mlkem768_decaps(dk, ct, k_tam);
     ptrace_collect(chain, 3, recs);

@@ -12,12 +12,12 @@ ss 2's Keccak core (design 1630): our own SystemVerilog, written from FIPS 202 (
 
 Every job is also checked against the exact cycle formula, and `neg-keccak-leak` proves that check catches a data-dependent stall. The evidence is in `ci/README.md`, "ss 2.B results".
 
-**What "KAT-green" rests on (plan 2.C):** the UVM KAT env in `verif/keccak/uvm/` (on ss 1.B's `ss_uvm_pkg`, `ss_kat_vec_pkg` and `ss_kat_latency_check`), eight `nightly` jobs, all green on RyuSim 2.4.1:
+**What "KAT-green" rests on (plan 2.C):** the UVM KAT env in `verif/keccak/uvm/` (on ss 1.B's `ss_uvm_pkg`, `ss_kat_vec_pkg` and `ss_kat_latency_check`), eight `nightly` jobs, all green on RyuSim 2.4.1 and re-proved with the same counts on 2.4.2-9b1369c in ss 2W (`ci/README.md`, "ss 2W results"):
 - `keccak-uvm-sha3-256`, `-sha3-512`, `-shake128`, `-shake256`: every byte-aligned NIST ACVP case, checked against NIST and against the golden sponge;
 - `keccak-uvm-mlkem-keygen`, `-encaps`, `-decaps`: every Keccak call the golden model makes on each of the 127 NIST ML-KEM-768 cases (2,261 calls), with the golden result checked against NIST in the same run;
 - `keccak-uvm-rand`: 400 random jobs with input gaps, output back-pressure and aborts.
 
-In every job, each call shape took exactly one latency, which equals the cycle formula. `neg-keccak-uvm-flip` and `-nocheck` prove the env can fail. **`neg-keccak-uvm-leak` is blocked on RyuSimAlt #909**: RyuSim can't compile the leak wrapper top. Until #909 is fixed, the proof that the constant-latency check catches a leak on this core is 2.B's plain `neg-keccak-leak` (sim 23280 on 2.4.1: red, 69 latency errors). The evidence is in `ci/README.md`, "ss 2.C results (Keccak core KAT-green, UVM)". Other blocks may now instantiate these modules.
+In every job, each call shape took exactly one latency, which equals the cycle formula. `neg-keccak-uvm-flip` and `-nocheck` prove the env can fail. **`neg-keccak-uvm-leak` is blocked on RyuSimAlt #909**: RyuSim can't compile the leak wrapper top. Until #909 is fixed, the proof that the constant-latency check catches a leak on this core is 2.B's plain `neg-keccak-leak` (sim 23280 on 2.4.1, and sim 25596 on 2.4.2: red, 69 latency errors). The evidence is in `ci/README.md`, "ss 2.C results (Keccak core KAT-green, UVM)". Other blocks may now instantiate these modules.
 
 | File | What it is |
 |------|------------|
