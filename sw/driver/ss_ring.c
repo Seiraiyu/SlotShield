@@ -396,7 +396,6 @@ int ss_ring_irq(struct ss_ring *r)
 	}
 	if (pend) {
 		ss_wr(r, SSDMA_OFF_R_IRQ_PEND, pend);
-		(void)ss_rd(r, SSDMA_OFF_R_IRQ_PEND);	/* flushes the posted clear */
 	}
 	more = ss_ring_reap(r);
 	if (more < 0)
