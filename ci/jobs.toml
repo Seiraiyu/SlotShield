@@ -1183,6 +1183,41 @@ dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golde
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_mlkem_smoke_test"]
 
+# ss 5.B: the ML-KEM-768 engine (design 1738; plan 5.B). Unit benches for the two new units with
+# data paths (nightly: debug aids, the engine UVM is the gate).
+[job."mlkem-codec-encode"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_mlkem_codec_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_codec_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemCodec.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=encode"]
+
+[job."mlkem-codec-decode"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_mlkem_codec_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_codec_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemCodec.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=decode"]
+
+[job."mlkem-codec-mod12"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_mlkem_codec_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_codec_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemCodec.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mod12"]
+
 # env 2.C: the bench acceptance checker against fixed transcripts (plan 1661 Task 1).
 # nightly, not pr: lean CI keeps pr to lint, host checks, the seam smoke and one smoke sim per block.
 [job."uart-check-test"]
