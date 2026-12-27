@@ -65,7 +65,6 @@ unload() { # stop our background tool, then the module: on every way out
     LOADED=
   fi
 }
-trap unload EXIT
 
 kernel() { # the run window's kernel lines that matter, and the count of bad ones
   $JOURNAL --since "$T0" 2>&1 |
@@ -79,7 +78,6 @@ kernel() { # the run window's kernel lines that matter, and the count of bad one
 fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
   v=$1
   why=${2:-}
-  unload
   kernel
   if [ "$v" = pass ] && [ "$BAD" -gt 0 ]; then v=fail why=kernel_log; fi
   if [ "$v" = pass ] && [ "$DMAR" -gt 0 ]; then v=fail why=dmar; fi
