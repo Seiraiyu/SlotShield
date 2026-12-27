@@ -82,6 +82,32 @@ ryusim_pin() { # the exact RyuSim version in .suya/toolchain.lock, e.g. 2.4.0-85
        f && $1 == "version" { v = $3; gsub(/"/, "", v); print v; exit }' "$LOCK"
 }
 
+trace_lint() { # trace_lint FILE: one line per trace key Subaya would refuse (sim 8.C, catalogue.ts:169)
+  awk -v f="${1##*/}" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function end_job() {
+      if (job != "" && has_trace) {
+        if (lane != "sim") printf "%s: job %s: trace is only for lane = \"sim\" jobs (this one is lane %s)\n", f, job, lane
+        if (tv == "false" && has_depth) printf "%s: job %s: trace = false with trace_depth\n", f, job
+      }
+      job = ""; lane = ""; tv = ""; has_trace = 0; has_depth = 0
+    }
+    /^[ \t]*#/ || /^[ \t]*$/ { next }
+    /^\[job\."[^"]+"\][ \t]*$/ { end_job(); job = $0; sub(/^\[job\."/, "", job); sub(/"\][ \t]*$/, "", job); next }
+    /^\[/ { end_job(); next }
+    job != "" {
+      eq = index($0, "="); if (!eq) next
+      k = trim(substr($0, 1, eq - 1)); v = trim(substr($0, eq + 1)); sub(/[ \t]+#.*$/, "", v)
+      if (k == "lane") { lane = v; gsub(/"/, "", lane) }
+      if (k == "trace_depth") has_depth = 1
+      if (k == "trace") {
+        has_trace = 1; tv = v
+        if (v != "true" && v != "false") printf "%s: job %s: trace must be true or false (bare, not quoted), not %s\n", f, job, v
+      }
+    }
+    END { end_job() }' "$1"
+}
+
 preflight() {
   command -v jq >/dev/null 2>&1 || die "jq is required"
   [ -x "$SUYA" ] || die "suya not found; set SUYA or install it (curl -fsSL https://subaya-dev.com/cli/install.sh | sh)"
@@ -95,6 +121,10 @@ preflight() {
   [ -n "$(ryusim_pin)" ] || die "no [tools.ryusim] version in .suya/toolchain.lock: run 'suya tools set ryusim <version> --mode exact'"
   dup=$(jobs_all | sort | uniq -d)
   [ -z "$dup" ] || die "job names must be unique across ci/jobs.toml and ci/jobs.negative.toml: $dup"
+  case ${CI_TRACE:-} in ''|on) ;; *) die "CI_TRACE='$CI_TRACE': the only value is 'on' (trace a trace = false job for this run)" ;; esac
+  bad=$(trace_lint "$JOBS"; if [ -f "$NEG" ]; then trace_lint "$NEG"; fi)
+  [ -z "$bad" ] || die "$bad
+Subaya refuses the whole of ci/jobs.toml for this (catalogue.ts:169), so every PR check would fail"
 }
 
 stage() { # stage <dir> <repo-path>...: copy repo paths from HEAD into <dir>, repo-shaped
