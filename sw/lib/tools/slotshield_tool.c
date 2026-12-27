@@ -7,6 +7,7 @@
        info             the driver's view of the card
        kat              every NIST ML-KEM-768 case and both check sets (engine)
        chains N         N random chains against the golden model (engine)
+       statuses         every engine status from bad raw jobs, then good jobs (engine; plan 6.D)
        loop MIB         MIB of random loopback packets, 8 B to 4 KiB, every byte compared (loopback)
        rate N           N jobs as fast as they go: 1600-byte echoes (loopback) or encaps (engine)
        latency N        N jobs one at a time: p50 and p99 in microseconds
@@ -137,6 +138,14 @@ static int m_chains(ss_ctx *c, unsigned long n) {
   ss_check_chains(c, n, seed, &t);
   snprintf(fig, sizeof fig, "chains=%lu checks=%lu", t.cases, t.checks);
   return result("chains", fig, t.errors);
+}
+
+static int m_statuses(ss_ctx *c) {
+  struct ss_tally t = {0, 0, 0};
+  char fig[96];
+  ss_check_statuses(c, seed, &t);
+  snprintf(fig, sizeof fig, "checks=%lu", t.checks);
+  return result("statuses", fig, t.errors);
 }
 
 static int m_loop(ss_ctx *c, unsigned long mib) {
@@ -319,6 +328,7 @@ static int run(const char *mode, unsigned long arg) {
   if (!strcmp(mode, "info")) rc = m_info(c);
   else if (!strcmp(mode, "kat")) rc = m_kat(c);
   else if (!strcmp(mode, "chains")) rc = m_chains(c, arg);
+  else if (!strcmp(mode, "statuses")) rc = m_statuses(c);
   else if (!strcmp(mode, "loop")) rc = m_loop(c, arg);
   else if (!strcmp(mode, "rate")) rc = m_rate(c, arg);
   else if (!strcmp(mode, "latency")) rc = m_latency(c, arg);
@@ -353,7 +363,7 @@ static int m_procs(unsigned p, const char *mode, unsigned long arg) {
 
 static int usage(void) {
   fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N]\n"
-                  "       info | kat | chains N | loop MIB | rate N | latency N | recover | procs P MODE [ARG]\n");
+                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | recover | procs P MODE [ARG]\n");
   return 2;
 }
 

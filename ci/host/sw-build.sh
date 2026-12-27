@@ -60,6 +60,7 @@ done <<EOF
 engine info
 engine kat
 engine chains 50
+engine statuses
 loopback loop 32
 loopback rate 20000
 engine rate 200
