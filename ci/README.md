@@ -1816,6 +1816,56 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 20 | `mlkem-ct-greps` | greps 1–3 empty; grep 4 D1 and D2 only (contingency D) | host 25894 | fb7db2e | host | pass | `01595a443eeed105e46688d461b0e316eb91a3b29ea4660767d5566849e22d6b` |
 | 20 | `mlkem-prog` | cycle figures unchanged (DECAPS 16525..16621) (contingency D) | host 25895 | fb7db2e | host | pass | `a63ac08fe4ec1a2321bce94b56dd40e015154c1f3d714ad25e8255e1971ab2d4` |
 | 20 | `libero-mlkem-synth` | contingency D (the codec's d-decode latched at start; the NTT's read addresses computed a cycle ahead; zero cycles). **Timing failed at 5.0 ns: worst slack −0.709 ns.** The codec and NTT classes are gone. All 20 worst sign-off paths are one new class: `u_seq/o_uop.kind` → the engine's unit decode (`is_ntt`, `is_bm`) → the role read-address mux (`pd_ra`) → the PolyFile's slot address OR → the bank's half select (`ra_p`) → a uSRAM's read address and its registered output. 4LUT 23,630 / 25,000, DFF 8,129, Math 46 / 50, LSRAM 4 / 8, **uSRAM 65 / 64**, IO 11. D was the last zero-cycle step, so the stop rule applies; raised to the coxswain | build 929 | fb7db2e | Libero 2026.1 | fail (timing) | `cfb783ab2f9577a5c800a4846973edfef7a9ccf82e415541769fb536215c6e42` |
+| 20 | `mlkem-codec-encode`, red | ENCODE takes data a cycle early: golden mismatch, latency 133 vs 134 (E) | sim 25929 | 177a470 | RyuSim 2.4.2 | fail as expected | `579d370c4e094c9f5953a7f1a79623806563a869d5578eea0185bcfe10e114f0` |
+| 20 | `poly-ntt-lat4`, red | the zeta ROM has no 4-cycle branch yet: NTT results wrong (E) | sim 25955 | 177a470 | RyuSim 2.4.2 | fail as expected | `066766fc33511411ad7494b3911eced42e5ab3e1a78baaffdd401db2b2b6e113` |
+| 20 | `lint-sv` | two comment lines over 120 columns (`SsMlkemCodecCtrl.sv:7`, `ssMlkemPkg.sv:162`); wrapped in 0532464 (E) | lint 25956 | 3afbba2 | svlint 0.9.3 | fail | `8a459fe2404c591a5b689e15e29ad978843d49e174991e2b7571bc036a0eb4b7` |
+| 20 | `lint-sv` | lint-clean (E) | lint 25996 | 0532464 | svlint 0.9.3 | pass | `90389819cf1d0ad0af7a7601e03eb8cda6d120a1bafb911faec9f565e8911c9a` |
+| 20 | `mlkem-codec-encode` | ByteEncode_d through two registers, ENCODE 134, checks=963 (E) | sim 26009 | 0532464 | RyuSim 2.4.2 | pass | `8de9e624c62836491ed982609725c5a4d70f7b0657e8467e35bd008d9992b1bd` |
+| 20 | `mlkem-codec-decode` | ByteDecode_d, checks=963 (E) | sim 26010 | 0532464 | RyuSim 2.4.2 | pass | `1a94888c8166100b9a557c35bd082df7daf6b6a24d02aa5b6d6d6e404e945acb` |
+| 20 | `mlkem-codec-mod12` | the §7.2 flag, checks=3127 (E) | sim 26011 | 0532464 | RyuSim 2.4.2 | pass | `278895e5886de1ef5a443b57d8d671e7c4fd2d8af40d1f88511d28389898938b` |
+| 20 | `poly-ntt-lat4` | ntt at unit `RD_LAT` 4 (E) | sim 26012 | 0532464 | RyuSim 2.4.2 | pass | `99f0bc7f26ba00e1912cc3818ba18c6271c59e9c5d4e261d654f1bbf652b0b0e` |
+| 20 | `poly-intt-lat4` | intt at unit `RD_LAT` 4 (E) | sim 26013 | 0532464 | RyuSim 2.4.2 | pass | `a4ac4f51ce874290b7fa4240aa16bc69145d5240595ec57f1e981321887d090e` |
+| 20 | `poly-ntt-roundtrip-lat4` | ntt-roundtrip at unit `RD_LAT` 4 (E) | sim 26014 | 0532464 | RyuSim 2.4.2 | pass | `969281d47bb6efb28b0386cd4dddfb80d971384cb8d52a7ff483b9c9e416b8d7` |
+| 20 | `poly-basemul-lat4`, attempt 1 | the submit timed out on bc2's side (`context deadline exceeded`), and no run was created (Subaya confirmed it never reached them). Retried once below (E) | — | 0532464 | — | not run | — |
+| 20 | `poly-basemul-acc-lat4` | basemul-acc at unit `RD_LAT` 4 (E) | sim 26015 | 0532464 | RyuSim 2.4.2 | pass | `e42309384548f964f269365952d3f83111210ed305fda97199fd499987d7c6e7` |
+| 20 | `poly-elem-add-lat4` | elem-add at unit `RD_LAT` 4 (E) | sim 26016 | 0532464 | RyuSim 2.4.2 | pass | `196ef6c7ccad9f2d6f39a80a6df96a8923939508f9ee84c4acac83a6e2ee2a80` |
+| 20 | `poly-elem-sub-lat4` | elem-sub at unit `RD_LAT` 4 (E) | sim 26017 | 0532464 | RyuSim 2.4.2 | pass | `68d56043ab65526d685025fe3936183206fcdb9aeea38095ce0f9c1883b51329` |
+| 20 | `poly-compress-lat4` | compress at unit `RD_LAT` 4 (E) | sim 26018 | 0532464 | RyuSim 2.4.2 | pass | `0d7aea553e00dcc3bcd498311607071534d46710eda05ae3249f15f344211167` |
+| 20 | `poly-decompress-lat4` | decompress at unit `RD_LAT` 4 (E) | sim 26019 | 0532464 | RyuSim 2.4.2 | pass | `2e5efbec2fcb8eb9a0bea2ee92b3d57390f21dc4bf421c310c32f5bee6a2b19c` |
+| 20 | `mlkem-cmp` | unchanged (E) | sim 26081 | 0532464 | RyuSim 2.4.2 | pass | `f1c912b1fcafab81b24fadc2ecf44a608fe8b993c720c8f3387db79e6ca6b9cb` |
+| 20 | `mlkem-ct-greps` | greps 1–3 empty; grep 4 D1 and D2 only (E) | host 26084 | 0532464 | host | pass | `278ae84bf8620eb514599ecf5c4556faf21463646fa6788ace3a6e55d20e68f0` |
+| 20 | `neg-mlkem-prog` | still fails on `PROG_CHECK FAILED encaps c equals NIST` (E) | host 26085 | 0532464 | host | fail as expected | `5180b862a78025c606f79125704be19d65122c7369293dffef3a7d02382b3620` |
+| 20 | `mlkem-prog` | re-pinned at `ENG_RD_LAT` 4, exactly as predicted (below) (E) | host 26086 | 0532464 | host | pass | `46618850d55ac981226b73bb7ce05ff8a5a63c5fc72bc2180a6a66af6f6699bd` |
+| 20 | `poly-basemul-lat4` | basemul at unit `RD_LAT` 4, retry (attempt 2) after the submit timeout (E) | sim 26087 | 0532464 | RyuSim 2.4.2 | pass | `4108631bfbc74166fc6d7b1bb50ab15e18a8e7dcff04f7560f079f53dbfa0726` |
+| 20 | `libero-mlkem-synth` | libero-mlkem-synth at unit `RD_LAT` 4 (E) | sim build 933 | 0532464 | RyuSim 2.4.2 | fail (timing) | `d14341e4c3f2c8bb264abe4b5366678ee5cd781ec5e8487bacbfb76c62ba466b` |
+| 20 | ss 3's poly jobs at the default `RD_LAT` 2 and the NTT/INTT UVM shards (21 jobs) | nothing in ss 3 moved (E); list below | sim 26020–26075 | 0532464 | RyuSim 2.4.2 | all pass | below |
+| 20 | `libero-mlkem-synth` | contingency E (each slot's read addresses registered; `ENG_RD_LAT` 4), **the final timing attempt**. **Timing failed at 5.0 ns: worst slack −0.548 ns, Fmax 180.2 MHz.** Build 929's address class is gone. The 20 worst sign-off paths are two classes: (1) 15 paths from an IBUF/OBUF LSRAM read (`u_words`, the DECODE input) → the word role mux → the codec's 64-bit insert at `cnt_q` → `acc_sec_q`, from −0.548 ns; (2) 5 paths from `u_hio/f_cnt_q` (the Keccak client's FIFO count) → the Keccak core's permutation state. 4LUT 23,872 / 25,000, DFF 8,224, Math 46 / 50, LSRAM 4 / 8, **uSRAM 67 / 64**, IO 11. uSRAM rose by 2 because Synplify built the zeta and gamma ROMs' new 3-deep delay chains (`l_lat4`) as uSRAM shift registers, one block each | build 933 | 0532464 | Libero 2026.1 | fail (timing) | `d14341e4c3f2c8bb264abe4b5366678ee5cd781ec5e8487bacbfb76c62ba466b` |
+
+**Contingency E: ss 3's jobs rerun at the defaults** (commit 0532464, RyuSim 2.4.2, all pass):
+
+| Job | Run | Log sha256 |
+|-----|-----|------------|
+| `poly-rom` | 26020 | `de22eeb48689c46a9b1e6f153dab443a403d33012847bf9f6f908e08ed791b05` |
+| `poly-bank2` | 26021 | `2ea34b7654e4cb39cf8c13b3cfae533725f824bd94427c040a3f8c45b885be18` |
+| `poly-ntt-0` | 26022 | `25a05f42aadcb6b951e40fba8b9e8c9890734e1df81a75bdd536ca6a03068369` |
+| `poly-ntt-1` | 26023 | `6411255c562be78bfc40b431812bc4553ec7ffd96eb9ec17051ab53dc975bec7` |
+| `poly-intt-0` | 26024 | `e0021871cf0d5b2a1c0123c07e516dcb10a2d5df2f3d2bb157ff5f9f541d5ac5` |
+| `poly-intt-1` | 26026 | `d65a98b1b533ad5b20112243cca0e82d96fbf69833cf8730c234374b2ae03f54` |
+| `poly-ntt-roundtrip` | 26029 | `ecc8a86d33716a17e1badde2ccf1c9e14cf88d81f6d9f322d585ec76bf0be614` |
+| `poly-basemul` | 26034 | `cbdc3bd1e1070ff091a3909354de032bb837aa338d25cb43fd690e1a53178fa0` |
+| `poly-basemul-acc` | 26037 | `b83919f725c7b4e075ca1268ad10de83c0df192edebbed86f01b1029933be58f` |
+| `poly-elem-add` | 26041 | `a412167d455a8f8c928f41ea70599621267529c40186e1d954b65f3660f666b8` |
+| `poly-elem-sub` | 26043 | `ed06576a6c64dcb415080a4cd14f0f2a582b5932706b541a8955bedd5e990de9` |
+| `poly-compress` | 26046 | `0f132d768ab7af6719188eb0193de03a040ee39fd54b051e63e123b657eb79d9` |
+| `poly-decompress` | 26047 | `dc609a737afeee81949d0b295f748e4e64130a99e620db96fcf7413c62467ebf` |
+| `poly-trace-ntt` | 26048 | `689e29ca8e2af59f48231566bfa5722b4f4ce2825e954cc0b8a3f3c793e07879` |
+| `poly-trace-intt` | 26051 | `9f1a689852aef82967fd90ed632b25fc29e33972c5e50a1eac1312024fd459a9` |
+| `poly-trace-basemul` | 26053 | `4d93c7c5b5b59a5c4dcc9690a11187f67f43c6cf75357db3cc87cb14c49c3d02` |
+| `poly-trace-elem` | 26055 | `cae99a82264d127cf70007bc769539d94b9212e528ebc9c2b2a9dd2f403d8125` |
+| `poly-uvm-ntt-nist-s0` | 26056 | `87e6dc74f9d1bc14d99bc9b421adc142e0619a7f691a0e282842fa874f2678a3` |
+| `poly-uvm-ntt-nist-s1` | 26068 | `67d17410c836b07ac827d8376183b2630c9e8c5416b6f184d9ddfcd57268b758` |
+| `poly-uvm-intt-nist-s0` | 26073 | `e8c77cbc8607e730bbf7b03a12ca5f01ed4830b49474fdaccff4a627ef08c423` |
+| `poly-uvm-intt-nist-s1` | 26075 | `c3dc5a8ee3653776abd33e2be87ce9be9b5226c097de7069ac08d32d40a228c0` |
 
 **Task 18: ss 3's jobs rerun at the defaults** (commit 4bbe9cb, RyuSim 2.4.1, all pass):
 
@@ -1883,6 +1933,36 @@ PROG_CYCLES kind=dkcheck jobs=270 job_cycles=386..386 job_minus_sample=386
 ```
 
 Against run 24727: KEYGEN +57, ENCAPS +75, DECAPS +113 cycles, EKCHECK and DKCHECK unchanged. Those are exactly the counts plan 1746's revision predicted before any RTL changed. DECAPS is 165.3–166.2 µs at 100 MHz (was 164.1–165.1) and 82.6–83.1 µs at 200 MHz. The generator now refuses a package whose `ENG_RD_LAT` isn't `ssPolyPkg::RD_LAT + 1`. The engine's UVM runs, pending RyuSim 2.4.3, check this model.
+
+
+### The cycle model, re-pinned at ENG_RD_LAT 4 (Task 20, contingency E)
+
+Build 929 failed on the read-address side of the role fabric: `o_uop.kind` → the unit decode → the role address mux → the PolyFile's slot OR → the bank's half select → a uSRAM's read address. Contingency E registers each slot's two read addresses after the OR, so units see read data `ENG_RD_LAT` = 4 edges after their address (`ssPolyPkg::RD_LAT` + the PolyFile's address and data registers). ENCODE takes one more cycle (`LAT_ENC_C` = 6). Unit cycles in the engine: NTT 526, BM 145, ELEM 137, ENCODE 134, DECODE 133. From host run 26086:
+
+```
+PROG_CYCLES kind=keygen jobs=1025 job_cycles=8996..9092 job_minus_sample=6903
+PROG_CYCLES kind=encaps jobs=1175 job_cycles=11786..11882 job_minus_sample=9693
+PROG_CYCLES kind=decaps jobs=1177 job_cycles=16638..16734 job_minus_sample=14545
+PROG_CYCLES kind=decaps-tampered jobs=1000 job_cycles=16638..16734 job_minus_sample=14545
+PROG_CYCLES kind=ekcheck jobs=270 job_cycles=405..405 job_minus_sample=405
+PROG_CYCLES kind=dkcheck jobs=270 job_cycles=386..386 job_minus_sample=386
+```
+
+Compared with Task 19's model, that is KEYGEN +57, ENCAPS +75 and DECAPS +113 cycles, as plan 1746 predicted. Compared with run 24727 (before either register), it is +114 / +150 / +226. DECAPS takes 166.4–167.3 µs at 100 MHz, 83.2–83.7 µs at 200 MHz, and 92.3–92.9 µs at the measured 180.2 MHz. This is the model the engine's UVM runs check once RyuSim 2.4.3 is pinned.
+
+### The engine's measured Fmax, for ss 7 (Task 20)
+
+Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the last timing attempt the coxswain authorised in 5.B. **The engine closes at 180.2 MHz (−0.548 ns at 5.0 ns), not 200 MHz.**
+
+| Build | Change | Worst slack | Fmax | Worst-path class |
+|------|------|------|------|------|
+| 902 | as designed | −2.013 ns | 143 MHz | slot RAM / uop slot select → half select → role mask → 10-way OR → unit first stage |
+| 926 | PolyFile read-data register (Task 19, +1 read cycle) | −0.713 ns | 175 MHz | codec: `d_q`/`acc_q` → `cnt_after` → 192-bit shift → `acc_sec_q` |
+| 928 | C: codec insert position registered (0 cycles) | −0.767 ns | 174 MHz | codec `d` mask carry chain → `pbits`; NTT `layer_q` → read address → slot RAM |
+| 929 | D: codec d-decode latched, NTT addresses a cycle ahead (0 cycles) | −0.709 ns | 176 MHz | `o_uop.kind` → unit decode → role address mux → slot OR → bank half → uSRAM |
+| 933 | E: slot read addresses registered (+1 read cycle) | −0.548 ns | **180.2 MHz** | IBUF/OBUF LSRAM → word role mux → codec 64-bit insert → `acc_sec_q`; Keccak client FIFO count → Keccak state |
+
+The remaining paths are the word side of the role fabric feeding the codec's insert, and the Keccak client's handshake into the core. Neither was among build 902's classes, and neither goes through the poly side, which is now registered on both address and data. The coxswain amends design 1738's 5.0 ns gate to this measured figure. ss 7's engine-clock design takes 180.2 MHz and this path list as its input (design 1738, "Risk carried to ss 7").
 
 ### RTL changes made while executing (none functional)
 
