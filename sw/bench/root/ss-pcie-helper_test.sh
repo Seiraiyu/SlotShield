@@ -158,7 +158,9 @@ export LINGER_PIDS
 cat > "$T/bin/killall" <<EOF
 #!/bin/sh
 echo kill >> "$T/kills"
-(sleep 0.3; for p in \$(cat "$T/linger.pids" 2> /dev/null); do kill -KILL "\$p" 2> /dev/null; done) > /dev/null 2>&1 &
+# like kill -1, only the processes there now: the pids are read before the 0.3 s delay
+pids=\$(cat "$T/linger.pids" 2> /dev/null)
+(sleep 0.3; for p in \$pids; do kill -KILL "\$p" 2> /dev/null; done) > /dev/null 2>&1 &
 exit 0
 EOF
 cat > "$T/bin/pgrep-broken" <<'EOF'
