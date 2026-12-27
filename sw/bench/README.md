@@ -13,7 +13,7 @@ The ss 4 loopback bench tool (design 1670, "Host access on bc2"; plan 4.B). It i
 | `ssdma_test.c` | the unit tests (`ssdma-test`) |
 | `build.sh` | builds both with `cc -std=c11 -O2 -Wall -Wextra -Werror` |
 | `run-loopback.sh` | the script a Subaya bench run executes on bc2 (plan 4.C) |
-| `root/ss-pcie-helper` | the root helper (four verbs) and its fake-sysfs test |
+| `root/ss-pcie-helper` | the root helper (ss 4's four verbs, and plan 6.C's `drv-load`, `drv-unload` and `drv-bind`) and its test against a fake sysfs, a local repository and a fake kernel tree |
 
 ## Checks
 
