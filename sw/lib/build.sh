@@ -35,3 +35,6 @@ TOOLS="$O/ss_checks.o $O/ss_vectors.o"
 # shellcheck disable=SC2086
 $CC $STRICT $INC -o "$O/ss-ring-test" "$D/test/ss_ring_test.c" $FAKE
 echo "build.sh: built ss-ring-test with $CC"
+# shellcheck disable=SC2086
+$CC $STRICT $INC -o "$O/ss-lib-test" "$D/test/ss_lib_test.c" $TOOLS $FAKE "$O/libslotshield.a"
+echo "build.sh: built ss-lib-test with $CC"

@@ -1,0 +1,101 @@
+/* SPDX-FileCopyrightText: 2026 The SlotShield authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* ss-lib-test <vectors dir> <chains> <seed>: libslotshield on the fake card (plan 6.A Task 18). On
+   the fake engine (ss 5's program in C behind the ring core): INFO, every NIST ML-KEM-768 case,
+   random chains against the golden model, a batch, raw framing errors and truncation. Then a
+   loopback card (-EPROTO, echo) and a dead card (-ENODEV). Prints CHECK FAILED lines and
+   LIB_RESULT cases=<n> checks=<m> errors=<e>; exits 1 on any failure. */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "slotshield.h"
+#include "ss_checks.h"
+#include "ss_fake.h"
+#include "ssmlkem_job.h"
+
+#define SEC 1000000000ull
+
+static struct ss_tally t;
+#define T(ok, what) ss_tally_check(&t, (ok), (what), 0)
+
+static void put64(uint8_t *b, uint64_t v) {
+  for (unsigned j = 0; j < 8; j++) b[j] = (uint8_t)(v >> (8 * j));
+}
+
+static void t_info(ss_ctx *c) {
+  struct ss_info i;
+  T(ss_info(c, &i) == 0 && i.uapi_version == SS_UAPI_VERSION && i.regs_version == 2 &&
+        i.image == SS_IMAGE_ENGINE && i.mode == SS_MODE_POLL && i.ring_slots == 256 &&
+        i.max_job_bytes == SS_MAX_JOB_BYTES && i.flags == 0,
+    "INFO describes the fake engine card");
+}
+
+static void t_raw(ss_ctx *c) {
+  static uint8_t req[72], rsp[SS_MAX_JOB_BYTES];
+  struct ss_job j = {42, (uintptr_t)req, (uintptr_t)rsp, sizeof req, sizeof rsp};
+  struct ss_cpl k;
+  put64(req, 0x1234u | (uint64_t)SSMLKEM_VERSION << 16 | (uint64_t)SSMLKEM_OP_KEYGEN << 24 | (uint64_t)9 << 32);
+  T(ss_submit(c, &j, 1) == 1 && ss_reap(c, &k, 1, 1, SEC) == 1, "a raw job goes and comes back");
+  T(k.user_tag == 42 && k.err == 0 && k.len == 16, "a bad magic gets one 16-byte completion");
+  T(rsp[0] == 0x53 && rsp[1] == 0x52 && rsp[4] == 9 && rsp[8] == SSMLKEM_ST_BAD_HEADER,
+    "SR, the tag echoed, status BAD_HEADER (design 1738, \"Job format\")");
+  put64(req, SSMLKEM_REQ_MAGIC | (uint64_t)SSMLKEM_VERSION << 16 | (uint64_t)SSMLKEM_OP_KEYGEN << 24 | (uint64_t)5 << 32);
+  j.out_len = 16;
+  T(ss_submit(c, &j, 1) == 1 && ss_reap(c, &k, 1, 1, SEC) == 1 && k.err == EMSGSIZE &&
+        k.len == SSMLKEM_RSP_WORDS_KEYGEN * 8u,
+    "a response longer than out_len is EMSGSIZE, with its full length");
+  T(ss_reap(c, &k, 1, 0, 0) == 0, "nothing left over");
+  T(ss_submit(c, &j, 0) == -EINVAL && ss_reap(c, &k, 0, 0, 0) == -EINVAL, "empty batches are refused");
+}
+
+static void t_loopback(void) {
+  static uint8_t d[32], z[32], ek[SS_EK_BYTES], dk[SS_DK_BYTES], in[64], out[64];
+  struct ss_job j = {1, (uintptr_t)in, (uintptr_t)out, sizeof in, sizeof out};
+  struct ss_cpl k;
+  ss_ctx *c = ss_fake_open(0, 4, NULL);
+  T(c != NULL, "a loopback context opens");
+  if (!c) return;
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == -EPROTO, "keygen on a loopback card is -EPROTO, not key material");
+  memset(in, 0xA5, sizeof in);
+  T(ss_submit(c, &j, 1) == 1 && ss_reap(c, &k, 1, 1, SEC) == 1 && k.err == 0 && memcmp(in, out, 64) == 0,
+    "a raw packet echoes");
+  ss_close(c);
+}
+
+static void t_dead(void) {
+  static uint8_t d[32], z[32], ek[SS_EK_BYTES], dk[SS_DK_BYTES];
+  struct ss_fake *f = NULL;
+  struct ss_info i;
+  ss_ctx *c = ss_fake_open(1, 4, &f);
+  T(c != NULL, "an engine context opens");
+  if (!c) return;
+  ss_ring_shutdown(&f->ring, -ENODEV);
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == -ENODEV, "a dead card is -ENODEV");
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == -EIO, "and the context refuses further work");
+  T(ss_info(c, &i) == 0 && (i.flags & SS_INFO_DEAD), "INFO says dead");
+  ss_close(c);
+}
+
+int main(int argc, char **argv) {
+  ss_ctx *c;
+  if (argc != 4) {
+    fprintf(stderr, "usage: ss-lib-test <vectors dir> <chains> <seed>\n");
+    return 2;
+  }
+  c = ss_fake_open(1, 8, NULL);
+  T(c != NULL, "an engine context opens");
+  if (c) {
+    t_info(c);
+    ss_check_nist(c, argv[1], &t);
+    ss_check_chains(c, strtoul(argv[2], NULL, 0), strtoull(argv[3], NULL, 0), &t);
+    ss_check_batch(c, 100, strtoull(argv[3], NULL, 0) + 1, &t);
+    t_raw(c);
+    ss_close(c);
+  }
+  t_loopback();
+  t_dead();
+  printf("LIB_RESULT cases=%lu checks=%lu errors=%lu\n", t.cases, t.checks, t.errors);
+  return t.errors || t.checks == 0;
+}
