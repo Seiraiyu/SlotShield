@@ -1045,6 +1045,7 @@ plusargs = ["+test=reset"]
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "45m"
+trace    = false
 top      = "ss_dma_tb"
 tb       = "verif/dma/tb/ss_dma_tb.sv"
 sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
