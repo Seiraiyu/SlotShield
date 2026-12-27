@@ -86,7 +86,6 @@ int ss_ring_id_check(u64 (*rd)(void *ctx, u32 off), int (*reset)(void *ctx), voi
 		c->reset_rc = reset(ctx);
 		if (c->reset_rc)
 			return -1;
-		c->second = rd(ctx, SSDMA_OFF_R_ID);
 	}
 	return ss_ring_id_version(c->second);
 }
