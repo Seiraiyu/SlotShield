@@ -40,7 +40,9 @@ case $m in
     dm=2
     if grep '^drv-load' "$FAKE/calls" | tail -n 1 | grep -q poll; then dm=1; fi
     if [ -e "$FAKE/wrong-mode" ]; then dm=9; fi
-    echo "SSLIB_RESULT mode=info image=1 regs=3 slots=256 drvmode=$dm errors=0" ;;
+    im=1
+    if [ -e "$FAKE/engine" ]; then im=2; fi
+    echo "SSLIB_RESULT mode=info image=$im regs=3 slots=256 drvmode=$dm errors=0" ;;
   loop)
     if [ "$2" = 100000 ]; then
       sleep 1
@@ -202,6 +204,27 @@ run handback "$A"
 expect "handback: driver, VFIO sweep, driver" 0 "result=pass" "before=0" "vfio=0" "after=0"
 check "handback: the order of calls" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" \
   "drv-unload drv-load drv-bind lnk drv-unload loopback drv-unload drv-load drv-bind lnk drv-unload "
+
+# the engine image's modes (plan 6.D): each needs the engine, and the loopback modes refuse it
+: > "$T/engine"
+run kat "$A"
+expect "kat: the engine image, every NIST case" 0 "result=pass" "info=0" "kat=0"
+check "kat: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;kat;"
+run chains "$A"
+expect "chains: 8 processes" 0 "result=pass" "chains=0"
+check "chains: 100,000 chains in 8 processes" "$(tail -n 1 "$T/tool-calls")" "procs 8 chains 12500"
+run statuses "$A"
+expect "statuses: the engine's statuses" 0 "result=pass" "statuses=0"
+check "statuses: the tool's call" "$(tail -n 1 "$T/tool-calls")" "statuses"
+run emodes "$A"
+expect "emodes: interrupt then poll on the engine" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0"
+check "emodes: engine-sized runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 20000;latency 2000;info;rate 20000;latency 2000;"
+run info "$A"
+expect "info: the engine image where loopback is expected fails it" 1 "detail=info_fields"
+rm "$T/engine"
+run kat "$A"
+expect "kat: the loopback image fails it" 1 "detail=info_fields"
+check "kat: no KAT on the wrong image" "$(grep -c '^kat' "$T/tool-calls")" 0
 
 # bad input
 run info abc
