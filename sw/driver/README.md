@@ -24,9 +24,32 @@ reads it back and reaps again; the kernel thread reaps every 10 ms while jobs ar
 watchdog for deadlines and lost MSIs. Poll mode on a v2 image, with `irq=0`, or if the MSI can't be
 set up; the probe log names the mode. `SS_IOC_INFO` reports `mode` and `irqs`.
 
-The module has no `MODULE_DEVICE_TABLE`, so it never loads at boot: it's loaded by hand on bc2,
-signed with the SlotShield MOK, through `drv-load` (plan 6.C). bc2 runs Secure Boot with kernel
-lockdown, so an unsigned build will not load there.
+The module has no `MODULE_DEVICE_TABLE`, so nothing auto-loads it and it never loads at boot. It
+does have an `id_table`, so once it is loaded it binds the card at once if no other driver has it.
+
+On bc2 it is loaded only through the root helper (`sw/bench/root/ss-pcie-helper`, installed in
+David's window, `docs/hw/bench-host-setup.md`): `drv-load <commit> [poll] [debug]` builds the module
+from that commit of our GitHub repository as an unprivileged user, signs it with the SlotShield MOK
+and loads it; `drv-bind` binds the card to it; `drv-unload` removes it. The helper builds only a
+commit reachable from a branch head of our repository, so a fork's commit is refused (David,
+2026-12-27, choice 1; the helper's header says what that trusts). bc2 runs Secure Boot with kernel lockdown, so an unsigned
+build will not load there. `poll` loads it with `irq=0`; `debug` builds it with `SS_DEBUG=y`, which
+adds `SS_IOC_DBG_HOLD`: the ring core stops writing C2H tails until the next reset, so jobs time out
+and recovery can be tested on the card (`slotshield-tool recover`).
+
+A bench run starts `run-driver.sh` through `fetch-run.sh`: the run's `--script` is that file's text
+and one line, `ss_fetch_run <mode> <commit> [poll] [debug]`, which fetches the commit and runs the
+script there. The modes: `build`, `info`, `loop`, `procs`, `recover` (debug), `reload`, `modes`
+(interrupts, then poll) and `handback` (the driver, a VFIO sweep, the driver again). Each ends with
+one `SSDRV_RESULT` line and unloads the module whatever happens. The runs are in
+`docs/hw/runs/hw-339-356.md`.
+
+**When BAR0's ID reads all ones, probe resets the card once** (plan 6.C Task 20). After vfio-pci
+releases the card (a bus reset, its idle D3hot, then D0), its MMIO reads all ones until another bus
+reset; a remove and rescan doesn't cure it (runs 351–354). So `ss_ring_id_check()` resets it with
+`pci_reset_function_locked()`, only if the card is alone on its bus below a bridge, and reads the
+ID again; both reads and the reset's return are logged. The cause is a finding for ss 9
+(`docs/hw/runs/hw-339-356.md`).
 
 **Licence: `GPL-2.0-only OR Apache-2.0`**, at the recipient's choice, with
 `MODULE_LICENSE("GPL")` (design 1597, decided 2026-12-22). A kernel module
@@ -45,4 +68,4 @@ box down.
 `drv-build` (`ci/host/drv-build.sh`, in `pr`) builds the module with `W=1 -Werror` against the
 kernel in `KERNEL` and runs `checkpatch.pl --strict`. It checks compiling and style only: with no
 `vmlinux` there's no kernel `Module.symvers` to resolve symbols against, so that check is the
-real build on bc2 (plan 6.C).
+real build on bc2: bench run 339 (plan 6.C Task 11) built it there with every symbol resolved.

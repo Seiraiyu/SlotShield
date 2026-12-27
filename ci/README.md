@@ -1853,6 +1853,106 @@ public repo, and the branch was deleted.
 What isn't proven here: the driver's interrupt mode on bc2 (only built and unit-tested on the
 fake: 6.C), and ML-KEM on the card with interrupts (6.D, and `mlkem-sys-*` above).
 
+## ss 6.C results
+
+Plan ss 6.C (design 1765, plan document 1777): the driver on the kit. It covers the ring core's
+debug hold and `slotshield-tool recover` (Tasks 2–5), the root helper's `drv-load`, `drv-unload`
+and `drv-bind` with their test (Tasks 6–7), the bench script `sw/driver/run-driver.sh` with its
+bootstrap and test (Tasks 9–10), the prep PR #74 (merged as ac08569) and David's window (Task 13),
+then the bench runs (Tasks 11, 14–20). Host checks run on Subaya's host lane through `ci/run`.
+Commits are on `cox/ss-6c` (through PR #74) and `cox/ss-6c-2`. Each mutation commit was pushed to a
+scratch branch, tagged `evidence/ss-6c-mut-<x>` so the cited run stays reachable, and the branch
+deleted; a suffix (`-2`, `-3`) is the same mutation re-run after a later change, since evidence
+tags never move.
+
+| Check | Run | Commit | Log sha256 | Result |
+|-------|-----|--------|------------|--------|
+| `sw-build` (Task 2, red) | 26133 | 6b2da69 | `5127bcaf572573562753a60491124728b167ae00b2d412f21d035d1456da21cc` | fail, as expected (red): the ring core has no debug hold yet |
+| `drv-build` (Task 3) | 26137 | b820ca5 | `0bb47f5a071fee85d02d6e6715398b1310d1ed3dda88868fdecbf8c6fc14e5e4` | fail: checkpatch, a comment in `ss_ring.h` over 100 columns; fixed in 01c42e6 |
+| `sw-build` (Task 3) | 26138 | b820ca5 | `77047b89dfb022538076e570422e9defcad05deeee8517ff24f399f60c8e6236` | pass |
+| `drv-build` (Task 3) | 26153 | 01c42e6 | `146652f4ab3dc33f4ab07c9e37113b28f7ed5ff54dd96fef24fc92e865aef272` | pass |
+| `sw-build` (Task 4) | 26157 | 2791789 | `f88d5f593c6d6034cf5019d023ff572f4db39c982b087ddb46fb1d3831dba374` | pass |
+| `drv-build` (Task 4) | 26158 | 2791789 | `ece35cae5053e70778cdf85c33e918d82119269e0b151dcbc9ca3566f1351ece` | pass |
+| `sw-build` (Task 5, red) | 26174 | 39a5dc1 | `7ead3e2b22c52140a307c2dd8225af753813c6ab58611019d69b159d966e4d23` | fail, as expected (red) |
+| `sw-build` (Task 5) | 26175 | 7d49669 | `f8b6e2b3354f3224c419866bc2cb7048578cb6a2a6b9b4dac907c501f0038ca8` | fail: the plan's `recover` submitted all 512 jobs at once and SUBMIT refused it (EINVAL); fixed in a09dd09 (at most `SS_MAX_BATCH` per call) |
+| `sw-build` (Task 5) | 26176 | a09dd09 | `4b60eae76ecff3dcd8db7affc1c1e3d10bf39aee9350717836497ef133af263b` | pass |
+| mutation `hold`: the ring core ignores the debug hold (`evidence/ss-6c-mut-hold`) | 26177 | 8855e98 | `7a48780141f775a171679a8ec96233b9864f3ab9a6827bba38fc695485e0c476` | fail, as required |
+| `bench-build` (Task 6, red) | 26178 | 88033a7 | `ef5d4f2e01d72bb9bdf90459e970ba4259503900f8e2e901655183dacb4c87da` | fail, as expected (red) |
+| `bench-build` (Task 7) | 26179 | 5d468c9 | `6d193399e84d8f952beba076a9ba389fcef2d6c12841717e51d65f5ce79070b9` | pass |
+| mutation `reach`: drv-load fetches every ref and skips the branch check (`evidence/ss-6c-mut-reach`) | 26180 | c0888a7 | `123a957cb4c714a0c642ad2502a05ba83a41fbac5909d235b9a93985444cb3dd` | fail, as required |
+| mutation `link`: drv-load skips the regular-file and symlink check (`evidence/ss-6c-mut-link`) | 26181 | 718b807 | `3052d1b58fef750bbf0769249fcdd7f4db6ab71da459dc58c20898a8d206c6b1` | fail, as required |
+| `reuse-lint` (Task 8) | 26182 | 4de06c3 | `7546183561640a9ca32e25bedbf6ffe1755060a56b2652bb595eea505eccfcf1` | pass |
+| `sw-build` (Task 9, red) | 26183 | 3175b29 | `af57e88cab46fbaedc4d9fa3afbb79ec353df67b08d349f6072bf1729ee9686d` | fail, as expected (red) |
+| `sw-build` (Task 10) | 26184 | 736e2ba | `c9e1cc6b095890b6b60631f97fc500cfd281cac097926db21e5c0c31db34f2e3` | pass |
+| `reuse-lint` (Task 10) | 26185 | 736e2ba | `362f1de5ed5934a714b4d532d7876e25b6ac28d206f6dedbd353da8f89dbcfab` | pass |
+| mutation `trap`: run-driver.sh without its unload trap (`evidence/ss-6c-mut-trap`) | 26186 | 4fd990f | `6e592ce4d9ddc2fb118d8553dcf083828f7cf0da3e189ea5bc7392bc71b21de0` | fail, as required |
+| `bench-build` (PR #74 review 1) | 26201 | c2181a4 | `e1eb10404ffe8d8db5f1a4a5ff3a86a3243222dcc61397e37952a782b72986ba` | fail: the helper test's fakes needed procps, which the host lane doesn't have; fixed in ee465f5 (they track the lingering process by a pid file) |
+| `sw-build` (PR #74 review 1) | 26202 | c2181a4 | `971873da4c10ff55e917cad2da9416c95741a085614fbc76a56ed21009a83957` | pass |
+| `bench-build` (PR #74 review 1) | 26217 | ee465f5 | `4fb6ee62adc96d9a6a83dfec90c191c6922393ff94c1d144c478144796113550` | pass |
+| mutation `owner`: drv-load skips the check that ss-build wrote the module (`evidence/ss-6c-mut-owner`) | 26232 | 26a4079 | `c1cb5c6ce8104646ad46751817905142052e8a3979efc41cb2adfb59efc3809d` | fail, as required |
+| mutation `link-2`: drv-load skips the regular-file and symlink check (`evidence/ss-6c-mut-link-2`) | 26233 | 51397b7 | `cf6d1cd06f76370ac049af6d8c0ae08a0adb2dce6896daa236dd6e2ffacc4e3e` | fail, as required |
+| mutation `reach-2`: drv-load fetches every ref and skips the branch check (`evidence/ss-6c-mut-reach-2`) | 26234 | d7ba7c6 | `af2da17104ccb8446b669e53d90c005b2e282e225337727e52eee0b6e1a47732` | fail, as required |
+| mutation `trap-2`: run-driver.sh without its unload trap (`evidence/ss-6c-mut-trap-2`) | 26235 | d257636 | `e28931308568e98c9127811efd78cf6ce47a6ecf24068620e3203e554275611b` | fail, as required |
+| mutation `probe`: run-driver.sh passes without the probe line (`evidence/ss-6c-mut-probe`) | 26237 | 25d0d73 | `60275844074d235f7c5833dcd348419d254abbe609b43607042988ce87b14c17` | fail, as required |
+| mutation `hold-2`: the ring core ignores the debug hold (`evidence/ss-6c-mut-hold-2`) | 26238 | de34f74 | `06864a5accd526115b872f963eb81fd8643c9ae1571b18700ac088dc83c8c14a` | fail, as required |
+| mutation `reap`: the helper drops its reap before the build and in its exit trap (`evidence/ss-6c-mut-reap`) | 26241 | 34b19e3 | `9d0bcefcb719f8009c5849f19991e645ca91f60cacb5dd7caa937d417f2e4c21` | fail, as required |
+| `bench-build` (PR #74 review 2) | 26244 | 5f9395e | `b795abfa1d04baa3eea049ea28452ddca1ca95a2ae95f337c52638e0e4aa8270` | pass |
+| mutation `reap-2`: the helper drops its reap before the build and in its exit trap (`evidence/ss-6c-mut-reap-2`) | 26260 | 28dfba3 | `713116593cf7941764d78f357e7d78dd7514e3685a069ee5a0b9d1a0fdf3415d` | fail, as required |
+| mutation `reaponce`: reap kills once and does not confirm (`evidence/ss-6c-mut-reaponce`) | 26262 | f1d27c3 | `5b9eef68266e187e2631d9b340bf9718fddf99a121653c081283bfbdeabdf6b1` | fail, as required |
+| mutation `pgrep`: reap takes any pgrep status as "none left" (`evidence/ss-6c-mut-pgrep`) | 26263 | 88e8dc8 | `f4bc350c6e637a7f8c2ab9ffbfb055ff9f06147cfced517c39c51640df1b0423` | fail, as required |
+| mutation `sigtrap`: no HUP/INT/TERM trap during the build (`evidence/ss-6c-mut-sigtrap`) | 26264 | 29efe2c | `72c531d6fc2ea5eb22f7ae1ac99132f89e282ef623cb8a78ac51f12b03933a98` | fail, as required |
+| mutation `chown`: the tree becomes root's only after the checks (`evidence/ss-6c-mut-chown`) | 26265 | f773a65 | `1e4db61dc2392371a037a9b0cdb1093de71f154def8e771ca7368a691de48d95` | fail, as required |
+| mutation `chmod`: no chmod -R go-w on the tree (`evidence/ss-6c-mut-chmod`) | 26266 | 13ae28b | `944ff57aa59e85cbdcb1bbca771bf699549e4535162e7fd3d52b45d372ec737e` | fail, as required |
+| mutation `owner-2`: drv-load skips the check that ss-build wrote the module (`evidence/ss-6c-mut-owner-2`) | 26267 | bec0f5e | `47009c19ae0ea1b6a71ad071f4ac5d784218e4046beeca687b5813039a664d28` | fail, as required |
+| mutation `link-3`: drv-load skips the regular-file and symlink check (`evidence/ss-6c-mut-link-3`) | 26283 | 00b2a8f | `9f75607823e88fe017cbf819b1719748e5fa661f9f3cbdad79b9c5270f7c79ea` | fail, as required |
+| mutation `reach-3`: drv-load fetches every ref and skips the branch check (`evidence/ss-6c-mut-reach-3`) | 26286 | e8ef57d | `95b88e9f9a5ca7b8d37fec3460420732d12e5e813d4505a8d0b7361ed71c2ca0` | fail, as required |
+| `bench-build` (PR #74 review 3) | 26292 | a9a5009 | `ed7187e499052ec543a6829815195bfe03a4dc8cf13fdb87091e04a8f219c3e2` | pass |
+| mutation `fgmake`: make in the foreground (a signal during it is not handled) (`evidence/ss-6c-mut-fgmake`) | 26307 | e63f057 | `712724e86a19106c2376526b08f4e840be2bb337b84305a95f01a8517f930266` | **pass (survived)**: a false negative of the test's fake, fixed in 2fe629b and re-run as `fgmake-2` |
+| mutation `sigtrap-2`: no HUP/INT/TERM trap during the build (`evidence/ss-6c-mut-sigtrap-2`) | 26309 | 7ab2d2f | `77c61c9fda8c1b3865f0d36485e75b4bbe3632d012f4671d5538cc9854eb77b6` | fail, as required |
+| `bench-build` (PR #74 review 3, nits) | 26311 | 2fe629b | `594d8e79da5778d99fab997e5607ab267f159b7775a80f1094097af4f40ef7d7` | pass |
+| mutation `fgmake-2`: make in the foreground (a signal during it is not handled) (`evidence/ss-6c-mut-fgmake-2`) | 26326 | 4799ec0 | `e32a150b056860ab17fd8f8f29480581f30445b4dcc58bfe8ab1a60fa15e97e2` | fail, as required |
+| mutation `sigtrap-3`: no HUP/INT/TERM trap during the build (`evidence/ss-6c-mut-sigtrap-3`) | 26327 | 4294e43 | `4b4a920a9ee0a6d23c66b0d179c238ad9596e27565acdb8f4b90d4489593d90c` | fail, as required |
+| mutation `reaponce-2`: reap kills once and does not confirm (`evidence/ss-6c-mut-reaponce-2`) | 26328 | 1383607 | `9d67cf72caff6e6c595d69e0cf8134d6c32002379ff0022ef7a4dc13add788be` | fail, as required |
+| mutation `reap-3`: the helper drops its reap before the build and in its exit trap (`evidence/ss-6c-mut-reap-3`) | 26330 | 4a1f9d8 | `9635a400ce91df02b7e574680f7c52be221a07d26235b791640a458b7a2778e6` | fail, as required |
+| `sw-build` (Task 20, probe's reset) | 26365 | e64f52c | `187486c5dd0cfb9afd79eea2ab58fa76dcda7e84bf0d62bfcd6129ae0950b68e` | pass |
+| `drv-build` (Task 20, probe's reset) | 26366 | e64f52c | `84482d0f6961b86aebbbbc925d28e051c1abe66fdd2a63a270dc744836045b0b` | pass |
+| mutation `idreset`: the ID check skips its reset (`evidence/ss-6c-mut-idreset`) | 26367 | 6cc4811 | `2d1bf6baec0e0bbdaa6da8f493fe574d0cdab7384f6e8395433989b70b6f1729` | fail, as required |
+| `sw-build` (Task 20, `fresh()` reverted) | 26368 | f13b39d | `7150ef2b365ed921d9c0fdf75c7c3d70284f5a0fce0982e81f4df371f8911f66` | pass |
+| `sw-build` (Task 20, `id_reset` in the verdict) | 26369 | 20dbeaf | `0a2594b104734d747a908254cc39baa72e72a3a11dc51873236a2ef8374401d2` | pass |
+
+The bench runs (Subaya hardware runs on bc2, build 932, nobody at the bench) are recorded with
+every capture's sha256 in `docs/hw/runs/hw-339-356.md`:
+
+| Bench run | Mode | Commit | Result |
+|-----------|------|--------|--------|
+| 339 | build (Task 11) | 736e2ba | pass: built against bc2's 7.0.0-48-generic, every symbol resolved |
+| 344, 345 | info, interrupts and poll (Task 14) | f4f3052 | pass, `drvmode=2` and `drvmode=1` |
+| 346 | loop (Task 15) | f4f3052 | pass: 10 GiB, 197.6 MB/s, `errors=0` |
+| 347 | procs (Task 16) | f4f3052 | pass: 8 processes, 28.5–28.8 MB/s each |
+| 348 | recover, debug build (Task 17) | f4f3052 | pass: 256 ok, 256 timed out, 1 reset, then clean |
+| 349 | reload (Task 18) | f4f3052 | pass: ENODEV under removal, 10 cycles, then clean |
+| 350 | modes (Task 19) | f4f3052 | pass: 106,337 jobs/s p50 18.0 µs (interrupts); 103,434 jobs/s p50 19.7 µs (poll) |
+| 351 | handback (Task 20) | f4f3052 | **fail** `detail=drv_bind`: BAR0 read all ones after vfio-pci's release |
+| 352, 353 | diagnostics: read-only state, then `run-loopback.sh enum` | f4f3052 | pass: config space intact; vfio's bus reset on open cures it |
+| 354 | handback with a remove and rescan | 917f60c | **fail** `detail=drv_bind`: a rescan doesn't cure it |
+| 355 | handback, probe resets an all-ones card once | 20dbeaf | pass, `id_reset=2 id_reset_fail=0` |
+| 356 | info, release build (Task 14 again) | 20dbeaf | pass, `id_reset=0` |
+
+**What the mutations say.** Every mutation fails the check written for it, except one false
+negative: `fgmake` (run 26307) passed. The test's fake kill-all read its pid file 0.3 s after it
+was called, so the pre-build reap's delayed kill also killed the slow build that started after it,
+and the SIGTERM-during-the-build case never ran. 2fe629b made the fake read the pids when called, as
+`kill -1` does, and `fgmake-2` (run 26326) then failed as required.
+
+**Friction found.** Subaya: `suya hw run --script-source repo` runs the script at the build's
+commit, so a bench script newer than the image can't run against it; `fetch-run.sh` works around
+that by passing the script text (subaya-platform #1200, commented). Host-lane runs record only the
+source hash, not the commit (subaya-platform #1215, filed). One submit (the first `reap` mutation)
+got a 502 and was retried as 26241 after the run list showed no run at that commit.
+
+What isn't proven here: ML-KEM through the driver on the card (6.D), and the root cause of the
+all-ones BAR0 after vfio-pci's release (a finding for ss 9, `docs/hw/runs/hw-339-356.md`).
+
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 
 Design 1748, plan 2W.A (doc 1749). This stage moves SlotShield from RyuSim 2.4.1-44e4a2d to **2.4.2-9b1369c**, takes out the one bench workaround David allowed for RyuSimAlt #898, and re-proves every cited job on the new version. Every run below is RyuSim 2.4.2-9b1369c (`ran_digest` `sha256:737a5234b13457e05440f947e78fbfee4fce78076a74686e9f9295108ea792f3`, the catalogue's and the lock's) on runner-home1 through `ci/run`, one job at a time, at **commit 7597292** (`evidence/ss-2w-sweep`). All 140 sim runs report that version and digest, checked from their `result.json` files.

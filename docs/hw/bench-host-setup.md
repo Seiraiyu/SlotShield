@@ -217,6 +217,10 @@ sudo poweroff
 
 ## ss 6: David's window (plan 6.C, one sitting)
 
+**Done 2026-12-27** (David, confirmed at the console): the MOK enrolled, the `slotshield` group
+(gid 972) given to the bench user, the link at 5GT/s x4. The bench runs that followed are in
+`docs/hw/runs/hw-339-356.md`.
+
 **Why:** the driver (`sw/driver/`) loads on bc2 only if it's signed by a key the kernel trusts, because bc2 runs Secure Boot with kernel lockdown. Design 1765 ("Module signing", David Q2504) decided:
 - a SlotShield MOK, enrolled at bc2's console;
 - used only by the root helper's `drv-load`, which builds only commits on a branch of our GitHub repository.
