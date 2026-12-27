@@ -5,7 +5,7 @@
 # machine-local Subaya CLI config; ci/subaya.project is the committed binding
 /.subaya/config.toml
 
-# --- Never commit: the repo goes public (env 4) ---
+# --- Never commit: the repo is public (since env 4.C, 2026-12-26) ---
 # Licence files and licence-server settings (Libero Silver licence, FlexLM)
 *.lic
 /fpga/**/*.dat
