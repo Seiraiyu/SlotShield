@@ -207,6 +207,10 @@ sudo poweroff
 - The boot also starts the user manager with H3's limit. The runner and the Coxswain worker come back by themselves (linger).
 - Tell the coxswain bc2 is back, with the slot and riser.
 
+**As done (2026-12-26):** David has only x1 risers, so the kit went **directly into a bc2 slot, no riser**, still on its own 12 V supply (J2, J4 on 1-2), not slot power. Which slot is being settled from `lspci` (bench runs 311 and 312, `docs/hw/runs/hw-311-312.md`).
+
+**Why slot power and the jack can't fight** (the kit's schematic, "12V EXTERNAL SUPPLY" page, via David): the two 12 V sources are diode-ORed. J2 goes through D2, and the slot's 12P0V_PCIE goes through D6 and D7 in series into 12P0V_IN. Neither back-feeds the other, and the jack normally carries the load because the slot path drops one more diode. Both go through U5, the switch SW1 drives (J4 on 1-2), so SW1 off powers the kit off even in a live slot. For ss 9's power measurement, this means the board's input power comes from the jack, not the slot, as long as the jack is plugged in.
+
 **If the device doesn't appear** (`run-loopback.sh enum` reports `no_device_after_rescan`): check the kit's power LED and that it was on before bc2, then power bc2 off and on again with the kit still on.
 
 **Checked by:** Subaya runs of `run-loopback.sh ready`. It is red before the sitting (`memlock_below_64MiB`, run 309, plan 4.C R1a) and should be green after (`memlock_kib=262144 helper=yes`, R1b), followed by `enum` (R3: Gen2 x4, BAR0 assigned, the ID register reads back).

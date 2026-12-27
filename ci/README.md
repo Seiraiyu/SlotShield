@@ -1495,8 +1495,9 @@ Loopback on the kit (design 1670 phase 6; plan 1726). In progress. The run ids o
 |---|---|---|---|
 | R1a | `run-loopback.sh ready` fails before David's window: memlock 8 MiB, no helper | [309](../docs/hw/runs/hw-309.md) (305, 306 [before #1177](../docs/hw/runs/hw-305-306.md)) | red as expected: `memlock_kib=8192 helper=no device=none detail=memlock_below_64MiB`. Script from the repo at 333715c (`--script-source repo`, suya 0.45.0) |
 | R2 | program build 891 while the kit is still on its standoffs: PROGRAM and VERIFY pass | [310](../docs/hw/runs/hw-310.md) | pass; `.job` sha256 equals build 891's |
-| H2–H4 | David's one sitting: the helper and the memlock drop-ins over SSH, then bc2 off, the kit onto its riser, and a cold boot (the first enumeration) | — | pending |
-| R1b, R3 | `ready` passes; enumeration at Gen2 x4, BAR0 assigned, the ID register reads back | — | pending |
+| H1–H4 | David's one sitting: the helper and the memlock drop-ins over SSH, then bc2 off, the kit **directly into a slot (no riser: only x1 risers to hand)** on its own 12 V, and a cold boot | — | done 2026-12-26 (David) |
+| R1b | `ready` passes: memlock 256 MiB, helper runnable | [311](../docs/hw/runs/hw-311-312.md) | pass: `memlock_kib=262144 helper=yes` |
+| R3 | enumeration at Gen2 x4, BAR0 assigned, the ID register reads back | [312](../docs/hw/runs/hw-311-312.md) | **fail**: `no_device_after_rescan`; no link on any empty PCH root port. Under diagnosis |
 | R4 | the loopback sweep, 10 GiB, `errors=0` | — | pending |
 | R5 | throughput (≥400 MB/s each way, at 64 KiB), packet rate (≥100,000 pkt/s at 1,600 B), latency (recorded, no bar) | — | pending |
 | R6 | the red run: at least one DMAR fault, every one naming our device, with the count | — | pending |
