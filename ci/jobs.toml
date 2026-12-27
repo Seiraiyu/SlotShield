@@ -1207,6 +1207,14 @@ sets    = ["nightly"]
 timeout = "10m"
 command = "sh ci/host/mlkem-prog.sh"
 
+# ss 6.A (design 1765, phase 1; plan 6.A Task 3): what the host lane has for an out-of-tree kernel
+# module build. manual: a one-off probe whose answer plan 6.A Task 4 reads; changes nothing.
+[job."kmod-probe"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "10m"
+command = "sh ci/host/kmod-probe.sh"
+
 # env 2.C: the bench acceptance checker against fixed transcripts (plan 1661 Task 1).
 # nightly, not pr: lean CI keeps pr to lint, host checks, the seam smoke and one smoke sim per block.
 [job."uart-check-test"]
