@@ -1698,6 +1698,65 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 16 | `libero-mlkem-synth`, red | refused before a build: Apps come from the default branch, and `mlkem-synth` isn't there yet | suite 636 | 7a13ffa | — | refused as expected | — |
 | 16 | `libero-mlkem-synth` | App registered (Subaya PRs #67 and #69). **Timing failed at 5.0 ns**: worst slack −2.013 ns, Fmax about 143 MHz, through the role-masked memory fabric (PolyFile read OR and micro-op address routing into the element unit, codec and NTT). 4LUT 24,362 / 25,000, Math 46 / 50, LSRAM 4 / 8, **uSRAM 65 / 64**, DFF 7,948. Raised to the coxswain | build 902 | 28e9c43 | Libero 2026.1 | fail (timing) | `c1d8bcc0f176680fe513f0e863d1e1918361655e58404cf085b76c8c08f50ae8` |
 | 14 | `lint-sv` | every 5.B RTL file, with the final `SsMlkemPolyFile` | lint 25224 | 03638fb | svlint 0.9.3 | pass | `0c678a412be3e5f8d7a9bbe3b32c0d1bf61beee0677fe7e939546b13fd653342` |
+| 18 | `poly-ntt-lat3`, red | the benches take `XLAT`; the units have no `RD_LAT` parameter yet (`ParameterDoesNotExist`) | sim 25354 | 0be024c | RyuSim 2.4.1 | fail as expected | `777a780043b3f48e8369a1c8307ca01a6b697abeb005fb6eba32d129a9b8390b` |
+| 18 | `poly-basemul-lat3`, red | the benches take `XLAT`; the units have no `RD_LAT` parameter yet (`ParameterDoesNotExist`) | sim 25368 | 0be024c | RyuSim 2.4.1 | fail as expected | `bec89f41c21d3763bb60bbae141f4f5c0d75754fdb8077a4827c2bb54dea7228` |
+| 18 | `poly-elem-add-lat3`, red | the benches take `XLAT`; the units have no `RD_LAT` parameter yet (`ParameterDoesNotExist`) | sim 25369 | 0be024c | RyuSim 2.4.1 | fail as expected | `5d459760fabc3c3eece13e6d66a18691e8cfb75318941c6e289655b4b1fa9268` |
+| 18 | `poly-ntt-lat3` | NTT, cases 0–628, with one extra read register (unit `RD_LAT` 3, 519 cycles) | sim 25383 | 4bbe9cb | RyuSim 2.4.1 | pass | `9cda983e9c0bb49a8387c80e552057a3cd241663ac6ef63150592c715774b155` |
+| 18 | `poly-intt-lat3` | INTT, cases 0–628, at `RD_LAT` 3 | sim 25387 | 4bbe9cb | RyuSim 2.4.1 | pass | `5adccf054b3ca56f397c56a87123162569b607d4f4a54e35087c8d01f5e737e3` |
+| 18 | `poly-ntt-roundtrip-lat3` | NTT then INTT round trip at `RD_LAT` 3 | sim 25393 | 4bbe9cb | RyuSim 2.4.1 | pass | `3c47d71ecc328f32380d161d5508692b7a11af2b0f4c35f6bcc2d5742733af7c` |
+| 18 | `poly-basemul-lat3` | basemul at `RD_LAT` 3 (144 cycles) | sim 25398 | 4bbe9cb | RyuSim 2.4.1 | pass | `8e0cb27591e9cd60a54ddae7e7b83c5713345c268b88a29a5ccd224995760b85` |
+| 18 | `poly-basemul-acc-lat3` | basemul-accumulate at `RD_LAT` 3 | sim 25400 | 4bbe9cb | RyuSim 2.4.1 | pass | `ba56fb86f6ce07f6e46d6e9dccd660c6594e7d25a158a7ce5314fc9a318fee82` |
+| 18 | `poly-elem-add-lat3` | elem add at `RD_LAT` 3 (136 cycles) | sim 25402 | 4bbe9cb | RyuSim 2.4.1 | pass | `17b51bc50c3faf26ce08e35bac26dbc1db632488d4ecda2609ff0698ba004648` |
+| 18 | `poly-elem-sub-lat3` | elem sub at `RD_LAT` 3 | sim 25404 | 4bbe9cb | RyuSim 2.4.1 | pass | `66fd89e1b1bdb2cef677d61d8dcd775570d4ceaca9698ea9956fbdb039a7fbac` |
+| 18 | `poly-compress-lat3` | Compress_d at `RD_LAT` 3 | sim 25406 | 4bbe9cb | RyuSim 2.4.1 | pass | `4d37dfe8626c9ae71bb40b8c203bb9ee7a0831633ac3273ca3d7da218fcc6d86` |
+| 18 | `poly-decompress-lat3` | Decompress_d at `RD_LAT` 3 | sim 25407 | 4bbe9cb | RyuSim 2.4.1 | pass | `10e98196466b8f22908335a0634f702cf1577eae6928e18e4ea3b297e62f7096` |
+| 18 | ss 3's poly jobs at the default `RD_LAT` 2 (31 jobs) | nothing in ss 3 moved: see the list below | sim 25409–25620 | 4bbe9cb | RyuSim 2.4.1 | all pass | below |
+| 18 | `lint-sv` | the parameterised units and ROMs | lint 25370 | 4bbe9cb | svlint 0.9.3 | pass | `69f13587b1170fbc5ced7202d5dc62839d38bfd6e713c9187bf74911e94ddaec` |
+| 19 | `mlkem-codec-encode`, red | the codec takes each poly word a cycle early: golden mismatch, latency 132 vs 133 | sim 25626 | e130d37 | RyuSim 2.4.1 | fail as expected | `722565038b82b04ca761a4a791d1ac2c851c1c0efcf1b7de85b206497aa9bc1b` |
+| 19 | `lint-sv` | lint-clean | lint 25654 | 529938f | svlint 0.9.3 | pass | `698da5930bd4a55a52aaff87de1f9d4a15a3d4ae816c6fe7671c4720b4843fd2` |
+| 19 | `mlkem-prog` | the re-pinned cycle model (below); every NIST case and chain | host 25655 | 529938f | host | pass | `c03cc8da73e7131fb23360da8eaf980b2f6ab0e1a5212d5e9eb4b18f42160d6f` |
+| 19 | `neg-mlkem-prog` | still fails on `PROG_CHECK FAILED encaps c equals NIST` | host 25668 | 529938f | host | fail as expected | `e0e28d91e6d0ea6b41609b8e35b5a2b346540986c471fc90a0423cfc8034ecd6` |
+| 19 | `mlkem-codec-encode` | ByteEncode_d with the poly read through one register, ENCODE 133 cycles | sim 25670 | 529938f | RyuSim 2.4.1 | pass | `436b7de9e15722e9e0b91cea56a433c3a8faeee78788a49c027d3b3a7cf4807a` |
+| 19 | `mlkem-codec-decode` | ByteDecode_d, unchanged at 133 | sim 25671 | 529938f | RyuSim 2.4.1 | pass | `cc985339b2dac929be134008331f254750627d8aa1e441466d2becf7e86cd2fc` |
+| 19 | `mlkem-codec-mod12` | the §7.2 modulus flag, unchanged | sim 25672 | 529938f | RyuSim 2.4.1 | pass | `66907fbe2b0cd87b37a8f816e74153656cd8764be9725fd7b76a4ce186a1a218` |
+| 19 | `mlkem-cmp` | unchanged | sim 25673 | 529938f | RyuSim 2.4.1 | pass | `85d790be603e74becd895d2f699b56e76be3c7888188b44f600a077394d9c03a` |
+| 19 | `mlkem-ct-greps` | greps 1–3 empty; grep 4 D1 (`SsMlkemFrame.sv:100`) and D2 (`SsMlkemHashIo.sv:116`) only | host 25674 | 529938f | host | pass | `92f4c37fc92ca96e2227a45f7009e76fd2ebe13aedc489e88a68175d5d62e4c0` |
+
+**Task 18: ss 3's jobs rerun at the defaults** (commit 4bbe9cb, RyuSim 2.4.1, all pass):
+
+| Job | Run | Log sha256 |
+|-----|-----|------------|
+| `poly-rom` | 25409 | `4e3d41e3c47a3f0641759f07f65b34869688db0c0930ebd063441b242c8a7e74` |
+| `poly-bank2` | 25410 | `eb01c1b354af20fb45dc6c9ccb97249c4c53c8e4b91aa4c141ccfa24d0e8a953` |
+| `poly-ntt-0` | 25412 | `5322dac57ac7e9dac894381ac4580b1291ea87c7121008a3b9554789162f3dfc` |
+| `poly-ntt-1` | 25414 | `e56961010169dde4af13a854fac7e95bb0772c700a55d82403768df2887bfac3` |
+| `poly-intt-0` | 25421 | `b18eb8075ea322a7aaebb3f857d4ceb4d8810021f39a3ff57b4a7e68c76ff0c0` |
+| `poly-intt-1` | 25427 | `94504f19ccf930e82ae38b27cd57fbc8a6146c49a155d18ec20bacfcdab5b3dc` |
+| `poly-ntt-roundtrip` | 25432 | `119c59f3490bf06db0107d7be75875997d5fe1d386b8bb95d12df1b4be87b7cb` |
+| `poly-basemul` | 25435 | `1893f590cf81edae603b09d5970e621db6b19d05029fc17288afb02fabfe9ddd` |
+| `poly-basemul-acc` | 25437 | `f9ebc0e986d5090f8e9d99edaaa6e5707a048ac3d3f5b1aad7ce9fa0d34e4571` |
+| `poly-elem-add` | 25439 | `e9e70e96b96db656411d3691d5bd9d89dacb25726caff02d61842960a38c31a4` |
+| `poly-elem-sub` | 25440 | `f13f619c3948555a8a27ccf19d20fa0a03bbb605bbbf17057bb0e619e0fb9f42` |
+| `poly-compress` | 25441 | `1aff3cc33c8aa5ea78f60c0b8dd589f3b21cc2c10b59d98d8c58549ef3371b39` |
+| `poly-decompress` | 25443 | `ff64e818d2aad72d9ad00dc5c988c91ffa9d927dc5fe9a7959ec4364b3f44752` |
+| `poly-trace-ntt` | 25444 | `749b227ffb7fe439d8955a22324132fdb0780fe151eca8c4ea9acdd5a6bd298b` |
+| `poly-trace-intt` | 25447 | `39abd2b0860775fd1806450da3b8e61043bb3404f665993e3b7326038140ede5` |
+| `poly-trace-basemul` | 25449 | `fef61c02e49023d1ec5eadefba652929511a218f0488d550df58323e8ad9b4bb` |
+| `poly-trace-elem` | 25452 | `5f2c916fe702ac2c09c97333936086e0d5fa22f14592da50a07403369c755ca0` |
+| `poly-uvm-ntt-nist-s0` | 25455 | `b399cc9c4e3838342c99e7004982fb8881a07e3a6173269cc98f37e4d1b7799c` |
+| `poly-uvm-ntt-nist-s1` | 25461 | `fbde12d38b80712d6d58d97466677ad298d99ba9689083d07d1df99d2176b42e` |
+| `poly-uvm-intt-nist-s0` | 25465 | `4c590af90d1079072b020abe1bc8190306f8b5003360b41a367cd35190b5ffb4` |
+| `poly-uvm-intt-nist-s1` | 25466 | `eae9cba8728657035aaba125c8e7862a668304ccdd7f1c1e17c3f8a640486103` |
+| `poly-uvm-basemul-nist-s0` | 25469 | `71e59528c9c2edf5d05374d184a44a59351b68138ab2536eceba3e872f0ffa43` |
+| `poly-uvm-basemul-nist-s1` | 25475 | `7f4cd5d7e64f472c89bd47d3d633c699cb31be5b66badba96c1b03b8a0f6486b` |
+| `poly-uvm-basemul-acc-nist-s0` | 25478 | `167acdf404ff9aa22a1ef477c5c650c12db8d7fc8f9d65d33669d3eef4b1c9e1` |
+| `poly-uvm-basemul-acc-nist-s1` | 25483 | `f4636331fe5b831e3fe2ca71a0b884b33ef361f0c4aa9bd88ef057b7f672f775` |
+| `poly-uvm-basemul-acc-nist-s2` | 25587 | `3eb54c8055045be4c612aa5881af50b3d4d6820cee41842b171b6e50096f7855` |
+| `poly-uvm-elem-add-nist-s0` | 25592 | `a47dc6331c902bd3367aeb89f092f41e09ef8a7d135771782017f70b2f94b610` |
+| `poly-uvm-elem-add-nist-s1` | 25600 | `779b374aed909c76210b5cd5353824a2170f6ed195ffd4ceec5a17326b07ec25` |
+| `poly-uvm-elem-add-nist-s2` | 25609 | `baf5426462734c3f335e642877ad6764924aba9c7451eafd6a1e708d33dc7f66` |
+| `poly-uvm-elem-nist-s0` | 25617 | `9965f272be82d0b2444bce9393e23f2ba6119193cc83c341f745a7f0231b1c6a` |
+| `poly-uvm-elem-nist-s1` | 25620 | `bdef2ef8a8da33769cc8f4461f238898f60bbf98b10386c7fbe9036e1617d2c6` |
 
 ### The cycle model, pinned (Task 2)
 
@@ -1713,6 +1772,22 @@ PROG_CYCLES kind=dkcheck jobs=270 job_cycles=386..386 job_minus_sample=386
 ```
 
 Every job of a kind leaves the same value once `sample_cycles` is subtracted, and tampered decaps equals decaps. The generator's own fixed-cycle sums are 18 higher (keygen 6,807 and so on), because they count SAMPLE's 2 × 9 `LAT_SEQ` cycles, which the interpreter books under `sample_cycles`. The two accountings differ by that constant only.
+
+
+### The cycle model, re-pinned after build 902 (Task 19)
+
+Build 902 failed 5.0 ns because every worst path ran a slot RAM's output (or the micro-op's slot number) through the bank half-select, the role mask and the ten-way OR into a unit's first stage in one cycle. `SsMlkemPolyFile` now registers its read data once after the OR. The register is unconditional, with no enable and no reset. Units see read data `ENG_RD_LAT` = 3 edges after their address. ss 3's NTT, basemul and elem take that as a parameter (Task 18; their default stays 2), and ENCODE gains one cycle (`LAT_ENC_C` = 5). The program does not change. Unit cycles in the engine: NTT 519 (was 512), BM 144 (143), ELEM 136 (135), ENCODE 133 (132), DECODE 133. From host run 25655:
+
+```
+PROG_CYCLES kind=keygen jobs=1025 job_cycles=8939..9035 job_minus_sample=6846
+PROG_CYCLES kind=encaps jobs=1175 job_cycles=11711..11807 job_minus_sample=9618
+PROG_CYCLES kind=decaps jobs=1177 job_cycles=16525..16621 job_minus_sample=14432
+PROG_CYCLES kind=decaps-tampered jobs=1000 job_cycles=16525..16621 job_minus_sample=14432
+PROG_CYCLES kind=ekcheck jobs=270 job_cycles=405..405 job_minus_sample=405
+PROG_CYCLES kind=dkcheck jobs=270 job_cycles=386..386 job_minus_sample=386
+```
+
+Against run 24727: KEYGEN +57, ENCAPS +75, DECAPS +113 cycles, EKCHECK and DKCHECK unchanged. Those are exactly the counts plan 1746's revision predicted before any RTL changed. DECAPS is 165.3–166.2 µs at 100 MHz (was 164.1–165.1) and 82.6–83.1 µs at 200 MHz. The generator now refuses a package whose `ENG_RD_LAT` isn't `ssPolyPkg::RD_LAT + 1`. The engine's UVM runs, pending RyuSim 2.4.3, check this model.
 
 ### RTL changes made while executing (none functional)
 
