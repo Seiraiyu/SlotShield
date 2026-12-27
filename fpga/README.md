@@ -9,6 +9,7 @@ MPF300T-1FCG484E, and to program it.
 | `keccak-core/` | measurement-only top for one Keccak core (`libero-keccak-core`, ss 2.B): area and Fmax, never programmed |
 | `bringup/` | the bring-up image (`SsBringupTop`): UART banner, count and echo, LEDs (env 2.A) |
 | `pcie/` | `SsPcieTop`: PF_PCIE Gen2 x4 on PCIE_1 and its clocking cores, with ss 4's DMA (`rtl/dma`: BAR0 registers on the AXI master, bus-mastering through the AXI slave) and the loopback FIFO, regenerated at build time by the `pcie-regen` App. Core and pin facts: `pcie/CORES.md` (env 2.B, ss 4) |
+| `pcie-diag/` | `SsPcieDiagTop`: `SsPcieTop` plus a UART status line (PERST#, TX PLL lock, PCIE_INIT_DONE, LTSSM), for diagnosing a link that doesn't come up. The `pcie-diag` App (ss 4.C, `pcie-diag/README.md`) |
 | `core-probe/` | `libero-cmd` probe that reports the Libero install's cores, their configuration and device data (env 2.A/2.B) |
 | `poly-synth/` | ss 3's polynomial units for Libero's 5.0 ns area and timing measurement (`libero-poly-synth`, plan 3.B); measured, never programmed |
 | `mlkem-synth/` | ss 5: the engine alone at 5.0 ns for area and Fmax (App `mlkem-synth`, job `libero-mlkem-synth`, manual); measured, never programmed |

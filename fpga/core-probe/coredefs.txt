@@ -10,3 +10,7 @@
 PF_PCIE UI_PCIE_1_.*(SLAVE|ATR|TRSL|TRANSL|CLASS|VENDOR|DEVICE|SUB_?SYS|REVISION)|PCIESS_AXI_1_S_|AXI_1_SLAVE|SLAVE_.*(TABLE|SIZE|ADDR)
 # ss 4.A Task 2: the slave window's size choices (build 858 showed only the default, '4 KB').
 PF_PCIE SLAVE_SIZE|[0-9]+ ?[KMG]B"
+# ss 4.C Task 9a (DRI reader for pcie-diag): PF_DRI's parameters (which Q0 lanes get a DRI
+# link) and its APB/DRI port names; PF_PCIE's lane-DRI and APB-link exposure and their ports.
+# (build 908) PF_DRI Q0_LANE|LANE[0-3]|PADDR|PSEL|PREADY|PRDATA|PSLVERR|PTIMEOUT|BUSERROR|DRI_CTRL|DRI_RDATA|DRI_WDATA|DRI_CLK|DRI_ARST|variantParameter
+# (build 908) PF_PCIE UI_EXPOSE_LANE_DRI_PORTS|UI_EXPOSE_PCIE_APBLINK_PORTS|APB_S_|PCIESS_LANE[0-3]_DRI_

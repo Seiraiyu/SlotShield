@@ -71,6 +71,16 @@ path = "fpga/pcie"
 device = "splash"
 top = "SsPcieTop"
 
+# ss 4.C (plan 1726 Task 9a): the pcie-diag image, SsPcieTop plus a UART status line. Generated flow.
+[[apps]]
+name = "pcie-diag"
+slug = "pcie-diag"
+path = "fpga/pcie-diag"
+device = "splash"
+top = "SsPcieDiagTop"
+[apps.build]
+commit_generic = "BUILD_COMMIT"
+
 # ss 3: the polynomial-arithmetic synthesis App (registered by ss-3, Subaya App 1435).
 [[apps]]
 name = "poly-synth"
