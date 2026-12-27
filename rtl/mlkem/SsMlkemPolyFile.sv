@@ -55,6 +55,12 @@ module SsMlkemPolyFile (
   logic [23:0] g_a_sec [N_SLOTS];
   logic [23:0] d_a_sec [N_SLOTS];
   logic [23:0] d_b_sec [N_SLOTS];
+  // The OR over slots of the masked read data, as a chain: or_*_sec[s] is the OR of slots below s.
+  logic [23:0] or_f_a_sec [N_SLOTS+1];
+  logic [23:0] or_f_b_sec [N_SLOTS+1];
+  logic [23:0] or_g_a_sec [N_SLOTS+1];
+  logic [23:0] or_d_a_sec [N_SLOTS+1];
+  logic [23:0] or_d_b_sec [N_SLOTS+1];
 
   generate
     for (genvar gs = 0; gs < N_SLOTS; gs++) begin: l_slot
@@ -86,23 +92,28 @@ module SsMlkemPolyFile (
         .i_wr_en_a(we_a), .i_wr_addr_a(wa_a), .i_wr_data_a_sec(wd_a_sec),
         .i_wr_en_b(we_b), .i_wr_addr_b(wa_b), .i_wr_data_b_sec(wd_b_sec)
       );
+      always_comb begin
+        or_f_a_sec[gs+1] = or_f_a_sec[gs] | f_a_sec[gs];
+        or_f_b_sec[gs+1] = or_f_b_sec[gs] | f_b_sec[gs];
+        or_g_a_sec[gs+1] = or_g_a_sec[gs] | g_a_sec[gs];
+        or_d_a_sec[gs+1] = or_d_a_sec[gs] | d_a_sec[gs];
+        or_d_b_sec[gs+1] = or_d_b_sec[gs] | d_b_sec[gs];
+      end
     end
   endgenerate
 
   // The OR over slots of the masked read data: the selected slot's data, or zero.
   always_comb begin
-    o_f_rd_data_a_sec = '0;
-    o_f_rd_data_b_sec = '0;
-    o_g_rd_data_a_sec = '0;
-    o_d_rd_data_a_sec = '0;
-    o_d_rd_data_b_sec = '0;
-    for (int unsigned s = 0; s < N_SLOTS; s++) begin
-      o_f_rd_data_a_sec = o_f_rd_data_a_sec | f_a_sec[s];
-      o_f_rd_data_b_sec = o_f_rd_data_b_sec | f_b_sec[s];
-      o_g_rd_data_a_sec = o_g_rd_data_a_sec | g_a_sec[s];
-      o_d_rd_data_a_sec = o_d_rd_data_a_sec | d_a_sec[s];
-      o_d_rd_data_b_sec = o_d_rd_data_b_sec | d_b_sec[s];
-    end
+    or_f_a_sec[0]     = '0;
+    or_f_b_sec[0]     = '0;
+    or_g_a_sec[0]     = '0;
+    or_d_a_sec[0]     = '0;
+    or_d_b_sec[0]     = '0;
+    o_f_rd_data_a_sec = or_f_a_sec[N_SLOTS];
+    o_f_rd_data_b_sec = or_f_b_sec[N_SLOTS];
+    o_g_rd_data_a_sec = or_g_a_sec[N_SLOTS];
+    o_d_rd_data_a_sec = or_d_a_sec[N_SLOTS];
+    o_d_rd_data_b_sec = or_d_b_sec[N_SLOTS];
   end
 endmodule
 `default_nettype wire
