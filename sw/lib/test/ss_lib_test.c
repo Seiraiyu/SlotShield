@@ -26,7 +26,7 @@ static void put64(uint8_t *b, uint64_t v) {
 
 static void t_info(ss_ctx *c) {
   struct ss_info i;
-  T(ss_info(c, &i) == 0 && i.uapi_version == SS_UAPI_VERSION && i.regs_version == 2 &&
+  T(ss_info(c, &i) == 0 && i.uapi_version == SS_UAPI_VERSION && i.regs_version == 3 &&
         i.image == SS_IMAGE_ENGINE && i.mode == SS_MODE_POLL && i.ring_slots == 256 &&
         i.max_job_bytes == SS_MAX_JOB_BYTES && i.flags == 0,
     "INFO describes the fake engine card");

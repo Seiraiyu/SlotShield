@@ -82,7 +82,7 @@ static void test_map(void) {
     "RING_BASE, RING_LOG2, TAIL, HEAD at +0x00..+0x18");
   T(SSDMA_OFF_C_BYTES == 0x20 && SSDMA_OFF_C_BUSY == 0x28 && SSDMA_OFF_C_ERR == 0x30,
     "BYTES, BUSY_CYCLES, ERR at +0x20..+0x30");
-  T(SSDMA_ID_VALUE == 0x5353504300000002ull && SSDMA_DESC_BYTES == 32 && SSDMA_MAX_LEN == 65536,
+  T(SSDMA_ID_VALUE == 0x5353504300000003ull && SSDMA_DESC_BYTES == 32 && SSDMA_MAX_LEN == 65536,
     "ID value, descriptor size, largest buffer");
   T(SSDMA_ST_DONE == 0x80000000u && SSDMA_ST_ERR == 0x40000000u && SSDMA_ST_EOP == 0x20000000u,
     "status bits 31, 30, 29");
