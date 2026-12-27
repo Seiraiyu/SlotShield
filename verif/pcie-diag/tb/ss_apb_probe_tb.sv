@@ -181,7 +181,9 @@ module ss_apb_probe_tb;
   always @(posedge clk) if (rst_n && m_valid && m_ready) begin
     cur.push_back(m_data);
     if (m_data == 8'h0A) begin
-      string l = "";
+      // automatic: a plain declaration here is static (1800-2017 §6.21), so its initializer would
+      // run once and every line would pile onto the last.
+      automatic string l = "";
       foreach (cur[j]) l = {l, string'(cur[j])};
       if (l.substr(0, 3) == "DRI ") begin
         `SS_CHECK_EQ(l.len(), DRI_LEN, $sformatf("DRI line %0d length", dri_lines.size()))
