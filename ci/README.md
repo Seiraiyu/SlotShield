@@ -1696,7 +1696,7 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 15 | `mlkem-ct-greps`, red | a probe module with a secret before `?:` (commit ba6b05a, reverted in 12fd52f) is caught by grep 2 | host 25200 | ba6b05a | host | fail as expected | `5124ecf08fef4973662aaaae24aae4643297033523b8729672ddf19f537d9380` |
 | 15 | `mlkem-ct-greps` | greps 1–3 print nothing; grep 4 prints D1 (`SsMlkemFrame.sv:100`) and D2 (`SsMlkemHashIo.sv:116`) only | host 25204 | f7adcb7 | host | pass | `52b98f3dc676593fa1b2aa30ddbb0b9ab4add5439f7f8354354e62fe9ebb217d` |
 | 16 | `libero-mlkem-synth`, red | refused before a build: Apps come from the default branch, and `mlkem-synth` isn't there yet | suite 636 | 7a13ffa | — | refused as expected | — |
-| 16 | `libero-mlkem-synth` | *pending the App's registration (Subaya manifest PR #67, then `suya app set --top`)* | | | | | |
+| 16 | `libero-mlkem-synth` | App registered (Subaya PRs #67 and #69). **Timing failed at 5.0 ns**: worst slack −2.013 ns, Fmax about 143 MHz, through the role-masked memory fabric (PolyFile read OR and micro-op address routing into the element unit, codec and NTT). 4LUT 24,362 / 25,000, Math 46 / 50, LSRAM 4 / 8, **uSRAM 65 / 64**, DFF 7,948. Raised to the coxswain | build 902 | 28e9c43 | Libero 2026.1 | fail (timing) | `c1d8bcc0f176680fe513f0e863d1e1918361655e58404cf085b76c8c08f50ae8` |
 | 14 | `lint-sv` | every 5.B RTL file, with the final `SsMlkemPolyFile` | lint 25224 | 03638fb | svlint 0.9.3 | pass | `0c678a412be3e5f8d7a9bbe3b32c0d1bf61beee0677fe7e939546b13fd653342` |
 
 ### The cycle model, pinned (Task 2)
