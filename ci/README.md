@@ -35,6 +35,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
 | `ci/host/bench-build.sh` | the `bench-build` job (ss 4.B) | `sw/bench`'s generated header against `rtl/dma/ssDmaPkg.sv`, a `-Wall -Wextra -Werror` build with the image's `cc` (Debian gcc 12.2.0), `ssdma-test`, `ssdma-loop --fake` in `all` and `red` modes, and `sw/bench/root/ss-pcie-helper_test.sh`. No hardware |
 | `ci/host/mlkem-prog.sh` | the `mlkem-prog` job and, with `--corrupt`, `neg-mlkem-prog` (ss 5.A) | `rtl/mlkem/tools/mlkem_prog.py --check` (the program's static checks; the three generated files fresh), then the C interpreter over every NIST ML-KEM-768 case (and the golden model against NIST), 1,000 random chains, the framing errors and the cycle model. No simulator, no hardware |
+| `ci/host/mlkem-ct-greps.sh` | the `mlkem-ct-greps` job (ss 5.B) | `docs/coding-standard.md`'s four constant-time greps over `rtl/mlkem/`: the first three must print nothing, the fourth only the engine's declassification points D1 and D2. No simulator |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md` |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
@@ -1654,10 +1655,85 @@ Every job of a kind leaves the same value once `sample_cycles` is subtracted, an
 
 **What this does not show:** anything about RTL. The packages carry no logic and nothing instantiates them yet. The engine's KAT-green evidence is plan 5.B's.
 
+## ss 5.B results
+
+The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below went through `ci/run` on Subaya, one at a time. RyuSim runs are on the pin in `.suya/toolchain.lock` (2.4.1-44e4a2d). The host and lint lanes have no simulator.
+
+**Where it stands: the RTL is complete, and its UVM KAT gate is blocked on RyuSim.** The engine's UVM bench doesn't build on RyuSim 2.4.1 or 2.4.2: the generated C++ fails to compile (RyuSimAlt#921). The errors test also hits RyuSimAlt#920. Both are scheduled for RyuSim 2.4.3, which ss 2W.B will pin. Under our rules we don't reshape RTL or bench code around a simulator bug, so every engine UVM run (`mlkem-smoke`, the NIST shards, rand, errors, ni and the two negatives) is pending 2.4.3. The rows marked *pending* are filled in then.
+
+### Runs
+
+| Task | Run | Shows | Id | Commit | Tool | Result | Log sha256 |
+|------|-----|-------|----|--------|------|--------|------------|
+| 1 | `mlkem-prog`, red | `ci/host/mlkem-prog.sh` runs `--selftest` first; the generator doesn't have it yet | host 24668 | d029e24 | host | fail as expected | `49060284670a3b09490c2d567ee5578f2c0052e615db0b9357974ea4fb1b9ce6` |
+| 1 | `mlkem-prog` | the generator's self-test (5 cases: each broken program is refused), then every NIST case and the random chains | host 24669 | db9dc35 | host | pass | `9d43f0388aad1cb934273d8c67bfb2202f601bc965c6598e7af222ddeadd6ae8` |
+| 1 | `neg-mlkem-prog` | the narrowed `expect_log` (`PROG_CHECK FAILED encaps c equals NIST`) still matches | host 24673 | db9dc35 | host | fail as expected | `bcf4f2fa3b5475b7a9c212ca02561c5ef6e99da94bf2f56b37bb8cd2e23a41ef` |
+| 1 | `lint-sv` | package and regenerated ROM lint-clean | lint 24725 | db9dc35 | svlint 0.9.3 | pass | `e225cfbc0623538ab7cbf3c0f6048b35d2b69f23c354c4c5273913563e031883` |
+| 2 | `mlkem-prog`, red | the test pins `ekcheck` = 405 and `dkcheck` = 386 cycles; the package has no `LAT_DEC_C` yet | host 24726 | e32a175 | host | fail as expected | `5b7bcd50db12bf63589912bcd0bbfe47b1a5eb4913bc27a60a35405eb1b4b873` |
+| 2 | `mlkem-prog` | the cycle model pinned to the RTL's schedule (below) | host 24727 | 2c311b6 | host | pass | `145625496964bb16dab62343392a534130456995cba9d74b462dc9e730ac84b4` |
+| 2 | `lint-sv` | | lint 24728 | 2c311b6 | svlint 0.9.3 | pass | `53e96617c6b12eadc0dc639d86b2e0aa05cfcd90c4705c33a7567feac5b4c79a` |
+| 3 | `mlkem-smoke`, red | the UVM env elaborates; the only error is the missing `SsMlkemTop` | sim 24758 | b3ce9c3 | RyuSim 2.4.1 | fail as expected | `313183ac1b2d3c5d38be3aadcad348cdbaee2b15a85a8fd6f2851c7585b6d7e6` |
+| 5 | `mlkem-codec-encode`, red | `ci/run` refuses before upload: `rtl/mlkem/SsMlkemCodecCtrl.sv` isn't in HEAD | — | d26d056 | — | refused as expected | — |
+| 5 | `mlkem-codec-encode` | ByteEncode_d, d = 1, 4, 10, 12, against the golden model, and the encode latency `LAT_ENC_C` | sim 24765 | 8b44d21 | RyuSim 2.4.1 | pass, `checks=963 errors=0` | `3aeb236ada5d7639f09cc118f662394b91859c8b306cf6222fc8182e15d5564f` |
+| 5 | `mlkem-codec-decode` | ByteDecode_d and `LAT_DEC_C` | sim 24779 | 8b44d21 | RyuSim 2.4.1 | pass, `checks=963 errors=0` | `9a818a4144486a01b6715b6c9010c50e08107d343fe8b5a5d3d842327b9290f1` |
+| 5 | `mlkem-codec-mod12` | every 12-bit value: 0..3328 not flagged, 3329..4095 flagged (FIPS 203 §7.2) | sim 24780 | 8b44d21 | RyuSim 2.4.1 | pass, `checks=3127 errors=0` | `a09ac653a235961e4c0a9268920130237c0b625de8f2e80a8078751a5924b5cc` |
+| 5 | `lint-sv` | | lint 24793 | 8b44d21 | svlint 0.9.3 | pass | `7683ddf37b8cf007cccf03e484d8bf2f29c0794416b7c72de14489c589e611c9` |
+| 6 | `mlkem-cmp`, red | `ci/run` refuses before upload: `rtl/mlkem/SsMlkemCmp.sv` isn't in HEAD | — | 6f4e3c6 | — | refused as expected | — |
+| 6 | `mlkem-cmp` | CMP, SELECT, MASK, COPY and the three check flags, including every single-bit compare | sim 24794 | 144bb68 | RyuSim 2.4.1 | pass, `checks=1786 errors=0` | `8bf8fda177a9811d08e7d5caacf975361b2798b1cce3e5ed817a1fc055ce86ec` |
+| 6 | `lint-sv` | | lint 24807 | 144bb68 | svlint 0.9.3 | pass | `505473ca5986504870f056b958ce438f6547fd7e9fc7f824e08367f061eeb05c` |
+| 7 | `lint-sv` | `SsMlkemHashIo` | lint 24821 | be391b2 | svlint 0.9.3 | pass | `54045f32363d4396f7eb43fafa9abe65e3baf4ca60cd774faeea532bcebc6731` |
+| 8 | `lint-sv` | `SsMlkemPolyFile` (the chain form, since replaced; see below) | lint 24824 | ea6153c | svlint 0.9.3 | pass | `d075d51e77749f155a19ef153d39c9fa4d39e8e6b4b46298a806bfc7d1126548` |
+| 9 | `lint-sv` | `SsMlkemSeq` | lint 24829 | d6c0256 | svlint 0.9.3 | pass | `89d3cd003a21fc33f1b16b6256b50bae789381297a6055ebca4dce58480146c0` |
+| 10 | `lint-sv` | `SsMlkemFrame` | lint 24830 | 33c0c1e | svlint 0.9.3 | pass | `8b692417bff6457da1267ff5eb94977ca4d418f4750d4cd2da73cbe8da321ce2` |
+| 11 | `mlkem-smoke` | **blocked:** the generated C++ doesn't compile (`ryu_cls.p_uvm_pkg.hpp`: member access into incomplete type `TimeSlotScheduler`), RyuSimAlt#921 | sim 24847 | 88dcc8b | RyuSim 2.4.1 | fail (RyuSim) | `420f72406911dd007cbbfb7b7f74a857f7356a53ed60ea36801eb626f25d7770` |
+| 11 | `mlkem-smoke` | *pending RyuSim 2.4.3* | | | | | |
+| 12 | `mlkem-uvm-nist-s0` … `-s3`, `mlkem-uvm-rand`, `mlkem-uvm-errors` | *pending RyuSim 2.4.3* (errors also needs #920) | | | | | |
+| 13 | `mlkem-uvm-ni`, red | `ci/run` refuses before upload: `verif/mlkem/tb/ss_mlkem_ni_tb.sv` isn't in HEAD | — | bcce10b | — | refused as expected | — |
+| 13 | `mlkem-uvm-ni` | *pending RyuSim 2.4.3* | | | | | |
+| 14 | `neg-mlkem-uvm-leak`, `neg-mlkem-uvm-flip` | *pending RyuSim 2.4.3* | | | | | |
+| 15 | `mlkem-ct-greps`, red | a probe module with a secret before `?:` (commit ba6b05a, reverted in 12fd52f) is caught by grep 2 | host 25200 | ba6b05a | host | fail as expected | `5124ecf08fef4973662aaaae24aae4643297033523b8729672ddf19f537d9380` |
+| 15 | `mlkem-ct-greps` | greps 1–3 print nothing; grep 4 prints D1 (`SsMlkemFrame.sv:100`) and D2 (`SsMlkemHashIo.sv:116`) only | host 25204 | f7adcb7 | host | pass | `52b98f3dc676593fa1b2aa30ddbb0b9ab4add5439f7f8354354e62fe9ebb217d` |
+| 16 | `libero-mlkem-synth`, red | refused before a build: Apps come from the default branch, and `mlkem-synth` isn't there yet | suite 636 | 7a13ffa | — | refused as expected | — |
+| 16 | `libero-mlkem-synth` | *pending the App's registration (Subaya manifest PR #67, then `suya app set --top`)* | | | | | |
+| 14 | `lint-sv` | every 5.B RTL file, with the final `SsMlkemPolyFile` | lint 25224 | 03638fb | svlint 0.9.3 | pass | `0c678a412be3e5f8d7a9bbe3b32c0d1bf61beee0677fe7e939546b13fd653342` |
+
+### The cycle model, pinned (Task 2)
+
+`ssMlkemPkg` now carries `LAT_SEQ` = 2, `LAT_HASH_C` = 4, `LAT_ENC_C` = 4 (encode = 132 cycles), `LAT_DEC_C` = 5 (decode = 133), `LAT_MOVE_C` = 4 (n + 4) and `LAT_E2E_C` = 6 (end to end = `job_cycles` + response words + 6). SAMPLE's time is simulated in C (`sample_unit_cycles`, first beat at 34 cycles), because it depends on how many SHAKE128 blocks the public ρ needs. The codec benches check `LAT_ENC_C` and `LAT_DEC_C` against the RTL, and both agree (Task 5). The end-to-end check against the whole engine is `mlkem-smoke`'s, pending 2.4.3. From host run 24727:
+
+```
+PROG_CYCLES kind=keygen jobs=1025 job_cycles=8882..8978 job_minus_sample=6789
+PROG_CYCLES kind=encaps jobs=1175 job_cycles=11636..11732 job_minus_sample=9543
+PROG_CYCLES kind=decaps jobs=1177 job_cycles=16412..16508 job_minus_sample=14319
+PROG_CYCLES kind=decaps-tampered jobs=1000 job_cycles=16412..16508 job_minus_sample=14319
+PROG_CYCLES kind=ekcheck jobs=270 job_cycles=405..405 job_minus_sample=405
+PROG_CYCLES kind=dkcheck jobs=270 job_cycles=386..386 job_minus_sample=386
+```
+
+Every job of a kind leaves the same value once `sample_cycles` is subtracted, and tampered decaps equals decaps. The generator's own fixed-cycle sums are 18 higher (keygen 6,807 and so on), because they count SAMPLE's 2 × 9 `LAT_SEQ` cycles, which the interpreter books under `sample_cycles`. The two accountings differ by that constant only.
+
+### RTL changes made while executing (none functional)
+
+svlint failed four constructs in the plan's RTL. Each was fixed in the RTL, with no waiver:
+- `for` inside `always_ff`: the FIFO writes in `SsMlkemHashIo` and `SsMlkemFrame` became one indexed write at the public pointer `f_wr_q`, with an explicit `else` hold.
+- An operator at the end of a line, and an odd continuation indent: `SsMlkemSeq`, `SsMlkemFrame` and `SsMlkemEngine` now start continuation lines with the operator, at even indent.
+- `for` inside `always_comb`: in `SsMlkemPolyFile`. The first fix (ea6153c) chained the OR through the slot generate. RyuSim then warned of a "combinational cycle" through the chain. The warning is a false positive: the chain has no element-level loop, and the simulated value is correct. It is filed as RyuSimAlt#922. Because the trigger was a simulator warning, the second change (cb64c90) went to David as a possible reshaping around a RyuSim issue. **David decided to keep it** (2026-12-26, coxswain task 01MATM1M8W6401EJR3KKRR9MP3). The OR is now a function with a constant-bound loop, as `rtl/dma/SsDmaRegs.sv`'s `f_mask` does it. Each output has one driver. The chain had eleven `always_comb` processes writing elements of one array variable, which IEEE 1800-2017 §9.2.2.2's single-writer rule leaves unclear.
+
+The bench needed one fix of our own (Task 3): `pull_words` declared its offsets without a direction after a `const ref` argument, so by IEEE 1800-2017 §13.5 they inherited `const ref` and literals couldn't be passed. They are now `input`.
+
+### What this does not show
+
+- Power and electromagnetic side channels (design 1738 says the RTL's constant-time construction covers timing only).
+- Anything through the DMA (plan 5.C) or on the kit (plan 5.D).
+- Until RyuSim 2.4.3: the engine's KAT results, the end-to-end cycle check and the dynamic non-interference check.
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
 |---|---|
+| RyuSimAlt#921 | the engine's UVM bench doesn't build on 2.4.1 or 2.4.2: `ryu_schedule.1.cpp` includes `ryu_cls.p_uvm_pkg.hpp`, which schedules an NBA on an incomplete `TimeSlotScheduler`. Reduced to `uvm-smoke` + one `SsMlkemTop` instance (sims 25189, 25196). Blocks every ss 5.B UVM job until 2.4.3 |
+| RyuSimAlt#920 | an element of an unpacked array of queues passed to a `ref` argument binds a const `SvQueue` (23-line repro, sims 24867/24864). Blocks `mlkem-uvm-errors` until 2.4.3 |
+| RyuSimAlt#922 | a false "combinational cycle" warning for an element-wise OR chain over an array in a generate (sims 25206/25207; diagnostic only). `SsMlkemPolyFile` uses a function instead (David: keep) |
 | subaya-platform #1176 | `suya hw run` has no script step before programming, so the PCIe device can't be removed in the same run that reprograms the kit. Until it ships, a reprogram is two runs, a script-only `ss-pcie-helper remove` then the programming run (`sw/bench/README.md`; ss 4.B) |
 | subaya-platform #1105 | the generated Libero flow imported every `constraints/*.pdc` as I/O, which refuses `set_location` (PDCPF-302, build 817). Fixed: `*.fp.pdc` is imported with `-fp_pdc` (accepted on builds 828/837) |
 | subaya-platform #1119 | a transient Synplify licence-checkout failure on `cox-fpga-1` (build 830, also ss 2's 829); cleared by David |

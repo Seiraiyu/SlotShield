@@ -2,13 +2,24 @@
 
 ss 5's ML-KEM-768 engine (design 1738): our own SystemVerilog, written from FIPS 203 (August 2024). No third-party RTL.
 
-**Status: plan 5.A, the job format and the program.** There is no engine logic yet; plan 5.B builds it. What is here is what the engine and the host build on, and the program is already shown to be FIPS 203: `mlkem-prog` runs it in C over every NIST ML-KEM-768 case (`ci/README.md`, "ss 5.A results").
+**Status: plan 5.B, the engine.** The RTL is complete: lint-clean, the codec and compare unit benches pass, and the constant-time greps show only D1 and D2. **Its UVM KAT gate waits for RyuSim 2.4.3** (RyuSimAlt#921 stops the engine's UVM bench from building on 2.4.1 and 2.4.2; #920 affects the errors test). Results and run ids: `ci/README.md`, "ss 5.B results". Plan 5.C puts the engine behind ss 4's DMA and builds the image; 5.D runs it on the kit.
 
 | File | What it is |
 |------|------------|
-| `ssMlkemPkg.sv` | The job format (request and response headers, ops, status codes, packet lengths), the IBUF, OBUF and seed-file layout, the micro-op `uop_t`, and the cycle model's constants (three of them provisional until 5.B) |
-| `ssMlkemProgPkg.sv` | **Generated.** The program ROM: one micro-op per line, each with the FIPS 203 step it implements |
-| `tools/mlkem_prog.py` | The program's one source. It checks the program (field widths, addresses, no read before write, the end sequence) and writes `ssMlkemProgPkg.sv`, `verif/mlkem/prog/ss_mlkem_prog.h` and `sw/bench/ssmlkem_job.h` |
+| `ssMlkemPkg.sv` | The job format, the buffer layout, the micro-op `uop_t` and the cycle model (pinned to this RTL by plan 5.B) |
+| `ssMlkemProgPkg.sv` | **Generated.** The program ROM |
+| `tools/mlkem_prog.py` | The program's one source, its checks (`--check`, `--selftest`) and the three generated files |
+| `SsMlkemTop.sv` | The engine as ss 4's user logic: `SsDmaLoop`'s ports, one `SsMlkemEngine` and its `SsKeccakCore`; the soft reset |
+| `SsMlkemEngine.sv` | The units and memories, wired by role: the running micro-op's unit drives each role, every other unit is masked off |
+| `SsMlkemSeq.sv` | The sequencer: no data inputs; FETCH, START, WAIT per micro-op; the wipe; `job_cycles` and `sample_cycles` |
+| `SsMlkemFrame.sv` | Job framing in (D1, errors) and the response stream out |
+| `SsMlkemWords.sv`, `SsMlkemBuf.sv`, `SsMlkemSeeds.sv` | IBUF, OBUF and the seed file, roles A, B, D and the frame's ports |
+| `SsMlkemPolyFile.sv` | Ten `SsPolyBank2` slots behind roles F, G, D |
+| `SsMlkemHashIo.sv` | The Keccak client: HASH, CBD, SAMPLE (D2) |
+| `SsMlkemCodec.sv`, `SsMlkemCodecCtrl.sv` | ByteEncode_d and ByteDecode_d, d = 1, 4, 10, 12, with the 7.2 modulus flag |
+| `SsMlkemCmp.sv` | CMP, SELECT, MASK, COPY and the ek, dk and reject flags |
+
+**Constant time:** every controller's inputs are public (CT1); the only declassification points are D1 and D2 (`docs/coding-standard.md`); `ci/run mlkem-ct-greps` checks the greps.
 
 **Changing the program or the job format:** edit `tools/mlkem_prog.py` or `ssMlkemPkg.sv`, run `python3 rtl/mlkem/tools/mlkem_prog.py`, commit all four files together, then `ci/run mlkem-prog`. Never edit a generated file: `mlkem-prog` fails when one differs from a fresh run.
 

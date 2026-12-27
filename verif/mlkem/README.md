@@ -7,5 +7,19 @@ Verification of ss 5's ML-KEM-768 engine (design 1738).
 | `prog/ss_mlkem_prog.h` | **Generated** by `rtl/mlkem/tools/mlkem_prog.py`: the engine program as a C table, with each micro-op's fixed cycles |
 | `prog/ss_mlkem_prog_exec.{h,c}` | The interpreter: one job packet in, one response packet out, as the engine does it, using the golden model's building blocks for each step. A job-level reference model, verification only |
 | `prog/ss_mlkem_prog_test.c` | `mlkem-prog`'s test: every NIST case, 1,000 random chains (with tampered decaps, bad ek and bad dk), the framing errors and the cycle model |
+| `prog/ss_mlkem_prog_dpi.c`, `prog/ss_mlkem_model_pkg.sv` | The interpreter as the UVM bench's job model: one request packet in over DPI, the response packet out, word for word |
+| `uvm/` | The engine's UVM env, built as `verif/kat/README.md`'s "How to add a DUT" says: agent (driver, monitor), cycle check against the job model, sequences and tests; ss 1's `ss_kat_pkg` scoreboard and latency check reused unchanged |
+| `tb/ss_mlkem_uvm_tb.sv` | The UVM bench top: one engine at its two AXI4-Stream ports, response back-pressure, the wipe check |
+| `tb/ss_mlkem_ni_tb.sv` | Lockstep non-interference: two engines, same public inputs, different secrets; every handshake must match on every cycle |
+| `tb/ss_mlkem_codec_tb.sv` | The codec unit bench against the golden ByteEncode_d and ByteDecode_d (plus every 12-bit value for the modulus flag) |
+| `tb/ss_mlkem_cmp_tb.sv` | The compare unit bench: every micro-op and the three check flags, including every single-bit difference |
+| `tb/ss_mlkem_wipe_check.sv` | Checks that the end-of-job wipe visits every address of every memory |
+| `SsMlkemLeakyWrap.sv` | `SsMlkemTop` exactly, unless `+leak` (a secret-dependent stall) or `+flip` (a corrupted output) is given: the negatives' DUT. Verification only, never in `rtl/` |
 
-Run: `ci/run mlkem-prog` (nightly host job) and `ci/run neg-mlkem-prog` (must fail). Nothing here is compiled or run outside Subaya. The engine's UVM environment arrives with plan 5.B.
+Run, each with `ci/run <job>` (nothing here is compiled or run outside Subaya):
+- host: `mlkem-prog`, and `neg-mlkem-prog` (must fail);
+- unit benches: `mlkem-codec-encode`, `mlkem-codec-decode`, `mlkem-codec-mod12`, `mlkem-cmp`;
+- the engine in UVM: `mlkem-smoke` (the block's smoke), `mlkem-uvm-nist-s0` to `-s3` (every NIST ML-KEM-768 case, in shards), `mlkem-uvm-rand`, `mlkem-uvm-errors`, `mlkem-uvm-ni`;
+- the negatives, which must fail: `neg-mlkem-uvm-leak` (the latency check catches a secret-dependent stall) and `neg-mlkem-uvm-flip` (the scoreboard catches a corrupted output).
+
+The UVM jobs need RyuSim 2.4.3 (RyuSimAlt#920, #921); see `ci/README.md`, "ss 5.B results".
