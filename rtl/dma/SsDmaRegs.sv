@@ -308,7 +308,7 @@ module SsDmaRegs #(
   logic [63:0] nv_irq_en;
 
   assign nv_irq_en = ({62'd0, irq_en_q} & ~wmask) | (i_wdata & wmask);
-  assign irq_set   = {(i_h_halted || i_c_halted) && !halt_q, i_c_eop_done};
+  assign irq_set   = {1'b0, i_c_eop_done};
   assign irq_clr   = (wbeat && (widx == R_IRQ_PEND)) ? (i_wdata[1:0] & wmask[1:0]) : 2'b00;
   assign pend_nx   = (irq_pend_q | irq_set) & ~irq_clr;
   assign en_nx     = (wbeat && (widx == R_IRQ_EN)) ? nv_irq_en[1:0] : irq_en_q;
