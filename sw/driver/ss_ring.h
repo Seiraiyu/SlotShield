@@ -89,7 +89,7 @@ struct ss_ring {
 	u32 irq_mask;			/* IRQ_EN while interrupts are on (v3), else 0 */
 	int dead;			/* no MMIO from now on */
 	int probe_kind;			/* ss_ring_probe_image()'s answer, -1 while waiting */
-	int hold;			/* debug hold: C2H buffers not given back until the next reset */
+	int hold;			/* debug hold: no C2H TAIL writes until the next reset */
 	struct ss_ring_stats st;
 };
 
