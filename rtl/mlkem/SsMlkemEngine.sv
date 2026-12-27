@@ -194,8 +194,9 @@ module SsMlkemEngine (
     .i_d_wr_data_a_sec(pd_wd_a_sec), .i_d_wr_data_b_sec(nt_wd_b_sec)
   );
 
-  // ss 3's units: bank X of the NTT is slot a (role F), bank Y slot d (role D), i_src = 0.
-  SsNttCore u_ntt (
+  // ss 3's units at the PolyFile's read latency ENG_RD_LAT: bank X of the NTT is slot a (role F),
+  // bank Y slot d (role D), i_src = 0.
+  SsNttCore #(.RD_LAT(ENG_RD_LAT)) u_ntt (
     .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start && is_ntt), .i_inv(uop.op == 4'(P_INTT)), .i_src(1'b0),
     .o_busy(nt_busy), .o_done(nt_done), .o_rd_addr_a(nt_ra), .o_rd_addr_b(nt_rb),
     .i_x_rd_data_a_sec(pf_rd_a_sec), .i_x_rd_data_b_sec(pf_rd_b_sec),
@@ -203,13 +204,13 @@ module SsMlkemEngine (
     .o_x_wr_en(nt_xwe), .o_y_wr_en(nt_ywe), .o_wr_addr_a(nt_wa), .o_wr_addr_b(nt_wb),
     .o_wr_data_a_sec(nt_wd_a_sec), .o_wr_data_b_sec(nt_wd_b_sec)
   );
-  SsPolyBasemul u_bm (
+  SsPolyBasemul #(.RD_LAT(ENG_RD_LAT)) u_bm (
     .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start && is_bm), .i_acc(uop.op == 4'(P_BMACC)),
     .o_busy(bm_busy), .o_done(bm_done), .o_rd_addr(bm_ra),
     .i_f_data_sec(pf_rd_a_sec), .i_g_data_sec(pg_rd_a_sec), .i_a_data_sec(pd_rd_a_sec),
     .o_wr_en(bm_we), .o_wr_addr(bm_wa), .o_wr_data_sec(bm_wd_sec)
   );
-  SsPolyElem u_el (
+  SsPolyElem #(.RD_LAT(ENG_RD_LAT)) u_el (
     .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start && is_el), .i_op(el_op),
     .o_busy(el_busy), .o_done(el_done), .o_rd_addr(el_ra),
     .i_f_data_sec(pf_rd_a_sec), .i_g_data_sec(pg_rd_a_sec),

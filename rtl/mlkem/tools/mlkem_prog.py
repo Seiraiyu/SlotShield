@@ -148,6 +148,9 @@ def load():
     if sum(w for _, w in layout) != c["UOP_BITS"]:
         die(f"{PKG}: uop_t is {sum(w for _, w in layout)} bits, UOP_BITS says {c['UOP_BITS']}")
     job_enums = {k: v for t in ("uop_kind_e", "poly_op_e", "space_e", "flag_e") for k, v in en[t][1].items()}
+    if c["ENG_RD_LAT"] != pc["RD_LAT"] + 1:
+        die(f"{PKG}: ENG_RD_LAT is {c['ENG_RD_LAT']}, but SsMlkemPolyFile's read register makes it "
+            f"ssPolyPkg::RD_LAT + 1 = {pc['RD_LAT'] + 1}")
     return c, pc, E, layout, job_enums
 
 
@@ -500,6 +503,17 @@ def sample_first_beat(c):
     return c["LAT_HASH_C"] + keccak("MODE_SHAKE128", 34, 0)
 
 
+def unit_cycles(name, c, pc):
+    """An ss 3 unit's cycles inside the engine: ssPolyPkg's formulas with the engine's read latency
+    ENG_RD_LAT (SsMlkemPolyFile registers the read data once more than an ss 3 bank does)."""
+    r = c["ENG_RD_LAT"]
+    if name in ("NTT", "INTT"):
+        return 7 * (pc["N_WORD"] // 2 + r + pc["BF_LAT"]) + 1
+    if name in ("BM", "BMACC"):
+        return pc["N_WORD"] + r + pc["BM_LAT"] + 1
+    return pc["N_WORD"] + r + pc["ELEM_LAT"] + 1
+
+
 def latency(u, c, pc, E):
     """The micro-op's fixed cycles: LAT_SEQ plus its unit's. SAMPLE's unit part is rho-dependent and
     simulated in C (sample_unit_cycles in ss_mlkem_prog_exec.c), so its table entry is LAT_SEQ."""
@@ -507,8 +521,7 @@ def latency(u, c, pc, E):
     mode = {v: m for m, v in E.items() if m in RATE}
     if k == "U_POLY":
         name = {v: n[2:] for n, v in E.items() if n.startswith("P_")}[u["op"]]
-        unit = {"NTT": "NTT_CYCLES", "INTT": "NTT_CYCLES", "BM": "BM_CYCLES", "BMACC": "BM_CYCLES"}
-        return pc[unit.get(name, "ELEM_CYCLES")] + seq
+        return unit_cycles(name, c, pc) + seq
     if k == "U_CBD":
         return c["LAT_HASH_C"] + keccak("MODE_SHAKE256", 33, 0) + pc["CBD_CYCLES"] + seq
     if k == "U_SAMPLE":

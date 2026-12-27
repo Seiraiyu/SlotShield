@@ -3,10 +3,11 @@
 // SsMlkemCodecCtrl: SsMlkemCodec's controller (design 1738, CT1; plan 5.B decision 6). Its inputs are
 // i_start, the direction and d; it never sees a data bit. Everything it decides is a function of d and
 // a cycle counter t (t = 1 in the cycle after i_start):
-//   ENCODE  reads poly word i at t = 1 + i (i < 128); the word arrives at t = 3 + i; the datapath
-//           appends its 2d bits at bit o_cnt of the accumulator and, when that reaches 64 bits
-//           (o_emit), writes one 64-bit word a cycle later. 256d bits = 4d words exactly, so the last
-//           write is at t = 131. o_done at t = 132 = ssMlkemPkg::N_WORD + LAT_ENC_C.
+//   ENCODE  reads poly word i at t = 1 + i (i < 128); the word arrives at t = 4 + i (the slot RAM's
+//           two registers and SsMlkemPolyFile's one); the datapath appends its 2d bits at bit o_cnt
+//           of the accumulator and, when that reaches 64 bits (o_emit), writes one 64-bit word a
+//           cycle later. 256d bits = 4d words exactly, so the last write is at t = 132. o_done at
+//           t = 133 = ssMlkemPkg::N_WORD + LAT_ENC_C.
 //   DECODE  reads buffer word k (k < 4d) whenever fewer than 128 bits are requested but unused; the
 //           word arrives two cycles later (o_dv) and is appended at bit o_cnt (after this cycle's
 //           output). From t = 4 one poly word (2d bits) leaves the accumulator every cycle (o_emit) and
@@ -38,7 +39,8 @@ module SsMlkemCodecCtrl (
   logic [6:0] nrd_q;                // reads issued
   logic [7:0] nout_q;               // DECODE: poly words emitted
   logic [8:0] lead_q;               // DECODE: bits requested minus bits used
-  logic       dv1_q, dv2_q;
+  logic       dv1_q, dv2_q, dv3_q;
+  logic       dv_enc;               // ENCODE's data valid: three edges after the read
   logic [6:0] wr_n_q;               // writes made
   logic [7:0] acc_q;                // bits in the accumulator
   logic [6:0] nwords;               // DECODE: 4d buffer words
@@ -46,12 +48,13 @@ module SsMlkemCodecCtrl (
   logic [7:0] cnt_after;            // DECODE: bits left after this cycle's output
 
   always_comb begin
+    dv_enc    = dv3_q;
     d2        = {d_q, 1'b0};
     nwords    = {1'b0, d_q, 2'b00};
     if (enc_q) begin
       rd_ok     = (t_q >= 8'd1) && (t_q <= 8'd128);
       o_rd_idx  = 7'(t_q - 8'd1);
-      o_emit    = dv2_q && ((acc_q + 8'(d2)) >= 8'd64);
+      o_emit    = dv_enc && ((acc_q + 8'(d2)) >= 8'd64);
       cnt_after = acc_q;
     end else begin
       rd_ok     = (t_q >= 8'd1) && (nrd_q < nwords) && (lead_q < 9'd128);
@@ -60,7 +63,7 @@ module SsMlkemCodecCtrl (
       cnt_after = acc_q - (8'(d2) & {8{o_emit}});
     end
     o_rd   = o_busy && rd_ok;
-    o_dv   = dv2_q;
+    o_dv   = enc_q ? dv_enc : dv2_q;
     o_cnt  = cnt_after;
     o_enc  = enc_q;
     o_d    = d_q;
@@ -78,6 +81,7 @@ module SsMlkemCodecCtrl (
       lead_q   <= '0;
       dv1_q    <= 1'b0;
       dv2_q    <= 1'b0;
+      dv3_q    <= 1'b0;
       acc_q    <= '0;
       o_wr     <= 1'b0;
       o_wr_idx <= '0;
@@ -93,11 +97,12 @@ module SsMlkemCodecCtrl (
       lead_q   <= '0;
       dv1_q    <= 1'b0;
       dv2_q    <= 1'b0;
+      dv3_q    <= 1'b0;
       acc_q    <= '0;
       o_wr     <= 1'b0;
       o_wr_idx <= o_wr_idx;
       wr_n_q   <= '0;
-    end else if (t_q == (enc_q ? 8'd131 : 8'd132)) begin
+    end else if (t_q == 8'd132) begin
       // The last write is on the port this cycle: finish.
       o_busy   <= 1'b0;
       o_done   <= 1'b1;
@@ -109,6 +114,7 @@ module SsMlkemCodecCtrl (
       lead_q   <= lead_q;
       dv1_q    <= 1'b0;
       dv2_q    <= 1'b0;
+      dv3_q    <= 1'b0;
       acc_q    <= acc_q;
       o_wr     <= 1'b0;
       o_wr_idx <= o_wr_idx;
@@ -124,8 +130,9 @@ module SsMlkemCodecCtrl (
       lead_q   <= lead_q + (9'd64 & {9{o_rd}}) - (9'(d2) & {9{o_emit && !enc_q}});
       dv1_q    <= o_rd;
       dv2_q    <= dv1_q;
+      dv3_q    <= dv2_q;
       if (enc_q) begin
-        acc_q <= acc_q + (8'(d2) & {8{dv2_q}}) - (8'd64 & {8{o_emit}});
+        acc_q <= acc_q + (8'(d2) & {8{dv_enc}}) - (8'd64 & {8{o_emit}});
       end else begin
         acc_q <= cnt_after + (8'd64 & {8{dv2_q}});
       end

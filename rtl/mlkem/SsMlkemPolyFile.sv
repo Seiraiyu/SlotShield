@@ -9,8 +9,10 @@
 //      SampleNTT and DECODE's output)
 // Each role has both read ports and both write ports of its slot. The engine drives a role's signals
 // from the running unit and zero otherwise, and the program generator guarantees the roles of one
-// micro-op name different slots, so each slot's ports are the OR of the roles that select it. All of
-// it is combinational: ss 3's units expect bank read data exactly RD_LAT edges after their address.
+// micro-op name different slots, so each slot's ports are the OR of the roles that select it.
+// Addresses, enables and write data are combinational. The read data is registered once after the OR
+// (Libero build 902: the OR in the units' first cycle failed 5.0 ns), so units see it
+// ssMlkemPkg::ENG_RD_LAT (3) edges after their address and are instantiated with that latency.
 // WIPE writes zero through port a of every slot at once (128 cycles). Slot numbers, addresses and
 // enables are public; data is secret and selected by masks only.
 `default_nettype none
@@ -96,12 +98,16 @@ module SsMlkemPolyFile (
     for (int unsigned s = 0; s < N_SLOTS; s++) f_or_slots = f_or_slots | v[s];
   endfunction
 
-  always_comb begin
-    o_f_rd_data_a_sec = f_or_slots(f_a_sec);
-    o_f_rd_data_b_sec = f_or_slots(f_b_sec);
-    o_g_rd_data_a_sec = f_or_slots(g_a_sec);
-    o_d_rd_data_a_sec = f_or_slots(d_a_sec);
-    o_d_rd_data_b_sec = f_or_slots(d_b_sec);
+  // The role read data, registered once (plan 5.B Task 19, after build 902): the slot RAM's output
+  // register, the bank half-select, the role mask and the ten-way OR fill a 5 ns cycle on their own,
+  // so the running unit's first stage gets the next cycle. Unconditional: no enable, no reset, no
+  // condition, every cycle; a unit sees read data ENG_RD_LAT (3) edges after its address.
+  always_ff @(posedge i_clk) begin
+    o_f_rd_data_a_sec <= f_or_slots(f_a_sec);
+    o_f_rd_data_b_sec <= f_or_slots(f_b_sec);
+    o_g_rd_data_a_sec <= f_or_slots(g_a_sec);
+    o_d_rd_data_a_sec <= f_or_slots(d_a_sec);
+    o_d_rd_data_b_sec <= f_or_slots(d_b_sec);
   end
 endmodule
 `default_nettype wire
