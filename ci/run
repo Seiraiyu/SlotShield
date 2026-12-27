@@ -29,6 +29,11 @@
 # ci/jobs.toml, which Subaya's catalogue reads too since subaya-platform #1043, or inline
 # in ci/jobs.negative.toml. ci/jobs.extra.toml holds keys only ci/run reads (none today).
 #
+# trace = false (a sim job; Subaya's boolean, sim 8.C) runs it with --no-trace: no FST, for long
+# runs whose trace memory grows (RyuSim #916). CI_TRACE=on traces it anyway for one invocation.
+# ci/run refuses a quoted value, trace on a non-sim job, and trace = false with trace_depth,
+# because Subaya refuses the whole file for them (catalogue.ts:169).
+#
 # When Subaya refuses, hangs or answers wrongly, ci/run reports it and stops:
 # it never retries or resubmits (design 1536, Subaya-blocked rule).
 set -eu

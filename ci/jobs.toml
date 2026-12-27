@@ -19,6 +19,8 @@
 #           include (-I dirs, also listed in sources), dpi (C files compiled as
 #           DPI-C sources; not also listed in sources), uvm_dpi (uvm-core's src/dpi for a
 #           UVM job), plusargs. One job per +test= (or +UVM_TESTNAME=).
+#           trace = false (bare boolean, never quoted): no FST trace, for runs over ~10 min
+#           (RyuSim #916); Subaya honours it, ci/run passes --no-trace. Not with trace_depth.
 # host keys: command ("sh ci/host/<check>.sh"; prints REPO_CHECK name=<job> result=...),
 #           caches (cargo pip hf), timeout (at most 2h). No other keys: S1 refuses unknown ones.
 # lint keys: files (globs), config (.svlint.toml).

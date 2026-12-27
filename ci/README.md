@@ -30,6 +30,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
 | `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
+| `ci/lib/sim_test.sh` | you | tests ci/run's sim-lane `trace` key against a stub suya (`sh ci/lib/sim_test.sh`) |
 | `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
 | `ci/host/secrets.sh`, `gitleaks-fetch.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256 in `gitleaks-fetch.sh` (shared with `public-audit`); default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
@@ -61,7 +62,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 
 | Lane | Where | Notes |
 |---|---|---|
-| `sim` | RyuSim 2.4.1-44e4a2d on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; RyuSim runs on `runner-home1` are capped at 8 h (since 2026-12-15; ss-4's `dma-plain-rollover` sim 19262 ran 1,811 s). A job's `ci/jobs.toml` `timeout` applies only to runs Subaya CI submits (PR and nightly checks), not to `ci/run` submissions; every run writes an FST trace (#1021) |
+| `sim` | RyuSim 2.4.1-44e4a2d on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; RyuSim runs on `runner-home1` are capped at 8 h (since 2026-12-15; ss-4's `dma-plain-rollover` sim 19262 ran 1,811 s). A job's `ci/jobs.toml` `timeout` applies only to runs Subaya CI submits (PR and nightly checks), not to `ci/run` submissions; every run writes an FST trace (#1021) unless the job sets `trace = false` (see "Adding a sim job") |
 | `host` | Subaya's hosted host lane (`subaya/host`: Python 3.11, uv, curl; public HTTPS; at most 2 h) | tracked files are uploaded as on disk, with no `.git`; a `ci/jobs.toml` job runs through `suya host run --job`, exactly as its PR check does; a `ci/jobs.negative.toml` job is sent with flags; a job with `artifact_glob` has its artifacts unpacked into `ci/out/<job>/artifacts/`. Passes only on status `succeeded`, exit 0 and `REPO_CHECK name=<job> result=pass`. Runs queue 1–4 min before starting, so the claim check waits the whole timeout |
 | `lint` | svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `suya lint --job` | runs `svlint --oneline -c <config> <files>`; `--oneline` prints hints, not rule names. `ci/run` passes only with exit 0, no `Fail` lines, svlint run with the job's config, the pinned version (`SVLINT_PIN` in `ci/run`), and at least one file linted. A config error is `status: error`, never violations |
 | `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | see "Libero lanes" below |
@@ -77,7 +78,12 @@ Add a `[job."<name>"]` table to `ci/jobs.toml`: `lane = "sim"`, `sets`,
 needs, include directories too), `include`, `dpi` (DPI-C `.c` files,
 uploaded and passed to `ryusim compile`; don't also list them in `sources`),
 `plusargs`. One job per `+test=`
-scenario. A negative job goes in `ci/jobs.negative.toml` with
+scenario. A job whose run takes more than about 10 minutes sets
+`trace = false` (a bare boolean, never quoted): RyuSim #916 grows memory on
+long traced runs. Subaya's checks then run it without an FST, and `ci/run`
+passes `--no-trace`. `CI_TRACE=on ci/run <job>` traces it once, to debug a
+red. `ci/run` refuses `trace` quoted, on a non-sim job, or with
+`trace_depth`, because Subaya refuses the whole file for them. A negative job goes in `ci/jobs.negative.toml` with
 `expect = "fail"` and `expect_log`. Never write CI YAML.
 
 ## Sets
