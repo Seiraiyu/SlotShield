@@ -25,3 +25,4 @@ Programmer logs carry host paths and the device serial number; the records quote
 | [310](hw-310.md) | 2026-12-26 | ss 4.C Task 7 (R2): PROGRAM build 891 (`SsPcieTop`, the loopback image), kit still on its standoffs | PASS: PROGRAM and VERIFY; no UART (the image drives none) |
 | [311, 312](hw-311-312.md) | 2026-12-26 | ss 4.C Task 9 (R1b, R3) after David's sitting: `ready`, then `enum` | 311 PASS (memlock 256 MiB, helper yes); 312 FAIL: `no_device_after_rescan`, no link on any empty PCH port; under diagnosis |
 | [313](hw-313.md) | 2026-12-26 | ss 4.C Task 9a: PROGRAM build 899 (`pcie-diag`), about 60 s of the status line | PASS. perstn=1 txpll=1 pinit=1; the LTSSM only ever visits states 0-3 (`seen=0000000F`), about every 30 ms; no link |
+| [314](hw-314.md) | 2026-12-26 | ss 4.C Task 9a: listen-only after David woke 80:1b/1c/1d and rescanned | PASS; `seen` still `0000000F` (Detect/Polling only, DS50003188K Table 1-3): the host sends no training sets |
