@@ -33,7 +33,6 @@
 lane     = "sim"
 sets     = ["pr"]
 timeout  = "15m"
-trace    = false
 top      = "ss_smoke_tb"
 tb       = "verif/smoke/tb/ss_smoke_tb.sv"
 sources  = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
