@@ -16,9 +16,16 @@ ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the
 | `SsDmaTop.sv` | the top plan 4.B instantiates: BAR0 slave port, DMA master port, the stream pair, and `o_clr` (soft reset) |
 
 **Register map and descriptor format:** the numbers live in `ssDmaPkg.sv`, and design 1670 ("Register map", "Descriptor and ring format") explains them. In short:
-- BAR0 holds ID (`SSPC` v2), SCRATCH, LINK, CTRL (enables, soft reset), STATUS and CYCLES, plus one block per channel at 0x100 (H2C) and 0x200 (C2H): ring BASE, LOG2, TAIL, HEAD, BYTES, BUSY and ERR.
+- BAR0 holds ID (`SSPC` v3), SCRATCH, LINK, CTRL (enables, soft reset), STATUS, CYCLES, IRQ_EN (0x038) and IRQ_PEND (0x040, write 1 to clear), plus one block per channel at 0x100 (H2C) and 0x200 (C2H): ring BASE, LOG2, TAIL, HEAD, BYTES, BUSY and ERR.
 - A descriptor error halts its channel and clears that channel's CTRL enable; only the soft reset (CTRL[8]) recovers. The soft reset waits until neither channel has anything on the AXI port (no request, burst, W beat or response owed), then clears.
-- Rings live in host memory: 32-byte descriptors with the status written back in place, polled by the host (no MSI until ss 6).
+- Rings live in host memory: 32-byte descriptors with the status written back in place. The host polls them, or since v3 waits for an interrupt (below).
+
+**Interrupts (v3, ss 6.B):**
+- `IRQ_PEND[0]` is set when C2H writes back the status of an EOP descriptor and the write's response is OKAY: a packet has come back. `IRQ_PEND[1]` is set on the rising edge of a halt on either channel.
+- `o_irq` is one cycle per rising edge of `|(IRQ_PEND & IRQ_EN)`. While a bit stays pending, more completions make no new pulse. The host reaps the ring, clears `IRQ_PEND`, reads it back, then reaps again. A completion that lands after the clear raises the level again and gives a new pulse.
+- A write-1-to-clear wins over a set in the same cycle. That set's completion is already in host memory, and the host's reap after the clear finds it. If the set won, the bit would stay pending with nothing new behind it, and a later completion would make no new edge, so no MSI. The host's poll fallback would then be the only way out.
+- `LINK[15:8]` reads `i_irq_hw`. In the `pcie-regen` shell that is `SsPcieIrq`'s status (`fpga/pcie/CORES.md`, "Interrupts"), so the host can see whether the bridge's mask was set and whether the pulses were sent.
+- The soft reset (CTRL[8]) clears both registers.
 
 **Clocking:** one clock, the 100 MHz AXI clock that `SsPcieTop` runs BAR0 on. There's no clock crossing inside the DMA.
 

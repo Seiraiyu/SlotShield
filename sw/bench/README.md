@@ -4,7 +4,7 @@ The ss 4 loopback bench tool (design 1670, "Host access on bc2"; plan 4.B). It i
 
 | File | What |
 |---|---|
-| `ssdma_loop.c` | `ssdma-loop`: owns the card through VFIO, moves packets host → card → host through the loopback FIFO, compares every byte, measures. Modes `sweep`, `throughput`, `rate`, `latency`, `all`, `red` (plan 4.B decision 11). The last line is `SSDMA_RESULT mode=... bytes=... errors=...` |
+| `ssdma_loop.c` | `ssdma-loop`: owns the card through VFIO, moves packets host → card → host through the loopback FIFO, compares every byte, measures. Modes `sweep`, `throughput`, `rate`, `latency`, `all`, `red` (plan 4.B decision 11), `id` (plan 4.C) and `irq` (plan 6.B: on register map v3, IRQ_EN and IRQ_PEND, one MSI per burst of completions, the time from doorbell to the MSI's wake-up and the halt MSI; it adds `msi_bursts msi wake_p50_us wake_p99_us halt_msi` to the result line). The last line is `SSDMA_RESULT mode=... bytes=... errors=...` |
 | `ssdma.h`, `ssdma.c` | the core: descriptors, rings, one loopback batch, against any BAR0 and arena |
 | `ssdma_vfio.h`, `ssdma_vfio.c` | the kit through VFIO: BAR0 mapped, a DMA arena at IOVA `0x1000_0000` (below 4 GiB), bus mastering on |
 | `ssdma_fake.h`, `ssdma_fake.c` | an in-memory model of the card for the unit tests and `--fake`. It follows design 1670's rules but not the RTL's timing. Since plan 6.A it also takes an `engine` hook (a function that turns a request into a response; `sw/lib`'s tests plug in ss 5's engine program) and two fault knobs, `halt` and `tagflip` |
