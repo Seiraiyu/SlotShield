@@ -912,6 +912,106 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=trace", "+chains=8"]
 
+# ss 5.B Task 18: ss 3's units at the engine's read latency 3 (one extra read register, XLAT = 1).
+[job."poly-ntt-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_ntt_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_ntt_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=ntt", "+first=0", "+count=629"]
+
+[job."poly-intt-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_ntt_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_ntt_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=intt", "+first=0", "+count=629"]
+
+[job."poly-ntt-roundtrip-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_ntt_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_ntt_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=roundtrip"]
+
+[job."poly-basemul-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_basemul_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_basemul_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mul"]
+
+[job."poly-basemul-acc-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_basemul_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_basemul_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=acc"]
+
+[job."poly-elem-add-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=add"]
+
+[job."poly-elem-sub-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=sub"]
+
+[job."poly-compress-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=compress"]
+
+[job."poly-decompress-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=decompress"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]

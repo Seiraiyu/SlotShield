@@ -11,13 +11,15 @@
 //   trace      every BASEMUL and BASEMUL_ACC of +chains=<n> traced ML-KEM chains (plan ss 3.C)
 `include "ss_tb_defs.svh"
 
-module ss_poly_basemul_tb;
+module ss_poly_basemul_tb #(
+  parameter int unsigned XLAT = 0   // extra read registers between the banks and the DUT (plan 5.B Task 18)
+);
   import ss_tb_pkg::*;
   import ss_golden_pkg::*;
   import ss_poly_tb_pkg::*;
   import ssPolyPkg::*;
 
-  localparam int unsigned CYCLES = 143;   // ssPolyPkg::BM_CYCLES, written out
+  localparam int unsigned CYCLES = 143 + XLAT;   // ssPolyPkg::BM_CYCLES, written out; +1 per extra read register
 
   logic        clk = 1'b0;
   logic        rst_n = 1'b0;
@@ -34,6 +36,7 @@ module ss_poly_basemul_tb;
   logic [23:0] h_data;
   logic [6:0]  h_rd_addr = '0;
   logic [23:0] h_rd;
+  logic [23:0] f_in, g_in, a_in;   // read data as the DUT sees it: XLAT registers later
   string       test;
   int unsigned n_ops = 0;
 
@@ -48,9 +51,17 @@ module ss_poly_basemul_tb;
                  .i_rd_addr(rd_addr), .o_rd_data_sec(a_rd));
   SsPolyRam u_h (.i_clk(clk), .i_wr_en(h_en), .i_wr_addr(h_addr), .i_wr_data_sec(h_data),
                  .i_rd_addr(h_rd_addr), .o_rd_data_sec(h_rd));
-  SsPolyBasemul u_dut (.i_clk(clk), .i_rst_n(rst_n), .i_start(start), .i_acc(acc), .o_busy(busy),
-                       .o_done(done), .o_rd_addr(rd_addr), .i_f_data_sec(f_rd), .i_g_data_sec(g_rd),
-                       .i_a_data_sec(a_rd), .o_wr_en(h_en), .o_wr_addr(h_addr), .o_wr_data_sec(h_data));
+  generate
+    if (XLAT == 0) begin: l_direct
+      assign {f_in, g_in, a_in} = {f_rd, g_rd, a_rd};
+    end else begin: l_xlat
+      SsPolyDelay #(.W(72), .N(XLAT)) u_xlat (.i_clk(clk), .i_d_sec({f_rd, g_rd, a_rd}), .o_q_sec({f_in, g_in, a_in}));
+    end
+  endgenerate
+
+  SsPolyBasemul #(.RD_LAT(RD_LAT + XLAT)) u_dut (.i_clk(clk), .i_rst_n(rst_n), .i_start(start), .i_acc(acc), .o_busy(busy),
+                       .o_done(done), .o_rd_addr(rd_addr), .i_f_data_sec(f_in), .i_g_data_sec(g_in),
+                       .i_a_data_sec(a_in), .o_wr_en(h_en), .o_wr_addr(h_addr), .o_wr_data_sec(h_data));
 
   a_no_start_busy: assert property (@(posedge clk) disable iff (!rst_n) !(start && busy))
     else $error("i_start raised while the unit is busy");
@@ -138,7 +149,7 @@ module ss_poly_basemul_tb;
     tb_start("ss_poly_basemul_tb", test);
     void'($urandom(tb_seed));
     `SS_CHECK_EQ(ss_golden_selftest(), SS_GOLDEN_MAGIC, "golden model linked")
-    `SS_CHECK_EQ(CYCLES, BM_CYCLES, "the bench's latency is ssPolyPkg::BM_CYCLES")
+    `SS_CHECK_EQ(CYCLES, BM_CYCLES + XLAT, "the bench's latency is ssPolyPkg::BM_CYCLES at the DUT's read latency")
     repeat (2) @(negedge clk);
     rst_n = 1'b1;
     @(negedge clk);
