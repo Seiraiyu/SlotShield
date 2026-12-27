@@ -8,7 +8,8 @@
  * probe allocated, and leaves open files returning ENODEV until they close.
  *
  * There is deliberately no MODULE_DEVICE_TABLE: without a modalias nothing auto-loads this module,
- * so it runs only when a bench run loads it (design 1765, "The module never loads at boot").
+ * so it runs only when a bench run loads it (design 1765, "The module never loads at boot"). Once
+ * loaded, though, its id_table binds the card at once if no other driver has it.
  */
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
@@ -183,8 +184,31 @@ static void ss_irq_off(struct ssd *d)
 	pci_free_irq_vectors(d->pdev);
 }
 
+/*
+ * ss_ring_id_check()'s one reset, when BAR0's ID reads all ones (bench runs 351 and 354: after
+ * vfio-pci releases the card, its MMIO reads all ones until a bus reset). The card's only reset
+ * method is a secondary bus reset (reset_method "bus"; its PM reset is out, as it advertises
+ * NoSoftRst+), so reset only when that touches nothing but this function: alone on a bus below
+ * a bridge, not a bridge itself and single-function. The kernel's bus and slot resets check the
+ * same and return -ENOTTY otherwise; this refuses first, so nothing else is ever reset. Probe
+ * holds the device lock, as pci_reset_function_locked() needs. That sets D0, saves config space,
+ * resets and restores it, so the BAR address, the memory enable and the iomap hold afterwards.
+ */
+static int ss_id_reset(void *ctx)
+{
+	struct ssd *d = ctx;
+	struct pci_dev *pdev = d->pdev;
+	struct pci_bus *bus = pdev->bus;
+
+	if (pci_is_root_bus(bus) || !bus->self || pdev->subordinate || pdev->multifunction ||
+	    !list_is_singular(&bus->devices))
+		return -ENOTTY;
+	return pci_reset_function_locked(pdev);
+}
+
 static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
+	struct ss_id_check idc;
 	struct ssd *d;
 	int ret;
 
@@ -214,8 +238,15 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		ret = -ENOMEM;
 		goto err_region;
 	}
-	d->bar0_id = readq(d->bar + SSDMA_OFF_R_ID);
-	if (ss_ring_id_version(d->bar0_id) < 0) {
+	ret = ss_ring_id_check(ss_mmio_rd, ss_id_reset, d, &idc);
+	if (idc.reset_tried && idc.reset_rc)
+		dev_info(&pdev->dev, "BAR0 ID read %016llx; function reset: %d; not read again\n",
+			 idc.first, idc.reset_rc);
+	else if (idc.reset_tried)
+		dev_info(&pdev->dev, "BAR0 ID read %016llx; function reset: 0; reread: %016llx\n",
+			 idc.first, idc.second);
+	d->bar0_id = idc.second;
+	if (ret < 0) {
 		dev_info(&pdev->dev, "BAR0 ID %016llx is not a SlotShield image; not binding\n",
 			 d->bar0_id);
 		ret = -ENODEV;

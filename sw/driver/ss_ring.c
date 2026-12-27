@@ -75,6 +75,22 @@ int ss_ring_id_version(u64 id)
 	return (int)v;
 }
 
+int ss_ring_id_check(u64 (*rd)(void *ctx, u32 off), int (*reset)(void *ctx), void *ctx,
+		     struct ss_id_check *c)
+{
+	memset(c, 0, sizeof(*c));
+	c->first = rd(ctx, SSDMA_OFF_R_ID);
+	c->second = c->first;
+	if (c->first == ~0ull) {
+		c->reset_tried = 1;
+		c->reset_rc = reset(ctx);
+		if (c->reset_rc)
+			return -1;
+		c->second = rd(ctx, SSDMA_OFF_R_ID);
+	}
+	return ss_ring_id_version(c->second);
+}
+
 /* Hands a finished job to its owner, or to ss_ring_probe_image() when the ring itself sent it */
 static void ss_deliver(struct ss_ring *r, struct ss_ring_job *j, int err,
 		       const u8 *rsp, u32 len)
