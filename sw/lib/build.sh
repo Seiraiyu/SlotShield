@@ -23,7 +23,11 @@ INC="-I$D -I$D/test -I$D/tools -I$R/sw/include -I$R/sw/driver -I$R/sw/bench -I$R
   $CC $STRICT $INC -c -o "$O/ssdma_fake.o" "$R/sw/bench/ssdma_fake.c"
   $CC $STRICT $INC -c -o "$O/ss_fake.o" "$D/test/ss_fake.c"
   $CC $STRICT -fPIC $INC -c -o "$O/ss_lib.o" "$D/ss_lib.c"
+  $CC $STRICT -fPIC $INC -c -o "$O/ss_mlkem768.o" "$D/ss_mlkem768.c"
 }
+# The library: its own two objects only (no fake, no golden model)
+ar rcs "$O/libslotshield.a" "$O/ss_lib.o" "$O/ss_mlkem768.o"
+$CC -shared -o "$O/libslotshield.so" "$O/ss_lib.o" "$O/ss_mlkem768.o"
 FAKE="$O/ss_fake.o $O/ss_ring.o $O/ssdma_fake.o $O/ssdma.o $O/ss_mlkem_prog_exec.o $O/ss_mlkem.o $O/ss_fips202.o $O/ss_lib.o"
 # shellcheck disable=SC2086
 $CC $STRICT $INC -o "$O/ss-ring-test" "$D/test/ss_ring_test.c" $FAKE
