@@ -210,7 +210,6 @@ case $1 in
     ko=$B/src/sw/driver/slotshield.ko
     own=$(stat -c %u "$ko" 2> /dev/null || true)
     $CHOWN -R root:root "$B/src"
-    chmod -R go-w "$B/src"
     [ "$(realpath -e "$ko" 2> /dev/null || true)" = "$ko" ] && [ -f "$ko" ] && [ ! -L "$ko" ] ||
       die "slotshield.ko is not a regular file at its own path (missing, or a symlink at it or above it)"
     [ "$own" = "$(id -u "$BUILDER")" ] || die "slotshield.ko was not written by $BUILDER"
