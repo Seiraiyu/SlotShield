@@ -20,8 +20,8 @@
 // Per entry it keeps, since that entry's last line: the last value read (v), the OR (or) and the
 // AND (and) of every value read, the error bits seen (e) and how many reads finished (c, which
 // stops at FFFF; an abandoned read adds only to e). So a bit that pulsed between two lines shows
-// in or (if it went to 1) or in and (if it went to 0): for RXELECIDLE, an and bit of 0 means that lane left electrical idle at least
-// once. Every PRINT_TICKS clocks a sweep of lines starts: one line per entry, 72 bytes, 8N1:
+// in or (if it went to 1) or in and (if it went to 0): for RXELECIDLE, an and bit of 0 means
+// that lane left electrical idle at least once. Every PRINT_TICKS clocks a sweep of lines starts: one line per entry, 72 bytes, 8N1:
 //   DRI k=KK b=X a=AAAAAAAA v=VVVVVVVV or=OOOOOOOO and=NNNNNNNN e=E c=CCCC\r\n
 //   k  entry number   b  D (port 0) or P (port 1)   a  the address read
 //   e  bit 0 PSLVERR, bit 1 the D port's PTIMEOUT or BUSERROR at PREADY, bit 2 abandoned (timeout)
@@ -128,47 +128,49 @@ module SsApbProbe #(
   logic          snap;        // entry pk's line starts this cycle: copy it out, restart it
   logic [KW-1:0] pk;
 
-  for (genvar g = 0; g < N; g++) begin : g_entry
-    logic mine_rd;     // a read of this entry finishes this cycle
-    logic mine_snap;   // this entry's line starts this cycle
-    assign mine_rd   = rdone && (KW'(g) == rk);
-    assign mine_snap = snap && (KW'(g) == pk);
-    always_ff @(posedge i_clk, negedge i_rst_n) begin
-      if (!i_rst_n) begin
-        v_q[g]   <= '0;
-        or_q[g]  <= '0;
-        and_q[g] <= '1;
-        e_q[g]   <= '0;
-        c_q[g]   <= '0;
-      end else if (mine_rd && rerr[2]) begin
-        // abandoned: no data, only the error (c counts reads that returned data)
-        v_q[g]   <= v_q[g];
-        or_q[g]  <= mine_snap ? '0 : or_q[g];
-        and_q[g] <= mine_snap ? '1 : and_q[g];
-        e_q[g]   <= mine_snap ? rerr : (e_q[g] | rerr);
-        c_q[g]   <= mine_snap ? '0 : c_q[g];
-      end else if (mine_rd) begin
-        // on a snap the line takes the old counts; this read starts the new ones
-        v_q[g]   <= rdata;
-        or_q[g]  <= mine_snap ? rdata : (or_q[g] | rdata);
-        and_q[g] <= mine_snap ? rdata : (and_q[g] & rdata);
-        e_q[g]   <= mine_snap ? rerr : (e_q[g] | rerr);
-        c_q[g]   <= mine_snap ? 16'd1 : ((c_q[g] == 16'hFFFF) ? c_q[g] : c_q[g] + 1'b1);
-      end else if (mine_snap) begin
-        v_q[g]   <= v_q[g];
-        or_q[g]  <= '0;
-        and_q[g] <= '1;
-        e_q[g]   <= '0;
-        c_q[g]   <= '0;
-      end else begin
-        v_q[g]   <= v_q[g];
-        or_q[g]  <= or_q[g];
-        and_q[g] <= and_q[g];
-        e_q[g]   <= e_q[g];
-        c_q[g]   <= c_q[g];
+  generate
+  for (genvar g = 0; g < N; g++) begin: l_entry
+      logic mine_rd;     // a read of this entry finishes this cycle
+      logic mine_snap;   // this entry's line starts this cycle
+      assign mine_rd   = rdone && (KW'(g) == rk);
+      assign mine_snap = snap && (KW'(g) == pk);
+      always_ff @(posedge i_clk, negedge i_rst_n) begin
+        if (!i_rst_n) begin
+          v_q[g]   <= '0;
+          or_q[g]  <= '0;
+          and_q[g] <= '1;
+          e_q[g]   <= '0;
+          c_q[g]   <= '0;
+        end else if (mine_rd && rerr[2]) begin
+          // abandoned: no data, only the error (c counts reads that returned data)
+          v_q[g]   <= v_q[g];
+          or_q[g]  <= mine_snap ? '0 : or_q[g];
+          and_q[g] <= mine_snap ? '1 : and_q[g];
+          e_q[g]   <= mine_snap ? rerr : (e_q[g] | rerr);
+          c_q[g]   <= mine_snap ? '0 : c_q[g];
+        end else if (mine_rd) begin
+          // on a snap the line takes the old counts; this read starts the new ones
+          v_q[g]   <= rdata;
+          or_q[g]  <= mine_snap ? rdata : (or_q[g] | rdata);
+          and_q[g] <= mine_snap ? rdata : (and_q[g] & rdata);
+          e_q[g]   <= mine_snap ? rerr : (e_q[g] | rerr);
+          c_q[g]   <= mine_snap ? 16'd1 : ((c_q[g] == 16'hFFFF) ? c_q[g] : c_q[g] + 1'b1);
+        end else if (mine_snap) begin
+          v_q[g]   <= v_q[g];
+          or_q[g]  <= '0;
+          and_q[g] <= '1;
+          e_q[g]   <= '0;
+          c_q[g]   <= '0;
+        end else begin
+          v_q[g]   <= v_q[g];
+          or_q[g]  <= or_q[g];
+          and_q[g] <= and_q[g];
+          e_q[g]   <= e_q[g];
+          c_q[g]   <= c_q[g];
+        end
       end
     end
-  end
+  endgenerate
 
   // ── the lines ────────────────────────────────────────────────────────────────
   logic [PW-1:0] pcnt;
@@ -240,6 +242,8 @@ module SsApbProbe #(
         end else begin
           idx <= idx + 1'b1;
         end
+      end else begin
+        idx <= idx;
       end
     end
   end
