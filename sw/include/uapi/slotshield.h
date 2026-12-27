@@ -1,0 +1,81 @@
+/* SPDX-FileCopyrightText: 2026 The SlotShield authors */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
+/*
+ * uapi/slotshield.h: the SlotShield driver's interface to userspace (design 1765, "The char device
+ * and its UAPI"). /dev/slotshield<N> moves job packets: SUBMIT copies requests onto the card's
+ * rings, REAP returns completions, poll() says POLLIN when one is ready. The driver reads nothing
+ * in a packet but its tag (header bytes 4-7); the format is the library's (ss 5's job format).
+ * Bump SS_UAPI_VERSION on any change; the library refuses a mismatch.
+ */
+#ifndef _UAPI_SLOTSHIELD_H
+#define _UAPI_SLOTSHIELD_H
+
+#include <linux/ioctl.h>
+#include <linux/types.h>
+
+#define SS_UAPI_VERSION 1
+#define SS_MAX_JOB_BYTES 4096 /* one bounce buffer: every request and response fits */
+#define SS_MAX_BATCH 256      /* jobs per SUBMIT, completions per REAP */
+
+#define SS_IMAGE_UNKNOWN 0
+#define SS_IMAGE_LOOPBACK 1 /* ss 4's loopback: a packet comes back as it went */
+#define SS_IMAGE_ENGINE 2   /* ss 5's ML-KEM-768 engine */
+
+#define SS_MODE_POLL 1 /* a kernel thread reaps while jobs are in flight */
+#define SS_MODE_IRQ 2  /* the card's MSI wakes the reaper (register map v3, plan 6.B) */
+
+#define SS_INFO_DEAD 1u /* flags: the card was removed or stopped answering MMIO */
+
+struct ss_info {
+	__u32 uapi_version;
+	__u32 regs_version; /* BAR0 ID's low half: 2 or 3 */
+	__u64 bar0_id;
+	__u32 image;	    /* SS_IMAGE_* */
+	__u32 mode;	    /* SS_MODE_* */
+	__u32 ring_slots;   /* jobs the card can hold at once */
+	__u32 max_job_bytes;
+	__u32 flags;	    /* SS_INFO_* */
+	__u32 inflight;
+	__u64 submitted;
+	__u64 completed;
+	__u64 timeouts;
+	__u64 resets;
+	__u64 ring_errors;
+	__u64 irqs;
+};
+
+struct ss_job {
+	__u64 user_tag; /* returned in the completion */
+	__u64 in;	/* the request packet: in_len bytes, 8 to SS_MAX_JOB_BYTES, a multiple of 8 */
+	__u64 out;	/* where REAP writes the response, at most out_len bytes */
+	__u32 in_len;
+	__u32 out_len;
+};
+
+struct ss_submit {
+	__u64 jobs; /* n struct ss_job */
+	__u32 n;    /* 1 to SS_MAX_BATCH */
+	__u32 flags; /* 0 */
+};
+
+struct ss_cpl {
+	__u64 user_tag;
+	__s32 err; /* 0, or EMSGSIZE (truncated to out_len), ETIMEDOUT, EIO, ENODEV, EFAULT */
+	__u32 len; /* the response's full length */
+};
+
+#define SS_REAP_FOREVER (~(__u64)0)
+
+struct ss_reap {
+	__u64 cpls;	  /* room for max struct ss_cpl */
+	__u64 timeout_ns; /* how long to wait for min completions; SS_REAP_FOREVER */
+	__u32 max;	  /* 1 to SS_MAX_BATCH */
+	__u32 min;	  /* 0: don't wait */
+};
+
+#define SS_IOC_MAGIC 0xC5
+#define SS_IOC_INFO _IOR(SS_IOC_MAGIC, 0, struct ss_info)
+#define SS_IOC_SUBMIT _IOW(SS_IOC_MAGIC, 1, struct ss_submit)
+#define SS_IOC_REAP _IOW(SS_IOC_MAGIC, 2, struct ss_reap)
+
+#endif
