@@ -3,8 +3,9 @@
 // ss_mlkem_codec_tb: SsMlkemCodec against the golden ByteEncode_d and ByteDecode_d (FIPS 203
 // Algorithms 5, 6; design 1738, "Unit benches"; plan 5.B Task 5), with an SsPolyRam on the poly side
 // and an SsMlkemBuf on the word side, which the bench fills and reads back while the unit is idle.
-// The codec reads the poly through one register, as it does behind SsMlkemPolyFile (plan 5.B Task 19).
-// Every run: the golden result, the exact latency (ENCODE N_WORD + LAT_ENC_C = 133, DECODE
+// The codec reads the poly through two registers, as behind SsMlkemPolyFile's address and data
+// registers (plan 5.B Task 19 and Task 20 contingency E).
+// Every run: the golden result, the exact latency (ENCODE N_WORD + LAT_ENC_C = 134, DECODE
 // N_WORD + LAT_DEC_C = 133), the word-side spaces as given, and o_bad_sec. +test=
 //   encode   d = 1, 4, 10, 12: 60 random polynomials each (values below 2^d, or below q for d = 12)
 //   decode   d = 1, 4, 10, 12: 60 random byte strings each (for d = 12, values up to 4095)
@@ -20,7 +21,7 @@ module ss_mlkem_codec_tb;
   import ssPolyPkg::*;
   import ssMlkemPkg::*;
 
-  localparam int unsigned ENC_CYCLES = 133;   // N_WORD + LAT_ENC_C, written out
+  localparam int unsigned ENC_CYCLES = 134;   // N_WORD + LAT_ENC_C, written out
   localparam int unsigned DEC_CYCLES = 133;   // N_WORD + LAT_DEC_C, written out
   localparam int unsigned QQ = 3329;
 
@@ -34,7 +35,7 @@ module ss_mlkem_codec_tb;
   logic [6:0]  p_ra, p_wa;
   logic        p_we, w_we;
   logic [23:0] p_wd, p_rd;
-  logic [23:0] p_rd_q;                    // the poly read data one edge later: SsMlkemPolyFile's register
+  logic [23:0] p_rd_q, p_rd_q2;           // the poly read data two edges later: SsMlkemPolyFile's two registers
   space_e      w_rsp, w_wsp;
   logic [8:0]  w_ra, w_wa;
   logic [63:0] w_wd, w_rd;
@@ -54,7 +55,8 @@ module ss_mlkem_codec_tb;
   SsPolyRam u_p (.i_clk(clk), .i_wr_en(bench ? b_pwe : p_we), .i_wr_addr(bench ? b_pa : p_wa),
                  .i_wr_data_sec(bench ? b_pd : p_wd), .i_rd_addr(bench ? b_pa : p_ra), .o_rd_data_sec(p_rd));
   always_ff @(posedge clk) begin
-    p_rd_q <= p_rd;
+    p_rd_q  <= p_rd;
+    p_rd_q2 <= p_rd_q;
   end
 
   SsMlkemBuf #(.DEPTH(512), .AW(9)) u_w (.i_clk(clk), .i_wr_en(bench ? b_wwe : w_we),
@@ -64,7 +66,7 @@ module ss_mlkem_codec_tb;
     .i_clk(clk), .i_rst_n(rst_n), .i_start(start), .i_enc(enc), .i_d(d),
     .i_src_sp(src_sp), .i_src_addr(src_addr), .i_dst_sp(dst_sp), .i_dst_addr(dst_addr),
     .o_busy(busy), .o_done(done), .o_bad_sec(bad_sec),
-    .o_p_rd_addr(p_ra), .i_p_rd_data_sec(p_rd_q), .o_p_wr_en(p_we), .o_p_wr_addr(p_wa), .o_p_wr_data_sec(p_wd),
+    .o_p_rd_addr(p_ra), .i_p_rd_data_sec(p_rd_q2), .o_p_wr_en(p_we), .o_p_wr_addr(p_wa), .o_p_wr_data_sec(p_wd),
     .o_w_rd_sp(w_rsp), .o_w_rd_addr(w_ra), .i_w_rd_data_sec(w_rd),
     .o_w_wr_en(w_we), .o_w_wr_sp(w_wsp), .o_w_wr_addr(w_wa), .o_w_wr_data_sec(w_wd)
   );
