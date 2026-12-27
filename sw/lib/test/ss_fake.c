@@ -60,7 +60,7 @@ static int f_push(struct ss_fake *f, struct ss_cpl c) {
   return 0;
 }
 
-/* plat->done: what the driver's ss_done and REAP do together, done at once in-process */
+/* plat->done: what the driver's ss_cdev_done and REAP do together, done at once in-process */
 static void f_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len) {
   struct ss_fake *f = ctx;
   struct fake_job *j = priv;

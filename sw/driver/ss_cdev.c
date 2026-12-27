@@ -96,7 +96,7 @@ static int ss_open(struct inode *inode, struct file *file)
 	struct ssd *d = container_of(misc, struct ssd, misc);
 	struct ssf *f;
 
-	f = kzalloc(sizeof(*f), GFP_KERNEL);
+	f = kzalloc_obj(*f, GFP_KERNEL);
 	if (!f)
 		return -ENOMEM;
 	spin_lock_init(&f->qlock);

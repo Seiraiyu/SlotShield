@@ -140,7 +140,7 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 
 	if (ring_log2 < 1 || ring_log2 > 12)
 		return -EINVAL;
-	d = kzalloc(sizeof(*d), GFP_KERNEL);
+	d = kzalloc_obj(*d, GFP_KERNEL);
 	if (!d)
 		return -ENOMEM;
 	kref_init(&d->kref);

@@ -118,6 +118,7 @@ static inline int ss_ring_file_full(const struct ss_ring *r, u32 inflight, u32 q
 {
 	return inflight + queued >= r->n;
 }
+
 void ss_ring_unreserve(struct ss_ring *r);
 int ss_ring_commit(struct ss_ring *r, void *owner, void *priv, u32 len);
 void ss_ring_doorbell(struct ss_ring *r);
