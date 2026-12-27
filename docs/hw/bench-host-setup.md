@@ -215,6 +215,127 @@ sudo poweroff
 
 **Checked by:** Subaya runs of `run-loopback.sh ready`. It is red before the sitting (`memlock_below_64MiB`, run 309, plan 4.C R1a) and should be green after (`memlock_kib=262144 helper=yes`, R1b), followed by `enum` (R3: Gen2 x4, BAR0 assigned, the ID register reads back).
 
+## ss 6: David's window (plan 6.C, one sitting)
+
+**Why:** the driver (`sw/driver/`) loads on bc2 only if it's signed by a key the kernel trusts, because bc2 runs Secure Boot with kernel lockdown. Design 1765 ("Module signing", David Q2504) decided:
+- a SlotShield MOK, enrolled at bc2's console;
+- used only by the root helper's `drv-load`, which builds only commits on a branch of our GitHub repository.
+
+This sitting installs that helper, makes the key, enrols it, and gives the bench user the `slotshield` group for `/dev/slotshield0`. Everything after it is a Subaya bench run with nobody present.
+
+**It takes about 15 minutes, and step 6 reboots bc2.** The reboot stops the bench runner and every Coxswain session on bc2. Tell the coxswain before step 6; nothing may be mid-run then. Work at bc2's own screen and keyboard: step 6 needs the console. The kit stays as it is (switched on, build 932 in flash). Don't touch it.
+
+**1. Packages.** None: bench run 334 found the kernel headers, `make`, gcc 15.2.0, `sign-file`, `openssl` and `mokutil` installed, and plan 6.C's build-only bench run (339) built the module as the bench user, with modpost silent against bc2's own `Module.symvers`. Kbuild's notices there are harmless: "the compiler differs" names the same gcc 15.2.0-16ubuntu1 differently, and without `pahole` the module simply has no BTF, which it doesn't need.
+
+**2. The reviewed files, from `main`, checked:**
+
+```sh
+cd /home/stonelyd/.coxswain/repos/Seiraiyu/SlotShield && git fetch -q origin
+git show origin/main:sw/bench/root/ss-pcie-helper > /tmp/ss-pcie-helper
+git show origin/main:sw/driver/70-slotshield.rules > /tmp/70-slotshield.rules
+sha256sum /tmp/ss-pcie-helper /tmp/70-slotshield.rules
+```
+
+It must print exactly these two lines. If either differs, stop and tell the coxswain.
+
+```text
+<HELPER_SHA>  /tmp/ss-pcie-helper
+<RULES_SHA>  /tmp/70-slotshield.rules
+```
+
+**3. The helper, its build user, the group and the udev rule.** The sudoers line from ss 4 stays as it is; it already allows the new verbs.
+
+The helper builds the driver as `ss-build`, a system user with no home and no login that exists only for this. A shared user such as `nobody` won't do: another service running as it could swap the module between the build and root signing it.
+
+```sh
+sudo install -o root -g root -m 0755 /tmp/ss-pcie-helper /usr/local/sbin/ss-pcie-helper
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin ss-build
+sudo install -d -o root -g root -m 0700 /var/lib/slotshield
+sudo groupadd --system slotshield
+sudo usermod -aG slotshield stonelyd
+sudo install -o root -g root -m 0644 /tmp/70-slotshield.rules /etc/udev/rules.d/70-slotshield.rules
+sudo udevadm control --reload-rules
+sudo -n /usr/local/sbin/ss-pcie-helper drv-unload
+id -u ss-build
+```
+
+The last two lines must print `not loaded`, then a number below 1000:
+- `not loaded` proves the new helper runs through sudo without a password;
+- the number is `ss-build`'s uid, and below 1000 means a system user.
+
+The new group reaches the bench runner at the reboot in step 6.
+
+**4. The signing key.** Root-only, under `/etc/slotshield/mok/`. These are the same certificate settings Ubuntu uses for its own DKMS MOK (module signing only):
+
+```sh
+sudo install -d -o root -g root -m 0700 /etc/slotshield /etc/slotshield/mok
+printf '%s\n' '[ req ]' 'distinguished_name = dn' 'prompt = no' 'x509_extensions = ext' \
+  '[ dn ]' 'CN = SlotShield bench module signing (bc2)' \
+  '[ ext ]' 'basicConstraints = critical,CA:FALSE' 'keyUsage = digitalSignature' \
+  'extendedKeyUsage = codeSigning,1.3.6.1.4.1.2312.16.1.2' \
+  'subjectKeyIdentifier = hash' 'authorityKeyIdentifier = keyid' \
+  | sudo tee /etc/slotshield/mok/openssl.cnf > /dev/null
+sudo openssl req -new -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 \
+  -config /etc/slotshield/mok/openssl.cnf \
+  -keyout /etc/slotshield/mok/slotshield-mok.priv \
+  -outform DER -out /etc/slotshield/mok/slotshield-mok.der
+sudo chmod 0400 /etc/slotshield/mok/slotshield-mok.priv
+sudo openssl x509 -inform DER -in /etc/slotshield/mok/slotshield-mok.der -noout -subject -enddate -ext extendedKeyUsage
+```
+
+The last command prints three things:
+- `subject=CN=SlotShield bench module signing (bc2)`;
+- a `notAfter=` date in 2036;
+- `X509v3 Extended Key Usage:` followed by `Code Signing, 1.3.6.1.4.1.2312.16.1.2`.
+
+**5. Ask for enrolment:**
+
+```sh
+sudo mokutil --import /etc/slotshield/mok/slotshield-mok.der
+```
+
+It asks twice for a one-time password. Choose one; you type it once more in step 6, and then it's spent. Then:
+
+```sh
+sudo mokutil --list-new | grep 'CN=SlotShield'
+```
+
+It must print the certificate's subject line: the request is queued for the next boot.
+
+**6. Reboot and enrol at the console** (the one physical step). Tell the coxswain "rebooting bc2 now", then:
+
+```sh
+sudo reboot
+```
+
+Before Ubuntu starts, a blue screen titled **Shim UEFI key management** says "Press any key to perform MOK management" for 10 seconds. Press a key. Then choose, in order:
+1. **Enroll MOK**
+2. **Continue**
+3. **Yes** (to "Enroll the key(s)?")
+4. Type the one-time password from step 5.
+5. **Reboot**
+
+If you miss the 10 seconds, bc2 boots normally without the key. Once it's up, run `sudo mokutil --list-new`:
+- if it still shows the SlotShield certificate, reboot again;
+- if it shows nothing, repeat step 5, then step 6.
+
+**7. Check, and report.** After bc2 is back:
+
+```sh
+sudo mokutil --test-key /etc/slotshield/mok/slotshield-mok.der
+id stonelyd | tr ',' '\n' | grep slotshield
+sudo -n /usr/local/sbin/ss-pcie-helper lnk | grep LnkSta:
+```
+
+They must print, in order:
+- `/etc/slotshield/mok/slotshield-mok.der is already enrolled`;
+- a line holding `(slotshield)`;
+- `LnkSta: Speed 5GT/s, Width x4` (the kit came back at Gen2 x4).
+
+Paste the three outputs to the coxswain. That is the confirmation the step is ticked on.
+
+**What this doesn't do:** it installs no module. `slotshield.ko` is never put under `/lib/modules` or named in `modules-load.d`, so bc2 always boots without it, and every bench run loads and unloads it. The private key never leaves `/etc/slotshield/mok/` and is readable only by root.
+
 ## Not done yet, and cautions
 
 - **Never program `libero-smoke`.** It has no pin assignments, so Libero places its I/O anywhere, and it could drive pins wired to something on the board. Program only pinned images, such as `bringup`.
