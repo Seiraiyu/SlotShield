@@ -333,7 +333,7 @@ module SsDmaRegs #(
       irq_pend_q <= pend_nx;
       halt_q     <= i_h_halted || i_c_halted;
       lvl_q      <= lvl_nx;
-      irq_q      <= lvl_nx && !lvl_q;
+      irq_q      <= lvl_nx;
     end
   end
 
