@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_mlkem_env: the agent, ss 1's KAT scoreboard and latency check (unchanged), the cycle check, and
 // the raw packet FIFOs the error tests read (plan 5.B).
 class ss_mlkem_env extends uvm_env;

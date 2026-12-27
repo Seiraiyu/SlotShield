@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // The engine's tests (plan 5.B; +UVM_TESTNAME=, one job each, see ss_mlkem_uvm_pkg's header).
 
 // 400_000_000 default units = 40M cycles of the 10-unit clock: the longest job (rand, NIST shards)

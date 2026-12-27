@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_mlkem_monitor: turns the packets on one port back into ss_mlkem_items (plan 5.B). is_rsp selects
 // the response layout. A packet ends at tlast. A request item gets t_req_done, the cycle its last beat
 // was taken; a response item gets t_rsp_done and rsp_stalls, the cycles it was offered and held back

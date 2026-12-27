@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_mlkem_agent: the engine's two ports (plan 5.B): the sequencer and driver on the request port,
 // one monitor on each port. set_raw() switches both monitors between the KAT path and raw_ap.
 class ss_mlkem_agent extends uvm_agent;

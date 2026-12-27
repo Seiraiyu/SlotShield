@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // The engine bench's sequences (plan 5.B). ss 1's ss_kat_rand_seq is used as it is.
 //   ss_mlkem_nist_seq   ss_kat_nist_seq's cases, dealt across +kat_shards=<n> +kat_shard=<k> jobs
 //   ss_mlkem_smoke_seq  one job of each op, a tampered decaps and a failing ekcheck (golden inputs)

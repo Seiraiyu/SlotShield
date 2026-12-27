@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_mlkem_item: an ss_kat_item plus what the engine's job format adds (plan 5.B). The KAT sequences
 // send plain ss_kat_items; the monitors publish these, so the scoreboard sees the KAT fields and the
 // cycle check sees the packet.

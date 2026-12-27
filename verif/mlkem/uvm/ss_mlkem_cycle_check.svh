@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_mlkem_cycle_check: every job against the program interpreter (ss_mlkem_model_pkg), and the
 // dynamic backstop's layers 1 and 2 (design 1738, "The dynamic backstop"; plan 5.B):
 //   - the whole response packet equals the model's, word for word: the header (magic, version, op,

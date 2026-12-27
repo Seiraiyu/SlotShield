@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // The job format (ssMlkemPkg, design 1738 "Job format") as bench functions: a request is header word
 // 0 then the op's inputs in FIPS 203 byte order; a response is header word 0, word 1 (status,
 // sample_cycles, job_cycles), then the op's outputs. Byte j of a word is bits [8j+7:8j].

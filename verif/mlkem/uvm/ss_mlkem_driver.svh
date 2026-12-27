@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
 // ss_mlkem_driver: frames each item into a job packet on the request port (plan 5.B). A KAT item gets
 // the next tag and its packet from req_packet; a raw item's words go out as they are. Random tvalid
 // gaps (+gap_pct=<n>, default 10) between beats: the latency is measured from the last request beat,
