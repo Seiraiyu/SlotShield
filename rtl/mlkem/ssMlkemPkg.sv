@@ -155,12 +155,12 @@ package ssMlkemPkg;
   // ---- Cycle model (plan 5.B Task 2: pinned from the RTL; every engine job checks it exactly) ----
   // A micro-op takes LAT_SEQ (the sequencer's FETCH and START) plus its unit's cycles from start to
   // done. SAMPLE's unit time depends on rho only and is simulated in C (ss_mlkem_prog_exec.c).
-  // POLY micro-ops take ss 3's unit formulas at ENG_RD_LAT (the generator's unit_cycles): NTT 519,
-  // BM 144, ELEM 136.
+  // POLY micro-ops take ss 3's unit formulas at ENG_RD_LAT (the generator's unit_cycles): NTT 526,
+  // BM 145, ELEM 137.
   localparam int unsigned LAT_SEQ    = 2;    // sequencer: FETCH, START
   localparam int unsigned LAT_HASH_C = 4;    // SsMlkemHashIo: start to the Keccak command (FIFO fill)
-  localparam int unsigned ENG_RD_LAT = 3;    // poly read data at a unit: ssPolyPkg::RD_LAT + SsMlkemPolyFile's register
-  localparam int unsigned LAT_ENC_C  = 5;    // ENCODE: 128 poly words plus this (SsMlkemCodecCtrl)
+  localparam int unsigned ENG_RD_LAT = 4;    // poly read data at a unit: ssPolyPkg::RD_LAT + SsMlkemPolyFile's address and data registers
+  localparam int unsigned LAT_ENC_C  = 6;    // ENCODE: 128 poly words plus this (SsMlkemCodecCtrl)
   localparam int unsigned LAT_DEC_C  = 5;    // DECODE: 128 poly words plus this
   localparam int unsigned LAT_MOVE_C = 4;    // CMP, SELECT, MASK, COPY: n words plus this (SsMlkemCmp)
   localparam int unsigned LAT_E2E_C  = 6;    // last request beat to last response beat: J + W + this

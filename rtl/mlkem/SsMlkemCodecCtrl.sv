@@ -3,11 +3,11 @@
 // SsMlkemCodecCtrl: SsMlkemCodec's controller (design 1738, CT1; plan 5.B decision 6). Its inputs are
 // i_start, the direction and d; it never sees a data bit. Everything it decides is a function of d and
 // a cycle counter t (t = 1 in the cycle after i_start):
-//   ENCODE  reads poly word i at t = 1 + i (i < 128); the word arrives at t = 4 + i (the slot RAM's
-//           two registers and SsMlkemPolyFile's one); the datapath appends its 2d bits at bit o_cnt
+//   ENCODE  reads poly word i at t = 1 + i (i < 128); the word arrives at t = 5 + i (SsMlkemPolyFile's
+//           address register, the slot RAM's two and the PolyFile's data register); the datapath appends its 2d bits at bit o_cnt
 //           of the accumulator and, when that reaches 64 bits (o_emit), writes one 64-bit word a
-//           cycle later. 256d bits = 4d words exactly, so the last write is at t = 132. o_done at
-//           t = 133 = ssMlkemPkg::N_WORD + LAT_ENC_C.
+//           cycle later. 256d bits = 4d words exactly, so the last write is at t = 133. o_done at
+//           t = 134 = ssMlkemPkg::N_WORD + LAT_ENC_C.
 //   DECODE  reads buffer word k (k < 4d) whenever fewer than 128 bits are requested but unused; the
 //           word arrives two cycles later (o_dv) and is appended at bit o_cnt (after this cycle's
 //           output). From t = 4 one poly word (2d bits) leaves the accumulator every cycle (o_emit) and
@@ -41,8 +41,8 @@ module SsMlkemCodecCtrl (
   logic [6:0] nrd_q;                // reads issued
   logic [7:0] nout_q;               // DECODE: poly words emitted
   logic [8:0] lead_q;               // DECODE: bits requested minus bits used
-  logic       dv1_q, dv2_q, dv3_q;
-  logic       dv_enc;               // ENCODE's data valid: three edges after the read
+  logic       dv1_q, dv2_q, dv3_q, dv4_q;
+  logic       dv_enc;               // ENCODE's data valid: four edges after the read
   logic [6:0] wr_n_q;               // writes made
   logic [7:0] acc_q;                // bits in the accumulator
   logic [6:0] nwords;               // DECODE: 4d buffer words
@@ -56,7 +56,7 @@ module SsMlkemCodecCtrl (
   logic [7:0] cnt_run;              // o_cnt in the next cycle while running
 
   always_comb begin
-    dv_enc    = dv3_q;
+    dv_enc    = dv4_q;
     d2        = {d_q, 1'b0};
     nwords    = {1'b0, d_q, 2'b00};
     if (enc_q) begin
@@ -99,6 +99,7 @@ module SsMlkemCodecCtrl (
       dv1_q    <= 1'b0;
       dv2_q    <= 1'b0;
       dv3_q    <= 1'b0;
+      dv4_q    <= 1'b0;
       acc_q    <= '0;
       cnt_q    <= '0;
       o_wr     <= 1'b0;
@@ -116,12 +117,13 @@ module SsMlkemCodecCtrl (
       dv1_q    <= 1'b0;
       dv2_q    <= 1'b0;
       dv3_q    <= 1'b0;
+      dv4_q    <= 1'b0;
       acc_q    <= '0;
       cnt_q    <= '0;
       o_wr     <= 1'b0;
       o_wr_idx <= o_wr_idx;
       wr_n_q   <= '0;
-    end else if (t_q == 8'd132) begin
+    end else if (t_q == (enc_q ? 8'd133 : 8'd132)) begin
       // The last write is on the port this cycle: finish.
       o_busy   <= 1'b0;
       o_done   <= 1'b1;
@@ -134,6 +136,7 @@ module SsMlkemCodecCtrl (
       dv1_q    <= 1'b0;
       dv2_q    <= 1'b0;
       dv3_q    <= 1'b0;
+      dv4_q    <= 1'b0;
       acc_q    <= acc_q;
       cnt_q    <= acc_q;
       o_wr     <= 1'b0;
@@ -151,6 +154,7 @@ module SsMlkemCodecCtrl (
       dv1_q    <= o_rd;
       dv2_q    <= dv1_q;
       dv3_q    <= dv2_q;
+      dv4_q    <= dv3_q;
       acc_q    <= acc_run;
       cnt_q    <= cnt_run;
       o_wr     <= o_emit;

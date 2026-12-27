@@ -148,9 +148,9 @@ def load():
     if sum(w for _, w in layout) != c["UOP_BITS"]:
         die(f"{PKG}: uop_t is {sum(w for _, w in layout)} bits, UOP_BITS says {c['UOP_BITS']}")
     job_enums = {k: v for t in ("uop_kind_e", "poly_op_e", "space_e", "flag_e") for k, v in en[t][1].items()}
-    if c["ENG_RD_LAT"] != pc["RD_LAT"] + 1:
-        die(f"{PKG}: ENG_RD_LAT is {c['ENG_RD_LAT']}, but SsMlkemPolyFile's read register makes it "
-            f"ssPolyPkg::RD_LAT + 1 = {pc['RD_LAT'] + 1}")
+    if c["ENG_RD_LAT"] != pc["RD_LAT"] + 2:
+        die(f"{PKG}: ENG_RD_LAT is {c['ENG_RD_LAT']}, but SsMlkemPolyFile's address and data registers "
+            f"make it ssPolyPkg::RD_LAT + 2 = {pc['RD_LAT'] + 2}")
     return c, pc, E, layout, job_enums
 
 
@@ -505,7 +505,7 @@ def sample_first_beat(c):
 
 def unit_cycles(name, c, pc):
     """An ss 3 unit's cycles inside the engine: ssPolyPkg's formulas with the engine's read latency
-    ENG_RD_LAT (SsMlkemPolyFile registers the read data once more than an ss 3 bank does)."""
+    ENG_RD_LAT (SsMlkemPolyFile registers the read address and the read data around an ss 3 bank)."""
     r = c["ENG_RD_LAT"]
     if name in ("NTT", "INTT"):
         return 7 * (pc["N_WORD"] // 2 + r + pc["BF_LAT"]) + 1

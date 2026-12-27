@@ -10,9 +10,10 @@
 // Each role has both read ports and both write ports of its slot. The engine drives a role's signals
 // from the running unit and zero otherwise, and the program generator guarantees the roles of one
 // micro-op name different slots, so each slot's ports are the OR of the roles that select it.
-// Addresses, enables and write data are combinational. The read data is registered once after the OR
-// (Libero build 902: the OR in the units' first cycle failed 5.0 ns), so units see it
-// ssMlkemPkg::ENG_RD_LAT (3) edges after their address and are instantiated with that latency.
+// Write addresses, enables and write data are combinational. Each slot's read addresses are registered
+// after the role OR (Libero build 929: kind decode, role mux and slot OR in front of the RAM failed
+// 5.0 ns), and the read data is registered once after the OR (build 902), so units see read data
+// ssMlkemPkg::ENG_RD_LAT (4) edges after their address and are instantiated with that latency.
 // WIPE writes zero through port a of every slot at once (128 cycles). Slot numbers, addresses and
 // enables are public; data is secret and selected by masks only.
 `default_nettype none
@@ -61,15 +62,16 @@ module SsMlkemPolyFile (
   generate
     for (genvar gs = 0; gs < N_SLOTS; gs++) begin: l_slot
       logic        hf, hg, hd;
-      logic [6:0]  ra, rb, wa_a, wa_b;
+      logic [6:0]  ra_c, rb_c, wa_a, wa_b;
+      logic [6:0]  ra, rb;             // the slot's read addresses, registered (plan 5.B Task 20, E)
       logic        we_a, we_b;
       logic [23:0] wd_a_sec, wd_b_sec;
       always_comb begin
         hf       = (i_sel_f == 4'(gs));
         hg       = (i_sel_g == 4'(gs));
         hd       = (i_sel_d == 4'(gs));
-        ra       = (i_f_rd_addr_a & {7{hf}}) | (i_g_rd_addr_a & {7{hg}}) | (i_d_rd_addr_a & {7{hd}});
-        rb       = (i_f_rd_addr_b & {7{hf}}) | (i_d_rd_addr_b & {7{hd}});
+        ra_c     = (i_f_rd_addr_a & {7{hf}}) | (i_g_rd_addr_a & {7{hg}}) | (i_d_rd_addr_a & {7{hd}});
+        rb_c     = (i_f_rd_addr_b & {7{hf}}) | (i_d_rd_addr_b & {7{hd}});
         we_a     = i_wipe_en || (i_f_wr_en && hf) || (i_d_wr_en_a && hd);
         we_b     = !i_wipe_en && ((i_f_wr_en && hf) || (i_d_wr_en_b && hd));
         wa_a     = i_wipe_en ? i_wipe_addr : ((i_f_wr_addr_a & {7{hf}}) | (i_d_wr_addr_a & {7{hd}}));
@@ -81,6 +83,10 @@ module SsMlkemPolyFile (
         g_a_sec[gs] = rd_a_sec[gs] & {24{hg}};
         d_a_sec[gs] = rd_a_sec[gs] & {24{hd}};
         d_b_sec[gs] = rd_b_sec[gs] & {24{hd}};
+      end
+      always_ff @(posedge i_clk) begin
+        ra <= ra_c;
+        rb <= rb_c;
       end
       SsPolyBank2 u_bank (
         .i_clk(i_clk), .i_rd_addr_a(ra), .i_rd_addr_b(rb),
@@ -101,7 +107,7 @@ module SsMlkemPolyFile (
   // The role read data, registered once (plan 5.B Task 19, after build 902): the slot RAM's output
   // register, the bank half-select, the role mask and the ten-way OR fill a 5 ns cycle on their own,
   // so the running unit's first stage gets the next cycle. Unconditional: no enable, no reset, no
-  // condition, every cycle; a unit sees read data ENG_RD_LAT (3) edges after its address.
+  // condition, every cycle; a unit sees read data ENG_RD_LAT (4) edges after its address.
   always_ff @(posedge i_clk) begin
     o_f_rd_data_a_sec <= f_or_slots(f_a_sec);
     o_f_rd_data_b_sec <= f_or_slots(f_b_sec);

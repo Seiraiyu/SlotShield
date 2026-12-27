@@ -12,7 +12,7 @@
 //           branch-free f_csubq (a no-op below q), and for d = 12 the FIPS 203 7.2 modulus flag
 //           o_bad_sec ORs in (value >= q), as the sign bit of (q - 1 - value). The flag stays secret:
 //           it only ever reaches SsMlkemCmp's flag register and, from there, data masks and the status.
-// The fixed latencies are SsMlkemCodecCtrl's: 133 cycles for ENCODE, 133 for DECODE, every d.
+// The fixed latencies are SsMlkemCodecCtrl's: 134 cycles for ENCODE, 133 for DECODE, every d.
 // The d-dependent mask and shifts are a one-hot select of constant shifts, decoded once from the
 // public d when an op starts (plan 5.B Task 20, contingency D, after Libero build 928).
 `default_nettype none

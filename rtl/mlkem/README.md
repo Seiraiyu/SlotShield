@@ -14,7 +14,7 @@ ss 5's ML-KEM-768 engine (design 1738): our own SystemVerilog, written from FIPS
 | `SsMlkemSeq.sv` | The sequencer: no data inputs; FETCH, START, WAIT per micro-op; the wipe; `job_cycles` and `sample_cycles` |
 | `SsMlkemFrame.sv` | Job framing in (D1, errors) and the response stream out |
 | `SsMlkemWords.sv`, `SsMlkemBuf.sv`, `SsMlkemSeeds.sv` | IBUF, OBUF and the seed file, roles A, B, D and the frame's ports |
-| `SsMlkemPolyFile.sv` | Ten `SsPolyBank2` slots behind roles F, G, D; read data registered once (units at `ENG_RD_LAT` = 3) |
+| `SsMlkemPolyFile.sv` | Ten `SsPolyBank2` slots behind roles F, G, D; read addresses and read data registered (units at `ENG_RD_LAT` = 4) |
 | `SsMlkemHashIo.sv` | The Keccak client: HASH, CBD, SAMPLE (D2) |
 | `SsMlkemCodec.sv`, `SsMlkemCodecCtrl.sv` | ByteEncode_d and ByteDecode_d, d = 1, 4, 10, 12, with the 7.2 modulus flag |
 | `SsMlkemCmp.sv` | CMP, SELECT, MASK, COPY and the ek, dk and reject flags |
