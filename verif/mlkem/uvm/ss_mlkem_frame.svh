@@ -63,8 +63,8 @@ function automatic int unsigned rsp_words_of(int unsigned op);
 endfunction
 
 // n bytes from byte offset off of the payload that starts at word first.
-function automatic field_t pull_words(const ref bit [63:0] w[$], int unsigned first, int unsigned off,
-                                      int unsigned n);
+function automatic field_t pull_words(const ref bit [63:0] w[$], input int unsigned first, input int unsigned off,
+                                      input int unsigned n);
   field_t v = '0;
   for (int unsigned i = 0; i < n; i++) v[8*i +: 8] = w[first + (off + i) / 8][8*((off + i) % 8) +: 8];
   return v;
