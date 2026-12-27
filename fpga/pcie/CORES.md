@@ -14,6 +14,7 @@ parameter names and values. It copies no Microchip text.
 | 801 | `68182e8` | the same, for PF_PCIE's lane-rate values, TX lanes, TX PLL hookup and PERST |
 | 802–806 | `…`–`4521b9e` | components runs: PF_PCIE at x4 on controller PCIE_0 fails to generate ("Unable to generate core", no reason given) at Gen1 or Gen2, with or without the lane-used flags or `UI_IS_CONFIGURED`. x1 Gen2 and x2 on PCIE_0 generate, and so does x4 Gen2 on PCIE_1 |
 | **807** | `cfc9235` | **the components check**: `components/*.tcl` sourced into one fresh project (the job's `sources` ships them to `_shared/`). Every value below under "ours" reads back from the export, and the ports listed are the configured ones |
+| 930 | `a25020d` | ss 6.B: the components check again, with PF_PCIE's APB link (`UI_EXPOSE_PCIE_APBLINK_PORTS` true) and `UI_PCIE_1_INTERRUPTS` MSI1 stated: both read back as configured, and the `APB_S_*` ports and `PCIE_1_INTERRUPT[7:0]` are as listed under Cores (plus the existing `PCIE_1_INTERRUPT_OUT` output, left open) |
 
 Where a fact comes from: **exported** means build 798's `export: …` lines (the defaults
 as Libero records them). **ports** means build 798's port list of the generated `_C0.v`.
@@ -26,7 +27,7 @@ names change from `PCIE_0` to `PCIE_1` (see below).
 
 | Core | VLNV | Ports we connect | Parameters we set (name: default → ours, why) |
 |---|---|---|---|
-| PF_PCIE | `Actel:SgCore:PF_PCIE:2.0.121` | (configured) AXI master `PCIESS_AXI_1_M_*` (32-bit address, 64-bit data, 4-bit ID, 8-bit LEN, **2-bit** A*SIZE); `AXI_CLK`, `AXI_CLK_STABLE`; `PCIE_1_TL_CLK_125MHz`, `PCIE_1_TX_BIT_CLK`, `PCIE_1_TX_PLL_REF_CLK`, `PCIE_1_TX_PLL_LOCK`, `PCIE_1_PERST_N`; lane pads `PCIESS_LANE_RXD{0..3}_P/N`, `PCIESS_LANE_TXD{0..3}_P/N`; CDR references `PCIESS_LANE{0..3}_CDR_REF_CLK_0`; inputs `PCIE_1_INTERRUPT[7:0]`, `PCIE_1_M_RDERR`, `PCIE_1_S_WDERR` tied low; outputs `PCIE_1_LTSSM[4:0]`, `PCIE_1_DLUP_EXIT`, `PCIE_1_HOT_RST_EXIT`, `PCIE_1_INTERRUPT_OUT`, `PCIE_1_M_WDERR`, `PCIE_1_S_RDERR` left open | `UI_PCIE_0_CONTROLLER_ENABLED`: `Enabled` → `Disabled` and `UI_PCIE_1_CONTROLLER_ENABLED`: `Disabled` → `Enabled`, because x4 generates only on PCIE_1 (builds 802–807; DG0756's x4 Gen2 endpoint is on PCIE_1 too). `UI_PCIE_1_NUMBER_OF_LANES`: `x1` → `x4` (the card is x4). `UI_PCIE_1_LANE_RATE`: `Gen1 (2.5 Gbps)` → `Gen2 (5.0 Gbps)` (configured: reads back). The `UI_PCIESS_LANE*_IS_USED` flags are not set; they made no difference to generation (builds 805–806). Kept at default (configured): `UI_PCIE_1_PORT_TYPE` `End Point`; `REF_CLK_FREQ` `100`; `CDR_REF_CLK_SOURCE` `Dedicated`; BAR0 `64-bit prefetchable memory`, `4 KB` (the responder's 4 KiB window); BARs 1–5 `Disabled`; AXI slave tables `Disabled`; vendor `0x11AA`, device `0x1556` (ss 4 decides the IDs) |
+| PF_PCIE | `Actel:SgCore:PF_PCIE:2.0.121` | (configured) AXI master `PCIESS_AXI_1_M_*` (32-bit address, 64-bit data, 4-bit ID, 8-bit LEN, **2-bit** A*SIZE); `AXI_CLK`, `AXI_CLK_STABLE`; `PCIE_1_TL_CLK_125MHz`, `PCIE_1_TX_BIT_CLK`, `PCIE_1_TX_PLL_REF_CLK`, `PCIE_1_TX_PLL_LOCK`, `PCIE_1_PERST_N`; lane pads `PCIESS_LANE_RXD{0..3}_P/N`, `PCIESS_LANE_TXD{0..3}_P/N`; CDR references `PCIESS_LANE{0..3}_CDR_REF_CLK_0`; inputs `PCIE_1_INTERRUPT[7:0]`, `PCIE_1_M_RDERR`, `PCIE_1_S_WDERR` tied low; outputs `PCIE_1_LTSSM[4:0]`, `PCIE_1_DLUP_EXIT`, `PCIE_1_HOT_RST_EXIT`, `PCIE_1_INTERRUPT_OUT`, `PCIE_1_M_WDERR`, `PCIE_1_S_RDERR` left open; (ss 6.B, build 930) the APB link `APB_S_PCLK`, `APB_S_PRESET_N`, `APB_S_PADDR[25:0]`, `APB_S_PSEL`, `APB_S_PENABLE`, `APB_S_PWRITE`, `APB_S_PWDATA[31:0]`, `APB_S_PRDATA[31:0]`, `APB_S_PREADY`, `APB_S_PSLVERR`, and `PCIE_1_INTERRUPT[0]` (driven by `SsPcieIrq`; [7:1] stay low) | `UI_PCIE_0_CONTROLLER_ENABLED`: `Enabled` → `Disabled` and `UI_PCIE_1_CONTROLLER_ENABLED`: `Disabled` → `Enabled`, because x4 generates only on PCIE_1 (builds 802–807; DG0756's x4 Gen2 endpoint is on PCIE_1 too). `UI_PCIE_1_NUMBER_OF_LANES`: `x1` → `x4` (the card is x4). `UI_PCIE_1_LANE_RATE`: `Gen1 (2.5 Gbps)` → `Gen2 (5.0 Gbps)` (configured: reads back). The `UI_PCIESS_LANE*_IS_USED` flags are not set; they made no difference to generation (builds 805–806). Kept at default (configured): `UI_PCIE_1_PORT_TYPE` `End Point`; `REF_CLK_FREQ` `100`; `CDR_REF_CLK_SOURCE` `Dedicated`; BAR0 `64-bit prefetchable memory`, `4 KB` (the responder's 4 KiB window); BARs 1–5 `Disabled`; AXI slave tables `Disabled`; vendor `0x11AA`, device `0x1556` (ss 4 decides the IDs). `UI_EXPOSE_PCIE_APBLINK_PORTS`: `false` → `true` (SsPcieIrq's bridge access). `UI_PCIE_1_INTERRUPTS`: `MSI1`, the default, stated (one vector) |
 | PF_XCVR_REF_CLK | `Actel:SgCore:PF_XCVR_REF_CLK:1.0.103` | `REF_CLK_PAD_P`, `REF_CLK_PAD_N`, `REF_CLK` (ports) | none: `ENABLE_REF_CLK_0` `true`, `REF_CLK_MODE_0` `DIFFERENTIAL` are already what the PCIe edge REFCLK needs (exported) |
 | PF_TX_PLL | `Actel:SgCore:PF_TX_PLL:2.0.304` | `REF_CLK`; `BIT_CLK` → `PCIE_1_TX_BIT_CLK`, `LOCK` → `PCIE_1_TX_PLL_LOCK`, `REF_CLK_TO_LANE` → `PCIE_1_TX_PLL_REF_CLK` (coredef: PF_PCIE's TX PLL bus maps those names); `CLK_125` (coredef: present when `TxPLL_CLK_125_EN` is true); `PLL_LOCK` left open (ports) | `TxPLL_REF`: `200` → `100` (the 100 MHz PCIe REFCLK). `TxPLL_CLK_125_EN`: `false` → `true` (the TL clock after init, DG0756 §1.3.2.1). `TxPLL_OUT`: `5000` → `2500` (ss 4.C Task 9a). UG0685 (DS50003188K), PCIESS port list, `CLKS_FROM_TXPLL_TO_PCIE_#`: the TX bit clock is "Gen1 2.5 G, Gen2 5 G, and mix of Gen 1 and Gen 2 is 2.5 G", and a Gen2 endpoint trains at Gen1 first, so it is the mixed case. **Until ss 4.C this row said "Kept: `TxPLL_OUT` `5000` (5.0 Gbps)". That was our misreading: we took the bit-clock setting for the lane rate, and with it our link never left Polling (`docs/hw/runs/hw-313.md` to `hw-318-322.md`).** Kept: `TxPLL_SOURCE` `DEDICATED` |
 | PF_OSC | `Actel:SgCore:PF_OSC:1.0.102` | `RCOSC_160MHZ_CLK_DIV` (coredef: present when `RCOSC_160MHZ_CLK_DIV_EN` is true) | `RCOSC_160MHZ_CLK_DIV_EN`: `false` → `true` (the oscillator feeds the clock divider). `RCOSC_160MHZ_GL_EN`: `true` → `false` (the global output is unused) |
@@ -43,7 +44,7 @@ These are from build 798's `.sdc` dumps. They are pin-relative to each component
 - PF_TX_PLL (defaults): clocks on `txpll_isnt_0/REF_CLK_P` (period 5 at the default 200 MHz) and `txpll_isnt_0/DIV_CLK` (period 8, 125 MHz).
 - PF_CLK_DIV: a generated clock, divide by 2, from `I_CD/A` to `I_CD/Y_DIV`.
 - PF_CCC (defaults): base clock on `pll_inst_0/REF_CLK_0` (period 10 at the default 100 MHz) and a generated clock on `pll_inst_0/OUT0`.
-- PF_PCIE (defaults, PCIE_0): false paths to `PCIE_0/INTERRUPT[*]`, `WAKEREQ` and `MPERST_N`, and from `PCIE_0/TL_CLK`. Expect the same on `PCIE_1` once configured.
+- PF_PCIE (defaults, PCIE_0): false paths to `PCIE_0/INTERRUPT[*]`, `WAKEREQ` and `MPERST_N`, and from `PCIE_0/TL_CLK`. `pcie.sdc` applies the `MPERST_N` one to `PCIE_1` (env 2.B) and, from ss 6.B, the `INTERRUPT[*]` one too (`SsPcieIrq` drives `INTERRUPT[0]`).
 
 ## Not shown by the probe
 
@@ -165,3 +166,31 @@ There are no `*LOCK`, `*CACHE`, `*PROT` or `*QOS` ports, so nothing to tie off. 
 **Unknown until hardware:** whether a window with source and translated base 0 really passes AXI addresses through as host bus addresses. That is plan 4.C's first bench check.
 
 Whether `4 GB` generates as a window size: yes (core-probe build 886, `pcie-regen` build 888).
+
+## Interrupts (ss 6.B)
+
+How a fabric interrupt becomes an MSI on PF_PCIE 2.0.121, from Microchip's documents in the
+`polarfire-splash-docs@v7` file set, build 912's initialisation report and core-probe builds 908
+and 930. The design that uses it is design 1765, "Completion interrupts in the DMA". The wiring
+is in `SsPcieIrq.sv` (plan 6.B).
+
+| Fact | Source |
+|---|---|
+| `PCIE_1_INTERRUPT[7:0]` is an input: the fabric pulses a bit high to raise that interrupt source. Any bit can be used for MSI; bit 0 also for INTx. The hard block monitors it on `TL_CLK` | PolarFire PCIe User Guide DS50003188K, PCIESS port list |
+| A local interrupt sets `ISTATUS_HOST.INT_REQUEST` (bits [31:24]; bit 24 for `INTERRUPT[0]`). The bridge sends an MSI (if the host enabled MSI, otherwise INTx) when `ISTATUS_HOST & IMASK_HOST` has a bit set. Writing 1 to a status bit clears it. `IMASK_HOST` resets to 0 | DS50003188K §4, "Configuration Registers"; register map V11, `pcie_bridge` rows 98–99 |
+| Bridge offsets: `BRIDGE_VER` 0x000 (`PRODUCT_ID` [23:12] = 0x511), `IMASK_HOST` 0x188 (RW), `ISTATUS_HOST` 0x18C (RW1C). Controller PCIE_1's bridge is at fabric address **0x3008000** | register map V11, sheets `pcie_bridge` and `page_instances` (column BaseAddrFabric, `SERDES_0/PCIE1_BRDG`) |
+| Libero leaves `IMASK_HOST` and `ISTATUS_HOST` at 0x00000000, so nothing is unmasked. `BRIDGE_VER` reads 0x02511154. `PCIE_PCI_IRQ_DW0` is 0x80000004 (`NUM_MSI_MSGS` 0: one vector) | build 912, `designer/SsPcieTop/Design_Initialization_Data_Report.txt`, `PCIE1_PCIE_BRIDGE` |
+| With `UI_EXPOSE_PCIE_APBLINK_PORTS` true, PF_PCIE has an APB3 completer, `APB_S_*` (ports above). `APB_S_PCLK` runs at 50–125 MHz. It reaches the bridge registers (DMA, address translation, interrupt status). PCIe link and lane registers are behind DRI instead (`docs/hw/runs/hw-315-316.md`) | DS50003188K, PCIe configurator notes 3–4; core-probe builds 908 and 930 |
+| Microchip's AN4597 demo reaches the same registers from the host through a 64 KB BAR0 and clears `ISTATUS_HOST` in its handler. Read for reference, not copied. Our BAR0 is 4 KB and maps only `SsDmaRegs` | `mpf_an4597_df.zip` (file set) |
+
+So a pulse alone sends at most one MSI, ever: `IMASK_HOST` starts at 0, and a set `INT_REQUEST`
+bit stays set. `SsPcieIrq` therefore writes `IMASK_HOST = 1 << 24` and `ISTATUS_HOST = 1 << 24`
+over the APB link before each one-TL-cycle pulse. Whether the APB link's `PADDR` takes the
+full fabric address (0x3008188) or only an offset is checked on the kit: `SsPcieIrq` reads
+`BRIDGE_VER` after `PCIE_INIT_DONE` and reports `PRODUCT_ID` 0x511 in BAR0 `LINK[8]` (plan 6.B
+Task 16). ss 4.C's parked `SsApbProbe` setup assumed the same full address (`fpga/pcie-diag`).
+
+Not shown by any of these, and so not relied on: whether the bridge re-sends an MSI while a
+masked-in status bit stays set (we always clear first), and whether `INTERRUPT` is edge- or
+level-sampled (we drive one TL cycle from a TL-clocked flop, which either reading takes as one
+event).
