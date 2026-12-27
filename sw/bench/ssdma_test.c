@@ -40,7 +40,7 @@ static void up(unsigned log2) {
     printf("FAIL: the fake did not initialise\n");
     exit(1);
   }
-  T(ssdma_check_id(&d) == 0, "BAR0 ID is SSPC v2");
+  T(ssdma_check_id(&d) == 0, "BAR0 ID is SSPC v3 (the fake's default)");
   T(ssdma_reset(&d, 10) == 0, "soft reset finishes");
   T(ssdma_ring_init(&d, &h, SSDMA_OFF_R_H2C_BLK, log2, 0) == 0, "H2C ring set up");
   T(ssdma_ring_init(&d, &c, SSDMA_OFF_R_C2H_BLK, log2, 0x20000) == 0, "C2H ring set up");
@@ -201,6 +201,55 @@ static void test_reset_counters(void) {
     "soft reset clears BYTES, HEAD and the enables");
 }
 
+/* plan 6.B Task 11: the IDs the tool accepts */
+static void test_versions(void) {
+  T(ssdma_id_version(0x5353504300000002ull) == 2, "SSPC v2 accepted (build 912)");
+  T(ssdma_id_version(0x5353504300000003ull) == 3, "SSPC v3 accepted");
+  T(ssdma_id_version(0x5353504300000001ull) < 0 && ssdma_id_version(0x5353504300000004ull) < 0,
+    "SSPC v1 and v4 refused");
+  T(ssdma_id_version(0) < 0 && ssdma_id_version(~0ull) < 0, "0 and all-ones refused");
+  up(4);
+  f.version = 2;
+  T(ssdma_check_id(&d) == 0 && rd(SSDMA_OFF_R_ID) == 0x5353504300000002ull, "the fake can be a v2 card");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_EN, 3);
+  T(rd(SSDMA_OFF_R_IRQ_EN) == 0 && rd(SSDMA_OFF_R_IRQ_PEND) == 0, "a v2 card has no IRQ_EN or IRQ_PEND");
+}
+
+/* plan 6.B Task 11: IRQ_EN, IRQ_PEND and the MSI edge, as dma-irq checks them on the RTL */
+static void test_irq(void) {
+  static const uint32_t nsplit[] = { 1, 1, 1 };
+  static const uint32_t split[] = { 64, 64, 64 };
+  static const uint32_t bad_split[] = { 12 };
+  struct ssdma_result res;
+  up(4);
+  T(d.irq_wait != NULL, "the fake has an MSI to wait on");
+  T(rd(SSDMA_OFF_R_IRQ_EN) == 0 && rd(SSDMA_OFF_R_IRQ_PEND) == 0, "IRQ_EN and IRQ_PEND reset to 0");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_EN, 0xff);
+  T(rd(SSDMA_OFF_R_IRQ_EN) == 3, "IRQ_EN keeps bits [1:0]");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_EN, 0);
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_PEND, 3);
+  T(rd(SSDMA_OFF_R_IRQ_PEND) == 0, "IRQ_PEND can't be set by a write");
+  T(batch(1, nsplit, split, 64, &res) == 0, "a packet");
+  T(rd(SSDMA_OFF_R_IRQ_PEND) == SSDMA_IRQ_C2H, "a C2H EOP sets IRQ_PEND[0]");
+  T(d.irq_wait(d.ctx, 0) == 0, "no MSI while IRQ_EN is 0");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_EN, SSDMA_IRQ_C2H);
+  T(d.irq_wait(d.ctx, 0) == 1, "IRQ_EN[0] written with IRQ_PEND[0] set: one MSI");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_EN, SSDMA_IRQ_C2H);
+  T(batch(3, nsplit, split, 64, &res) == 0 && d.irq_wait(d.ctx, 0) == 0,
+    "IRQ_EN written again, and three packets while IRQ_PEND stays set: no MSI");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_PEND, 0);
+  T(rd(SSDMA_OFF_R_IRQ_PEND) == SSDMA_IRQ_C2H, "writing 0 clears nothing");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_PEND, SSDMA_IRQ_C2H);
+  T(rd(SSDMA_OFF_R_IRQ_PEND) == 0 && d.irq_wait(d.ctx, 0) == 0, "write 1 to clear; no MSI for a clear");
+  T(batch(3, nsplit, split, 64, &res) == 0 && d.irq_wait(d.ctx, 0) == 1, "three packets after the clear: one MSI");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_PEND, SSDMA_IRQ_C2H);
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_EN, SSDMA_IRQ_C2H | SSDMA_IRQ_HALT);
+  T(batch(1, nsplit, bad_split, 64, &res) == -1, "a 12-byte buffer halts H2C");
+  T(rd(SSDMA_OFF_R_IRQ_PEND) == SSDMA_IRQ_HALT && d.irq_wait(d.ctx, 0) == 1, "the halt sets IRQ_PEND[1]: one MSI");
+  T(ssdma_reset(&d, 10) == 0 && rd(SSDMA_OFF_R_IRQ_EN) == 0 && rd(SSDMA_OFF_R_IRQ_PEND) == 0,
+    "soft reset clears IRQ_EN and IRQ_PEND");
+}
+
 int main(void) {
   test_pack();
   test_map();
@@ -212,6 +261,8 @@ int main(void) {
   test_bad_iova();
   test_timeout();
   test_reset_counters();
+  test_versions();
+  test_irq();
   ssdma_fake_free(&f);
   printf("ssdma-test: %u checks, %u failed\n", checks, fails);
   return fails ? 1 : 0;
