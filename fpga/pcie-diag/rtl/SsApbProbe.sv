@@ -21,7 +21,8 @@
 // AND (and) of every value read, the error bits seen (e) and how many reads finished (c, which
 // stops at FFFF; an abandoned read adds only to e). So a bit that pulsed between two lines shows
 // in or (if it went to 1) or in and (if it went to 0): for RXELECIDLE, an and bit of 0 means
-// that lane left electrical idle at least once. Every PRINT_TICKS clocks a sweep of lines starts: one line per entry, 72 bytes, 8N1:
+// that lane left electrical idle at least once. Every PRINT_TICKS clocks a sweep of lines
+// starts: one line per entry, 72 bytes, 8N1:
 //   DRI k=KK b=X a=AAAAAAAA v=VVVVVVVV or=OOOOOOOO and=NNNNNNNN e=E c=CCCC\r\n
 //   k  entry number   b  D (port 0) or P (port 1)   a  the address read
 //   e  bit 0 PSLVERR, bit 1 the D port's PTIMEOUT or BUSERROR at PREADY, bit 2 abandoned (timeout)
@@ -129,7 +130,7 @@ module SsApbProbe #(
   logic [KW-1:0] pk;
 
   generate
-  for (genvar g = 0; g < N; g++) begin: l_entry
+    for (genvar g = 0; g < N; g++) begin: l_entry
       logic mine_rd;     // a read of this entry finishes this cycle
       logic mine_snap;   // this entry's line starts this cycle
       assign mine_rd   = rdone && (KW'(g) == rk);
