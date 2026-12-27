@@ -298,6 +298,51 @@ static void t_shutdown(void) {
   ss_fake_free(&f);
 }
 
+/* plan 6.B Task 13: IRQ_EN, the NAPI-style handler (reap, clear IRQ_PEND, read back, reap) and the
+   halt rule, on the v3 fake. f.card.msi counts the MSIs the card would send. */
+static void t_irq(void) {
+  static uint8_t in[3][64], out[3][64];
+  struct ss_job j[3] = {job(1, in[0], 64, out[0], 64), job(2, in[1], 64, out[1], 64), job(3, in[2], 64, out[2], 64)};
+  struct ss_cpl c[3];
+  struct ss_fake f;
+  uint64_t msi;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  for (int k = 0; k < 3; k++) fill(in[k], 64);
+  T(f.ring.version == 3, "irq: the fake is a v3 card");
+  T(ss_ring_irq_enable(&f.ring, SSDMA_IRQ_C2H | SSDMA_IRQ_HALT) == 0, "irq: enabled");
+  T(f.card.irq_en == 3 && f.card.irq_pend == 0, "irq: IRQ_EN written; what the image probe left in IRQ_PEND cleared");
+  msi = f.card.msi;
+  T(ss_fake_submit(&f, j, 3) == 3 && f.card.msi == msi + 1 && f.card.irq_pend == SSDMA_IRQ_C2H,
+    "irq: three jobs, one MSI, IRQ_PEND[0]");
+  T(ss_ring_irq(&f.ring) == 3, "irq: the handler delivers all three");
+  T(f.card.irq_pend == 0, "irq: and clears IRQ_PEND");
+  T(ss_fake_reap(&f, c, 3) == 3 && c[0].err == 0 && c[2].err == 0, "irq: REAP returns them");
+  T(ss_fake_submit(&f, j, 1) == 1 && f.card.msi == msi + 2, "irq: the next job makes a fresh MSI");
+  T(ss_ring_irq(&f.ring) == 1 && ss_fake_reap(&f, c, 1) == 1, "irq: and is delivered");
+  T(ss_ring_irq(&f.ring) == 0, "irq: a spurious MSI delivers nothing and does no harm");
+  /* An H2C halt with an ERR status in its slot: the first reap recovers, and IRQ_EN comes back. */
+  f.card.halt = 1;
+  T(ss_fake_submit(&f, j, 1) == 1 && f.card.msi == msi + 3 && f.card.irq_pend == SSDMA_IRQ_HALT,
+    "irq: an H2C halt sets IRQ_PEND[1] and sends an MSI");
+  T(ss_ring_irq(&f.ring) == 0 && f.ring.st.resets == 1, "irq: the handler recovers once");
+  T(f.card.irq_en == 3 && f.card.irq_pend == 0, "irq: the recovery's soft reset is followed by IRQ_EN again");
+  T(ss_fake_reap(&f, c, 1) == 1 && c[0].err == EIO, "irq: the halted job fails EIO");
+  /* A halt with no slot status to find (a descriptor fetch error): IRQ_PEND[1] alone recovers. */
+  f.card.irq_pend = SSDMA_IRQ_HALT;
+  T(ss_ring_irq(&f.ring) == 0 && f.ring.st.resets == 2, "irq: IRQ_PEND[1] with nothing in the rings recovers");
+  T(ss_fake_submit(&f, j, 1) == 1 && ss_ring_irq(&f.ring) == 1 && ss_fake_reap(&f, c, 1) == 1 && c[0].err == 0 &&
+        memcmp(out[0], in[0], 64) == 0,
+    "irq: the next job is good");
+  f.ring.version = 2;
+  T(ss_ring_irq_enable(&f.ring, SSDMA_IRQ_C2H) == -EOPNOTSUPP, "irq: a v2 card has no interrupt");
+  f.ring.version = 3;
+  T(ss_ring_irq_enable(&f.ring, 0) == 0 && f.card.irq_en == 0, "irq: mask 0 turns it off");
+  ss_fake_free(&f);
+}
+
 int main(void) {
   t_id();
   t_probe();
@@ -313,6 +358,7 @@ int main(void) {
   t_timeout();
   t_ring_errors();
   t_shutdown();
+  t_irq();
   printf("RING_RESULT checks=%u errors=%u\n", checks, fails);
   return fails || checks == 0;
 }
