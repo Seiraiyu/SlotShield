@@ -38,3 +38,6 @@ echo "build.sh: built ss-ring-test with $CC"
 # shellcheck disable=SC2086
 $CC $STRICT $INC -o "$O/ss-lib-test" "$D/test/ss_lib_test.c" $TOOLS $FAKE "$O/libslotshield.a"
 echo "build.sh: built ss-lib-test with $CC"
+# shellcheck disable=SC2086
+$CC $STRICT $INC -o "$O/slotshield-tool" "$D/tools/slotshield_tool.c" $TOOLS $FAKE "$O/libslotshield.a"
+echo "build.sh: built slotshield-tool with $CC"
