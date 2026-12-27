@@ -14,6 +14,7 @@
 // RING_LOG2 survive it. Read data is registered when the address is taken, so it stays stable
 // while RVALID waits (AXI4 A3.2.1) even though the counters keep moving.
 // No secrets pass through it (not engine RTL).
+// v3 (ss 6.B): IRQ_EN (RW, [1:0]) and IRQ_PEND (RW1C, [1:0]) with o_irq, and LINK[15:8] = i_irq_hw.
 `default_nettype none
 module SsDmaRegs #(
   parameter int unsigned ADDR_W     = 32,
@@ -70,6 +71,8 @@ module SsDmaRegs #(
   input  var logic              i_c_busy,
   input  var logic              i_c_halted,
   input  var logic              i_c_quiet,
+  input  var logic              i_c_eop_done, // ss 6.B: C2H wrote a status with EOP (IRQ_PEND[0])
+  input  var logic [7:0]        i_irq_hw,     // ss 6.B: the shell's interrupt-path status, LINK[15:8]
   // Control out.
   output var logic              o_h_enable,
   output var logic [63:0]       o_h_ring_base,
@@ -80,7 +83,8 @@ module SsDmaRegs #(
   output var logic [3:0]        o_c_ring_log2,
   output var logic [15:0]       o_c_tail,
   output var logic              o_stop,
-  output var logic              o_clr
+  output var logic              o_clr,
+  output var logic              o_irq         // ss 6.B: one cycle per rising edge of |(IRQ_PEND & IRQ_EN)
 );
   import ssDmaPkg::*;
 
@@ -284,6 +288,55 @@ module SsDmaRegs #(
     end
   end
 
+  // ── interrupts (ss 6.B; design 1765, "Completion interrupts in the DMA") ─────────────────────
+  // IRQ_PEND[0] is set by C2H's EOP status write (its B came back OKAY), IRQ_PEND[1] by the rising
+  // edge of either channel's halt. Writing 1 clears a bit, and a clear wins over a set in the same
+  // cycle: that set's status is already in host memory and the driver reaps after its clear (plan
+  // 6.B Decision 3). IRQ_EN keeps bits [1:0]. o_irq is one cycle on each rising edge of
+  // |(IRQ_PEND & IRQ_EN), including the edge an IRQ_EN write makes while something is pending.
+  // o_clr clears both. Public inputs only: no _sec net reaches them.
+  logic [1:0]  irq_en_q;
+  logic [1:0]  irq_pend_q;
+  logic        halt_q;      // either channel halted, last cycle
+  logic        lvl_q;       // |(IRQ_PEND & IRQ_EN), last cycle
+  logic        irq_q;
+  logic [1:0]  irq_set;
+  logic [1:0]  irq_clr;
+  logic [1:0]  pend_nx;
+  logic [1:0]  en_nx;
+  logic        lvl_nx;
+  logic [63:0] nv_irq_en;
+
+  assign nv_irq_en = ({62'd0, irq_en_q} & ~wmask) | (i_wdata & wmask);
+  assign irq_set   = {(i_h_halted || i_c_halted) && !halt_q, i_c_eop_done};
+  assign irq_clr   = (wbeat && (widx == R_IRQ_PEND)) ? (i_wdata[1:0] & wmask[1:0]) : 2'b00;
+  assign pend_nx   = (irq_pend_q | irq_set) & ~irq_clr;
+  assign en_nx     = (wbeat && (widx == R_IRQ_EN)) ? nv_irq_en[1:0] : irq_en_q;
+  assign lvl_nx    = |(pend_nx & en_nx);
+  assign o_irq     = irq_q;
+
+  always_ff @(posedge i_clk, negedge i_rst_n) begin
+    if (!i_rst_n) begin
+      irq_en_q   <= 2'b00;
+      irq_pend_q <= 2'b00;
+      halt_q     <= 1'b0;
+      lvl_q      <= 1'b0;
+      irq_q      <= 1'b0;
+    end else if (clr_q) begin
+      irq_en_q   <= 2'b00;
+      irq_pend_q <= 2'b00;
+      halt_q     <= i_h_halted || i_c_halted;
+      lvl_q      <= 1'b0;
+      irq_q      <= 1'b0;
+    end else begin
+      irq_en_q   <= en_nx;
+      irq_pend_q <= pend_nx;
+      halt_q     <= i_h_halted || i_c_halted;
+      lvl_q      <= lvl_nx;
+      irq_q      <= lvl_nx && !lvl_q;
+    end
+  end
+
   // ── read channel ───────────────────────────────────────────────────────────
   logic              rstate;
   logic [ADDR_W-1:0] raddr;
@@ -307,10 +360,12 @@ module SsDmaRegs #(
     case (ridx)
       R_ID:      rmux = ID_VALUE;
       R_SCRATCH: rmux = scratch_q;
-      R_LINK:    rmux = {59'd0, i_link};
+      R_LINK:    rmux = {48'd0, i_irq_hw, 3'd0, i_link};
       R_CTRL:    rmux = {55'd0, rst_pend_q, 6'd0, c_en_q, h_en_q};
       R_STATUS:  rmux = {54'd0, i_c_halted, i_h_halted, 6'd0, i_c_busy, i_h_busy};
       R_CYCLES:  rmux = cycles_q;
+      R_IRQ_EN:   rmux = {62'd0, irq_en_q};
+      R_IRQ_PEND: rmux = {62'd0, irq_pend_q};
       {R_H2C_BLK, C_BASE}:  rmux = h_base_q;
       {R_H2C_BLK, C_LOG2}:  rmux = {60'd0, h_log2_q};
       {R_H2C_BLK, C_TAIL}:  rmux = {48'd0, h_tail_q};
