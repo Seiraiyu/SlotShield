@@ -11,7 +11,8 @@
 #   build     build slotshield.ko against bc2's running kernel, and sw/lib, as the bench user; nothing
 #             is loaded. bc2 has the kernel's Module.symvers, so modpost must be silent
 #   info      load and bind: the link must be 5GT/s x4, /dev/slotshield0 group slotshield mode 0660,
-#             and slotshield-tool info must show the loopback image, register map v3 and the mode
+#             and slotshield-tool info must show the mode's image (loopback, or the engine for kat,
+#             chains, statuses and emodes), register map v3 and the driver mode
 #   loop      info, then 10 GiB of random loopback packets (slotshield-tool loop 10240)
 #   procs     info, then 8 processes of 1.25 GiB each (procs 8 loop 1280)
 #   recover   (debug) info, then slotshield-tool recover, then loop 1024
@@ -19,6 +20,11 @@
 #             bind and info cycles; then loop 1024
 #   modes     rate 200000 and latency 10000 in interrupt mode, with the MSI count, then in poll mode
 #   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
+#   kat       (engine image; plan 6.D) info, then every NIST ML-KEM-768 case and both check sets
+#   chains    (engine) info, then 100,000 random chains against the golden model in 8 processes
+#   statuses  (engine) info, then every engine status from bad raw jobs, and good jobs after them
+#   emodes    (engine) rate 20000 (encaps) and latency 2000 in interrupt mode, with the MSI count,
+#             then in poll mode
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
 # when it ends, whatever happened (an exit trap), and fails on any DMAR fault, or a kernel oops, BUG,
 # WARN or signature refusal, in the run's window of the kernel log. Every mode but build must also
@@ -47,6 +53,7 @@ LOOPBACK=${SSDRV_LOOPBACK:-sh sw/bench/run-loopback.sh}
 DEVNODE=${SSDRV_DEV:-/dev/slotshield0}
 NODEPERM=${SSDRV_NODEPERM:-660 slotshield}
 IRQS=${SSDRV_INTERRUPTS:-/proc/interrupts}
+IMG=1 # the image info expects: 1 loopback, 2 engine (SS_IMAGE_*)
 SETTLE=${SSDRV_SETTLE:-2}
 T0=$(date '+%Y-%m-%d %H:%M:%S')
 FIELDS=
@@ -170,7 +177,7 @@ info() { # load, then the link and the driver's view of the card
   want=2
   case " $OPTS " in *" poll "*) want=1 ;; esac
   case $(grep '^SSLIB_RESULT' "$OUT/tool-info.txt") in
-    *" image=1 regs=3 "*" drvmode=$want errors=0") ;;
+    *" image=$IMG regs=3 "*" drvmode=$want errors=0") ;;
     *) fin fail info_fields ;;
   esac
 }
@@ -220,20 +227,20 @@ reload() {
   tool loop loop 1024 || fin fail loop_after_reload
 }
 
-modes() {
+modes() { # modes <rate jobs> <latency jobs>
   OPTS=
   info
   a=$(irqs)
-  tool rate-irq rate 200000 || fin fail rate_irq
+  tool rate-irq rate "$1" || fin fail rate_irq
   b=$(irqs)
   grep -E 'CPU|slotshield' "$IRQS" > "$OUT/interrupts.txt" || true
   add "msi_during_rate=$((b - a))"
-  tool latency-irq latency 10000 || fin fail latency_irq
+  tool latency-irq latency "$2" || fin fail latency_irq
   unload
   OPTS=poll
   info
-  tool rate-poll rate 200000 || fin fail rate_poll
-  tool latency-poll latency 10000 || fin fail latency_poll
+  tool rate-poll rate "$1" || fin fail rate_poll
+  tool latency-poll latency "$2" || fin fail latency_poll
 }
 
 handback() {
@@ -273,10 +280,14 @@ case $MODE in
     tool loop loop 1024 || fin fail loop_after_recover
     ;;
   reload) lib; reload ;;
-  modes) lib; modes ;;
+  modes) lib; modes 200000 10000 ;;
   handback) lib; handback ;;
+  kat) IMG=2; lib; info; tool kat kat || fin fail kat ;;
+  chains) IMG=2; lib; info; tool chains procs 8 chains 12500 || fin fail chains ;;
+  statuses) IMG=2; lib; info; tool statuses statuses || fin fail statuses ;;
+  emodes) IMG=2; lib; modes 20000 2000 ;;
   *)
-    echo "usage: run-driver.sh build|info|loop|procs|recover|reload|modes|handback <commit> [poll] [debug]"
+    echo "usage: run-driver.sh build|info|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes <commit> [poll] [debug]"
     exit 2
     ;;
 esac
