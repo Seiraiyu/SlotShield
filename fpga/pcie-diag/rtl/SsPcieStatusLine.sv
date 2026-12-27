@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
-// SsPcieStatusLine: the pcie-diag image's status line as a byte stream; SsPcieStatus puts it on the UART (ss 4.C, plan 1726 Task 9a). Ours; no
+// SsPcieStatusLine: the pcie-diag image's status line as a byte stream; SsPcieStatus puts it on
+// the UART (ss 4.C, plan 1726 Task 9a). Ours; no
 // Microchip RTL. It shows how far the PCIe endpoint gets on the kit when the host can't see it:
 // whether PERST# is released, whether the transceiver TX PLL locks, whether PCIE_INIT_DONE rises,
 // and which LTSSM states the link has been through.

@@ -45,6 +45,9 @@ module SsLineMux (
     end else if (o_valid && i_ready) begin
       busy <= !i_last[cur];
       sel  <= cur;
+    end else begin
+      busy <= busy;
+      sel  <= sel;
     end
   end
 endmodule
