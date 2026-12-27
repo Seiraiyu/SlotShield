@@ -30,11 +30,12 @@ is David's call, and it doesn't undo the exposure.
        ci/protect --check; echo "exit $?"        # 0
        ci/public-check; echo "exit $?"           # 0
        for i in 1158 1159 1160 1168; do gh issue view $i -R Seiraiyu/subaya-platform --json number,state --jq '"\(.number) \(.state)"'; done
-       gh pr view 1165 -R Seiraiyu/subaya-platform --json state,mergeCommit --jq '{state, merge: .mergeCommit.oid}'
+       gh pr view 1180 -R Seiraiyu/subaya-platform --json state,mergeCommit --jq '{state, merge: .mergeCommit.oid}'
 
-   Go on only if every row of `docs/public/audit.md` "Gates before the flip" is met. #1158 may
-   stay open, since the standing rules above cover it. #1159 must be fixed: #1165 merged and
-   deployed. Ask the coxswain to confirm the deploy with Subaya.
+   Go on only if every gating row of `docs/public/audit.md` "Gates before the flip" is met.
+   #1158 may stay open, since the standing rules above cover it. #1159 must be fixed: #1180 (which
+   carries ci 15.A and supersedes #1165) merged and deployed. Ask the coxswain to confirm the deploy
+   with Subaya. #1168 doesn't gate the flip (audit.md row 9).
 
 4. **David: revoke the two audit tokens** at their source:
    - GitHub, Settings → Developer settings → Personal access tokens → Fine-grained tokens: the
