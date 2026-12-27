@@ -1728,7 +1728,9 @@ Every job of a kind leaves the same value once `sample_cycles` is subtracted, an
 
 The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below went through `ci/run` on Subaya, one at a time. RyuSim runs are on the pin in `.suya/toolchain.lock` (2.4.1-44e4a2d). The host and lint lanes have no simulator.
 
-**Where it stands: the RTL is complete, and its UVM KAT gate is blocked on RyuSim.** The engine's UVM bench doesn't build on RyuSim 2.4.1 or 2.4.2: the generated C++ fails to compile (RyuSimAlt#921). The errors test also hits RyuSimAlt#920. Both are scheduled for RyuSim 2.4.3, which ss 2W.B will pin. Under our rules we don't reshape RTL or bench code around a simulator bug, so every engine UVM run (`mlkem-smoke`, the NIST shards, rand, errors, ni and the two negatives) is pending 2.4.3. The rows marked *pending* are filled in then.
+**Where it stands: the RTL is complete, and its UVM KAT gate is blocked on RyuSim.** The engine's UVM bench doesn't build on RyuSim 2.4.1 or 2.4.2: the generated C++ fails to compile (RyuSimAlt#921). The errors test also hits RyuSimAlt#920. Both are scheduled for RyuSim 2.4.3, which ss 2W.B will pin. Under our rules we don't reshape RTL or bench code around a simulator bug, so every engine UVM run (`mlkem-smoke`, the NIST shards, rand, errors, ni and the two negatives) is pending 2.4.3. The rows marked *pending* are filled in then. Libero: the engine measured 180.2 MHz at 5.0 ns (build 933). The coxswain amended the gate to "measured and recorded for ss 7" (below).
+
+**Merging main (ss 6.A, 6.B), c9bbb1a.** ss 6.A moved the generated host headers to `sw/include/`, so 5.B's references moved with them: the UVM jobs' sources, `ss_mlkem_prog_exec.h`'s include and `ssMlkemPkg.sv`'s header comment. ss 6.B added `SsDmaTop`'s input `i_irq_hw`. No 5.B file elaborates `SsDmaTop` and no 5.B job compiles `rtl/dma`, so nothing needed a tie-off and no DMA job was rerun for 5.B. The Task 17 rows below at c9bbb1a are the reruns.
 
 ### Runs
 
@@ -1842,6 +1844,13 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 20 | `libero-mlkem-synth` | libero-mlkem-synth at unit `RD_LAT` 4 (E) | sim build 933 | 0532464 | RyuSim 2.4.2 | fail (timing) | `d14341e4c3f2c8bb264abe4b5366678ee5cd781ec5e8487bacbfb76c62ba466b` |
 | 20 | ss 3's poly jobs at the default `RD_LAT` 2 and the NTT/INTT UVM shards (21 jobs) | nothing in ss 3 moved (E); list below | sim 26020–26075 | 0532464 | RyuSim 2.4.2 | all pass | below |
 | 20 | `libero-mlkem-synth` | contingency E (each slot's read addresses registered; `ENG_RD_LAT` 4), **the final timing attempt**. **Timing failed at 5.0 ns: worst slack −0.548 ns, Fmax 180.2 MHz.** Build 929's address class is gone. The 20 worst sign-off paths are two classes: (1) 15 paths from an IBUF/OBUF LSRAM read (`u_words`, the DECODE input) → the word role mux → the codec's 64-bit insert at `cnt_q` → `acc_sec_q`, from −0.548 ns; (2) 5 paths from `u_hio/f_cnt_q` (the Keccak client's FIFO count) → the Keccak core's permutation state. 4LUT 23,872 / 25,000, DFF 8,224, Math 46 / 50, LSRAM 4 / 8, **uSRAM 67 / 64**, IO 11. uSRAM rose by 2 because Synplify built the zeta and gamma ROMs' new 3-deep delay chains (`l_lat4`) as uSRAM shift registers, one block each | build 933 | 0532464 | Libero 2026.1 | fail (timing) | `d14341e4c3f2c8bb264abe4b5366678ee5cd781ec5e8487bacbfb76c62ba466b` |
+| 17 | `lint-sv` | after merging main (ss 6.A, 6.B) | lint 26143 | c9bbb1a | svlint 0.9.3 | pass, 0 violations in 60 files | `fb61b45f0c37d4be4e43c9609acb967e073cbce156152532e59875da97a0e3e9` |
+| 17 | `reuse-lint` | after the merge | host 26151 | c9bbb1a | host | pass | `48d20500e1a4d36b2c06f2ab31f1865188a81e326ad280f668d67c1c280b2301` |
+| 17 | `mlkem-prog` | after the merge: the generator writes `sw/include/ssmlkem_job.h`; the same cycle model as 26086 | host 26152 | c9bbb1a | host | pass, `cases=4926 checks=35162 errors=0` | `97c4545ed333c8aaf85a75e1eea9368e04e29e48d2878c6d981e73443ea8426e` |
+| 17 | `neg-mlkem-prog` | after the merge | host 26154 | c9bbb1a | host | fails as it must (`PROG_CHECK FAILED encaps c equals NIST`) | `aa301a69346f217ed97069a1215f453fc63d6fe3c6b159bde8cb926935f29c12` |
+| 17 | `bench-build` | after the merge: `sw/bench` against the regenerated `sw/include/ssmlkem_job.h` | host 26155 | c9bbb1a | host | pass | `dfee4a4c2f5be19cb84b38b69806dbd010f6fd703437e23495b09430405219d8` |
+| 17 | `sw-build` | after the merge: `sw/lib` against the same header | host 26156 | c9bbb1a | host | pass | `adfe8ecf47eb6a973048ed1d88259d143ee54fc87caa4c13cc79d7a62ff84f84` |
+| 17 | `mlkem-ct-greps` | after the merge | host 26159 | c9bbb1a | host | pass (D1, D2 only) | `4ca2b3f1decf73ae6f4376fa854211299df9775319c1cf5fe8f1e87be2154541` |
 
 **Contingency E: ss 3's jobs rerun at the defaults** (commit 0532464, RyuSim 2.4.2, all pass):
 
@@ -1954,7 +1963,7 @@ Compared with Task 19's model, that is KEYGEN +57, ENCAPS +75 and DECAPS +113 cy
 
 ### The engine's measured Fmax, for ss 7 (Task 20)
 
-Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the last timing attempt the coxswain authorised in 5.B. **The engine closes at 180.2 MHz (−0.548 ns at 5.0 ns), not 200 MHz.**
+Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the last timing attempt the coxswain authorised in 5.B. **The engine closes at 180.2 MHz (−0.548 ns at 5.0 ns), not 200 MHz.** The coxswain then amended the 5.B gate (design 1738, "Amendment (coxswain, 2026-12-27): the 5.B Libero gate"): the gate is now this build measured and recorded for ss 7, and the 200 MHz target moves to ss 7's engine clock domain.
 
 | Build | Change | Worst slack | Fmax | Worst-path class |
 |------|------|------|------|------|
