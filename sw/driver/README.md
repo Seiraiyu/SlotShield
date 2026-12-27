@@ -12,6 +12,8 @@ only each packet's tag, never its contents: framing ML-KEM jobs is libslotshield
 | `Kbuild`, `Makefile` | `make KDIR=<kernel build dir>`; the UAPI is `../include/uapi/slotshield.h` |
 | `KERNEL` | the upstream kernel `drv-build` compiles against (bc2's major.minor) |
 | `probe-host.sh` | the read-only bc2 probe run by plan 6.A Task 2 |
+| `70-slotshield.rules` | the udev rule bc2 installs: `/dev/slotshield<N>` is group `slotshield`, mode 0660 |
+| `run-driver.sh`, `fetch-run.sh`, `run-driver_test.sh` | the bench script a Subaya bench run on bc2 runs (plan 6.C), its bootstrap, and its test against fakes |
 
 Parameters: `ring_log2` (default 8: 256 jobs in flight), `job_timeout_ms` (1000), `poll_us`
 (completion polling interval in poll mode), `irq` (bool, default 1: use the card's MSI when its

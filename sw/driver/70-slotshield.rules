@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# /etc/udev/rules.d/70-slotshield.rules on bc2 (design 1765, "The char device and its UAPI"; plan 6.C).
+# /dev/slotshield<N> belongs to group slotshield, mode 0660, so the bench user, a member, opens it
+# without root. Installed by David from main, checked by sha256 (docs/hw/bench-host-setup.md, "ss 6:
+# David's window"). The driver asks for 0660 itself (ss_pci.c); this rule gives it the group.
+KERNEL=="slotshield[0-9]*", SUBSYSTEM=="misc", GROUP="slotshield", MODE="0660"
