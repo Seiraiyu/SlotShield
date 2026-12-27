@@ -165,6 +165,56 @@ sh fpga/prog/uart-check /tmp/hw-<run id>/uart-splash-a.log <8-hex build> 30
 
 **Factory image:** the JESD204B demo was overwritten by bench run 189 (2026-12-23), and restoring it is dropped (David, Q2376).
 
+## ss 4: David's window (plan 4.C, H1-H4, one sitting)
+
+**Why:** design 1670's bench needs a narrow root helper, a memlock limit large enough for VFIO's pinned arena, and a first enumeration so the BIOS assigns BAR0. These are the only steps that need David's hands or sudo. Everything after them is a Subaya bench run with no one present (plan 4.C, decision 1).
+
+**Already done before the sitting:** the loopback image is on the kit (bench run 310, plan 4.C R2), programmed over USB while the kit was still on its standoffs. The PolarFire keeps its image in flash through any power-off, so moving the kit doesn't lose it. That is why it can all be one sitting (coxswain's reorder of plan 4.C Tasks 6-8, 2026-12-26).
+
+**The sitting takes bc2 down** (step 3), and with it every Coxswain session and the bench runner on it. Tell the coxswain before step 3; nothing may be mid-run on bc2 then.
+
+**1. H2: the root helper and its one sudoers line** (design 1670, Q2397), from `main`, over SSH:
+
+```sh
+cd /home/stonelyd/.coxswain/repos/Seiraiyu/SlotShield && git fetch -q origin
+git show origin/main:sw/bench/root/ss-pcie-helper > /tmp/ss-pcie-helper && sha256sum /tmp/ss-pcie-helper
+#   must print 390a6d7a4f5027f4f5783743cf91058438cd20a8461ef26c0d94bc548fc7dcd2 (plan 4.C Task 8). Stop if not.
+sudo install -o root -g root -m 0755 /tmp/ss-pcie-helper /usr/local/sbin/ss-pcie-helper
+echo 'stonelyd ALL=(root) NOPASSWD: /usr/local/sbin/ss-pcie-helper' | sudo tee /etc/sudoers.d/ss-pcie-helper
+sudo chmod 0440 /etc/sudoers.d/ss-pcie-helper && sudo visudo -c
+```
+
+**2. H3: memlock for the bench runner.** It is a systemd user service, so the limit is the user manager's (root) and then the runner unit's own (no root). Both take effect at the boot in step 4.
+
+```sh
+sudo mkdir -p /etc/systemd/system/user@1000.service.d
+printf '[Service]\nLimitMEMLOCK=256M\n' | sudo tee /etc/systemd/system/user@1000.service.d/memlock.conf
+mkdir -p ~/.config/systemd/user/subaya-runner-polarfire-bench-1.service.d
+printf '[Service]\nLimitMEMLOCK=256M\n' > ~/.config/systemd/user/subaya-runner-polarfire-bench-1.service.d/memlock.conf
+sudo systemctl daemon-reload && systemctl --user daemon-reload
+sudo poweroff
+```
+
+**3. H1: the kit onto its PCIe riser** (physical; bc2 off, and the kit off too):
+- Switch the kit off at SW1 before moving it. Neither PCIe nor the programming headers is hot-swappable (UG0786).
+- Use a riser in bc2 that carries at least x4 lanes and the REFCLK. An x1 mining riser trains at x1 or not at all.
+- The kit keeps its own 12 V supply (J2), with J4 on pins 1-2 as it is now, so it is not powered from the slot.
+- The USB cable (J1, the embedded FlashPro5) stays connected to bc2. Any USB port does: the bench runner finds the board by the FlashPro's serial number (008FAH8W), and the udev rule matches by vendor and product, not by port.
+- Note which slot and riser you used.
+
+**4. H4: the first enumeration, a cold boot:**
+- Switch the kit on first (SW1), then power bc2 on. The endpoint must be up before the BIOS scans the bus. The PolarFire is live at power-up, so a few seconds is plenty.
+- The boot also starts the user manager with H3's limit. The runner and the Coxswain worker come back by themselves (linger).
+- Tell the coxswain bc2 is back, with the slot and riser.
+
+**As done (2026-12-26):** David has only x1 risers, so the kit went **directly into a bc2 slot, no riser**, still on its own 12 V supply (J2, J4 on 1-2), not slot power. Which slot is being settled from `lspci` (bench runs 311 and 312, `docs/hw/runs/hw-311-312.md`).
+
+**Why slot power and the jack can't fight** (the kit's schematic, "12V EXTERNAL SUPPLY" page, via David): the two 12 V sources are diode-ORed. J2 goes through D2, and the slot's 12P0V_PCIE goes through D6 and D7 in series into 12P0V_IN. Neither back-feeds the other, and the jack normally carries the load because the slot path drops one more diode. Both go through U5, the switch SW1 drives (J4 on 1-2), so SW1 off powers the kit off even in a live slot. For ss 9's power measurement, this means the board's input power comes from the jack, not the slot, as long as the jack is plugged in.
+
+**If the device doesn't appear** (`run-loopback.sh enum` reports `no_device_after_rescan`): check the kit's power LED and that it was on before bc2, then power bc2 off and on again with the kit still on.
+
+**Checked by:** Subaya runs of `run-loopback.sh ready`. It is red before the sitting (`memlock_below_64MiB`, run 309, plan 4.C R1a) and should be green after (`memlock_kib=262144 helper=yes`, R1b), followed by `enum` (R3: Gen2 x4, BAR0 assigned, the ID register reads back).
+
 ## Not done yet, and cautions
 
 - **Never program `libero-smoke`.** It has no pin assignments, so Libero places its I/O anywhere, and it could drive pins wired to something on the board. Program only pinned images, such as `bringup`.

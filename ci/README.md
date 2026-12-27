@@ -100,7 +100,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA and bring-up unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual` |
 
@@ -1622,6 +1622,65 @@ Filed: [subaya-platform #1176](https://github.com/Seiraiyu/subaya-platform/issue
 | `neg-dma-uvm-leak` | sim 23826 | red as designed: `NONINTERFERENCE` | `aee54ff495bd08c6cbaf670e71ba3edeadee037ca74da8131a5ec6f6fd86b804` |
 | `neg-dma-uvm-corrupt` | sim 23827 | red as designed: 3 of 10691 checks | `8ac0b93c757cd7ba839c826408dc12b4ef457fc2d17a2ed5383503387d8684e2` |
 
+## ss 4.C results
+
+Loopback on the kit (design 1670 phase 6; plan 1726). **Done: Gen2 x4 loopback green on the kit, build 912.** The run ids of the bench runs are in `docs/hw/runs/`. Remote runs need no one at the bench (coxswain ruling, plan 4.C), so the coxswain ticks R1 to R7 on the run id and its captures. Only H1 to H4, David's sitting, need a member. The design's wording "with David or Tige at the bench" is superseded by that ruling, which is a note, not a deviation.
+
+**The bench prerequisites (Tasks 1–3).** All host runs are Subaya's host lane.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `bench-build` — Task 1 red: `ssdma-loop --fake --mode id` is refused (no id mode) | host 23869 | 4edcf86 | fail | `6c7dae775e22671b69ef22f19e7956dc28a879f63c5540827e7b8c0cb03a962a` |
+| `bench-build` with `--mode id`: `SSDMA_RESULT mode=id bytes=0 errors=0 id=0x5353504300000002 link=0x0` | host 23871 | bc1efd0 | pass | `0080e6a86c110c3546f65005a3521c71ef524807ce536f2016b85458c8a083d8` |
+| `bench-build` — Task 2 red: `run-loopback_test.sh` fails every case (the old script calls `sudo`, exit 127) | host 23873 | db32b67 | fail | `1f759284e46a81c6c76d71f1e38948ac388559825cae816c023a789b18cfe8a5` |
+| `bench-build` with the bench modes: `run-loopback_test: every case passed` (22 cases; the plan counted 21). 83 s wall, 58 s on the runner, still under the 5-minute `pr` bar | host 23875 | fa1d0a6 | pass | `9052d6caaa0420558873df3cb47a14d6a99e88d4ff743439921c81e244ac3b90` |
+| `reuse-lint` after Task 3's docs (the memlock drop-ins, David's window) | host 23879 | 333715c | pass | `e708649a7ad345b4dc1585449fcd71a197ad8b75dcf58b71ee7392ed1941e8ae` |
+
+**The image (Task 4, R0).** `rtl/` and `fpga/` are unchanged since 0c6b2d9 (`git diff 0c6b2d9 -- rtl fpga` is empty), so this build is 4.B's final image (build 890) rebuilt at the branch head, for the bench runs to name.
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `pcie-regen`: timing met, worst slack 4.077 ns on `clk_axi_100m`. 4LUT 3713, DFF 1991, the same as build 890. Libero 2026.1 | build 891 | 333715c | pass | `28fbf14f0fce7fad3ca186e30b77606543a6544f7e49aacaed031590c4a9e16a`; `.job` `699f4a5ccc725fa70a5db868b94b6daf5bd16a310156e2b25f361e8c26c9ed18` |
+
+**The diagnostic image (Task 9a).** R3 found no device, and the loopback image can't say why (no UART, and LINK reads only after enumeration). `fpga/pcie-diag` is the same endpoint plus a status line on the console UART: PERST#, the TX PLL lock, PCIE_INIT_DONE and the LTSSM state (`fpga/pcie-diag/README.md`).
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `lint-sv` with `SsPcieDiagTop` and `SsPcieStatus` | lint 24763 | 5e59911 | pass, 0 violations in 41 files (both new files among them) | `a68f56d94054c29285660eb86c8ff37ff5d5d2047b9a83093b1fd410e7a6410e` |
+| `pcie-status`: every line byte for byte through a power-up sequence, the sticky `seen`, a glitch that starts no line, the heartbeat | sim 24764 | 5e59911 | pass, `checks=10423 errors=0`, RyuSim 2.4.1-44e4a2d | `a85c32e88da3fb1162a2d6ca6c987dae81a5285b828f6cc00b2e527ce88469dc` |
+| `pcie-status` red proof: `seen` made non-sticky on purpose (reverted at fbd3997, RTL identical to 5e59911) | sim 24767 | 14b4141 | fail, `errors=7`, as intended | `d92c016b2bbeef540441ae7b941360bb3540e7162288a6425c6a8d0537f48709` |
+| `pcie-diag`: timing met, worst slack 4.027 ns on `clk_axi_100m`. 4LUT 4010, DFF 2194 (891's plus 297 and 203 for the status line). `BUILD_COMMIT` 7f70e88b. `o_uart_tx` on R4. The whole `Design_Initialization_Data_Report` (PCIe controller and bridge, the four XCVR_0 lanes, the TX PLL) is identical to build 891's apart from its header | build 899 | 7f70e88 | pass | `bd580d08fc769ae25a6c4613afec71e5b7d73ea37106f4a7be9bc0a6e13156cd`; `.job` `23cfc86c17544771a9cb087f9168331b0d8a00013f58dc1d89cf5a081fa24763` |
+
+It needed two Subaya bot PRs to `main` before its first build (SlotShield #65 and #66; subaya-platform #1186 and #1187). It is programmed only on the coxswain's go, after David's `lspci -vvv` answer.
+
+**The root cause, and the fix.** Builds 891 and 899 never trained a link. Microchip's AN4597 demo image did train, in the same slot, which put the fault in our image (`docs/hw/runs/hw-318-322.md`). Diffing our component configuration with the demo's found one PHY difference. Our PF_TX_PLL had `TxPLL_OUT` 5000, but UG0685 (DS50003188K, `CLKS_FROM_TXPLL_TO_PCIE_#`) says a link that mixes Gen1 and Gen2 needs 2500. A Gen2 endpoint is that case, because it trains at Gen1 first. We had misread the setting as the lane rate. Fixed in 0a161e3 in `fpga/pcie` and `fpga/pcie-diag`.
+
+With the fix, the link trained x4 but only at 2.5 GT/s. That was a host cap: bc2's firmware leaves an empty root port's target speed at 2.5 GT/s. Kernel lockdown refused a `setpci` retrain, so we rebooted bc2 with 912 in the kit's flash, and the port then trained at 5 GT/s (`hw-323-324.md`). **The kit must hold a working image when bc2 boots.**
+
+| Check | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `pcie-regen` with `TxPLL_OUT` 2500: timing met, worst slack 4.077 ns on `clk_axi_100m`. 4LUT 3713, DFF 1991. Compared with 891's initialization data, one register differs: Q0_PMA_CMN `TXPLL_DIV_1` 0x00320014 → 0x0019000A. No port-width warnings | build 912 | 0a161e3 | pass | `7b3948d6b96152f29fd35461aaeec43fdd36f0b224eb38fdbfc1b3cdcd44d3ac`; `.job` `5f5e29e48b0261ff34e0724b94ca93c23245d36ca49579b12d89aeafe21f1561` |
+| `apb-probe`: `SsApbProbe`, the DRI/PCIESS APB register poller (parked: simmed, not wired into `SsPcieDiagTop`, because the fix made it unnecessary) | sim 25429 | 6a2bbb0 | pass, `checks=89 errors=0`, RyuSim 2.4.1-44e4a2d | `b80c024a632f12f1d477026c36f958c25fd99a18da9aaa3ac033c0298b1a7d3e` |
+| `pcie-status` after the `SsPcieStatusLine`/`SsLineMux` split | sim 25430 | 6a2bbb0 | pass, RyuSim 2.4.1-44e4a2d | `b61ebabfa1e9000cf77e5548ab634d4dcdd3434375f633309fbd8223c8cdda0d` |
+| `lint-sv` | lint 25428 | 6a2bbb0 | pass | `565482421dc6faa6c20df20014723bce511a884aa693d0003a3acc1ba4c0842b` |
+| `apb-probe` on the RyuSim 2.4.2 pin, after merging `main` | sim 25723 | 9cee261 | pass, `checks=89 errors=0`, RyuSim 2.4.2-9b1369c | `6d5c144f697792d50671977b0f3d95deb0e6680a62e3d7edf749e9649bb8e68a` |
+| `pcie-status` on 2.4.2 | sim 25724 | 9cee261 | pass, `checks=10423 errors=0`, RyuSim 2.4.2-9b1369c | `e3dd11bfe3a579128be2aed0e5470ed0e139339c5384307e6776aefc6faa5e65` |
+| `lint-sv` on the merged head | lint 25725 | 9cee261 | pass, 0 violations in 46 files, svlint 0.9.3-cd4e620 | `056a19a63d27041694910b973cba588f820e2040591cc6b3f16795b1fd4f7067` |
+
+**The bench runs (Tasks 5–13).**
+
+| Step | What it shows | Bench run | Result |
+|---|---|---|---|
+| R1a | `run-loopback.sh ready` fails before David's window: memlock 8 MiB, no helper | [309](../docs/hw/runs/hw-309.md) (305, 306 [before #1177](../docs/hw/runs/hw-305-306.md)) | red as expected: `memlock_kib=8192 helper=no device=none detail=memlock_below_64MiB`. Script from the repo at 333715c (`--script-source repo`, suya 0.45.0) |
+| R2 | program build 891 while the kit is still on its standoffs: PROGRAM and VERIFY pass | [310](../docs/hw/runs/hw-310.md) | pass; `.job` sha256 equals build 891's |
+| H1–H4 | David's one sitting: the helper and the memlock drop-ins over SSH, then bc2 off, the kit **directly into a slot (no riser: only x1 risers to hand)** on its own 12 V, and a cold boot | — | done 2026-12-26 (David) |
+| R1b | `ready` passes: memlock 256 MiB, helper runnable | [311](../docs/hw/runs/hw-311-312.md) | pass: `memlock_kib=262144 helper=yes` |
+| R3 | enumeration at Gen2 x4, BAR0 assigned, the ID register reads back | [312](../docs/hw/runs/hw-311-312.md), [324](../docs/hw/runs/hw-323-324.md), [325](../docs/hw/runs/hw-325-331.md) | 312 fail (no link, builds 891/899); 324 fail on `link_speed` only (2.5 GT/s, host cap); **325 pass** on 912: `speed=5GT/s width=x4 bar0=8000300000`, ID `0x5353504300000002`, group 29 alone, no DMAR |
+| R4 | the loopback sweep, 10 GiB, `errors=0` | [326](../docs/hw/runs/hw-325-331.md) | **pass**: `bytes=10740886312 errors=0`, no DMAR |
+| R5 | throughput (≥400 MB/s each way, at 64 KiB), packet rate (≥100,000 pkt/s at 1,600 B), latency (recorded, no bar) | [327, 328, 329](../docs/hw/runs/hw-325-331.md) | **pass**: 404.0 MB/s (card H2C 404.0, C2H 404.0), only 1% over the bar, with a shared limit still to identify; 119,582 pkt/s; p50 9.9 µs, p99 10.4 µs |
+| R6 | the red run: at least one DMAR fault, every one naming our device, with the count | [330](../docs/hw/runs/hw-325-331.md) | **pass**: ERR_DATA, H2C halted; **1** DMAR fault (DMA Read, `[85:00.0]`, `0x15000000`, reason 0x71), none other; 303,104 bytes clean after a soft reset; bc2 up |
+| R7 | reprogram without a reboot, in one run (`--pre-script`, subaya-platform #1176) | [331](../docs/hw/runs/hw-325-331.md) | **pass**: `removed 0000:85:00.0`, PROGRAM and VERIFY, rescan at 5GT/s x4 with the same BAR0, sweep 1,113,550,312 bytes `errors=0` |
+
 ## ss 5.A results
 
 The job format and the engine program (design 1738 phases 1 and 2; plan 1741). `rtl/mlkem/ssMlkemPkg.sv` fixes the job format, the buffer layout and the micro-op encoding. `rtl/mlkem/tools/mlkem_prog.py` holds the program and generates the ROM (`ssMlkemProgPkg.sv`), its C copy (`verif/mlkem/prog/ss_mlkem_prog.h`) and the host header (`sw/bench/ssmlkem_job.h`). A C interpreter (`verif/mlkem/prog/ss_mlkem_prog_exec.c`) runs the program job by job, as the engine will, and `mlkem-prog` runs it over every NIST ML-KEM-768 case before any engine RTL exists. Every run below went through `ci/run` on Subaya, one at a time. The host lane has no simulator, so no RyuSim version applies.
@@ -1861,7 +1920,12 @@ Negatives (red as designed: `ci/run` matched each job's `expect_log`) and `uvm-b
 
 | Issue | Effect on us |
 |---|---|
-| subaya-platform #1176 | `suya hw run` has no script step before programming, so the PCIe device can't be removed in the same run that reprograms the kit. Until it ships, a reprogram is two runs, a script-only `ss-pcie-helper remove` then the programming run (`sw/bench/README.md`; ss 4.B) |
+| subaya-platform #1200 | open (friction): `suya hw run --script-source repo` runs the script at the build's commit, so a bench script newer than the build can't run against its bitstream (run 319). ss 4.C used inline `--script` logic instead (`hw-318-322.md`) |
+| subaya-platform #1197 | open: `suya hw run` programs only a build's own artifact, so a vendor reference `.job` (AN4597's Splash Kit PCIe endpoint, the A/B check for ss 4.C's untrained link) can't be programmed through Subaya. Waiting; not routed around (`hw-317.md`) |
+| subaya-platform #1195 | open (platform friction, low priority): `suya hw` can't read PolarFire transceiver lane status (RX electrical-idle or signal detect, CDR lock) on a bench run. SmartDebug over the FlashPro JTAG would read it with no rebuild, but Subaya doesn't reach it and our bench rule keeps us inside Subaya. So ss 4.C's per-lane question (does the kit hear the host at all?) needs another diagnostic build: a DRI reader in `pcie-diag`, waiting on the PolarFire DRI User Guide for the protocol (runs 313–316) |
+| subaya-platform #1186 | a new App has to exist on `main` before its first CI build: `ci/run pcie-diag` refused ("Subaya's Apps come from the default branch"), and `suya app add` opened a bot PR to `main` (SlotShield #65) rather than registering it. `top` has to be on `main` too, although the branch's `[[apps]]` block had it: after #65, `ci/run pcie-diag` at 7cb08d4 was refused with "Subaya refused the run (422): This FPGA build names no top-level entity. Pass --top <entity> … or set it once: suya app set <app> --top <entity>". So a second bot PR (`suya app set pcie-diag --top SsPcieDiagTop --commit-generic BUILD_COMMIT`, SlotShield #66) was needed. Subaya confirmed it as bug subaya-platform #1187: `[[apps]].top` syncs from `main` only, while `commit_generic` and the other `[apps.build]` keys come from the built commit (#1143). Until it is fixed, `suya app set --top` and its bot PR are the path. ss 4.C's `pcie-diag` waited on both PR cycles |
+| subaya-platform #1177 | fixed (suya 0.45.0, Subaya platform main-af9f6ad): `suya hw run --script-source repo` runs a bench script in the whole repo at the build's commit. Before it, the script's tree was only the App's path (`fpga/pcie`), so `sw/bench` wasn't there (runs 305, 306). Run 309 is the first bench script from the repo |
+| subaya-platform #1176 | fixed (suya 0.45.0): `suya hw run --pre-script` runs a script before programming, so ss 4.C's R7 (remove the device, reprogram, rescan) is one run. Before it, a reprogram took two runs (`sw/bench/README.md`; ss 4.B) |
 | subaya-platform #1105 | the generated Libero flow imported every `constraints/*.pdc` as I/O, which refuses `set_location` (PDCPF-302, build 817). Fixed: `*.fp.pdc` is imported with `-fp_pdc` (accepted on builds 828/837) |
 | subaya-platform #1119 | a transient Synplify licence-checkout failure on `cox-fpga-1` (build 830, also ss 2's 829); cleared by David |
 | subaya-platform #1127 | a Libero CI check stays `queued` after its build finishes, so `suya ci run` never returns (builds 837, 840, 843). `ci/run` recovers the result with `--follow`; PR #32 makes it find the build itself |

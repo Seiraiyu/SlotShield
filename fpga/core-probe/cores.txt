@@ -3,11 +3,14 @@
 # One Libero core name per line. core-probe reports the vault's versions of each
 # and configures the newest with defaults to print the ports and the configuration
 # Libero exports (env 2.A; the PCIe and clocking cores added by env 2.B).
-PF_INIT_MONITOR
-PF_PCIE
-PF_XCVR_REF_CLK
-PF_TX_PLL
-PF_OSC
-PF_CLK_DIV
-PF_NGMUX
-PF_CCC
+# ss 4.C Task 9a: PF_DRI only. The cores above were probed by builds 798-807 and are
+# kept below commented out, so this build spends the Libero seat on the one new core.
+# PF_INIT_MONITOR
+# PF_PCIE
+# PF_XCVR_REF_CLK
+# PF_TX_PLL
+# PF_OSC
+# PF_CLK_DIV
+# PF_NGMUX
+# PF_CCC
+# PF_DRI  (build 908)

@@ -954,6 +954,30 @@ sources  = ["verif/common", "fpga/bringup/rtl"]
 include  = ["verif/common"]
 plusargs = ["+test=echo_during_banner"]
 
+# ss 4.C (plan 1726 Task 9a): SsPcieStatus, the pcie-diag image's UART status line. nightly (lean
+# CI): a debug image's reporter, not a block of the product.
+[job."pcie-status"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_pcie_status_tb"
+tb       = "verif/pcie-diag/tb/ss_pcie_status_tb.sv"
+sources  = ["verif/common", "fpga/pcie-diag/rtl", "fpga/bringup/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=bringup"]
+
+# ss 4.C Task 9a: the pcie-diag DRI image's register reader (SsApbProbe), the line mux and the status
+# line as a stream, against two APB3 target models. Nightly (lean CI): pcie-status is the block's smoke.
+[job."apb-probe"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_apb_probe_tb"
+tb       = "verif/pcie-diag/tb/ss_apb_probe_tb.sv"
+sources  = ["verif/common", "fpga/pcie-diag/rtl", "fpga/bringup/rtl"]
+include  = ["verif/common"]
+plusargs = ["+test=sweep"]
+
 # ss 4 (design 1670, plan 4.A.0): the DMA's plain-SV bench, nightly (lean CI). The block's pr smoke is the
 # UVM dma-smoke, once subaya-platform #1043 lets UVM jobs be PR checks. Every ss_dma_tb job also runs the
 # lockstep non-interference comparison (plan 4.A decision 7), except rollover (+twin=0).
@@ -1110,6 +1134,17 @@ timeout = "2h"
 app     = "pcie-regen"
 path    = "fpga/pcie"
 sources = ["rtl/dma"]
+
+# ss 4.C (plan 1726 Task 9a): the pcie-diag image, the loopback image plus a UART status line
+# (fpga/pcie-diag/README.md). Same sources as pcie-regen, plus fpga/bringup/rtl for SsUartTx.
+# Built for the R3 diagnosis; programmed only on the coxswain's go.
+[job."pcie-diag"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "pcie-diag"
+path    = "fpga/pcie-diag"
+sources = ["rtl/dma", "fpga/bringup/rtl"]
 
 # ss 3.B: one set of polynomial units through Libero at 5.0 ns (design 1629 "How it is measured").
 # sources: rtl/poly is copied into the App's _shared/ and imported in sorted path order.
