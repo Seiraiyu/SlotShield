@@ -234,7 +234,7 @@ This sitting installs that helper, makes the key, enrols it, and gives the bench
 **How to follow it.** Paste each block into a terminal on bc2 as yourself (`stonelyd`). `sudo` asks for your password the first time.
 - A command with no expected output listed prints nothing when it works.
 - If any command prints an error, or something other than what's listed, stop there and tell the coxswain what it printed. The module is never loaded in this sitting, so stopping part-way leaves bc2 working as before.
-- **If you come back to it after a stop:** start again at step 2. In step 3, `useradd: user 'ss-build' already exists` and `groupadd: group 'slotshield' already exists` are fine on a second pass. Every other line must still match.
+- **If you come back to it after a stop:** start again at step 2. In step 3, `useradd: user 'ss-build' already exists` and `groupadd: group 'slotshield' already exists` are fine on a second pass, and the `grep -x` check then prints each of its two lines twice. Every other line must still match.
 
 **1. Packages.** None: bench run 334 found the kernel headers, `make`, gcc 15.2.0, `sign-file`, `openssl` and `mokutil` installed, and plan 6.C's build-only bench run (339) built the module as the bench user, with modpost silent against bc2's own `Module.symvers`. Kbuild's notices there are harmless: "the compiler differs" names the same gcc 15.2.0-16ubuntu1 differently, and without `pahole` the module simply has no BTF, which it doesn't need.
 
