@@ -263,7 +263,7 @@ static int m_recover(ss_ctx *c) {
   end = now_ns() + 30 * SEC;
   while (got < n && now_ns() < end) {
     if (sent < n) {
-      r = ss_submit(c, j + sent, n - sent);
+      r = ss_submit(c, j + sent, n - sent < SS_MAX_BATCH ? n - sent : SS_MAX_BATCH);
       if (r < 0) {
         printf("recover: submit: %s\n", strerror(-r));
         errors++;
