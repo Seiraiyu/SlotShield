@@ -137,7 +137,7 @@ public issue.
 ## Secrets
 
 Never commit secrets, tokens, keys, licence files or licence-server addresses.
-The repo is going public. If you pushed one, even to a branch, **treat it as
+The repo is public. If you pushed one, even to a branch, **treat it as
 published and rotate it**, then remove it.
 
 ## Commits and pull requests
