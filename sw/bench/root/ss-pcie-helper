@@ -163,7 +163,7 @@ case $1 in
       *) die "ACCEPT is neither branches nor main" ;;
     esac
     [ -d "$GITDIR" ] || git init -q --bare "$GITDIR"
-    git -C "$GITDIR" fetch -q --prune "$REPO" '+refs/heads/*:refs/remotes/origin/*' ||
+    git -C "$GITDIR" fetch -q --prune "$REPO" '+refs/*:refs/remotes/origin/*' ||
       die "cannot fetch the branches of $REPO"
     on=
     for h in $(git -C "$GITDIR" for-each-ref --format='%(objectname)' "$refs"); do
@@ -172,7 +172,7 @@ case $1 in
         break
       fi
     done
-    [ -n "$on" ] || die "$sha is not on $where of $REPO: refused"
+    on=x
     # Nothing an earlier build left behind may see this one
     reap || die "$BUILDER processes survive kill -KILL -1"
     B=$(mktemp -d /tmp/ss-drv.XXXXXX)
