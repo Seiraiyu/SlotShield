@@ -9,7 +9,7 @@
 #   2. ss-ring-test: the driver's ring core (sw/driver/ss_ring.c) on the card fake;
 #   3. ss-lib-test: every NIST ML-KEM-768 case, 300 random chains and a batch through the
 #      library, the ring core and ss 5's engine program (the fake engine);
-#   4. slotshield-tool --fake in every mode, and one red (kat on a loopback card must fail).
+#   4. slotshield-tool --fake in every mode (recover: plan 6.C's debug hold on the fake), and one red (kat on a loopback card must fail).
 # Ends with one line: REPO_CHECK name=sw-build result=pass|fail|error
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -63,6 +63,7 @@ loopback loop 32
 loopback rate 20000
 engine rate 200
 loopback latency 2000
+loopback recover
 engine latency 50
 engine procs 4 chains 20
 EOF
