@@ -1207,6 +1207,16 @@ sets    = ["nightly"]
 timeout = "10m"
 command = "sh ci/host/mlkem-prog.sh"
 
+# ss 6.A (design 1765, "Testing"; plan 6.A Task 20): sw/lib's -Werror build, the ring core's tests on
+# the card fake, every NIST ML-KEM-768 case through libslotshield on the fake engine and
+# slotshield-tool --fake in every mode, plus one red. pr: sw's block smoke under lean CI, as
+# bench-build is ss 4's. A required check: after changing the pr set, run ci/protect.
+[job."sw-build"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "15m"
+command = "sh ci/host/sw-build.sh"
+
 # ss 6.A (design 1765, phase 1; plan 6.A Task 3): what the host lane has for an out-of-tree kernel
 # module build. manual: a one-off probe whose answer plan 6.A Task 4 reads; changes nothing.
 [job."kmod-probe"]
