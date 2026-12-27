@@ -273,10 +273,14 @@ while [ "$(wc -l < "$T/linger.pids")" -le "$n0" ] && [ "$i" -lt 100 ]; do
   i=$((i + 1))
   sleep 0.1
 done
+ts=$(date +%s)
 kill -TERM "$hp"
 trc=0
 wait "$hp" || trc=$?
+te=$(date +%s)
 check "drv-load: SIGTERM mid-build exits 1 through the traps" "$trc" 1
+check "drv-load: SIGTERM mid-build exits within 5 s, not after make (make runs in the background)" \
+  "$([ $((te - ts)) -le 5 ] && echo yes || echo "no ($((te - ts)) s)")" yes
 check "drv-load: SIGTERM mid-build still kills the builder's processes" \
   "$([ "$(wc -l < "$T/kills")" -ge 2 ] && echo yes || echo "no ($(wc -l < "$T/kills"))") $("$T/bin/pgrep" || echo gone)" "yes gone"
 check "drv-load: SIGTERM mid-build leaves no build directory" "$(ls -d /tmp/ss-drv.* 2> /dev/null | wc -l)" "$d0"

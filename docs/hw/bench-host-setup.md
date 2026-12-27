@@ -273,11 +273,12 @@ printf '%s\n' '// SlotShield (plan 6.C): ss-build may not turn on linger, so it 
 sudo -n /usr/local/sbin/ss-pcie-helper drv-unload
 id -u ss-build
 grep -x ss-build /etc/cron.deny /etc/at.deny
+sleep 2
 sudo runuser -u ss-build -- loginctl enable-linger ss-build
 test -e /var/lib/systemd/linger/ss-build && echo Linger=yes || echo Linger=no
 ```
 
-The last five commands must print, in order:
+Apart from `sleep 2`, which gives polkit time to load the new rule, the last five commands must print, in order:
 1. `not loaded`;
 2. a number below 1000;
 3. two lines, `/etc/cron.deny:ss-build` and `/etc/at.deny:ss-build`;
@@ -291,7 +292,7 @@ What each one proves:
 - the number is `ss-build`'s uid, and below 1000 means a system user;
 - the deny lines stop `ss-build` scheduling a `cron` or `at` job, which would outlive the helper killing its processes;
 - the polkit rule stops it turning on linger. Without the rule, logind lets any user do that for itself, and lingering gives the user a `systemd --user` manager at every boot, which could start jobs of its own;
-- the helper kills every `ss-build` process before each build, after it, and on every way out: a failed build, and a hang-up, interrupt or termination (a timed-out or cancelled bench run). So nothing one build leaves behind reaches the next.
+- the helper kills every `ss-build` process before each build, after it, and on every way out: a failed build, and a hang-up, interrupt or termination (a timed-out or cancelled bench run). A SIGKILL, which no program can catch, or a second signal during that cleanup can skip it; the kill before the next build covers that. So nothing one build leaves behind reaches the next.
 
 The new group reaches the bench runner at the reboot in step 6.
 

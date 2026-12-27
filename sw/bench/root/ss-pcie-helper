@@ -30,7 +30,9 @@
 #               $BUILDER process is killed before the build, after it, and on every way out: a failed
 #               make, and a HUP, INT or TERM (a timed-out or cancelled bench run), which the helper
 #               turns into an exit so its EXIT trap runs; make runs in the background so a signal
-#               needn't wait for it. So nothing one build leaves running can reach a later one. After
+#               needn't wait for it. A SIGKILL, which no trap sees, or a second signal while the EXIT
+#               trap runs can skip that cleanup; the reap before the next build covers it. So nothing
+#               one build leaves running can reach a later one. After
 #               make, root kills $BUILDER's processes, makes the whole source tree root's and not
 #               writable by group or others, and only then takes the module: a regular file at its
 #               own path (no symlink at it or above it) that $BUILDER wrote. poll loads it with irq=0;
