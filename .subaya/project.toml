@@ -92,3 +92,7 @@ name = "pcie-diag"
 slug = "pcie-diag"
 path = "fpga/pcie-diag"
 device = "splash"
+top = "SsPcieDiagTop"
+
+[apps.build]
+commit_generic = "BUILD_COMMIT"
