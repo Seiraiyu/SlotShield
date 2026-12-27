@@ -107,7 +107,8 @@ check "and driver_override is not written" \
 # every later build's tree as tampered (PR #74's review). A fake kernel tree "builds" the module (a
 # good build takes 0.2 s, time enough for such a process to strike) and signs it; fake insmod and
 # rmmod keep $T/sys/module/slotshield. The fake kill-all and pgrep stand for $BUILDER's processes
-# by the lingering process's marker; the fake chown records its calls (the test isn't root).
+# by the pids the lingering process writes to $LINGER_PIDS (the host lane has no procps; a zombie
+# counts as gone); the fake chown records its calls (the test isn't root).
 R=$T/repo.git
 W=$T/work
 git init -q --bare "$R"
@@ -142,18 +143,25 @@ modules:
 	@if grep -q evil $(M)/Kbuild; then ln -s /etc/hostname $(M)/slotshield.ko; \
 	elif grep -q parent $(M)/Kbuild; then echo built > $(M)/slotshield.ko; mv $(M) $(M).real; ln -s $(M).real $(M); \
 	elif grep -q linger $(M)/Kbuild; then \
-	  sh -c 'n=0; while [ $$n -lt 500 ]; do for f in /tmp/ss-drv.*/src/sw/driver; do [ -d "$$f" ] && : > "$$f/tampered"; done; n=$$((n + 1)); sleep 0.01; done' ss-linger-marker > /dev/null 2>&1 & \
+	  sh -c 'echo $$$$ >> "$(LINGER_PIDS)"; n=0; while [ $$n -lt 500 ]; do for f in /tmp/ss-drv.*/src/sw/driver; do [ -d "$$f" ] && : > "$$f/tampered"; done; n=$$((n + 1)); sleep 0.01; done' ss-linger-marker > /dev/null 2>&1 & \
 	  exit 1; \
 	else sleep 0.2; if [ -e $(M)/tampered ]; then echo tampered; else echo "built [$(SS_DEBUG)]"; fi > $(M)/slotshield.ko; fi
 EOF
+LINGER_PIDS=$T/linger.pids
+export LINGER_PIDS
 cat > "$T/bin/killall" <<EOF
 #!/bin/sh
 echo kill >> "$T/kills"
-pkill -KILL -f ss-linger-marker
+for p in \$(cat "$T/linger.pids" 2> /dev/null); do kill -KILL "\$p" 2> /dev/null; done
+exit 0
 EOF
-cat > "$T/bin/pgrep" <<'EOF'
+cat > "$T/bin/pgrep" <<EOF
 #!/bin/sh
-pgrep -f ss-linger-marker
+for p in \$(cat "$T/linger.pids" 2> /dev/null); do
+  st=\$(cut -d ' ' -f 3 "/proc/\$p/stat" 2> /dev/null)
+  if [ -n "\$st" ] && [ "\$st" != Z ]; then echo "\$p"; exit 0; fi
+done
+exit 1
 EOF
 cat > "$T/bin/chown" <<EOF
 #!/bin/sh
@@ -189,7 +197,8 @@ expect "drv-load: a build that puts a symlink above the module is refused" 1 "no
 expect "drv-load: a failed make" 1 "did not build from $L" -- drv-load "$L"
 check "drv-load: a failed make still kills the builder's processes, before and on the way out" \
   "$([ "$(wc -l < "$T/kills")" -ge 2 ] && echo yes || echo "no ($(wc -l < "$T/kills"))")" yes
-check "drv-load: the failed build's lingering process is gone" "$(pgrep -f ss-linger-marker || echo none)" none
+check "drv-load: the failed build's lingering process was there, and is gone" \
+  "$([ -s "$T/linger.pids" ] && echo there) $("$T/bin/pgrep" || echo gone)" "there gone"
 check "and nothing was built or loaded" "$(cat "$T/calls")" ""
 expect "drv-bind before drv-load is refused" 1 "slotshield is not loaded" -- drv-bind
 : > "$T/kills"
@@ -229,7 +238,7 @@ sh "$H" drv-unload > /dev/null
 sed 's|^BUILDER=[0-9]*$|BUILDER=0|' "$T/helper-all" > "$H"
 expect "drv-load: a module its builder didn't write is refused" 1 "was not written by 0" -- drv-load "$A"
 cp "$T/helper-all" "$H"
-pkill -KILL -f ss-linger-marker 2> /dev/null
+"$T/bin/killall"
 
 rm -rf "$T"
 if [ "$fails" -ne 0 ]; then
