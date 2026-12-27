@@ -114,10 +114,13 @@ write_result() { # write_result job lane run-id status verdict detail
   jq -n --arg job "$1" --arg lane "$2" --arg id "$3" --arg status "$4" \
         --arg verdict "$5" --arg detail "$6" \
         --arg commit "$COMMIT" --arg pin "$(if [ "$2" = sim ]; then ryusim_pin; fi)" \
+        --arg trace "${TRACE:-}" \
         --arg logsha "$logsha" --slurpfile report "$OUT/report.json" \
     '{job: $job, lane: $lane, run_id: $id, status: $status, verdict: $verdict,
       detail: $detail, commit: (if $commit == "" then null else $commit end), ryusim_pin: (if $pin == "" then null else $pin end),
+      trace: (if $trace == "" then null else ($trace == "true") end),
       tool_version: ($report[0].item.tool_version // null),
+      ran_digest: ($report[0].item.ran_digest // null),
       toolchain: ($report[0].item.toolchain // null),
       log_sha256: (if $logsha == "" then null else $logsha end),
       result: ($report[0].item.result // null)}' > "$OUT/result.json"
@@ -171,6 +174,11 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   udpi=$(job_get "$job" uvm_dpi || true)   # uvm-core's src/dpi, for a UVM job
   seed=${CI_SEED:-1}
   pin=$(ryusim_pin)
+  # trace = false (Subaya's boolean, sim 8.C): no FST, for long runs whose trace grows (RyuSim
+  # #916). Subaya's checks honour it themselves; ci/run passes it as --no-trace. CI_TRACE=on
+  # traces one ci/run invocation anyway, to debug a red.
+  TRACE=true
+  if [ "$(job_get "$job" trace 2>/dev/null || true)" = false ] && [ "${CI_TRACE:-}" != on ]; then TRACE=false; fi
 
   # Only the listed files are uploaded; the shim compiles every .sv/.v under /src.
   # shellcheck disable=SC2086  # repo paths contain no spaces; splitting is intended
@@ -181,6 +189,7 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
 
   # The shim compiles from /tmp, so include dirs are absolute /src paths.
   set -- --tool ryusim --cluster "$CLUSTER" --source "$STAGE" --tb "$tb" --top "$top" --no-cache --json
+  if [ "$TRACE" = false ]; then set -- "$@" --no-trace; fi
   for i in $incs;  do set -- "$@" --arg "-I/src/$i"; done
   # DPI-C sources go to ryusim compile as positional /src paths, as Subaya's catalogue `dpi` key does.
   for d in $dpis;  do set -- "$@" --arg "/src/$d"; done
@@ -200,7 +209,7 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
     return 1
   fi
   RUN_ID=$id
-  say "$job: sim run $id on $CLUSTER (seed $seed, RyuSim pin $pin); follow with: $SUYA sim report $id"
+  say "$job: sim run $id on $CLUSTER (seed $seed, RyuSim pin $pin, trace $TRACE); follow with: $SUYA sim report $id"
 
   if ! poll "$id"; then
     "$SUYA" sim cancel "$id" >/dev/null 2>&1 || true
@@ -214,7 +223,7 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
 
   status=$(jq -r '.item.status' "$OUT/report.json")
   "$SUYA" sim fetch "$id" --kind log  --out "$OUT/log.txt"  >/dev/null 2>&1 || true
-  "$SUYA" sim fetch "$id" --kind wave --out "$OUT/wave.fst" >/dev/null 2>&1 || true
+  if [ "$TRACE" = true ]; then "$SUYA" sim fetch "$id" --kind wave --out "$OUT/wave.fst" >/dev/null 2>&1 || true; fi
   tbline=$(grep -m 1 '^TB_RESULT ' "$OUT/log.txt" 2>/dev/null || true)
   passed=$(jq -r '.item.result.passed // 0' "$OUT/report.json")
   bad=$(jq -r '(.item.result.failed // 0) + (.item.result.errored // 0)' "$OUT/report.json")
@@ -556,6 +565,7 @@ run_job() {
   # CI_CLAIM_WAIT while runner-home1 is saturated (subaya-platform #1080, until sim 13).
   CLAIM_MAX=$(seconds "${CI_CLAIM_WAIT:-300}")
   case $CLAIM_MAX in ''|*[!0-9]*) die "CI_CLAIM_WAIT='$CI_CLAIM_WAIT' is not a duration (e.g. 300, 300s, 60m, 1h)" ;; esac
+  TRACE=   # run_sim sets it; every other lane records trace: null
   rc=0
   # The lane seam: one arm per lane, each a run_<lane> function.
   case $lane in
