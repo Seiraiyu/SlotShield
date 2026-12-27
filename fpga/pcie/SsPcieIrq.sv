@@ -114,7 +114,7 @@ module SsPcieIrq #(
           else state <= S_IDLE;
         end
         S_MASK: begin
-          if (done) state <= S_CLR;
+          if (done) state <= S_FIRE;
           else state <= S_MASK;
         end
         S_CLR: begin
