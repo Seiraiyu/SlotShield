@@ -1289,6 +1289,22 @@ sets    = ["manual"]
 timeout = "10m"
 command = "python3 -I ci/host/public_check_test.py"
 
+# env 4.C (design 1711, audit.md row 12): what anyone sees of our CI on GitHub, read with no token.
+# Fails on any log line in a subaya-connector check, or any blocking gitleaks finding. While the repo
+# is private the anonymous read is refused (404), which fails it: its red proof.
+[job."public-checks"]
+lane          = "host"
+sets          = ["manual"]
+timeout       = "20m"
+command       = "sh ci/host/public-checks.sh"
+artifact_glob = "out/**"
+
+[job."public-checks-test"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "10m"
+command = "python3 -I ci/host/public_checks_test.py"
+
 # env 4 (design 1711): the pre-publication audit. Manual only: it needs two org secrets David sets
 # (a read-only, single-repo GitHub token and a read-only Subaya token), and it runs twice, in 4.A
 # and just before the flip (4.C). Report: ci/out/public-audit/artifacts/audit-report.json.
