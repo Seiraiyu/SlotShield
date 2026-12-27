@@ -2,9 +2,11 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 /*
  * ss_cdev.c: /dev/slotshield<N> (design 1765, "The char device and its UAPI"), the ring core's
- * done() callback, and the poll thread that reaps while jobs are in flight (poll mode; interrupt
- * mode is plan 6.B's). A job's struct ssc is allocated at SUBMIT, so completing it never
- * allocates; it carries the response from done() to REAP and is freed with kfree_sensitive().
+ * done() callback, the MSI's threaded handler (interrupt mode, plan 6.B), and the kernel thread
+ * that reaps while jobs are in flight: every poll_us in poll mode, every 10 ms in interrupt mode as
+ * a watchdog for deadlines and lost MSIs. A job's struct ssc is allocated at SUBMIT, so
+ * completing it never allocates; it carries the response from done() to REAP and is freed with
+ * kfree_sensitive().
  */
 #include <linux/delay.h>
 #include <linux/fs.h>
@@ -67,6 +69,22 @@ static bool ss_has_work(struct ssd *d)
 	return READ_ONCE(d->ring.inflight) && !READ_ONCE(d->dead);
 }
 
+/* The MSI's work, in its thread (request_threaded_irq with no hard handler) */
+irqreturn_t ss_irq_thread(int irq, void *arg)
+{
+	struct ssd *d = arg;
+
+	mutex_lock(&d->lock);
+	d->irqs++;
+	if (!d->dead && ss_ring_irq(&d->ring) < 0) {
+		dev_err(&d->pdev->dev,
+			"the card stopped answering; jobs fail with ENODEV\n");
+		ss_mark_dead(d);
+	}
+	mutex_unlock(&d->lock);
+	return IRQ_HANDLED;
+}
+
 int ss_thread(void *arg)
 {
 	struct ssd *d = arg;
@@ -82,7 +100,10 @@ int ss_thread(void *arg)
 		}
 		busy = !d->dead && d->ring.inflight;
 		mutex_unlock(&d->lock);
-		if (busy)
+		if (busy && d->irq)
+			wait_event_idle_timeout(d->kick, kthread_should_stop(),
+						msecs_to_jiffies(10));
+		else if (busy)
 			usleep_range(poll_us, poll_us + 10);
 		else
 			wait_event_idle(d->kick, kthread_should_stop() || ss_has_work(d));
@@ -151,7 +172,7 @@ static long ss_ioctl_info(struct ssf *f, void __user *arg)
 	i.regs_version = d->ring.version;
 	i.bar0_id = d->bar0_id;
 	i.image = d->image;
-	i.mode = SS_MODE_POLL;
+	i.mode = d->irq ? SS_MODE_IRQ : SS_MODE_POLL;
 	i.ring_slots = d->ring.n;
 	i.max_job_bytes = SS_MAX_JOB_BYTES;
 	i.flags = d->dead ? SS_INFO_DEAD : 0;
@@ -161,6 +182,7 @@ static long ss_ioctl_info(struct ssf *f, void __user *arg)
 	i.timeouts = d->ring.st.timeouts;
 	i.resets = d->ring.st.resets;
 	i.ring_errors = d->ring.st.ring_errors;
+	i.irqs = d->irqs;
 	mutex_unlock(&d->lock);
 	return copy_to_user(arg, &i, sizeof(i)) ? -EFAULT : 0;
 }
