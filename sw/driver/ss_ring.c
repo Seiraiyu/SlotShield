@@ -81,7 +81,7 @@ int ss_ring_id_check(u64 (*rd)(void *ctx, u32 off), int (*reset)(void *ctx), voi
 	memset(c, 0, sizeof(*c));
 	c->first = rd(ctx, SSDMA_OFF_R_ID);
 	c->second = c->first;
-	if (c->first == ~0ull) {
+	if (1) {
 		c->reset_tried = 1;
 		c->reset_rc = reset(ctx);
 		if (c->reset_rc)
