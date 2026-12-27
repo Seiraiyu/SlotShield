@@ -18,8 +18,7 @@
 #   reload    info; remove the device under a running loop; rescan and bind again; 10 unload, load,
 #             bind and info cycles; then loop 1024
 #   modes     rate 200000 and latency 10000 in interrupt mode, with the MSI count, then in poll mode
-#   handback  remove and rescan (a VFIO run may have had the device); info and loop 256; unload;
-#             run-loopback.sh sweep 1 (VFIO); remove and rescan; info and loop 256 again
+#   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
 # when it ends, whatever happened (an exit trap), and fails on any DMAR fault, or a kernel oops, BUG,
 # WARN or signature refusal, in the run's window of the kernel log. Every mode but build must also
@@ -232,21 +231,7 @@ modes() {
   tool latency-poll latency 10000 || fin fail latency_poll
 }
 
-fresh() { # fresh <detail>: take the device off the bus and enumerate it afresh
-  # Run 351: after vfio-pci let go of the device (a bus reset, its idle D3hot, then D0 on unbind),
-  # the driver's probe read BAR0 as all ones. So before the driver sees a device VFIO may have had,
-  # remove it and rescan, as ss 4's runs do (run-loopback.sh enum).
-  { $SUDO "$H" remove && $SUDO "$H" rescan; } >> "$OUT/load.txt" 2>&1 || fin fail "$1"
-  i=0
-  until $SUDO "$H" lnk > /dev/null 2>&1; do
-    i=$((i + 1))
-    if [ "$i" -ge 20 ]; then fin fail no_device_after_rescan; fi
-    sleep 0.5
-  done
-}
-
 handback() {
-  fresh rescan_before
   info
   tool before loop 256 || fin fail loop_before
   unload
@@ -256,7 +241,6 @@ handback() {
   fi
   grep '^SSBENCH_RESULT' "$OUT/vfio-sweep.txt"
   add vfio=0
-  fresh rescan_after_vfio
   info
   tool after loop 256 || fin fail loop_after
 }

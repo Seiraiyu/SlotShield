@@ -21,11 +21,7 @@ case $1 in
   drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; echo "bdf=0000:85:00.0 driver=slotshield" ;;
   lnk) cat "$FAKE/lspci.txt" ;;
   remove) echo "removed 0000:85:00.0" ;;
-  rescan) # fail-rescan holds which rescan of the run fails (1 = the first)
-    if [ -e "$FAKE/fail-rescan" ] && [ "$(grep -c '^rescan' "$FAKE/calls")" = "$(cat "$FAKE/fail-rescan")" ]; then
-      exit 1
-    fi
-    echo rescanned ;;
+  rescan) echo rescanned ;;
   *) exit 1 ;;
 esac
 EOF
@@ -200,14 +196,7 @@ check "modes: drv-load without, then with poll" "$(grep '^drv-load' "$T/calls" |
 run handback "$A"
 expect "handback: driver, VFIO sweep, driver" 0 "result=pass" "before=0" "vfio=0" "after=0"
 check "handback: the order of calls" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" \
-  "remove rescan lnk drv-unload drv-load drv-bind lnk drv-unload loopback remove rescan lnk drv-unload drv-load drv-bind lnk drv-unload "
-echo 1 > "$T/fail-rescan"
-run handback "$A"
-expect "handback: a failed first rescan fails it" 1 "detail=rescan_before"
-echo 2 > "$T/fail-rescan"
-run handback "$A"
-expect "handback: a failed rescan after VFIO fails it" 1 "detail=rescan_after_vfio"
-rm -f "$T/fail-rescan"
+  "drv-unload drv-load drv-bind lnk drv-unload loopback drv-unload drv-load drv-bind lnk drv-unload "
 
 # bad input
 run info abc
