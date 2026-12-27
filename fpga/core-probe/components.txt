@@ -7,4 +7,6 @@
 # ss 4.A Task 2: probe-only PF_PCIE with the AXI slave (design 1670)
 # pcie-dma  (probed in ss 4.A; off for ss 4.C Task 9a's probe)
 # ss 4.C Task 9a: probe-only PF_PCIE with the lane DRI ports and the APB link
-pcie-dri
+# pcie-dri  (build 908)
+# ss 4.C Task 9a: PF_DRI with the Q0 lane links (its lane-side port widths)
+pf-dri
