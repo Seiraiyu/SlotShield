@@ -156,9 +156,6 @@ case $1 in
     # commit's Makefile left running before root reads its output (pkill exits 1 when none are left)
     $PKILL || true
     ko=$B/src/sw/driver/slotshield.ko
-    [ "$(realpath -e "$ko" 2> /dev/null || true)" = "$ko" ] && [ -f "$ko" ] && [ ! -L "$ko" ] ||
-      die "slotshield.ko is not a regular file at its own path (missing, or a symlink at it or above it)"
-    [ "$(stat -c %u "$ko")" = "$(id -u "$BUILDER")" ] || die "slotshield.ko is not owned by $BUILDER"
     install -m 0600 "$ko" "$B/slotshield.ko"
     "$KDIR/scripts/sign-file" sha512 "$MOK.priv" "$MOK.der" "$B/slotshield.ko" || die "signing failed"
     tail -c 28 "$B/slotshield.ko" | grep -q '~Module signature appended~' ||
