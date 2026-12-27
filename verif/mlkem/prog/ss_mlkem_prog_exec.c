@@ -317,7 +317,7 @@ size_t ss_mlkem_prog_job(const uint8_t *req, size_t req_len, uint8_t *rsp) {
   if (req_len < WB || (h & 0xFFFFu) != SSMLKEM_REQ_MAGIC || ((h >> 16) & 0xFFu) != SSMLKEM_VERSION)
     status = SSMLKEM_ST_BAD_HEADER;
   else if (start_of(op) < 0)
-    status = SSMLKEM_ST_BAD_OP;
+    status = SSMLKEM_ST_BAD_HEADER;
   else if (req_len != (size_t)req_words(op) * WB)
     status = SSMLKEM_ST_BAD_LENGTH;
   memset(rsp, 0, (size_t)SSMLKEM_RSP_WORDS_KEYGEN * WB);
