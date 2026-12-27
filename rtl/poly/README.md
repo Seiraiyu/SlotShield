@@ -12,8 +12,8 @@ ss 3's polynomial units for the ML-KEM-768 engine (design 1629): our own SystemV
 | `SsPolyElemCtrl.sv`, `SsPolyElem.sv` | add, sub, Compress_d, Decompress_d (d = 1, 4, 10) over a polynomial, 135 cycles |
 | `SsPolyCbdCtrl.sv`, `SsPolyCbd.sv` | SamplePolyCBD_2 from 128 bytes of SHAKE256 output, 131 cycles plus input stalls |
 | `SsPolySampleNtt.sv` | SampleNTT from a SHAKE128 stream. **Public data only, variable time** |
-| `SsNttZetaRom.sv` | ζ^BitRev7(i) mod q, FIPS 203 Appendix A's first table in its order; output registered `RD_LAT` times (1, 2, 3 or 4) |
-| `SsPolyGammaRom.sv` | γ_i = ζ^(2·BitRev7(i)+1) mod q, Appendix A's second table (Algorithm 12); output registered `RD_LAT` times (1, 2, 3 or 4) |
+| `SsNttZetaRom.sv` | ζ^BitRev7(i) mod q, FIPS 203 Appendix A's first table in its order; output registered `RD_LAT` times (1, 2, 3 or 4; any other value is an elaboration `$error`, checked by `neg-mlkem-rom-badlat`) |
+| `SsPolyGammaRom.sv` | γ_i = ζ^(2·BitRev7(i)+1) mod q, Appendix A's second table (Algorithm 12); output registered `RD_LAT` times (1, 2, 3 or 4; any other value is an elaboration `$error`) |
 | `SsPolyBank2.sv` | one bank with two read and two write ports, from two 64-word `SsPolyRam` halves split by address parity (word w in half ^w, at w[6:1]); two ports used together must address different halves |
 | `SsPolyDelay.sv` | a W-bit value delayed N edges, one packed shift register |
 | `SsNttBf.sv` | one butterfly, `BF_LAT` = `MUL_LAT` + 2 = 7 in every mode: CT (NTT), GS (INTT), GS with the folded 128⁻¹ (INTT's last layer) |

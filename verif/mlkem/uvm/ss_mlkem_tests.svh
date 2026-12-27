@@ -48,7 +48,26 @@ class ss_mlkem_base_test extends ss_base_test;
     wait (env.sb.n_jobs == env.sb.n_expected);   // every response checked; the phase timeout catches a hang
     ss_check(env.cyc.n_jobs == n, $sformatf("the cycle check saw %0d of %0d jobs", env.cyc.n_jobs, n));
     after_jobs();
+    check_wipes();
     phase.drop_objection(this);
+  endtask
+
+  // The wipe count (ss_mlkem_wipe_check): the last job's WIPE runs after its response, so wait up to
+  // four wipes' time for every owed wipe to finish, then require done == owed on each engine (twin
+  // B's counts are on rsp_vif in ss_mlkem_ni_tb, 0 and 0 otherwise). Owed counts the reset wipe,
+  // one per job and one per error response.
+  task check_wipes();
+    int unsigned c = 0;
+    while ((req_vif.wipe_done != req_vif.wipe_owed || rsp_vif.wipe_done != rsp_vif.wipe_owed)
+           && c < 4 * ssMlkemPkg::BUF_WORDS) begin
+      @(posedge req_vif.clk);
+      c++;
+    end
+    ss_check(req_vif.wipe_owed > 0 && req_vif.wipe_done == req_vif.wipe_owed,
+             $sformatf("wipes: %0d done of %0d owed (reset, jobs, error responses)",
+                       req_vif.wipe_done, req_vif.wipe_owed));
+    ss_check(rsp_vif.wipe_done == rsp_vif.wipe_owed,
+             $sformatf("twin B's wipes: %0d done of %0d owed", rsp_vif.wipe_done, rsp_vif.wipe_owed));
   endtask
 
   // One raw packet; returns the response (null if none came within `wait_cycles`).

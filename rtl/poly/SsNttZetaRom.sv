@@ -167,7 +167,7 @@ module SsNttZetaRom #(
         z3_q <= z2_q;
       end
       assign o_zeta = z3_q;
-    end else begin: l_lat4
+    end else if (RD_LAT == 4) begin: l_lat4
       logic [11:0] z2_q, z3_q, z4_q;
       always_ff @(posedge i_clk) begin
         z2_q <= z_q;
@@ -175,6 +175,10 @@ module SsNttZetaRom #(
         z4_q <= z3_q;
       end
       assign o_zeta = z4_q;
+    end else begin: l_bad
+      // IEEE 1800-2017 20.11: an elaboration-time error. The engine passes 4 and ss 3 uses 2.
+      $error("SsNttZetaRom: RD_LAT %0d is not supported (1, 2, 3 or 4)", RD_LAT);
+      assign o_zeta = '0;
     end
   endgenerate
 endmodule

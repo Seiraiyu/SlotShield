@@ -1726,7 +1726,7 @@ Every job of a kind leaves the same value once `sample_cycles` is subtracted, an
 
 ## ss 5.B results
 
-The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below went through `ci/run` on Subaya, one at a time. RyuSim runs are on the pin in `.suya/toolchain.lock` (2.4.1-44e4a2d). The host and lint lanes have no simulator.
+The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below went through `ci/run` on Subaya, one at a time. Each RyuSim run used the pin in `.suya/toolchain.lock` at its commit, and its row gives the full version: RyuSim 2.4.1-44e4a2d up to the merge of ss 2W (2f33333), and RyuSim 2.4.2-9b1369c from contingency C (61bb737) on. The host and lint lanes have no simulator.
 
 **Where it stands: the RTL is complete, and its UVM KAT gate is blocked on RyuSim.** The engine's UVM bench doesn't build on RyuSim 2.4.1 or 2.4.2: the generated C++ fails to compile (RyuSimAlt#921). The errors test also hits RyuSimAlt#920. Both are scheduled for RyuSim 2.4.3, which ss 2W.B will pin. Under our rules we don't reshape RTL or bench code around a simulator bug, so every engine UVM run (`mlkem-smoke`, the NIST shards, rand, errors, ni and the two negatives) is pending 2.4.3. The rows marked *pending* are filled in then. Libero: the engine measured 180.2 MHz at 5.0 ns (build 933). The coxswain amended the gate to "measured and recorded for ss 7" (below).
 
@@ -1743,20 +1743,20 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 2 | `mlkem-prog`, red | the test pins `ekcheck` = 405 and `dkcheck` = 386 cycles; the package has no `LAT_DEC_C` yet | host 24726 | e32a175 | host | fail as expected | `5b7bcd50db12bf63589912bcd0bbfe47b1a5eb4913bc27a60a35405eb1b4b873` |
 | 2 | `mlkem-prog` | the cycle model pinned to the RTL's schedule (below) | host 24727 | 2c311b6 | host | pass | `145625496964bb16dab62343392a534130456995cba9d74b462dc9e730ac84b4` |
 | 2 | `lint-sv` | | lint 24728 | 2c311b6 | svlint 0.9.3 | pass | `53e96617c6b12eadc0dc639d86b2e0aa05cfcd90c4705c33a7567feac5b4c79a` |
-| 3 | `mlkem-smoke`, red | the UVM env elaborates; the only error is the missing `SsMlkemTop` | sim 24758 | b3ce9c3 | RyuSim 2.4.1 | fail as expected | `313183ac1b2d3c5d38be3aadcad348cdbaee2b15a85a8fd6f2851c7585b6d7e6` |
+| 3 | `mlkem-smoke`, red | the UVM env elaborates; the only error is the missing `SsMlkemTop` | sim 24758 | b3ce9c3 | RyuSim 2.4.1-44e4a2d | fail as expected | `313183ac1b2d3c5d38be3aadcad348cdbaee2b15a85a8fd6f2851c7585b6d7e6` |
 | 5 | `mlkem-codec-encode`, red | `ci/run` refuses before upload: `rtl/mlkem/SsMlkemCodecCtrl.sv` isn't in HEAD | — | d26d056 | — | refused as expected | — |
-| 5 | `mlkem-codec-encode` | ByteEncode_d, d = 1, 4, 10, 12, against the golden model, and the encode latency `LAT_ENC_C` | sim 24765 | 8b44d21 | RyuSim 2.4.1 | pass, `checks=963 errors=0` | `3aeb236ada5d7639f09cc118f662394b91859c8b306cf6222fc8182e15d5564f` |
-| 5 | `mlkem-codec-decode` | ByteDecode_d and `LAT_DEC_C` | sim 24779 | 8b44d21 | RyuSim 2.4.1 | pass, `checks=963 errors=0` | `9a818a4144486a01b6715b6c9010c50e08107d343fe8b5a5d3d842327b9290f1` |
-| 5 | `mlkem-codec-mod12` | every 12-bit value: 0..3328 not flagged, 3329..4095 flagged (FIPS 203 §7.2) | sim 24780 | 8b44d21 | RyuSim 2.4.1 | pass, `checks=3127 errors=0` | `a09ac653a235961e4c0a9268920130237c0b625de8f2e80a8078751a5924b5cc` |
+| 5 | `mlkem-codec-encode` | ByteEncode_d, d = 1, 4, 10, 12, against the golden model, and the encode latency `LAT_ENC_C` | sim 24765 | 8b44d21 | RyuSim 2.4.1-44e4a2d | pass, `checks=963 errors=0` | `3aeb236ada5d7639f09cc118f662394b91859c8b306cf6222fc8182e15d5564f` |
+| 5 | `mlkem-codec-decode` | ByteDecode_d and `LAT_DEC_C` | sim 24779 | 8b44d21 | RyuSim 2.4.1-44e4a2d | pass, `checks=963 errors=0` | `9a818a4144486a01b6715b6c9010c50e08107d343fe8b5a5d3d842327b9290f1` |
+| 5 | `mlkem-codec-mod12` | every 12-bit value: 0..3328 not flagged, 3329..4095 flagged (FIPS 203 §7.2) | sim 24780 | 8b44d21 | RyuSim 2.4.1-44e4a2d | pass, `checks=3127 errors=0` | `a09ac653a235961e4c0a9268920130237c0b625de8f2e80a8078751a5924b5cc` |
 | 5 | `lint-sv` | | lint 24793 | 8b44d21 | svlint 0.9.3 | pass | `7683ddf37b8cf007cccf03e484d8bf2f29c0794416b7c72de14489c589e611c9` |
 | 6 | `mlkem-cmp`, red | `ci/run` refuses before upload: `rtl/mlkem/SsMlkemCmp.sv` isn't in HEAD | — | 6f4e3c6 | — | refused as expected | — |
-| 6 | `mlkem-cmp` | CMP, SELECT, MASK, COPY and the three check flags, including every single-bit compare | sim 24794 | 144bb68 | RyuSim 2.4.1 | pass, `checks=1786 errors=0` | `8bf8fda177a9811d08e7d5caacf975361b2798b1cce3e5ed817a1fc055ce86ec` |
+| 6 | `mlkem-cmp` | CMP, SELECT, MASK, COPY and the three check flags, including every single-bit compare | sim 24794 | 144bb68 | RyuSim 2.4.1-44e4a2d | pass, `checks=1786 errors=0` | `8bf8fda177a9811d08e7d5caacf975361b2798b1cce3e5ed817a1fc055ce86ec` |
 | 6 | `lint-sv` | | lint 24807 | 144bb68 | svlint 0.9.3 | pass | `505473ca5986504870f056b958ce438f6547fd7e9fc7f824e08367f061eeb05c` |
 | 7 | `lint-sv` | `SsMlkemHashIo` | lint 24821 | be391b2 | svlint 0.9.3 | pass | `54045f32363d4396f7eb43fafa9abe65e3baf4ca60cd774faeea532bcebc6731` |
 | 8 | `lint-sv` | `SsMlkemPolyFile` (the chain form, since replaced; see below) | lint 24824 | ea6153c | svlint 0.9.3 | pass | `d075d51e77749f155a19ef153d39c9fa4d39e8e6b4b46298a806bfc7d1126548` |
 | 9 | `lint-sv` | `SsMlkemSeq` | lint 24829 | d6c0256 | svlint 0.9.3 | pass | `89d3cd003a21fc33f1b16b6256b50bae789381297a6055ebca4dce58480146c0` |
 | 10 | `lint-sv` | `SsMlkemFrame` | lint 24830 | 33c0c1e | svlint 0.9.3 | pass | `8b692417bff6457da1267ff5eb94977ca4d418f4750d4cd2da73cbe8da321ce2` |
-| 11 | `mlkem-smoke` | **blocked:** the generated C++ doesn't compile (`ryu_cls.p_uvm_pkg.hpp`: member access into incomplete type `TimeSlotScheduler`), RyuSimAlt#921 | sim 24847 | 88dcc8b | RyuSim 2.4.1 | fail (RyuSim) | `420f72406911dd007cbbfb7b7f74a857f7356a53ed60ea36801eb626f25d7770` |
+| 11 | `mlkem-smoke` | **blocked:** the generated C++ doesn't compile (`ryu_cls.p_uvm_pkg.hpp`: member access into incomplete type `TimeSlotScheduler`), RyuSimAlt#921 | sim 24847 | 88dcc8b | RyuSim 2.4.1-44e4a2d | fail (RyuSim) | `420f72406911dd007cbbfb7b7f74a857f7356a53ed60ea36801eb626f25d7770` |
 | 11 | `mlkem-smoke` | *pending RyuSim 2.4.3* | | | | | |
 | 12 | `mlkem-uvm-nist-s0` … `-s3`, `mlkem-uvm-rand`, `mlkem-uvm-errors` | *pending RyuSim 2.4.3* (errors also needs #920) | | | | | |
 | 13 | `mlkem-uvm-ni`, red | `ci/run` refuses before upload: `verif/mlkem/tb/ss_mlkem_ni_tb.sv` isn't in HEAD | — | bcce10b | — | refused as expected | — |
@@ -1767,82 +1767,81 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 16 | `libero-mlkem-synth`, red | refused before a build: Apps come from the default branch, and `mlkem-synth` isn't there yet | suite 636 | 7a13ffa | — | refused as expected | — |
 | 16 | `libero-mlkem-synth` | App registered (Subaya PRs #67 and #69). **Timing failed at 5.0 ns**: worst slack −2.013 ns, Fmax about 143 MHz, through the role-masked memory fabric (PolyFile read OR and micro-op address routing into the element unit, codec and NTT). 4LUT 24,362 / 25,000, Math 46 / 50, LSRAM 4 / 8, **uSRAM 65 / 64**, DFF 7,948. Raised to the coxswain | build 902 | 28e9c43 | Libero 2026.1 | fail (timing) | `c1d8bcc0f176680fe513f0e863d1e1918361655e58404cf085b76c8c08f50ae8` |
 | 14 | `lint-sv` | every 5.B RTL file, with the final `SsMlkemPolyFile` | lint 25224 | 03638fb | svlint 0.9.3 | pass | `0c678a412be3e5f8d7a9bbe3b32c0d1bf61beee0677fe7e939546b13fd653342` |
-| 18 | `poly-ntt-lat3`, red | the benches take `XLAT`; the units have no `RD_LAT` parameter yet (`ParameterDoesNotExist`) | sim 25354 | 0be024c | RyuSim 2.4.1 | fail as expected | `777a780043b3f48e8369a1c8307ca01a6b697abeb005fb6eba32d129a9b8390b` |
-| 18 | `poly-basemul-lat3`, red | the benches take `XLAT`; the units have no `RD_LAT` parameter yet (`ParameterDoesNotExist`) | sim 25368 | 0be024c | RyuSim 2.4.1 | fail as expected | `bec89f41c21d3763bb60bbae141f4f5c0d75754fdb8077a4827c2bb54dea7228` |
-| 18 | `poly-elem-add-lat3`, red | the benches take `XLAT`; the units have no `RD_LAT` parameter yet (`ParameterDoesNotExist`) | sim 25369 | 0be024c | RyuSim 2.4.1 | fail as expected | `5d459760fabc3c3eece13e6d66a18691e8cfb75318941c6e289655b4b1fa9268` |
-| 18 | `poly-ntt-lat3` | NTT, cases 0–628, with one extra read register (unit `RD_LAT` 3, 519 cycles) | sim 25383 | 4bbe9cb | RyuSim 2.4.1 | pass | `9cda983e9c0bb49a8387c80e552057a3cd241663ac6ef63150592c715774b155` |
-| 18 | `poly-intt-lat3` | INTT, cases 0–628, at `RD_LAT` 3 | sim 25387 | 4bbe9cb | RyuSim 2.4.1 | pass | `5adccf054b3ca56f397c56a87123162569b607d4f4a54e35087c8d01f5e737e3` |
-| 18 | `poly-ntt-roundtrip-lat3` | NTT then INTT round trip at `RD_LAT` 3 | sim 25393 | 4bbe9cb | RyuSim 2.4.1 | pass | `3c47d71ecc328f32380d161d5508692b7a11af2b0f4c35f6bcc2d5742733af7c` |
-| 18 | `poly-basemul-lat3` | basemul at `RD_LAT` 3 (144 cycles) | sim 25398 | 4bbe9cb | RyuSim 2.4.1 | pass | `8e0cb27591e9cd60a54ddae7e7b83c5713345c268b88a29a5ccd224995760b85` |
-| 18 | `poly-basemul-acc-lat3` | basemul-accumulate at `RD_LAT` 3 | sim 25400 | 4bbe9cb | RyuSim 2.4.1 | pass | `ba56fb86f6ce07f6e46d6e9dccd660c6594e7d25a158a7ce5314fc9a318fee82` |
-| 18 | `poly-elem-add-lat3` | elem add at `RD_LAT` 3 (136 cycles) | sim 25402 | 4bbe9cb | RyuSim 2.4.1 | pass | `17b51bc50c3faf26ce08e35bac26dbc1db632488d4ecda2609ff0698ba004648` |
-| 18 | `poly-elem-sub-lat3` | elem sub at `RD_LAT` 3 | sim 25404 | 4bbe9cb | RyuSim 2.4.1 | pass | `66fd89e1b1bdb2cef677d61d8dcd775570d4ceaca9698ea9956fbdb039a7fbac` |
-| 18 | `poly-compress-lat3` | Compress_d at `RD_LAT` 3 | sim 25406 | 4bbe9cb | RyuSim 2.4.1 | pass | `4d37dfe8626c9ae71bb40b8c203bb9ee7a0831633ac3273ca3d7da218fcc6d86` |
-| 18 | `poly-decompress-lat3` | Decompress_d at `RD_LAT` 3 | sim 25407 | 4bbe9cb | RyuSim 2.4.1 | pass | `10e98196466b8f22908335a0634f702cf1577eae6928e18e4ea3b297e62f7096` |
-| 18 | ss 3's poly jobs at the default `RD_LAT` 2 (31 jobs) | nothing in ss 3 moved: see the list below | sim 25409–25620 | 4bbe9cb | RyuSim 2.4.1 | all pass | below |
+| 18 | `poly-ntt-lat3`, red | the benches take `XLAT`; the units have no `RD_LAT` parameter yet (`ParameterDoesNotExist`) | sim 25354 | 0be024c | RyuSim 2.4.1-44e4a2d | fail as expected | `777a780043b3f48e8369a1c8307ca01a6b697abeb005fb6eba32d129a9b8390b` |
+| 18 | `poly-basemul-lat3`, red | the benches take `XLAT`; the units have no `RD_LAT` parameter yet (`ParameterDoesNotExist`) | sim 25368 | 0be024c | RyuSim 2.4.1-44e4a2d | fail as expected | `bec89f41c21d3763bb60bbae141f4f5c0d75754fdb8077a4827c2bb54dea7228` |
+| 18 | `poly-elem-add-lat3`, red | the benches take `XLAT`; the units have no `RD_LAT` parameter yet (`ParameterDoesNotExist`) | sim 25369 | 0be024c | RyuSim 2.4.1-44e4a2d | fail as expected | `5d459760fabc3c3eece13e6d66a18691e8cfb75318941c6e289655b4b1fa9268` |
+| 18 | `poly-ntt-lat3` | NTT, cases 0–628, with one extra read register (unit `RD_LAT` 3, 519 cycles) | sim 25383 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | pass | `9cda983e9c0bb49a8387c80e552057a3cd241663ac6ef63150592c715774b155` |
+| 18 | `poly-intt-lat3` | INTT, cases 0–628, at `RD_LAT` 3 | sim 25387 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | pass | `5adccf054b3ca56f397c56a87123162569b607d4f4a54e35087c8d01f5e737e3` |
+| 18 | `poly-ntt-roundtrip-lat3` | NTT then INTT round trip at `RD_LAT` 3 | sim 25393 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | pass | `3c47d71ecc328f32380d161d5508692b7a11af2b0f4c35f6bcc2d5742733af7c` |
+| 18 | `poly-basemul-lat3` | basemul at `RD_LAT` 3 (144 cycles) | sim 25398 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | pass | `8e0cb27591e9cd60a54ddae7e7b83c5713345c268b88a29a5ccd224995760b85` |
+| 18 | `poly-basemul-acc-lat3` | basemul-accumulate at `RD_LAT` 3 | sim 25400 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | pass | `ba56fb86f6ce07f6e46d6e9dccd660c6594e7d25a158a7ce5314fc9a318fee82` |
+| 18 | `poly-elem-add-lat3` | elem add at `RD_LAT` 3 (136 cycles) | sim 25402 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | pass | `17b51bc50c3faf26ce08e35bac26dbc1db632488d4ecda2609ff0698ba004648` |
+| 18 | `poly-elem-sub-lat3` | elem sub at `RD_LAT` 3 | sim 25404 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | pass | `66fd89e1b1bdb2cef677d61d8dcd775570d4ceaca9698ea9956fbdb039a7fbac` |
+| 18 | `poly-compress-lat3` | Compress_d at `RD_LAT` 3 | sim 25406 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | pass | `4d37dfe8626c9ae71bb40b8c203bb9ee7a0831633ac3273ca3d7da218fcc6d86` |
+| 18 | `poly-decompress-lat3` | Decompress_d at `RD_LAT` 3 | sim 25407 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | pass | `10e98196466b8f22908335a0634f702cf1577eae6928e18e4ea3b297e62f7096` |
+| 18 | ss 3's poly jobs at the default `RD_LAT` 2 (31 jobs) | nothing in ss 3 moved: see the list below | sim 25409–25620 | 4bbe9cb | RyuSim 2.4.1-44e4a2d | all pass | below |
 | 18 | `lint-sv` | the parameterised units and ROMs | lint 25370 | 4bbe9cb | svlint 0.9.3 | pass | `69f13587b1170fbc5ced7202d5dc62839d38bfd6e713c9187bf74911e94ddaec` |
-| 19 | `mlkem-codec-encode`, red | the codec takes each poly word a cycle early: golden mismatch, latency 132 vs 133 | sim 25626 | e130d37 | RyuSim 2.4.1 | fail as expected | `722565038b82b04ca761a4a791d1ac2c851c1c0efcf1b7de85b206497aa9bc1b` |
+| 19 | `mlkem-codec-encode`, red | the codec takes each poly word a cycle early: golden mismatch, latency 132 vs 133 | sim 25626 | e130d37 | RyuSim 2.4.1-44e4a2d | fail as expected | `722565038b82b04ca761a4a791d1ac2c851c1c0efcf1b7de85b206497aa9bc1b` |
 | 19 | `lint-sv` | lint-clean | lint 25654 | 529938f | svlint 0.9.3 | pass | `698da5930bd4a55a52aaff87de1f9d4a15a3d4ae816c6fe7671c4720b4843fd2` |
 | 19 | `mlkem-prog` | the re-pinned cycle model (below); every NIST case and chain | host 25655 | 529938f | host | pass | `c03cc8da73e7131fb23360da8eaf980b2f6ab0e1a5212d5e9eb4b18f42160d6f` |
 | 19 | `neg-mlkem-prog` | still fails on `PROG_CHECK FAILED encaps c equals NIST` | host 25668 | 529938f | host | fail as expected | `e0e28d91e6d0ea6b41609b8e35b5a2b346540986c471fc90a0423cfc8034ecd6` |
-| 19 | `mlkem-codec-encode` | ByteEncode_d with the poly read through one register, ENCODE 133 cycles | sim 25670 | 529938f | RyuSim 2.4.1 | pass | `436b7de9e15722e9e0b91cea56a433c3a8faeee78788a49c027d3b3a7cf4807a` |
-| 19 | `mlkem-codec-decode` | ByteDecode_d, unchanged at 133 | sim 25671 | 529938f | RyuSim 2.4.1 | pass | `cc985339b2dac929be134008331f254750627d8aa1e441466d2becf7e86cd2fc` |
-| 19 | `mlkem-codec-mod12` | the §7.2 modulus flag, unchanged | sim 25672 | 529938f | RyuSim 2.4.1 | pass | `66907fbe2b0cd87b37a8f816e74153656cd8764be9725fd7b76a4ce186a1a218` |
-| 19 | `mlkem-cmp` | unchanged | sim 25673 | 529938f | RyuSim 2.4.1 | pass | `85d790be603e74becd895d2f699b56e76be3c7888188b44f600a077394d9c03a` |
+| 19 | `mlkem-codec-encode` | ByteEncode_d with the poly read through one register, ENCODE 133 cycles | sim 25670 | 529938f | RyuSim 2.4.1-44e4a2d | pass | `436b7de9e15722e9e0b91cea56a433c3a8faeee78788a49c027d3b3a7cf4807a` |
+| 19 | `mlkem-codec-decode` | ByteDecode_d, unchanged at 133 | sim 25671 | 529938f | RyuSim 2.4.1-44e4a2d | pass | `cc985339b2dac929be134008331f254750627d8aa1e441466d2becf7e86cd2fc` |
+| 19 | `mlkem-codec-mod12` | the §7.2 modulus flag, unchanged | sim 25672 | 529938f | RyuSim 2.4.1-44e4a2d | pass | `66907fbe2b0cd87b37a8f816e74153656cd8764be9725fd7b76a4ce186a1a218` |
+| 19 | `mlkem-cmp` | unchanged | sim 25673 | 529938f | RyuSim 2.4.1-44e4a2d | pass | `85d790be603e74becd895d2f699b56e76be3c7888188b44f600a077394d9c03a` |
 | 19 | `mlkem-ct-greps` | greps 1–3 empty; grep 4 D1 (`SsMlkemFrame.sv:100`) and D2 (`SsMlkemHashIo.sv:116`) only | host 25674 | 529938f | host | pass | `92f4c37fc92ca96e2227a45f7009e76fd2ebe13aedc489e88a68175d5d62e4c0` |
 | 20 | `libero-mlkem-synth` | the PolyFile read register in place. **Timing failed at 5.0 ns: worst slack −0.713 ns** (build 902: −2.013), Fmax about 175 MHz. All 20 worst sign-off paths are now inside the codec: `u_cod/u_ctrl/d_q` (19) or `acc_q` (1) → DECODE's `cnt_after` subtraction → `o_cnt` → the 192-bit shift by `cnt` → `nxt_sec` → `acc_sec_q`. The role-fabric classes of build 902 are gone. 4LUT 24,214 / 25,000, DFF 8,046, Math 46 / 50, LSRAM 4 / 8, **uSRAM 65 / 64** (unchanged, as predicted), IO 11. This path is not one of plan 1746's two contingencies, so the stop rule applies; raised to the coxswain | build 926 | cb0e978 | Libero 2026.1 | fail (timing) | `91f6d893e683817e59b22b97592c4f8a276bd219afc88b7bcdec41a0446f0f0f` |
 | 20 | `lint-sv` | lint-clean (contingency C) | lint 25787 | 61bb737 | svlint 0.9.3 | pass | `86b9b3ec0b2960afab75ff32736b9a38d1265fc48ece4b1ebf525efe00e88474` |
-| 20 | `mlkem-codec-encode` | ByteEncode_d with the registered insert position (contingency C) | sim 25802 | 61bb737 | RyuSim 2.4.2 | pass | `a4024ed29166010ab7a0d9010b397f5973ea30dfa651f5e1153d980370bad9cb` |
-| 20 | `mlkem-codec-decode` | ByteDecode_d with it (contingency C) | sim 25804 | 61bb737 | RyuSim 2.4.2 | pass | `ab34e6aa88085863008254ab00591ebe74116ea8792906e3bcefc67e03d9ac0e` |
-| 20 | `mlkem-codec-mod12` | the §7.2 flag with it (contingency C) | sim 25805 | 61bb737 | RyuSim 2.4.2 | pass | `43a41be784612a2f14112209c3bc9c30b45030e1a4442bbb599f929acbf8efbb` |
+| 20 | `mlkem-codec-encode` | ByteEncode_d with the registered insert position (contingency C) | sim 25802 | 61bb737 | RyuSim 2.4.2-9b1369c | pass | `a4024ed29166010ab7a0d9010b397f5973ea30dfa651f5e1153d980370bad9cb` |
+| 20 | `mlkem-codec-decode` | ByteDecode_d with it (contingency C) | sim 25804 | 61bb737 | RyuSim 2.4.2-9b1369c | pass | `ab34e6aa88085863008254ab00591ebe74116ea8792906e3bcefc67e03d9ac0e` |
+| 20 | `mlkem-codec-mod12` | the §7.2 flag with it (contingency C) | sim 25805 | 61bb737 | RyuSim 2.4.2-9b1369c | pass | `43a41be784612a2f14112209c3bc9c30b45030e1a4442bbb599f929acbf8efbb` |
 | 20 | `mlkem-ct-greps` | greps 1–3 empty; grep 4 D1 and D2 only (contingency C) | host 25807 | 61bb737 | host | pass | `fe015748ec3609d08e164ebc58e04fd548f5a2c0386d78f70c52bdad50f8c06b` |
 | 20 | `mlkem-prog` | cycle figures unchanged (DECAPS 16525..16621) (contingency C) | host 25809 | 61bb737 | host | pass | `bc46ad92bcfdd19c828425900998b9b4f7830058f81defcf077c45ac0c5877b3` |
 | 20 | `libero-mlkem-synth` | contingency C (the codec's insert position `cnt_q` registered, zero cycles). **Timing failed at 5.0 ns: worst slack −0.767 ns.** The subtraction is gone from the path. The worst codec paths now run `d_q` → `dmask = (1 << d) - 1` (a carry chain) → `pbits_sec` → the shift → `acc_sec_q` / `wword_sec_q`. A second class appears at −0.61 ns: `u_ntt/u_ctrl/layer_q` → the NTT's read address → slot 8's RAM. 4LUT 24,516 / 25,000, DFF 8,051, Math 46 / 50, LSRAM 4 / 8, **uSRAM 65 / 64**, IO 11. The stop rule applies; raised to the coxswain | build 928 | 61bb737 | Libero 2026.1 | fail (timing) | `32ee47f556a7ba17bdaa72ce119493fe44731da67526e6047bd3718f83d3d219` |
 | 20 | `lint-sv` | lint-clean (contingency D) | lint 25863 | fb7db2e | svlint 0.9.3 | pass | `c08c127baeb98ce692707a974abd551a256976e9723e6fa8f172d8986b8622a8` |
-| 20 | `mlkem-codec-encode` | ByteEncode_d with the d-decode latched, checks=963 (contingency D) | sim 25876 | fb7db2e | RyuSim 2.4.2 | pass | `61a17734a28b44e6a8540782aedd4b75d3358cd7340c11db1c3eec07f2f25c5a` |
-| 20 | `mlkem-codec-decode` | ByteDecode_d, checks=963 (contingency D) | sim 25877 | fb7db2e | RyuSim 2.4.2 | pass | `2ca753b60a80a16b739c27ff8a622eb815df8e37e3e5e3677fd7b2de8bd71d42` |
-| 20 | `mlkem-codec-mod12` | the §7.2 flag, checks=3127 (contingency D) | sim 25878 | fb7db2e | RyuSim 2.4.2 | pass | `16d5953fbf5d51425da29de073ab47eb306d7099ecf38481007ff79294437950` |
-| 20 | `poly-ntt-0` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25879 | fb7db2e | RyuSim 2.4.2 | pass | `e9e57e998e2331b4324ef219628c6d0513159919a1959a99a5170cb18ac7f6b8` |
-| 20 | `poly-ntt-1` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25880 | fb7db2e | RyuSim 2.4.2 | pass | `3330270d8f5446204b8f990bfe99692e3922a6358d5c70ccca8a42d1f85f0534` |
-| 20 | `poly-intt-0` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25881 | fb7db2e | RyuSim 2.4.2 | pass | `4f3cea8c0b049089ce3ed0b9e9002c713ced4868954e524324960c0bc57050e1` |
-| 20 | `poly-intt-1` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25882 | fb7db2e | RyuSim 2.4.2 | pass | `6313bed033435fbd564e58d71bc5fc593db06d1b5e0d67ad5a7d16b90df2145c` |
-| 20 | `poly-ntt-roundtrip` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25883 | fb7db2e | RyuSim 2.4.2 | pass | `c11580fca83d17ba19c44382ad1739ad09535aadb0ae3fc0521695d0bb12baa6` |
-| 20 | `poly-trace-ntt` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25884 | fb7db2e | RyuSim 2.4.2 | pass | `4127ddee85afdc95518c90cecd0bc679473f04138fe73d29c8a23aead5cd4440` |
-| 20 | `poly-trace-intt` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25885 | fb7db2e | RyuSim 2.4.2 | pass | `9612814c8238912a8280528b3515c0cebc7138338e00c74a1331ea393a120f42` |
-| 20 | `poly-rom` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25886 | fb7db2e | RyuSim 2.4.2 | pass | `e95bac190d68a93a14875566393332b0bea082130d4aca60e2a8251114abf040` |
-| 20 | `poly-uvm-ntt-nist-s0` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25887 | fb7db2e | RyuSim 2.4.2 | pass | `c786c159c89a11e626ada65df8b94d3e17469e096fe01418f84c46e9e89b3f85` |
-| 20 | `poly-uvm-ntt-nist-s1` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25888 | fb7db2e | RyuSim 2.4.2 | pass | `370ffbe58ba5ced06d1589b2c5369000142074e8a294403fd865d1e1f71c6b28` |
-| 20 | `poly-uvm-intt-nist-s0` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25889 | fb7db2e | RyuSim 2.4.2 | pass | `8ea798b887981747aadd608552308e1925e276bafabd56fc57a38bbdfedf9b15` |
-| 20 | `poly-uvm-intt-nist-s1` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25890 | fb7db2e | RyuSim 2.4.2 | pass | `5961ac15ddf9b9601eec19f17494aeb00534d7a5050f31769a2954a6c0f6191e` |
-| 20 | `poly-ntt-lat3` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25891 | fb7db2e | RyuSim 2.4.2 | pass | `bc2afbf0d95f710f85b62c9c452499b800f51f9e1aef020ce9f72e062eecb143` |
-| 20 | `poly-intt-lat3` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25892 | fb7db2e | RyuSim 2.4.2 | pass | `f415085f4504570efd4bdbd51ea9449a12f3aa946d1bdfbe416ec7adc86386d5` |
-| 20 | `poly-ntt-roundtrip-lat3` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25893 | fb7db2e | RyuSim 2.4.2 | pass | `43fe5202bebf2cfe305156e3c8aab18e85eb35dc70530c0b77c60691d9ac37a5` |
+| 20 | `mlkem-codec-encode` | ByteEncode_d with the d-decode latched, checks=963 (contingency D) | sim 25876 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `61a17734a28b44e6a8540782aedd4b75d3358cd7340c11db1c3eec07f2f25c5a` |
+| 20 | `mlkem-codec-decode` | ByteDecode_d, checks=963 (contingency D) | sim 25877 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `2ca753b60a80a16b739c27ff8a622eb815df8e37e3e5e3677fd7b2de8bd71d42` |
+| 20 | `mlkem-codec-mod12` | the §7.2 flag, checks=3127 (contingency D) | sim 25878 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `16d5953fbf5d51425da29de073ab47eb306d7099ecf38481007ff79294437950` |
+| 20 | `poly-ntt-0` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25879 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `e9e57e998e2331b4324ef219628c6d0513159919a1959a99a5170cb18ac7f6b8` |
+| 20 | `poly-ntt-1` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25880 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `3330270d8f5446204b8f990bfe99692e3922a6358d5c70ccca8a42d1f85f0534` |
+| 20 | `poly-intt-0` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25881 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `4f3cea8c0b049089ce3ed0b9e9002c713ced4868954e524324960c0bc57050e1` |
+| 20 | `poly-intt-1` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25882 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `6313bed033435fbd564e58d71bc5fc593db06d1b5e0d67ad5a7d16b90df2145c` |
+| 20 | `poly-ntt-roundtrip` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25883 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `c11580fca83d17ba19c44382ad1739ad09535aadb0ae3fc0521695d0bb12baa6` |
+| 20 | `poly-trace-ntt` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25884 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `4127ddee85afdc95518c90cecd0bc679473f04138fe73d29c8a23aead5cd4440` |
+| 20 | `poly-trace-intt` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25885 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `9612814c8238912a8280528b3515c0cebc7138338e00c74a1331ea393a120f42` |
+| 20 | `poly-rom` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25886 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `e95bac190d68a93a14875566393332b0bea082130d4aca60e2a8251114abf040` |
+| 20 | `poly-uvm-ntt-nist-s0` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25887 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `c786c159c89a11e626ada65df8b94d3e17469e096fe01418f84c46e9e89b3f85` |
+| 20 | `poly-uvm-ntt-nist-s1` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25888 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `370ffbe58ba5ced06d1589b2c5369000142074e8a294403fd865d1e1f71c6b28` |
+| 20 | `poly-uvm-intt-nist-s0` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25889 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `8ea798b887981747aadd608552308e1925e276bafabd56fc57a38bbdfedf9b15` |
+| 20 | `poly-uvm-intt-nist-s1` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25890 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `5961ac15ddf9b9601eec19f17494aeb00534d7a5050f31769a2954a6c0f6191e` |
+| 20 | `poly-ntt-lat3` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25891 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `bc2afbf0d95f710f85b62c9c452499b800f51f9e1aef020ce9f72e062eecb143` |
+| 20 | `poly-intt-lat3` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25892 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `f415085f4504570efd4bdbd51ea9449a12f3aa946d1bdfbe416ec7adc86386d5` |
+| 20 | `poly-ntt-roundtrip-lat3` | NTT read addresses a cycle ahead: unchanged result and latency (contingency D) | sim 25893 | fb7db2e | RyuSim 2.4.2-9b1369c | pass | `43fe5202bebf2cfe305156e3c8aab18e85eb35dc70530c0b77c60691d9ac37a5` |
 | 20 | `mlkem-ct-greps` | greps 1–3 empty; grep 4 D1 and D2 only (contingency D) | host 25894 | fb7db2e | host | pass | `01595a443eeed105e46688d461b0e316eb91a3b29ea4660767d5566849e22d6b` |
 | 20 | `mlkem-prog` | cycle figures unchanged (DECAPS 16525..16621) (contingency D) | host 25895 | fb7db2e | host | pass | `a63ac08fe4ec1a2321bce94b56dd40e015154c1f3d714ad25e8255e1971ab2d4` |
 | 20 | `libero-mlkem-synth` | contingency D (the codec's d-decode latched at start; the NTT's read addresses computed a cycle ahead; zero cycles). **Timing failed at 5.0 ns: worst slack −0.709 ns.** The codec and NTT classes are gone. All 20 worst sign-off paths are one new class: `u_seq/o_uop.kind` → the engine's unit decode (`is_ntt`, `is_bm`) → the role read-address mux (`pd_ra`) → the PolyFile's slot address OR → the bank's half select (`ra_p`) → a uSRAM's read address and its registered output. 4LUT 23,630 / 25,000, DFF 8,129, Math 46 / 50, LSRAM 4 / 8, **uSRAM 65 / 64**, IO 11. D was the last zero-cycle step, so the stop rule applies; raised to the coxswain | build 929 | fb7db2e | Libero 2026.1 | fail (timing) | `cfb783ab2f9577a5c800a4846973edfef7a9ccf82e415541769fb536215c6e42` |
-| 20 | `mlkem-codec-encode`, red | ENCODE takes data a cycle early: golden mismatch, latency 133 vs 134 (E) | sim 25929 | 177a470 | RyuSim 2.4.2 | fail as expected | `579d370c4e094c9f5953a7f1a79623806563a869d5578eea0185bcfe10e114f0` |
-| 20 | `poly-ntt-lat4`, red | the zeta ROM has no 4-cycle branch yet: NTT results wrong (E) | sim 25955 | 177a470 | RyuSim 2.4.2 | fail as expected | `066766fc33511411ad7494b3911eced42e5ab3e1a78baaffdd401db2b2b6e113` |
+| 20 | `mlkem-codec-encode`, red | ENCODE takes data a cycle early: golden mismatch, latency 133 vs 134 (E) | sim 25929 | 177a470 | RyuSim 2.4.2-9b1369c | fail as expected | `579d370c4e094c9f5953a7f1a79623806563a869d5578eea0185bcfe10e114f0` |
+| 20 | `poly-ntt-lat4`, red | the zeta ROM has no 4-cycle branch yet: NTT results wrong (E) | sim 25955 | 177a470 | RyuSim 2.4.2-9b1369c | fail as expected | `066766fc33511411ad7494b3911eced42e5ab3e1a78baaffdd401db2b2b6e113` |
 | 20 | `lint-sv` | two comment lines over 120 columns (`SsMlkemCodecCtrl.sv:7`, `ssMlkemPkg.sv:162`); wrapped in 0532464 (E) | lint 25956 | 3afbba2 | svlint 0.9.3 | fail | `8a459fe2404c591a5b689e15e29ad978843d49e174991e2b7571bc036a0eb4b7` |
 | 20 | `lint-sv` | lint-clean (E) | lint 25996 | 0532464 | svlint 0.9.3 | pass | `90389819cf1d0ad0af7a7601e03eb8cda6d120a1bafb911faec9f565e8911c9a` |
-| 20 | `mlkem-codec-encode` | ByteEncode_d through two registers, ENCODE 134, checks=963 (E) | sim 26009 | 0532464 | RyuSim 2.4.2 | pass | `8de9e624c62836491ed982609725c5a4d70f7b0657e8467e35bd008d9992b1bd` |
-| 20 | `mlkem-codec-decode` | ByteDecode_d, checks=963 (E) | sim 26010 | 0532464 | RyuSim 2.4.2 | pass | `1a94888c8166100b9a557c35bd082df7daf6b6a24d02aa5b6d6d6e404e945acb` |
-| 20 | `mlkem-codec-mod12` | the §7.2 flag, checks=3127 (E) | sim 26011 | 0532464 | RyuSim 2.4.2 | pass | `278895e5886de1ef5a443b57d8d671e7c4fd2d8af40d1f88511d28389898938b` |
-| 20 | `poly-ntt-lat4` | ntt at unit `RD_LAT` 4 (E) | sim 26012 | 0532464 | RyuSim 2.4.2 | pass | `99f0bc7f26ba00e1912cc3818ba18c6271c59e9c5d4e261d654f1bbf652b0b0e` |
-| 20 | `poly-intt-lat4` | intt at unit `RD_LAT` 4 (E) | sim 26013 | 0532464 | RyuSim 2.4.2 | pass | `a4ac4f51ce874290b7fa4240aa16bc69145d5240595ec57f1e981321887d090e` |
-| 20 | `poly-ntt-roundtrip-lat4` | ntt-roundtrip at unit `RD_LAT` 4 (E) | sim 26014 | 0532464 | RyuSim 2.4.2 | pass | `969281d47bb6efb28b0386cd4dddfb80d971384cb8d52a7ff483b9c9e416b8d7` |
+| 20 | `mlkem-codec-encode` | ByteEncode_d through two registers, ENCODE 134, checks=963 (E) | sim 26009 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `8de9e624c62836491ed982609725c5a4d70f7b0657e8467e35bd008d9992b1bd` |
+| 20 | `mlkem-codec-decode` | ByteDecode_d, checks=963 (E) | sim 26010 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `1a94888c8166100b9a557c35bd082df7daf6b6a24d02aa5b6d6d6e404e945acb` |
+| 20 | `mlkem-codec-mod12` | the §7.2 flag, checks=3127 (E) | sim 26011 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `278895e5886de1ef5a443b57d8d671e7c4fd2d8af40d1f88511d28389898938b` |
+| 20 | `poly-ntt-lat4` | ntt at unit `RD_LAT` 4 (E) | sim 26012 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `99f0bc7f26ba00e1912cc3818ba18c6271c59e9c5d4e261d654f1bbf652b0b0e` |
+| 20 | `poly-intt-lat4` | intt at unit `RD_LAT` 4 (E) | sim 26013 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `a4ac4f51ce874290b7fa4240aa16bc69145d5240595ec57f1e981321887d090e` |
+| 20 | `poly-ntt-roundtrip-lat4` | ntt-roundtrip at unit `RD_LAT` 4 (E) | sim 26014 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `969281d47bb6efb28b0386cd4dddfb80d971384cb8d52a7ff483b9c9e416b8d7` |
 | 20 | `poly-basemul-lat4`, attempt 1 | the submit timed out on bc2's side (`context deadline exceeded`), and no run was created (Subaya confirmed it never reached them). Retried once below (E) | — | 0532464 | — | not run | — |
-| 20 | `poly-basemul-acc-lat4` | basemul-acc at unit `RD_LAT` 4 (E) | sim 26015 | 0532464 | RyuSim 2.4.2 | pass | `e42309384548f964f269365952d3f83111210ed305fda97199fd499987d7c6e7` |
-| 20 | `poly-elem-add-lat4` | elem-add at unit `RD_LAT` 4 (E) | sim 26016 | 0532464 | RyuSim 2.4.2 | pass | `196ef6c7ccad9f2d6f39a80a6df96a8923939508f9ee84c4acac83a6e2ee2a80` |
-| 20 | `poly-elem-sub-lat4` | elem-sub at unit `RD_LAT` 4 (E) | sim 26017 | 0532464 | RyuSim 2.4.2 | pass | `68d56043ab65526d685025fe3936183206fcdb9aeea38095ce0f9c1883b51329` |
-| 20 | `poly-compress-lat4` | compress at unit `RD_LAT` 4 (E) | sim 26018 | 0532464 | RyuSim 2.4.2 | pass | `0d7aea553e00dcc3bcd498311607071534d46710eda05ae3249f15f344211167` |
-| 20 | `poly-decompress-lat4` | decompress at unit `RD_LAT` 4 (E) | sim 26019 | 0532464 | RyuSim 2.4.2 | pass | `2e5efbec2fcb8eb9a0bea2ee92b3d57390f21dc4bf421c310c32f5bee6a2b19c` |
-| 20 | `mlkem-cmp` | unchanged (E) | sim 26081 | 0532464 | RyuSim 2.4.2 | pass | `f1c912b1fcafab81b24fadc2ecf44a608fe8b993c720c8f3387db79e6ca6b9cb` |
+| 20 | `poly-basemul-acc-lat4` | basemul-acc at unit `RD_LAT` 4 (E) | sim 26015 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `e42309384548f964f269365952d3f83111210ed305fda97199fd499987d7c6e7` |
+| 20 | `poly-elem-add-lat4` | elem-add at unit `RD_LAT` 4 (E) | sim 26016 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `196ef6c7ccad9f2d6f39a80a6df96a8923939508f9ee84c4acac83a6e2ee2a80` |
+| 20 | `poly-elem-sub-lat4` | elem-sub at unit `RD_LAT` 4 (E) | sim 26017 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `68d56043ab65526d685025fe3936183206fcdb9aeea38095ce0f9c1883b51329` |
+| 20 | `poly-compress-lat4` | compress at unit `RD_LAT` 4 (E) | sim 26018 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `0d7aea553e00dcc3bcd498311607071534d46710eda05ae3249f15f344211167` |
+| 20 | `poly-decompress-lat4` | decompress at unit `RD_LAT` 4 (E) | sim 26019 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `2e5efbec2fcb8eb9a0bea2ee92b3d57390f21dc4bf421c310c32f5bee6a2b19c` |
+| 20 | `mlkem-cmp` | unchanged (E) | sim 26081 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `f1c912b1fcafab81b24fadc2ecf44a608fe8b993c720c8f3387db79e6ca6b9cb` |
 | 20 | `mlkem-ct-greps` | greps 1–3 empty; grep 4 D1 and D2 only (E) | host 26084 | 0532464 | host | pass | `278ae84bf8620eb514599ecf5c4556faf21463646fa6788ace3a6e55d20e68f0` |
 | 20 | `neg-mlkem-prog` | still fails on `PROG_CHECK FAILED encaps c equals NIST` (E) | host 26085 | 0532464 | host | fail as expected | `5180b862a78025c606f79125704be19d65122c7369293dffef3a7d02382b3620` |
 | 20 | `mlkem-prog` | re-pinned at `ENG_RD_LAT` 4, exactly as predicted (below) (E) | host 26086 | 0532464 | host | pass | `46618850d55ac981226b73bb7ce05ff8a5a63c5fc72bc2180a6a66af6f6699bd` |
-| 20 | `poly-basemul-lat4` | basemul at unit `RD_LAT` 4, retry (attempt 2) after the submit timeout (E) | sim 26087 | 0532464 | RyuSim 2.4.2 | pass | `4108631bfbc74166fc6d7b1bb50ab15e18a8e7dcff04f7560f079f53dbfa0726` |
-| 20 | `libero-mlkem-synth` | libero-mlkem-synth at unit `RD_LAT` 4 (E) | sim build 933 | 0532464 | RyuSim 2.4.2 | fail (timing) | `d14341e4c3f2c8bb264abe4b5366678ee5cd781ec5e8487bacbfb76c62ba466b` |
-| 20 | ss 3's poly jobs at the default `RD_LAT` 2 and the NTT/INTT UVM shards (21 jobs) | nothing in ss 3 moved (E); list below | sim 26020–26075 | 0532464 | RyuSim 2.4.2 | all pass | below |
+| 20 | `poly-basemul-lat4` | basemul at unit `RD_LAT` 4, retry (attempt 2) after the submit timeout (E) | sim 26087 | 0532464 | RyuSim 2.4.2-9b1369c | pass | `4108631bfbc74166fc6d7b1bb50ab15e18a8e7dcff04f7560f079f53dbfa0726` |
+| 20 | ss 3's poly jobs at the default `RD_LAT` 2 and the NTT/INTT UVM shards (21 jobs) | nothing in ss 3 moved (E); list below | sim 26020–26075 | 0532464 | RyuSim 2.4.2-9b1369c | all pass | below |
 | 20 | `libero-mlkem-synth` | contingency E (each slot's read addresses registered; `ENG_RD_LAT` 4), **the final timing attempt**. **Timing failed at 5.0 ns: worst slack −0.548 ns, Fmax 180.2 MHz.** Build 929's address class is gone. The 20 worst sign-off paths are two classes: (1) 15 paths from an IBUF/OBUF LSRAM read (`u_words`, the DECODE input) → the word role mux → the codec's 64-bit insert at `cnt_q` → `acc_sec_q`, from −0.548 ns; (2) 5 paths from `u_hio/f_cnt_q` (the Keccak client's FIFO count) → the Keccak core's permutation state. 4LUT 23,872 / 25,000, DFF 8,224, Math 46 / 50, LSRAM 4 / 8, **uSRAM 67 / 64**, IO 11. uSRAM rose by 2 because Synplify built the zeta and gamma ROMs' new 3-deep delay chains (`l_lat4`) as uSRAM shift registers, one block each | build 933 | 0532464 | Libero 2026.1 | fail (timing) | `d14341e4c3f2c8bb264abe4b5366678ee5cd781ec5e8487bacbfb76c62ba466b` |
 | 17 | `lint-sv` | after merging main (ss 6.A, 6.B) | lint 26143 | c9bbb1a | svlint 0.9.3 | pass, 0 violations in 60 files | `fb61b45f0c37d4be4e43c9609acb967e073cbce156152532e59875da97a0e3e9` |
 | 17 | `reuse-lint` | after the merge | host 26151 | c9bbb1a | host | pass | `48d20500e1a4d36b2c06f2ab31f1865188a81e326ad280f668d67c1c280b2301` |
@@ -1852,7 +1851,7 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 17 | `sw-build` | after the merge: `sw/lib` against the same header | host 26156 | c9bbb1a | host | pass | `adfe8ecf47eb6a973048ed1d88259d143ee54fc87caa4c13cc79d7a62ff84f84` |
 | 17 | `mlkem-ct-greps` | after the merge | host 26159 | c9bbb1a | host | pass (D1, D2 only) | `4ca2b3f1decf73ae6f4376fa854211299df9775319c1cf5fe8f1e87be2154541` |
 
-**Contingency E: ss 3's jobs rerun at the defaults** (commit 0532464, RyuSim 2.4.2, all pass):
+**Contingency E: ss 3's jobs rerun at the defaults** (commit 0532464, RyuSim 2.4.2-9b1369c, all pass):
 
 | Job | Run | Log sha256 |
 |-----|-----|------------|
@@ -1878,7 +1877,7 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | `poly-uvm-intt-nist-s0` | 26073 | `e8c77cbc8607e730bbf7b03a12ca5f01ed4830b49474fdaccff4a627ef08c423` |
 | `poly-uvm-intt-nist-s1` | 26075 | `c3dc5a8ee3653776abd33e2be87ce9be9b5226c097de7069ac08d32d40a228c0` |
 
-**Task 18: ss 3's jobs rerun at the defaults** (commit 4bbe9cb, RyuSim 2.4.1, all pass):
+**Task 18: ss 3's jobs rerun at the defaults** (commit 4bbe9cb, RyuSim 2.4.1-44e4a2d, all pass):
 
 | Job | Run | Log sha256 |
 |-----|-----|------------|

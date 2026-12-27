@@ -4,7 +4,7 @@
 // SsMlkemTop exactly unless +leak or +flip is given: the negatives), at its two AXI4-Stream ports.
 // Pick the test with +UVM_TESTNAME= (ss_mlkem_uvm_pkg). Response back-pressure: tready low on
 // rsp_if.bp_pct percent of cycles (default 25), changed at negedges. The wipe check watches the
-// sequencer. Ends through ss_tb_pkg::tb_done(), the same result contract as every bench.
+// sequencer; its counts go to req_if for the test's end check. Ends through ss_tb_pkg::tb_done(), the same result contract as every bench.
 `include "uvm_macros.svh"
 
 module ss_mlkem_uvm_tb;
@@ -24,10 +24,20 @@ module ss_mlkem_uvm_tb;
     .o_tvalid(rsp_if.tvalid), .i_tready(rsp_if.tready), .o_tdata_sec(rsp_if.tdata), .o_tlast(rsp_if.tlast)
   );
 
+  // +drop_wipe (neg-mlkem-uvm-nowipe): the checker never sees a wipe, so it must fail.
+  bit drop_wipe = 1'b0;
+  initial drop_wipe = $test$plusargs("drop_wipe");
+  int unsigned wipes, owed;
   ss_mlkem_wipe_check u_wipe (
     .clk(clk), .rst_n(u_dut.u_top.rst_e_n_q),
-    .en(u_dut.u_top.u_eng.u_seq.o_wipe_en), .addr(u_dut.u_top.u_eng.u_seq.o_wipe_addr)
+    .en(u_dut.u_top.u_eng.u_seq.o_wipe_en && !drop_wipe), .addr(u_dut.u_top.u_eng.u_seq.o_wipe_addr),
+    .job_begin(u_dut.u_top.u_eng.u_seq.o_job_begin), .wipe_req(u_dut.u_top.u_eng.u_seq.i_wipe_req),
+    .o_wipes(wipes), .o_owed(owed)
   );
+  always @(wipes or owed) begin
+    req_if.wipe_done = wipes;
+    req_if.wipe_owed = owed;
+  end
 
   // A hard stop past the UVM phase timeout (40M cycles).
   ss_tb_watchdog #(.MAX_CYCLES(50_000_000)) u_wd (.i_clk(clk));

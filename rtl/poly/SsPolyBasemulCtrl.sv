@@ -6,7 +6,7 @@
 // (143) cycles at the default RD_LAT after the cycle in which i_start was high.
 `default_nettype none
 module SsPolyBasemulCtrl #(
-  parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT   // address to data at the unit: 2 in ss 3, 3 in the engine
+  parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT   // address to data at the unit: 2 in ss 3, 4 in the engine
 ) (
   input  var logic       i_clk,
   input  var logic       i_rst_n,

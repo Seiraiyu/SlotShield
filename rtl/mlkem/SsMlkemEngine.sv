@@ -7,8 +7,10 @@
 //   ENCODE, DECODE -> SsMlkemCodec   CMP, SELECT, MASK, COPY -> SsMlkemCmp   RESPOND -> SsMlkemFrame
 // One unit runs at a time (design 1738, "Why one unit at a time"), so each memory role (poly F, G, D;
 // words A, B, D) is driven by the running unit and zero otherwise: public signals by select, data by
-// masks. The engine adds no register between a unit and its memories, so every unit keeps its own
-// published latency. Its Keccak client port is SsKeccakCore's interface; SsMlkemTop ties one core to it.
+// masks. SsMlkemPolyFile adds two registers on the poly side (each slot's read address, and the read
+// data after the role OR), so the poly units run at ENG_RD_LAT = ssPolyPkg::RD_LAT + 2 = 4 (plan 5.B
+// Tasks 19 and 20); the word roles add none. Its Keccak client port is SsKeccakCore's interface;
+// SsMlkemTop ties one core to it.
 `default_nettype none
 module SsMlkemEngine (
   input  var logic                i_clk,

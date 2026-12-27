@@ -33,6 +33,27 @@ module ss_mlkem_ni_tb;
     .o_tvalid(b_tvalid), .i_tready(rsp_if.tready), .o_tdata_sec(b_tdata), .o_tlast(b_tlast)
   );
 
+  // The wipe check on both twins (plan 5.B decision 13): A's counts to req_if, B's to rsp_if.
+  int unsigned wipes_a, owed_a, wipes_b, owed_b;
+  ss_mlkem_wipe_check u_wipe_a (
+    .clk(clk), .rst_n(u_a.u_top.rst_e_n_q),
+    .en(u_a.u_top.u_eng.u_seq.o_wipe_en), .addr(u_a.u_top.u_eng.u_seq.o_wipe_addr),
+    .job_begin(u_a.u_top.u_eng.u_seq.o_job_begin), .wipe_req(u_a.u_top.u_eng.u_seq.i_wipe_req),
+    .o_wipes(wipes_a), .o_owed(owed_a)
+  );
+  ss_mlkem_wipe_check u_wipe_b (
+    .clk(clk), .rst_n(u_b.u_top.rst_e_n_q),
+    .en(u_b.u_top.u_eng.u_seq.o_wipe_en), .addr(u_b.u_top.u_eng.u_seq.o_wipe_addr),
+    .job_begin(u_b.u_top.u_eng.u_seq.o_job_begin), .wipe_req(u_b.u_top.u_eng.u_seq.i_wipe_req),
+    .o_wipes(wipes_b), .o_owed(owed_b)
+  );
+  always @(wipes_a or owed_a or wipes_b or owed_b) begin
+    req_if.wipe_done = wipes_a;
+    req_if.wipe_owed = owed_a;
+    rsp_if.wipe_done = wipes_b;
+    rsp_if.wipe_owed = owed_b;
+  end
+
   initial begin
     req_if.ni_cycles = 0;
     req_if.ni_errors = 0;

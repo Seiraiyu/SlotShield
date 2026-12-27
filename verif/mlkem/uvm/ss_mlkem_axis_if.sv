@@ -8,7 +8,9 @@
 //   clr_q                       the soft reset was high (monitors drop a part-seen packet)
 // clr (the soft reset, SsDmaTop's o_clr) and tdata_b (the lockstep twin's data, ss_mlkem_ni_tb) are
 // driven by the request driver; bp_pct (response back-pressure, percent of cycles tready is low) is
-// read by the bench top. ni_cycles and ni_errors are the lockstep comparison's counters.
+// read by the bench top. ni_cycles and ni_errors are the lockstep comparison's counters. wipe_done
+// and wipe_owed are an engine's ss_mlkem_wipe_check counts, set by the bench top: req_if carries
+// the engine's (engine A's in ss_mlkem_ni_tb), rsp_if twin B's (0 and 0 in ss_mlkem_uvm_tb).
 interface ss_mlkem_axis_if (input logic clk, input logic rst_n);
   logic        tvalid;
   logic        tready;
@@ -19,6 +21,8 @@ interface ss_mlkem_axis_if (input logic clk, input logic rst_n);
   int unsigned bp_pct = 25;
   longint unsigned ni_cycles;
   int unsigned     ni_errors;
+  int unsigned     wipe_done = 0;
+  int unsigned     wipe_owed = 0;
   logic        fire;
   logic [63:0] fire_data;
   logic        fire_last;
