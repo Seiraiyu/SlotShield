@@ -610,7 +610,7 @@ It was rebased a second time onto `main` 53f21b8 (env 2.A, subaya-connector's `.
 | *final* `neg-golden-kat-sha3-corrupt` | sim 13553 | 8bb5d95 | red as expected: `CHECK FAILED … record 26 tcId=211 …: first differing output word 0 of 4 (got 'h6677ce93df9dabbc, expected 'h6677ce93df9dabbd)` | `2587a475126c4bafccb02228a2702299ebf389d9f78b3d29731f05303f560397` |
 | *final* `neg-golden-kat-sha3-novectors` | sim 13554 | 8bb5d95 | red as expected: `vector file not loaded: cannot open /src/verif/kat/vectors/missing.hex` | `de345585cadbb57b9c6c81d758d784210370503da43e59ff5d6ee4f524e95e12` |
 
-**The #898 workaround.** RyuSim evaluates the left-hand index of a compound assignment twice (Seiraiyu/RyuSimAlt#898). IEEE 1800-2017 11.4.1 says it is evaluated once. So in `ct_bad[$urandom_range(…)] ^= 1'b1` the bit read and the bit written were two different random draws, and half the "tampered" ciphertexts were not tampered. David approved a workaround on that one bench line (`verif/kat/tb/ss_golden_fips202_tb.sv`, commit 8bb5d95): the index is drawn into a local `flip` first, and a comment cites #898 and 11.4.1. No RTL and no other line changed. Stage ss 2W reverts it once RyuSim 2.4.2 is pinned.
+**The #898 workaround.** RyuSim evaluates the left-hand index of a compound assignment twice (Seiraiyu/RyuSimAlt#898). IEEE 1800-2017 11.4.1 says it is evaluated once. So in `ct_bad[$urandom_range(…)] ^= 1'b1` the bit read and the bit written were two different random draws, and half the "tampered" ciphertexts were not tampered. David approved a workaround on that one bench line (`verif/kat/tb/ss_golden_fips202_tb.sv`, commit 8bb5d95): the index is drawn into a local `flip` first, and a comment cites #898 and 11.4.1. No RTL and no other line changed. Stage ss 2W reverts it once RyuSim 2.4.2 is pinned. **Reverted in ss 2W** on 2.4.2 ("ss 2W results").
 
 **Keccak work per ML-KEM-768 operation**, measured by the final `golden-kat-trace`: sim 13545 at 8bb5d95 (the `pr` set; its 32 `TRACE` lines, 8 random jobs of each operation). The design estimated about 44–45 permutations:
 
@@ -1662,6 +1662,199 @@ Every job of a kind leaves the same value once `sample_cycles` is subtracted, an
 
 **What this does not show:** anything about RTL. The packages carry no logic and nothing instantiates them yet. The engine's KAT-green evidence is plan 5.B's.
 
+## ss 2W results (RyuSim 2.4.2, the #898 revert)
+
+Design 1748, plan 2W.A (doc 1749). This stage moves SlotShield from RyuSim 2.4.1-44e4a2d to **2.4.2-9b1369c**, takes out the one bench workaround David allowed for RyuSimAlt #898, and re-proves every cited job on the new version. Every run below is RyuSim 2.4.2-9b1369c (`ran_digest` `sha256:737a5234b13457e05440f947e78fbfee4fce78076a74686e9f9295108ea792f3`, the catalogue's and the lock's) on runner-home1 through `ci/run`, one job at a time, at **commit 7597292** (`evidence/ss-2w-sweep`). All 140 sim runs report that version and digest, checked from their `result.json` files.
+
+**What 2.4.2 changes.** It fixes four bugs that gave silent wrong values (#898, #894, #895, #896) and #901. It compiles with NBA elision off by default: the 2.4.1 runs' logs show Subaya passing `--opt=-nba-elision` (for #901, PR #44), and the 2.4.2 runs carry no such flag. A fix to a silent wrong value can turn a green bench red, so every run was compared with the job's 2.4.1 result.
+
+**Baseline.** The pr and nightly jobs are compared with Subaya's nightly on `main` at dfdb01b (2026-12-25, 108 checks, all success; every sim on 2.4.1-44e4a2d). The negatives, `uvm-backdoor-probe` and `mlkem-prog` aren't in that nightly, so they are compared with their last row in this file, which may be on an older RyuSim (that row's section names it).
+
+**Result: no differences.** All 12 `pr` jobs, all 97 `nightly` jobs, all 39 negatives and `uvm-backdoor-probe` pass. Every sim job's `TB_RESULT` has exactly the checks and errors its 2.4.1 run had, and every negative is red as designed, with the counts recorded for it where there are any (for example `neg-keccak-leak` `errors=69` as sim 23280, `neg-golden-poly-trace` `checks=459 errors=1` as sim 23964, `neg-dma-uvm-corrupt` 3 of 10691 as sim 23827). So none of the 2.4.2 value fixes changed a SlotShield result. Nothing needed reducing, fixing or filing, and no RTL changed.
+
+**The #898 revert.** Three bench lines carried #898 reasoning:
+- `verif/kat/tb/ss_golden_fips202_tb.sv` was the workaround David approved (8bb5d95). It is back to its original `ct_bad[$urandom_range(8*SS_CT_BYTES - 1)] ^= 1'b1;`, the line that was red on 2.4.0 (sim 12802, `errors=4`). On 2.4.2 `golden-kat-trace` is **green as sim 25395** (`checks=616 errors=0`), and its 32 `TRACE` lines are byte-identical to sim 13545's (the workaround on 2.4.1). That shows RyuSim now evaluates the index once (IEEE 1800-2017 11.4.1), draws the same random numbers, and that the revert changed nothing else. This run is our regression test for #898.
+- `verif/poly/tb/ss_poly_tb_pkg.sv` (ss 3.C) used the same dodge. It now reads `ct[$urandom_range(8 * SS_CT_BYTES - 1, 0)] ^= 1'b1;`: `golden-poly-trace` sim 25228 has `checks=9161`, as on 2.4.1, and `neg-golden-poly-trace` sim 25598 is red as designed.
+- `verif/keccak/tb/ss_keccak_core_tb.sv` keeps its local `flip`, because the replay label prints it. Only the stale #898 comment changed. `keccak-trace` sim 25403 has `checks=1756`, as on 2.4.1.
+
+**`trace = false` (RyuSim #916).** On 2.4.2, memory grows on long traced runs. Subaya already has a boolean job key, `trace = false` (sim 8.C), which its checks honour. `ci/run` doesn't go through Subaya's dispatch, so it now passes the key as `--no-trace`, skips the wave fetch, and records `trace` and `ran_digest` in `result.json`. `CI_TRACE=on` traces one run anyway. `ci/run` refuses the forms Subaya refuses for the whole file (a quoted value, `trace` on a non-sim job, `trace = false` with `trace_depth`), so a typo can't break every PR check. `sh ci/lib/sim_test.sh` has 19 cases against a stub suya: 12 of them failed against the old `ci/run`, and all 19 pass now. The libero, toml and flow tests still pass.
+- Proof on Subaya, `plain-smoke` at a207e8d (`evidence/ss-2w-trace-proof`, a scratch commit giving it `trace = false`, reverted by 0430a4d):
+  - sim 24724 ran with trace off, and Subaya says it "ran with trace off … so it has no waveform" (`1ce248c0f137182b8c1a5b44e7708554b8ecf903257e3f74bf9b6a471230ad05`);
+  - sim 24729 ran with `CI_TRACE=on` and has a wave (`4b3bdc3180c73cb8bcc0c9f65dce333899f9fa00ed5b3da4b7d8cec8c33aafe7`);
+  - sim 24731 repeated the trace-off case, by mistake, with no wave;
+  - at 0430a4d, with no key, sim 24744 has a wave (`91d0fbb117be6eb88075a8bb59fbc56eeacf4629f18afc0b157e66c391458ddb`).
+
+  All four have `checks=310 errors=0`.
+- Long jobs: `dma-plain-rollover` is the only sim job over 10 minutes (1600 s on 2.4.1, nightly sim 24248). With `trace = false` it ran in **620 s with a 77 MB peak** (sim 25460), against 1600 s and **12.6 GB** traced. `neg-dma-uvm-leak`'s 932 s (sim 23826) was a cold compile (86 object-cache misses; the simulation itself took 236 ms), so it isn't a trace case.
+
+**Friction (Subaya):** `suya tools set ryusim 2.4.2-9b1369c --mode exact` wrote the lock but warned that it skipped the project mirror sync for lack of project context. Re-run with `SUBAYA_PROJECT=360`, it said "already pinned" and didn't sync either. This is harmless for us, because `ci/run` and Subaya's checks read the committed lock, but it's worth knowing.
+
+**Runs.** Times: the `pr` set took 40 min, the nightly set 5 h 31 min (many cold compiles, #1175), and the negatives 37 min.
+
+`pr` set:
+
+| Job | 2.4.1 (last cited run, result) | 2.4.2 sim | Result | Log sha256 |
+|---|---|---|---|---|
+| `plain-smoke` | sim 24058, checks=310 errors=0 | 24759 | checks=310 errors=0 | `905965dcb4ca193e1dd4a7cff92d1b12caf30a985faecc09b021f745b94c562a` |
+| `uvm-smoke` | sim 24059, checks=64 errors=0 | 24762 | checks=64 errors=0 | `98f48c7ef43a0cb69ff91c6677b96d0933a41e31c6e864df619dfd1708e5436e` |
+| `golden-kat-dkcheck` | sim 24060, checks=23 errors=0 | 24826 | checks=23 errors=0 | `d1649a6e63ac5d07b27de13741942c29ff78e764dbbde232500c13d0ba6b66d2` |
+| `keccak-perm` | sim 24061, checks=810 errors=0 | 24828 | checks=810 errors=0 | `b70bacad576b0fad66c5b0b11b3cfbcf3a604903a91f2d5354bc365ce8904e43` |
+| `poly-rom` | sim 24062, checks=511 errors=0 | 24831 | checks=511 errors=0 | `e4248006d1995340fd90bd4c8e411a1ab390a7a7df454abfabf10af42d69ff29` |
+| `bringup-echo` | sim 24063, checks=492 errors=0 | 24845 | checks=492 errors=0 | `bdc366a5ecfe8060af792b6c64ea3d22163fd784b8612c1aeb3de759ade4a091` |
+| `lint-sv` | run 24064, success | 24848 | svlint 0.9.3-cd4e620: 0 violations in 41 file(s) | `8bac846617cd378713ff4eec57aaf2b0f8fb049ca1ddb87e60f36dd253006aa9` |
+| `reuse-lint` | run 24065, success | 24849 | REPO_CHECK name=reuse-lint result=pass | `587b402063f87075bfb77c6a213a844a15c64aa61c3fd132566bbf0ad7980960` |
+| `secret-scan` | run 24066, success | 24850 | REPO_CHECK name=secret-scan result=pass | `6bd25980cf00d964fa2e0082315afddebf6cfdd5ea750c9b8109a557a1c65be3` |
+| `kat-regen` | run 24067, success | 24851 | REPO_CHECK name=kat-regen result=pass | `8333fcc9221240574f6f322501b3a7c4a85cfbbb19fa6d30705e61d4cdb7b22a` |
+| `bench-build` | run 24068, success | 24852 | REPO_CHECK name=bench-build result=pass | `ed7e0337b988620a6a743a009485711dc325dc2085bc83b60563e0c2e5e8f89b` |
+| `dma-smoke` | sim 24069, checks=10691 errors=0 | 24857 | checks=10691 errors=0 | `d6882944038e0c2f08e3e3a1a6aa849ebda19ae9235ec344a65a7f30811cdbb0` |
+
+`nightly` set:
+
+| Job | 2.4.1 (last cited run, result) | 2.4.2 sim | Result | Log sha256 |
+|---|---|---|---|---|
+| `kat-uvm-stub-nist` | sim 24168, checks=898 errors=0 | 25181 | checks=898 errors=0 | `b403b7ce1a9bfb808f7760d5c3016a5a3fb6a181519ad281486253dd72eeb500` |
+| `kat-uvm-stub-rand` | sim 24169, checks=655 errors=0 | 25191 | checks=655 errors=0 | `b70a3e2891a5ad02e20336f28e2d8ee63756ede53b3d8f2864bccd260a23e738` |
+| `kat-uvm-lat-unit` | sim 24170, checks=4 errors=0 | 25197 | checks=4 errors=0 | `a8b308a4e59bb7584fdab3e002b09b5947c4174b11ca0257120389068b36c654` |
+| `golden-kat-keygen` | sim 24171, checks=53 errors=0 | 25198 | checks=53 errors=0 | `682b0324aab00f59adec5f2ed17a037ea0fe51a7ef32375b9de3c3cf58a4d9d3` |
+| `golden-kat-encaps` | sim 24172, checks=103 errors=0 | 25199 | checks=103 errors=0 | `662243a78923b689ad2c13d136cd225e7a7aaa6196a7f1921daf0873e711d723` |
+| `golden-kat-decaps` | sim 24173, checks=70 errors=0 | 25201 | checks=70 errors=0 | `6521fb519120e1c42f4099c6c5ec1e54f3138b48103095cb66303052108d248a` |
+| `golden-kat-ekcheck` | sim 24174, checks=23 errors=0 | 25205 | checks=23 errors=0 | `2756e7cc4ca5f9543bb1a7e93eea1f63bc9616a846c5e1939062cbcb9f11f595` |
+| `golden-poly-roundtrip` | sim 24175, checks=202 errors=0 | 25208 | checks=202 errors=0 | `87efc97de46001acd6f8857712b6a4b72f8dccc040555dfda18e134f3f6104b1` |
+| `golden-poly-schoolbook` | sim 24176, checks=21 errors=0 | 25210 | checks=21 errors=0 | `9b56f1b1b2e92417a77d6d972aabf981535b090b6436c509f7b697766ac46cc4` |
+| `golden-poly-compress` | sim 24177, checks=4 errors=0 | 25211 | checks=4 errors=0 | `9816616a3f417a62aada12adebaae8dc64c0a26777b6c47be2e94a43dd3c3c5d` |
+| `golden-poly-cbd` | sim 24178, checks=6 errors=0 | 25225 | checks=6 errors=0 | `962503cdb721e5819dc8fd956f6704d24b75da26bda667d26b837f29f9ba7620` |
+| `golden-poly-sample` | sim 24179, checks=204 errors=0 | 25226 | checks=204 errors=0 | `db398035ba2a35e4afdc3055e873f17e5e480a4d9e970c06003222e358eaf8b3` |
+| `golden-poly-trace` | sim 24180, checks=9161 errors=0 | 25228 | checks=9161 errors=0 | `51d090cebbf5d804970af4d7750c111cbb127f8af5f35e0826551a3aa52497c1` |
+| `poly-modaddsub` | sim 24181, checks=4 errors=0 | 25231 | checks=4 errors=0 | `811b768c12066cd54cdae7f48ce8513a76c25b5614cd0626d12cdbf730d1b48a` |
+| `poly-modmul-0` | sim 24182, checks=3 errors=0 | 25232 | checks=3 errors=0 | `66868d17751fde7fbe6b6b06ed57214f4426615c43cd76a90abd499bd899423f` |
+| `poly-modmul-1` | sim 24183, checks=3 errors=0 | 25269 | checks=3 errors=0 | `b4b524c02bb36203dbd7c2fba36a934f73a82e839b2e6bfa9eadd9f3e9227d40` |
+| `poly-modmul-2` | sim 24184, checks=3 errors=0 | 25270 | checks=3 errors=0 | `ad38238ac639ead24b92fd59b06a1ab6955cfab13aafefc81c99f9571ccf3472` |
+| `poly-modmul-3` | sim 24185, checks=3 errors=0 | 25280 | checks=3 errors=0 | `323e73fead650e691be5a5b66c61f4bf236d2d18a2a4826eaab082bee6a26875` |
+| `poly-elem-add` | sim 24186, checks=422 errors=0 | 25296 | checks=422 errors=0 | `9fff6c17644bd05e08e9df531bfe4de37f9c0864f8977a1f420681489ef6c719` |
+| `poly-elem-sub` | sim 24187, checks=422 errors=0 | 25297 | checks=422 errors=0 | `b9f8d9c8c3faf126c3abb76ddcde54810b34fe101be44689933a2ad35247b100` |
+| `poly-compress` | sim 24188, checks=170 errors=0 | 25298 | checks=170 errors=0 | `3454cbbc5710410e888b76f2b128eb6f871a9decbaa4045276973191f9e5dd6d` |
+| `poly-decompress` | sim 24189, checks=26 errors=0 | 25299 | checks=26 errors=0 | `86919a975dee93905b31a87ced9c3c59282827533284902a4d7e75a709ac8d56` |
+| `poly-cbd-bytes` | sim 24190, checks=1282 errors=0 | 25300 | checks=1282 errors=0 | `caabc244b69cf0cbee29561c7c7e04ae7320614faf09bac3025a41c33b1ddd28` |
+| `poly-cbd-rand` | sim 24191, checks=1502 errors=0 | 25301 | checks=1502 errors=0 | `bd8aaa1bc4276b73a99fb37c7cb6f486d9e54653cc3759cd216712851288006e` |
+| `poly-trace-cbd` | sim 24192, checks=1091 errors=0 | 25302 | checks=1091 errors=0 | `ceb642299ebb9a05e44d8ddbe966ee5079740c2f27e2a63212dd4b7504f17bb9` |
+| `poly-sample-ntt-seed` | sim 24193, checks=1802 errors=0 | 25303 | checks=1802 errors=0 | `5bb9db33493ca76e26285e73ebde06e986c1c5a5f15012861ef67979d4ea7ede` |
+| `poly-sample-ntt-stall` | sim 24194, checks=502 errors=0 | 25317 | checks=502 errors=0 | `69d70edd0b545aa2ffdad1a9c332392c0d0035732fc8b13c41dfa5f17d5e71aa` |
+| `poly-sample-ntt-reject` | sim 24195, checks=620 errors=0 | 25330 | checks=620 errors=0 | `2d9ef23a7745434bd78e52eaccb463e827062e87e74ce473f5fa908e361f6ffc` |
+| `poly-trace-sample-ntt` | sim 24196, checks=2027 errors=0 | 25331 | checks=2027 errors=0 | `239eff03930cab9f79573055f10d20a4e13b524dad6fcfc671a6adbe3c1aa928` |
+| `poly-uvm-ntt-nist-s0` | sim 24197, checks=2885 errors=0 | 25332 | checks=2885 errors=0 | `94de5595624dc0695188bd9d4571fc9138f4de38310c45ff0ab8a0df3aa57f7f` |
+| `poly-uvm-ntt-nist-s1` | sim 24198, checks=2848 errors=0 | 25333 | checks=2848 errors=0 | `12bed9afd491344abd0ca640f9b99264c01b9d427ce509c24abba8d907667d1b` |
+| `poly-uvm-intt-nist-s0` | sim 24199, checks=2255 errors=0 | 25335 | checks=2255 errors=0 | `11340f3640a8e7be1f622da1655aa0e4eb61303b9241e8d5f421f5b97b839fdb` |
+| `poly-uvm-intt-nist-s1` | sim 24200, checks=2254 errors=0 | 25337 | checks=2254 errors=0 | `a0ab036a99396a5b7f8a976718f8d15b38637dbd8138974494e3784f966bd62c` |
+| `poly-uvm-basemul-nist-s0` | sim 24201, checks=7277 errors=0 | 25339 | checks=7277 errors=0 | `d32a3b6ab85c46b45ad92576951292c03b1a7c3644d53a707a05d7455a943be2` |
+| `poly-uvm-basemul-nist-s1` | sim 24202, checks=7222 errors=0 | 25342 | checks=7222 errors=0 | `8a3367ec2854636be36967b8de4dcfebf2e690d860464a414685e85b264c07f7` |
+| `poly-uvm-basemul-acc-nist-s0` | sim 24203, checks=4944 errors=0 | 25345 | checks=4944 errors=0 | `1f583201917a092dc57c55451140c62d8aa322f10a0ef80a6df3c2be1650d82c` |
+| `poly-uvm-basemul-acc-nist-s1` | sim 24204, checks=4780 errors=0 | 25346 | checks=4780 errors=0 | `04eb494af211a067e6e1486074f9283708d88526b0d663a5cedd0d24e3d93e92` |
+| `poly-uvm-basemul-acc-nist-s2` | sim 24205, checks=4780 errors=0 | 25347 | checks=4780 errors=0 | `3ff2afeafbffc554ad6116483e987bd7b309db77e096ea9c92a8d03ec554d6cd` |
+| `poly-uvm-elem-add-nist-s0` | sim 24206, checks=6504 errors=0 | 25348 | checks=6504 errors=0 | `4ab1cfc43483fb278d62a781202edfde0537a0ed6a54d0ef784b47b1547edd75` |
+| `poly-uvm-elem-add-nist-s1` | sim 24207, checks=6310 errors=0 | 25349 | checks=6310 errors=0 | `52ce365d387d5c15e3135efe7a1c27cfb9e83ee5d404fbbc06278f5325e90ce5` |
+| `poly-uvm-elem-add-nist-s2` | sim 24208, checks=6310 errors=0 | 25351 | checks=6310 errors=0 | `23cc8312dc93244b8757b2d40cd01c47e2a1f0c5771b5a2c46e7081674ee6555` |
+| `poly-uvm-elem-nist-s0` | sim 24209, checks=4283 errors=0 | 25352 | checks=4283 errors=0 | `789b16c4bbee780f8d6ee24e279a6223bdee3ce7ef7bd95694111cbc8325453a` |
+| `poly-uvm-elem-nist-s1` | sim 24210, checks=4282 errors=0 | 25353 | checks=4282 errors=0 | `40d18466692ee8d40d2bbdb0d34da5d2b0686f9c3cca7fef8f1b3baf164e3559` |
+| `poly-uvm-cbd-nist` | sim 24211, checks=7552 errors=0 | 25367 | checks=7552 errors=0 | `e3b227020cbeb30f297c50ced16bb2f7f63149ea97e56b4eafaf67185609ecc7` |
+| `poly-uvm-sample-ntt-nist` | sim 24212, checks=9850 errors=0 | 25384 | checks=9850 errors=0 | `d68345dcf2df915d9596da0b8aefcd06968b47cd2de3f60843746e631bda1c31` |
+| `poly-uvm-rand` | sim 24213, checks=3532 errors=0 | 25388 | checks=3532 errors=0 | `fde2b0e9f6b612ecf6735f116fc967583eecc6bfe826974f60d2812780e48af0` |
+| `golden-kat-sha3-256` | sim 24214, checks=153 errors=0 | 25389 | checks=153 errors=0 | `c7e114f0251328d0da8b67b8a2c18d51d26d6559a2a84c8d2b81f60d5d8dae92` |
+| `golden-kat-sha3-512` | sim 24215, checks=88 errors=0 | 25390 | checks=88 errors=0 | `1269bf125b07c97d11e4db2fac7da70f281ebe2f91e40c7447a9f2bf7d7dac95` |
+| `golden-kat-shake128` | sim 24216, checks=507 errors=0 | 25391 | checks=507 errors=0 | `2bb8c524b376cb509358178deead76a02249ff7d29610c45766c3bc4216e8ee6` |
+| `golden-kat-shake256` | sim 24217, checks=253 errors=0 | 25392 | checks=253 errors=0 | `876d4a9002db6fbef94e5341d8d9850d873093920a445650fd78443e12c158fc` |
+| `golden-kat-f1600` | sim 24218, checks=44 errors=0 | 25394 | checks=44 errors=0 | `bab17ba3746e0b3a6c31803eab5e223627f9eccb3831371b59b65862687b97cb` |
+| `golden-kat-trace` | sim 24219, checks=616 errors=0 | 25395 | checks=616 errors=0 | `39b865e850a025ff4ad26be23025b968faa11eabfa5b427e24555ec857c7ba45` |
+| `keccak-sha3-256` | sim 24220, checks=459 errors=0 | 25396 | checks=459 errors=0 | `094f081a9ccd9f10545738cd2861e2dacedaf074c6432508728ffa23a64a22e5` |
+| `keccak-sha3-512` | sim 24221, checks=264 errors=0 | 25397 | checks=264 errors=0 | `ded65869b290e96aa83ab47cddb432a7abd84454c427acdd41459fd642747eaf` |
+| `keccak-shake128` | sim 24222, checks=1521 errors=0 | 25399 | checks=1521 errors=0 | `6cd3fde8d410116f7fcca46ecb912c8f5bda77c99d3fb6328a873fe542521c7f` |
+| `keccak-shake256` | sim 24223, checks=759 errors=0 | 25401 | checks=759 errors=0 | `074eae7636c1e137718ec0fae37407488aa7c43bd905c5222fa0c1543ef4d882` |
+| `keccak-trace` | sim 24224, checks=1756 errors=0 | 25403 | checks=1756 errors=0 | `3a6c5da655b1065dd031ee70a2817a7d71ec14f47d73abd6efa4ec2bf1309294` |
+| `keccak-rand` | sim 24225, checks=733 errors=0 | 25405 | checks=733 errors=0 | `3652a5464a508928a5f2fd7787e15fd95fb08527009ee4c930804851c19f398e` |
+| `poly-bank2` | sim 24226, checks=65 errors=0 | 25408 | checks=65 errors=0 | `536b06c295709dc19018bc9d8222100dce495b05f79297c32e2081f13aa32cdc` |
+| `poly-ntt-0` | sim 24227, checks=3147 errors=0 | 25411 | checks=3147 errors=0 | `74c6ff80c39a48a2810919b3a1727a2a6b533a8b1e9d937e7196c5d6d83017bd` |
+| `poly-ntt-1` | sim 24228, checks=3147 errors=0 | 25413 | checks=3147 errors=0 | `c591a536b47209a0d77771703cc7cc8476b2c48c6787764cdada35625b55b320` |
+| `poly-intt-0` | sim 24229, checks=3147 errors=0 | 25419 | checks=3147 errors=0 | `4bbf2463f354a20d6174c3828d68b9154eb34974b0a4c1c026afc454b7ffc5f0` |
+| `poly-intt-1` | sim 24230, checks=3147 errors=0 | 25425 | checks=3147 errors=0 | `89ae5b6d701d79e5273e8b07903f52ee93b8b10807b27a4680176dde635e7385` |
+| `poly-ntt-roundtrip` | sim 24231, checks=1402 errors=0 | 25431 | checks=1402 errors=0 | `8e6a71c19d00995fc86433df36cae7d1800559a5d3f828ec0661530a0528fdee` |
+| `poly-trace-ntt` | sim 24232, checks=851 errors=0 | 25433 | checks=851 errors=0 | `2d6c3e6fb10bc9fd0a922c6d2a2cf9e69beaf8f15ce68b39bc53e57d509110ca` |
+| `poly-trace-intt` | sim 24233, checks=571 errors=0 | 25434 | checks=571 errors=0 | `9432d06ea9e8cb701da5bdc9867048642c2c2fd6e9c3cff8d53c5c2206845ec4` |
+| `poly-basemul` | sim 24234, checks=1218 errors=0 | 25436 | checks=1218 errors=0 | `2ea30df060a160772b55e3c948657a0b03c967ed52867aee192b4548e8faeab3` |
+| `poly-basemul-acc` | sim 24235, checks=1218 errors=0 | 25438 | checks=1218 errors=0 | `c8b16312b6697a63f9ec38773230ddca4730415c3eebf0fc8f261d33b100858f` |
+| `poly-trace-basemul` | sim 24236, checks=3275 errors=0 | 25442 | checks=3275 errors=0 | `6af63f7cae158ba56c283636193e6be557742ec0c380867da4f763b474054183` |
+| `poly-trace-elem` | sim 24237, checks=2987 errors=0 | 25445 | checks=2987 errors=0 | `d43079e241638a9dcc871df119c8ab381916f6ffffda559f9f39d0d84c96b060` |
+| `bringup-banner` | sim 24238, checks=1690 errors=0 | 25446 | checks=1690 errors=0 | `a4917c09bed8a5f2a06b96f53cb480a32f15d2963086261436e7c0d0e2abdfa9` |
+| `bringup-echo-during-banner` | sim 24239, checks=436 errors=0 | 25448 | checks=436 errors=0 | `626d372667fef0431e2f3bcd323d08c9a176eda65117365840c1b40db0d51c8e` |
+| `dma-plain-fifo` | sim 24240, checks=176340 errors=0 | 25450 | checks=176340 errors=0 | `9e856d2ba33b81a54649b2b7db64e7cfcf2e13af0f5d8d319a387d444f0a4fe8` |
+| `dma-plain-regs` | sim 24241, checks=233 errors=0 | 25451 | checks=233 errors=0 | `a7db8118005df9ac82b1f8d8f5ac7a188e900ebcb6e93fe1d8227509efaf63c8` |
+| `dma-plain-smoke` | sim 24242, checks=4138 errors=0 | 25453 | checks=4138 errors=0 | `a8a56a0e790827efa931b08b94b6de7cbd51f759a2e63a2e42e54f31fa774013` |
+| `dma-plain-sg` | sim 24243, checks=160138 errors=0 | 25454 | checks=160138 errors=0 | `ea16f97aaf75b89f69fbfc142681595a39065a4961673fdf8cd5b9d74209c9a9` |
+| `dma-plain-wrap` | sim 24244, checks=10767 errors=0 | 25456 | checks=10767 errors=0 | `e34bdd863c6bd219351d20527d6407561fe7442af3dc4bc5f943062f68393359` |
+| `dma-plain-backpressure` | sim 24245, checks=4299 errors=0 | 25457 | checks=4299 errors=0 | `4ce79526284860b2a997891f8fad222b6e9b79491cd20a3f3509aecbd405d1f5` |
+| `dma-plain-errors` | sim 24246, checks=6550 errors=0 | 25458 | checks=6550 errors=0 | `0558f76b08303295106a71ea143308a7805366c0b8994476ccd2a617bfe41154` |
+| `dma-plain-reset` | sim 24247, checks=38297 errors=0 | 25459 | checks=38297 errors=0 | `a7a765733160ac26798e9d0a1efa42e8cb593e2f09a76b1db294d4e12de3642d` |
+| `dma-plain-rollover` | sim 24248, checks=659834 errors=0 | 25460 | checks=659834 errors=0, trace off | `a3d20282e470ab8045e38478f07acf23ffe81f0a3e41d498402237b3aae6125c` |
+| `mlkem-prog` | host 24612 (README) | 25462 | REPO_CHECK name=mlkem-prog result=pass | `e25a4c619a794a5fb3674afe65cab442ae2db0c01db2d9e5b8fce0cba5226d1c` |
+| `uart-check-test` | run 24249, success | 25463 | REPO_CHECK name=uart-check-test result=pass | `81a42baccd1857b7cd3261f2011e0fa3c9f2584df15b2b07fe66c6cf215f7cd5` |
+| `keccak-uvm-sha3-256` | sim 24250, checks=907 errors=0 | 25464 | checks=907 errors=0 | `aeff4ac98b12da9fbb1493943672ff56c35510174bbf6cb803079fcb9d36ffe1` |
+| `keccak-uvm-sha3-512` | sim 24251, checks=517 errors=0 | 25467 | checks=517 errors=0 | `d267a9ed131cb8a5cd359090a2035e5fb51ac166fa24d02b50e650e26835e30f` |
+| `keccak-uvm-shake128` | sim 24252, checks=3008 errors=0 | 25468 | checks=3008 errors=0 | `2747007d0872da2f08cf1e9328ce788d11af47d038d19f452e29e49ef86a3129` |
+| `keccak-uvm-shake256` | sim 24253, checks=1482 errors=0 | 25470 | checks=1482 errors=0 | `205ee26a7de1735d2c664d7728f3b3d862e0c2f70c04fde7b28197daddeb3577` |
+| `keccak-uvm-mlkem-keygen` | sim 24254, checks=2206 errors=0 | 25471 | checks=2206 errors=0 | `f54cd507e227ffa66cc64ea0764b02f85a48371f6f28e9eb6dced43bd6be9c0e` |
+| `keccak-uvm-mlkem-encaps` | sim 24255, checks=4656 errors=0 | 25472 | checks=4656 errors=0 | `76f454c83db2b3a15b6ac2b5d305b4058873660d0c96aa761f007b45f03fe56e` |
+| `keccak-uvm-mlkem-decaps` | sim 24256, checks=4790 errors=0 | 25473 | checks=4790 errors=0 | `84567062810806d50c7c014ebc4c7beab58a38a436d99f1f83c40d96d1d9096e` |
+| `keccak-uvm-rand` | sim 24257, checks=1433 errors=0 | 25474 | checks=1433 errors=0 | `41e95adca9e94357e3d3e7919b678c67232487a53fb94cf5a3f0ac4ba6c048e4` |
+| `dma-regs` | sim 24258, checks=273 errors=0 | 25476 | checks=273 errors=0 | `b2eb93fd86859cc0d621628351a86debceea2bce81235e65c9d3f6f34dc06227` |
+| `dma-sg-random` | sim 24259, checks=415867 errors=0 | 25477 | checks=415867 errors=0 | `978ac2d6a04703bdc91734117fd7d2ce461cbba5e5acc6c358cef163c2c4d10e` |
+| `dma-ring-wrap` | sim 24260, checks=26835 errors=0 | 25479 | checks=26835 errors=0 | `30e0c66c9c9b91e7488f74789d2ce03f9c0e709d24ab86dc11b7e8dfb4c6a5c7` |
+| `dma-backpressure` | sim 24261, checks=11048 errors=0 | 25480 | checks=11048 errors=0 | `6cfa427e1ec51f43471acb956399ce2e6806ace4cc2189433be55c3869279b58` |
+| `dma-errors` | sim 24262, checks=15255 errors=0 | 25481 | checks=15255 errors=0 | `c084a39060e00d6883755a47d33f2f66b6a1921934ca69c784530847317d8ee5` |
+| `dma-noninterference` | sim 24263, checks=40003 errors=0 | 25482 | checks=40003 errors=0 | `83d90183ac1abaaa659c4a96452221dceb7fcfc259c5677e0607e0d432ad722f` |
+
+Negatives (red as designed: `ci/run` matched each job's `expect_log`) and `uvm-backdoor-probe`:
+
+| Job | 2.4.1 (last cited run, result) | 2.4.2 sim | Result | Log sha256 |
+|---|---|---|---|---|
+| `neg-sim-fail-check` | sim 11730 (README) | 25529 | red as designed | `7133d5fb7f070f5fa7286142ec96ccc9a94735987c36527321671f104b50bbe1` |
+| `neg-sim-no-checks` | sim 7777 (README) | 25583 | red as designed | `f3bf05997a76e1c76e7e389ead2ed123a915ac2dda9bb2d7f249ae238eafad60` |
+| `neg-sim-hang` | sim 7770 (README) | 25584 | red as designed | `32c6c99ac855c36dcd1ccf0108a0464113e67ffe2864c4254d2b4245afe64e42` |
+| `neg-sim-bad-assert` | sim 22976 (README) | 25585 | red as designed | `881814c8ec08762594ad7f1543b1bc7048d491509ce525ab49cd489b33230c52` |
+| `neg-golden-kat-corrupt` | sim 23209 (README) | 25586 | red as designed | `d7287e3a2e975bc4604a2522b2698331bac2799813f24e4085141b2b81d317cb` |
+| `neg-golden-kat-novectors` | sim 23210 (README) | 25588 | red as designed | `de319cdba14318b9a0347356f0ec0afc5681971e584deb6964de99f96df3f8c7` |
+| `neg-golden-kat-sha3-corrupt` | sim 13553 (README) | 25589 | red as designed | `ff348399ea398113217c1cf5210a7a14aaebc66f5ad5f88eebbfddc83fe2fc27` |
+| `neg-golden-kat-sha3-novectors` | sim 13554 (README) | 25590 | red as designed | `4ba53d67c8d646698623febf0163b43012974905a08ee4ad27f181c5d6ab8d81` |
+| `neg-host-no-check` | host run 11773 (README) | 25591 | red as designed | `ea823fa0fa25d11061e6053100cfe9d6c4f35749cdb564b386971c081295f657` |
+| `neg-poly-corrupt` | sim 15922 (README) | 25593 | red as designed | `d9936456cabcb7b640d0fb6a55178f8bc961d7d855bc22cfd3fd99feab32eaaf` |
+| `neg-poly-latency` | sim 15934 (README) | 25594 | red as designed | `2b8b99d354c1926be061b0eea36d84c024127d5036d9fc7b620740b47d9d5941` |
+| `neg-keccak-corrupt` | sim 23278 (README) | 25595 | red as designed | `5462d9fd34e81d333716ee1d98c6a76a426480a26e7361486fc117160a1ec3b6` |
+| `neg-keccak-leak` | sim 23280 (README) | 25596 | red as designed | `3f7f1ce877dc3670994acad32c10be2fb8677a3e5d756e0afd162c3c742d371c` |
+| `neg-poly-ntt-corrupt` | sim 19286 (README) | 25597 | red as designed | `8e3e033b4af9eca6e7190bbbba2cf04fec887be75d781cb50b3a12e06c14ef51` |
+| `neg-golden-poly-trace` | sim 23964 (README) | 25598 | red as designed | `29a384dd34d82cd078e315d960db9e8beb92325e27c6e85f4552e6a34ccad6cf` |
+| `neg-poly-trace-corrupt` | sim 19285 (README) | 25599 | red as designed | `d44982b12dd93fd34ab06a91812023b09d05429e86d72f723bafc0e6878f5a9f` |
+| `neg-uvm-error` | sim 23655 (README) | 25601 | red as designed | `9ed344a65707d88ba39e13e6852d6d05c24e2505fa4c36265821c0b6ef42dcb2` |
+| `neg-uvm-fatal` | sim 23656 (README) | 25602 | red as designed | `f6d27c7b89814340527f5bfc981605af2de5b9724462d43cc308d17ecea96aa8` |
+| `neg-uvm-hang` | sim 23657 (README) | 25603 | red as designed | `27fb121aea63ac2b29cfb18ea8c3b576d2b9b9d33310db7eeca8e6a5445e65bf` |
+| `neg-uvm-no-checks` | sim 23658 (README) | 25604 | red as designed | `b61a850620a34393a909e6beaea06f3ad7197233a5e6b6de8046f6d651a4c5ea` |
+| `neg-kat-uvm-flip` | sim 23659 (README) | 25605 | red as designed | `96aa05708b3bb0a3ae3cfe1b600b46ab0e5aeb9ced2006d669139d87cbeddb3e` |
+| `neg-kat-uvm-leak` | sim 23660 (README) | 25606 | red as designed | `46cf92668427e122af2573618662e735d6854e085092d155ec46aac99700109c` |
+| `neg-kat-uvm-nocheck` | sim 23661 (README) | 25607 | red as designed | `d221e2212a3bc81c1c35fff5c17aff060ca516705dd4a4bcea015589b00718b5` |
+| `neg-kat-uvm-proto` | sim 23662 (README) | 25608 | red as designed | `f063ceddefce8e5e8e7f240e18dd723e4ff5ad753d0a14632718911d5a9db9fb` |
+| `neg-kat-uvm-lat-unit` | sim 23663 (README) | 25610 | red as designed | `f57c83ee735dc4a0628da324c41228d2b3d3e70384147b191b48754a94e45486` |
+| `neg-keccak-uvm-flip` | sim 23664 (README) | 25611 | red as designed | `36ffb1eed409939703e02b6c13af0c172103d024afe30b987d3d561b75e836b7` |
+| `neg-keccak-uvm-nocheck` | sim 23665 (README) | 25612 | red as designed | `27a8814f315381836bc00e85ac37bada9d37594e5327428b86073538804513f1` |
+| `neg-dma-plain-leak` | sim 23823 (README) | 25613 | red as designed | `deca2b49cfc7727eff025dcf3bcd0a0de8e8fd5a6eba2710de50b5eb32e9c6a0` |
+| `neg-dma-plain-corrupt` | sim 23824 (README) | 25614 | red as designed | `aff5e0790864cadc49606ea1b21844f638b8f0a412de0696fe4f503290295ab6` |
+| `neg-uvm-bogus-test` | sim 23628 (README) | 25615 | red as designed | `dde536eb24b25236978eaa6b043574ab20180e9c4ba22e0ade547029c0939aa6` |
+| `neg-uvm-late-error` | sim 23640 (README) | 25616 | red as designed | `7c18a85731809c66084d0b8d2247e00175bbf7a0fd3a1473f38df6c80314bfc8` |
+| `neg-poly-uvm-flip` | sim 23965 (README) | 25618 | red as designed | `d6d0d9dd0f5bc229e8317b3c0d1e72054b804b8d0791292200fb4144cb21ddd4` |
+| `neg-poly-uvm-leak` | sim 23966 (README) | 25619 | red as designed | `038c8361b72a74e3806aa0e7f36507ad397014029ed3dc666b077be45749a96f` |
+| `neg-poly-trace-basemul-corrupt` | sim 23979 (README) | 25621 | red as designed | `6c0595e3a708f3bcf230c75ff55e1c32f1f9923e65d29650bcb326eb2cc68514` |
+| `neg-poly-trace-cbd-corrupt` | sim 23980 (README) | 25622 | red as designed | `07afc85b22f6523f7d858fbf12d5563864406915a0226e1637aa25228479b0c8` |
+| `neg-poly-trace-sample-ntt-corrupt` | sim 23981 (README) | 25623 | red as designed | `0babdef9ce4908817c2d3ab405ae09e255966284aa96e80c9925c07ca63515f9` |
+| `neg-dma-uvm-leak` | sim 23826 (README) | 25624 | red as designed | `af72fafb1cb3ceff5d8ec7969d8d725731b802d90a880da5d6ffb2a33ce788cd` |
+| `neg-dma-uvm-corrupt` | sim 23827 (README) | 25625 | red as designed | `1b903d8773ddc9a316a48b4b47722add83894fcc8682fb1eec7333a509593d1a` |
+| `neg-mlkem-prog` | host 24476 (README) | 25639 | red as designed | `93d759665215590a62c2c78f6af0c457a38d98c445602506b0877f236536758b` |
+| `uvm-backdoor-probe` | sim 23645 (README) | 25653 | checks=6 errors=0 | `7d6c7f1d0e980426d0a23c5290be44a20a57dd8419de0e670784e23c87c761cc` |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
@@ -1702,11 +1895,12 @@ Every job of a kind leaves the same value once `sample_cycles` is subtracted, an
 | subaya-platform #1096 | `--oneline` lint output gives svlint's hint, not the rule name |
 | subaya-platform #1091 | Until Subaya platform 2.B, Subaya's manifest write-back pushed `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset let that app bypass (plan 3.B, Decision 5). Since 2.B (suya v0.40.0, #1091 closed 2026-12-23), `suya app add\|set\|rm` and `suya device …` open or extend one PR from the branch `subaya/project-toml`. That PR goes through the required checks like any other. So `ci/protect` gives ruleset 30237390 no bypass actors: Subaya enables SlotShield but doesn't write to our `main` (David's lanes rule) |
 | subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
-| RyuSimAlt #898 | a compound assignment (`v[f()] ^= …`, `+=`) evaluates its left-hand index twice (IEEE 1800-2017 11.4.1: once); filed from ss 2.A (repro sim 12806). `golden-kat-trace`'s random ciphertext bit flip lands half the time on no change, so its tampered-K check was red (sim 12802). David approved a one-line bench workaround (a local index, commit 8bb5d95; green as sim 13504 and 13545). **Revert in ss 2W** once RyuSim 2.4.2 is pinned |
+| RyuSimAlt #898 | a compound assignment (`v[f()] ^= …`, `+=`) evaluates its left-hand index twice (IEEE 1800-2017 11.4.1: once); filed from ss 2.A (repro sim 12806). `golden-kat-trace`'s random ciphertext bit flip lands half the time on no change, so its tampered-K check was red (sim 12802). David approved a one-line bench workaround (a local index, commit 8bb5d95; green as sim 13504 and 13545). **Fixed in 2.4.2-9b1369c** and reverted in ss 2W: `golden-kat-trace` is green in its original form as sim 25395, with `TRACE` lines identical to 13545 ("ss 2W results") |
 | RyuSimAlt #909 | a virtual interface assigned an interface instance (`v = i`, or `uvm_config_db::set(..., kif)`) fails codegen when the module is not the top: "HierRef outside module scope has no per-instance binding" (IEEE 1800-2017 25.9, 23.3). Reproducer: sim 23375 passes as top, sim 23387 fails under a wrapper. Blocks `neg-keccak-uvm-leak` (sim 23370, a wrapper top with `LEAK=1`). Waiting on the fix, with no bench reshape (coxswain, 2026-12-24) |
 | RyuSimAlt #910 | `pkg::cls::static_fn(ifc_inst)` is emitted as a member call on the interface (`no member named 'hold_pkg_set' in Ifc`, sim 23374; IEEE 1800-2017 8.10, 8.23). Found while reducing #909; doesn't affect our benches, which use `uvm_config_db#(...)::set` |
 | RyuSimAlt #913 | an interface function that calls a module function by hierarchical name is refused when a package class reaches it through a virtual interface (IEEE 1800-2017 25.9, 23.6). Sim 23450 is refused; the same call made directly passes in sim 23434. Found by ss 4.A's gate probe; not blocking, because the DMA UVM bench uses a class declared inside the bench module instead (plan 1672, revision 2) |
-| RyuSimAlt #901 | under RyuSim 2.4.0, a testbench `@(posedge clk)` continuation read a register after that edge's nonblocking update (IEEE 1800-2017 4.4.2, 10.4.2), and an unrelated `$display` hid it; every ss 4 BAR0 read came back one word high (sims 19256-19262; reproducer 19269 vs 19264). David chose to wait for the fix, not change the bench. Fixed for us by the 2.4.1-44e4a2d image (`-nba-elision` off, PR #44): ss 4.A.0's runs are green on it |
+| RyuSimAlt #901 | under RyuSim 2.4.0, a testbench `@(posedge clk)` continuation read a register after that edge's nonblocking update (IEEE 1800-2017 4.4.2, 10.4.2), and an unrelated `$display` hid it; every ss 4 BAR0 read came back one word high (sims 19256-19262; reproducer 19269 vs 19264). David chose to wait for the fix, not change the bench. Fixed for us by the 2.4.1-44e4a2d image (`-nba-elision` off, PR #44): ss 4.A.0's runs are green on it. 2.4.2-9b1369c fixes it in RyuSim itself (NBA elision off by default, nothing forced), and every `dma-plain-*` job is green on it ("ss 2W results") |
+| RyuSimAlt #916 | on 2.4.2, memory grows on long traced runs. Answered with Subaya's `trace = false` job key, which `ci/run` passes as `--no-trace`: `dma-plain-rollover` peaked at 77 MB untraced (sim 25460) against 12.6 GB traced on 2.4.1 (sim 24248) ("ss 2W results") |
 | subaya-platform #1111 | the Libero reports bundle has no per-instance utilisation report, so ss 2.B's Libero table gives whole-top figures (filed from build 823) |
 | subaya-platform #1112 | Synplify's `run_options.txt` says `-package FCG1152` while the device, P&R and bitstream are FCG484; Subaya's recipe passes FCG484 to `new_project`, so it looks like Libero's own choice (filed from build 823) |
 | subaya-platform #1120 | stored build logs carry licence details when a checkout fails (build 829); Subaya is redacting them. Such logs are never bundled or quoted |
