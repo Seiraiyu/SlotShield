@@ -188,7 +188,7 @@ module SsPcieIrq #(
       ack_q <= 1'b0;
     end else begin
       req_s <= {req_s[1:0], req_q};
-      int_q <= req_s[2] != req_s[1];
+      int_q <= (req_s[2] != req_s[1]) || (int_q && (ack_q != req_s[2]));
       ack_q <= req_s[2];
     end
   end
