@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SsPolyElemCtrl: SsPolyElem's controller (design 1629, constant-time rule CT1). It has no data
 // ports: its only inputs are i_start and the public op, so no transition, address or count can
-// depend on a coefficient. One pass reads words 0..127 and writes them D = RD_LAT + ELEM_LAT
-// cycles later; o_done is high ELEM_CYCLES (135) cycles after the cycle in which i_start was high.
+// depend on a coefficient. One pass reads words 0..127 and writes them D = RD_LAT + ELEM_LAT cycles
+// later; o_done is high N_WORD + RD_LAT + ELEM_LAT + 1 cycles (ELEM_CYCLES, 135, at the default
+// RD_LAT) after the cycle in which i_start was high.
 `default_nettype none
-module SsPolyElemCtrl (
+module SsPolyElemCtrl #(
+  parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT   // address to data at the unit: 2 in ss 3, 3 in the engine
+) (
   input  var logic                i_clk,
   input  var logic                i_rst_n,
   input  var logic                i_start,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SsNttZetaRom: zeta^BitRev7(i) mod q for i in [0, 128), zeta = 17: FIPS 203 Appendix A's first
 // table, in its order (design 1629 "lint-sv"; plan 3.B decision 6). The NTT and INTT twiddles.
-// Output registered RD_LAT times, so it arrives with the bank's read data. Public constants.
+// Output registered RD_LAT (1, 2 or 3) times, so it arrives with the bank's read data. Public constants.
 `default_nettype none
 module SsNttZetaRom #(
   parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT
@@ -154,12 +154,19 @@ module SsNttZetaRom #(
   generate
     if (RD_LAT == 1) begin: l_lat1
       assign o_zeta = z_q;
-    end else begin: l_lat2
+    end else if (RD_LAT == 2) begin: l_lat2
       logic [11:0] z2_q;
       always_ff @(posedge i_clk) begin
         z2_q <= z_q;
       end
       assign o_zeta = z2_q;
+    end else begin: l_lat3
+      logic [11:0] z2_q, z3_q;
+      always_ff @(posedge i_clk) begin
+        z2_q <= z_q;
+        z3_q <= z2_q;
+      end
+      assign o_zeta = z3_q;
     end
   endgenerate
 endmodule

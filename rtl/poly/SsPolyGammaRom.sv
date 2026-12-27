@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SsPolyGammaRom: gamma_i = zeta^(2 BitRev7(i) + 1) mod q for i in [0, 128), zeta = 17: FIPS 203
 // Appendix A's second table, in its order (Algorithm 12; plan 3.B decision 6). The basemul
-// twiddles; gamma_(2k+1) = q - gamma_(2k). Output registered RD_LAT times. Public constants.
+// twiddles; gamma_(2k+1) = q - gamma_(2k). Output registered RD_LAT (1, 2 or 3) times. Public constants.
 `default_nettype none
 module SsPolyGammaRom #(
   parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT
@@ -154,12 +154,19 @@ module SsPolyGammaRom #(
   generate
     if (RD_LAT == 1) begin: l_lat1
       assign o_gamma = g_q;
-    end else begin: l_lat2
+    end else if (RD_LAT == 2) begin: l_lat2
       logic [11:0] g2_q;
       always_ff @(posedge i_clk) begin
         g2_q <= g_q;
       end
       assign o_gamma = g2_q;
+    end else begin: l_lat3
+      logic [11:0] g2_q, g3_q;
+      always_ff @(posedge i_clk) begin
+        g2_q <= g_q;
+        g3_q <= g2_q;
+      end
+      assign o_gamma = g3_q;
     end
   endgenerate
 endmodule

@@ -3,9 +3,11 @@
 // SsPolyBasemulCtrl: SsPolyBasemul's controller (design 1629, CT1; plan 3.B decision 8). It has no
 // data ports: its only inputs are i_start and the public op (i_acc). One pass reads words 0..127
 // (and their gamma) and writes them D = RD_LAT + BM_LAT cycles later; o_done is high BM_CYCLES
-// (143) cycles after the cycle in which i_start was high.
+// (143) cycles at the default RD_LAT after the cycle in which i_start was high.
 `default_nettype none
-module SsPolyBasemulCtrl (
+module SsPolyBasemulCtrl #(
+  parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT   // address to data at the unit: 2 in ss 3, 3 in the engine
+) (
   input  var logic       i_clk,
   input  var logic       i_rst_n,
   input  var logic       i_start,

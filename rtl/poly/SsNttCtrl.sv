@@ -1,14 +1,18 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
 // SsNttCtrl: SsNttCore's controller (design 1629, CT1). It has no data ports: its inputs are
-// i_start and the public op (i_inv) and source bank (i_src), so no transition, address or count
-// can depend on a coefficient. Seven layers L = 0..6 of NTT_LAYER (73) cycles: count c = 0..63
-// reads words w (c with a 0 inserted at bit k) and w + 2^k, k = 6 - L (NTT) or L (INTT), with
-// twiddle 2^L + (c >> k) (NTT) or 128 / 2^L - 1 - (c >> k) (INTT) (plan 3.B decision 2); the
-// results are written RD_LAT + BF_LAT cycles later, to the other bank. Layer L reads bank
-// src ^ L[0]. o_done is high NTT_CYCLES (512) cycles after the cycle in which i_start was high.
+// i_start and the public op (i_inv) and source bank (i_src), so no transition, address or count can
+// depend on a coefficient. Seven layers L = 0..6 of N_WORD/2 + RD_LAT + BF_LAT cycles (73 at the
+// default RD_LAT, 74 in the engine): count c = 0..63 reads words w (c with a 0 inserted at bit k)
+// and w + 2^k, k = 6 - L (NTT) or L (INTT), with twiddle 2^L + (c >> k) (NTT) or 128 / 2^L - 1 - (c
+// >> k) (INTT) (plan 3.B decision 2); the results are written RD_LAT + BF_LAT cycles later, to the
+// other bank. Layer L reads bank src ^ L[0]. o_done is high 7 layers + 1 cycles
+// (ssPolyPkg::NTT_CYCLES = 512 at the default RD_LAT; 519 in the engine) after the cycle in which
+// i_start was high.
 `default_nettype none
-module SsNttCtrl (
+module SsNttCtrl #(
+  parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT   // address to data at the unit: 2 in ss 3, 3 in the engine
+) (
   input  var logic                i_clk,
   input  var logic                i_rst_n,
   input  var logic                i_start,
@@ -27,8 +31,9 @@ module SsNttCtrl (
 );
   import ssPolyPkg::*;
 
-  localparam bit [6:0] D    = 7'(RD_LAT + BF_LAT);   // read count to write count: 9
-  localparam bit [6:0] LAST = 7'(NTT_LAYER - 1);     // a layer's final count: 72
+  localparam int unsigned LAYER = N_WORD / 2 + RD_LAT + BF_LAT;   // a layer: 64 reads, then drain (73 at RD_LAT 2)
+  localparam bit [6:0]    D     = 7'(RD_LAT + BF_LAT);            // read count to write count: 9 at RD_LAT 2
+  localparam bit [6:0]    LAST  = 7'(LAYER - 1);                  // a layer's final count: 72 at RD_LAT 2
 
   logic       inv_q, src_q;
   logic [2:0] layer_q;
