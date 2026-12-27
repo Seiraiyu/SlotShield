@@ -8,7 +8,7 @@ ss 5's ML-KEM-768 engine (design 1738): our own SystemVerilog, written from FIPS
 |------|------------|
 | `ssMlkemPkg.sv` | The job format (request and response headers, ops, status codes, packet lengths), the IBUF, OBUF and seed-file layout, the micro-op `uop_t`, and the cycle model's constants (three of them provisional until 5.B) |
 | `ssMlkemProgPkg.sv` | **Generated.** The program ROM: one micro-op per line, each with the FIPS 203 step it implements |
-| `tools/mlkem_prog.py` | The program's one source. It checks the program (field widths, addresses, no read before write, the end sequence) and writes `ssMlkemProgPkg.sv`, `verif/mlkem/prog/ss_mlkem_prog.h` and `sw/bench/ssmlkem_job.h` |
+| `tools/mlkem_prog.py` | The program's one source. It checks the program (field widths, addresses, no read before write, the end sequence) and writes `ssMlkemProgPkg.sv`, `verif/mlkem/prog/ss_mlkem_prog.h` and `sw/include/ssmlkem_job.h` |
 
 **Changing the program or the job format:** edit `tools/mlkem_prog.py` or `ssMlkemPkg.sv`, run `python3 rtl/mlkem/tools/mlkem_prog.py`, commit all four files together, then `ci/run mlkem-prog`. Never edit a generated file: `mlkem-prog` fails when one differs from a fresh run.
 

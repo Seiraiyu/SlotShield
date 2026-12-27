@@ -8,7 +8,7 @@
 set -eu
 D=$(cd "$(dirname "$0")" && pwd)
 CC=${CC:-cc}
-FLAGS="-std=c11 -O2 -Wall -Wextra -Werror"
+FLAGS="-std=c11 -O2 -Wall -Wextra -Werror -I$D/../include"
 # shellcheck disable=SC2086
 $CC $FLAGS -o "$D/ssdma-test" "$D/ssdma_test.c" "$D/ssdma.c" "$D/ssdma_fake.c"
 echo "build.sh: built ssdma-test with $CC"

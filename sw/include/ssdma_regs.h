@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 The SlotShield authors */
-/* SPDX-License-Identifier: Apache-2.0 */
-/* ssdma_regs.h: generated from rtl/dma/ssDmaPkg.sv by sw/bench/gen_regs.py. Do not edit:
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
+/* ssdma_regs.h: generated from rtl/dma/ssDmaPkg.sv by sw/include/gen_regs.py. Do not edit:
    bench-build fails when it differs from a fresh run. */
 #ifndef SSDMA_REGS_H
 #define SSDMA_REGS_H

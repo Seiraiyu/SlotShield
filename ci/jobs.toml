@@ -1207,6 +1207,39 @@ sets    = ["nightly"]
 timeout = "10m"
 command = "sh ci/host/mlkem-prog.sh"
 
+# ss 6.A (design 1765, "Testing"; plan 6.A Task 20): sw/lib's -Werror build, the ring core's tests on
+# the card fake, every NIST ML-KEM-768 case through libslotshield on the fake engine and
+# slotshield-tool --fake in every mode, plus one red. pr: sw's block smoke under lean CI, as
+# bench-build is ss 4's. A required check: after changing the pr set, run ci/protect.
+[job."sw-build"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "15m"
+command = "sh ci/host/sw-build.sh"
+
+# ss 6.A (design 1765, "Testing"; plan 6.A Task 21): slotshield.ko built with W=1 and -Werror against
+# the upstream kernel pinned in sw/driver/KERNEL (bc2's major.minor), and checkpatch.pl --strict over
+# sw/driver. Fetches and prepares a kernel tree each run (subaya/host has the kernel build tools
+# since subaya-platform #1207). Only modules_prepare runs, never vmlinux, so there is no kernel
+# Module.symvers and modpost can't resolve the kernel's symbols: KBUILD_MODPOST_WARN=1 makes those
+# warnings. That's safe because this job checks compiling and style only; plan 6.C's build on bc2
+# has the running kernel's full Module.symvers and resolves every symbol. pr: a warm run takes about
+# 60 s (host run 25901), under plan 6.A decision 7's 5 min. A required check: after changing the pr
+# set, run ci/protect.
+[job."drv-build"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "30m"
+command = "sh ci/host/drv-build.sh"
+
+# ss 6.A (design 1765, phase 1; plan 6.A Task 3): what the host lane has for an out-of-tree kernel
+# module build. manual: a one-off probe whose answer plan 6.A Task 4 reads; changes nothing.
+[job."kmod-probe"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "10m"
+command = "sh ci/host/kmod-probe.sh"
+
 # env 2.C: the bench acceptance checker against fixed transcripts (plan 1661 Task 1).
 # nightly, not pr: lean CI keeps pr to lint, host checks, the seam smoke and one smoke sim per block.
 [job."uart-check-test"]

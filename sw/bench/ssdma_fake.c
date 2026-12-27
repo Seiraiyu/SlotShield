@@ -38,7 +38,7 @@ static uint8_t *fk_slot(struct ssdma_fake *f, int ch) {
   return fk_va(f, f->base[ch] + idx * SSDMA_DESC_BYTES, SSDMA_DESC_BYTES);
 }
 
-static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) {
+static int fk_room(struct ssdma_fake *f, size_t n) {
   if (f->len + n > f->cap) {
     size_t cap = (f->len + n) * 2;
     uint8_t *q = realloc(f->fifo, cap);
@@ -46,10 +46,24 @@ static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) 
     f->fifo = q;
     f->cap = cap;
   }
+  return 0;
+}
+
+static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) {
+  if (fk_room(f, n)) return -1;
   memcpy(f->fifo + f->len, p, n);
   f->len += n;
   f->open += n;
   if (eop) {
+    if (f->engine) { /* the packet leaves the FIFO and the engine's answer takes its place */
+      uint8_t rsp[SSDMA_FAKE_RSP_MAX];
+      size_t m = f->engine(f->fifo + f->len - f->open, f->open, rsp);
+      f->len -= f->open;
+      if (m == 0 || m > sizeof rsp || fk_room(f, m)) return -1;
+      memcpy(f->fifo + f->len, rsp, m);
+      f->len += m;
+      f->open = (uint32_t)m;
+    }
     if (f->npkt == f->pcap) {
       size_t cap = f->pcap ? f->pcap * 2 : 64;
       uint32_t *q = realloc(f->pkt, cap * sizeof *q);
@@ -73,6 +87,10 @@ static int fk_h2c(struct ssdma_fake *f) {
   ssdma_desc_unpack(&x, slot);
   if ((code = fk_check(x.addr, x.len)) != SSDMA_ERR_NONE) return fk_halt(f, 0, code, slot);
   if (!(src = fk_va(f, x.addr, x.len))) return fk_halt(f, 0, SSDMA_ERR_DATA, slot);
+  if (f->halt) {
+    f->halt = 0;
+    return fk_halt(f, 0, SSDMA_ERR_DATA, slot);
+  }
   eop = (x.flags & SSDMA_FLAG_EOP) != 0;
   if (fk_push(f, src, x.len, eop)) return fk_halt(f, 0, SSDMA_ERR_DATA, slot);
   fk_status(slot, (uint32_t)SSDMA_ST_DONE | (eop ? (uint32_t)SSDMA_ST_EOP : 0u) | x.len);
@@ -99,6 +117,10 @@ static int fk_c2h(struct ssdma_fake *f) {
   if (f->corrupt) {
     dst[0] ^= 1u;
     f->corrupt = 0;
+  }
+  if (f->tagflip && n >= 8) {
+    dst[7] ^= 0x80u; /* header byte 7: the tag's top bit */
+    f->tagflip = 0;
   }
   f->rd += n;
   f->pkt[0] -= n;

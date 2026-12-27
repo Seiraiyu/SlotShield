@@ -1,0 +1,141 @@
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
+/* SPDX-FileCopyrightText: 2026 The SlotShield authors */
+/*
+ * ss_ring.h: the ring core (design 1765, "The ring core"). It owns the H2C and C2H rings of ss 4's
+ * DMA (design 1670): which slot a job goes into, its descriptor, the tag that finds it again,
+ * completion checks, wiping, deadlines and recovery by soft reset. It never allocates and never
+ * locks: the caller holds one lock around every call, gives it the memory, and gets each finished
+ * job back through plat->done(). The same file runs in the kernel module and in the userspace
+ * fake backend (sw/lib/test/ss_fake.c).
+ *
+ * A job is one H2C packet in one bounce buffer (EOP). The C2H ring always holds 2^log2 empty
+ * buffers, so a response never waits for one. The core rewrites the request's tag (header bytes
+ * 4-7) to slot | generation << 16 and puts the caller's tag back into the response.
+ */
+#ifndef SS_RING_H
+#define SS_RING_H
+
+#include "ss_ring_os.h"
+
+#define SS_RING_BUF_BYTES 4096u	/* a bounce buffer; every request and response fits */
+#define SS_RING_MIN_JOB 8u
+#define SS_RING_RESET_US 100000u	/* the longest a soft reset may take */
+#define SS_RING_PROBE_US 100000u	/* the longest the image probe waits */
+
+/* What ss_ring_probe_image() found: the same numbers as SS_IMAGE_* in uapi/slotshield.h */
+#define SS_RING_IMAGE_UNKNOWN 0
+#define SS_RING_IMAGE_LOOPBACK 1
+#define SS_RING_IMAGE_ENGINE 2
+
+/* A job's state bits; its H2C slot stays its own until SENT and ANSWERED are both set */
+#define SS_JOB_POSTED 1u	/* committed to its H2C slot */
+#define SS_JOB_SENT 2u		/* the card has read it (H2C DONE); its buffer is wiped */
+#define SS_JOB_ANSWERED 4u	/* its completion came back and went to done() */
+
+struct ss_ring_job {
+	void *owner;		/* who submitted it, for done() */
+	void *priv;		/* the caller's per-job data, for done() */
+	u64 deadline_ns;
+	u32 hdr_tag;		/* the request's own tag, put back into the response */
+	u16 gen;		/* bumped at each commit; the high half of the core's tag */
+	u8 state;		/* SS_JOB_* */
+};
+
+struct ss_ring_plat {
+	void *ctx;
+	u64 (*rd)(void *ctx, u32 off);			/* one 64-bit BAR0 read */
+	void (*wr)(void *ctx, u32 off, u64 val);	/* one 64-bit BAR0 write */
+	u64 (*now_ns)(void *ctx);			/* a monotonic clock */
+	void (*delay_us)(void *ctx, unsigned int us);	/* sleep or spin about us */
+	/*
+	 * A job finished. err is 0 with the response (len bytes, the caller's tag restored), or a
+	 * negative errno (-ETIMEDOUT, -EIO, -ENODEV) with rsp NULL and len 0. rsp is wiped as soon
+	 * as done() returns. done() must not call back into the core.
+	 */
+	void (*done)(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len);
+};
+
+/* [0] H2C, [1] C2H. desc: 2^log2 descriptors of 32 bytes, 4 KiB aligned; buf: 2^log2 buffers of
+ * SS_RING_BUF_BYTES; the *_bus values are the card's addresses for them (below 4 GiB).
+ */
+struct ss_ring_mem {
+	u8 *desc[2];
+	u64 desc_bus[2];
+	u8 **buf[2];
+	u64 *buf_bus[2];
+};
+
+struct ss_ring_stats {
+	u64 submitted;
+	u64 completed;
+	u64 timeouts;
+	u64 resets;
+	u64 ring_errors;
+};
+
+struct ss_ring {
+	const struct ss_ring_plat *p;
+	struct ss_ring_mem m;
+	struct ss_ring_job *jobs;	/* 2^log2, indexed by H2C slot */
+	unsigned int log2;
+	u32 n;
+	u16 h_tail;			/* the next H2C slot to fill */
+	u16 h_head;			/* the next H2C slot to see DONE */
+	u16 c_tail;			/* C2H slots posted */
+	u16 c_head;			/* the next C2H slot to see DONE */
+	u32 inflight;			/* committed, not yet handed to done() */
+	u64 timeout_ns;
+	int version;			/* the register map's: 2 or 3 */
+	int dead;			/* no MMIO from now on */
+	int probe_kind;			/* ss_ring_probe_image()'s answer, -1 while waiting */
+	struct ss_ring_stats st;
+};
+
+/* 2 or 3 for a SlotShield BAR0 ID ("SSPC" and a version we know), -1 for anything else */
+int ss_ring_id_version(u64 id);
+
+/* Checks the ID, soft-resets the card, sets up both rings and enables both channels. */
+int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
+		 const struct ss_ring_mem *m, struct ss_ring_job *jobs,
+		 unsigned int log2, u64 timeout_ns);
+
+/*
+ * Submitting is three calls, so the caller can fill the buffer from wherever its data is
+ * (copy_from_user in the kernel): reserve gives the next free bounce buffer or NULL (full or dead);
+ * commit posts it (len bytes) or returns -EINVAL and wipes it; unreserve wipes it unposted.
+ * One doorbell covers every commit before it.
+ */
+u8 *ss_ring_reserve(struct ss_ring *r);
+
+/*
+ * The per-file cap (PR #72 review): one file may hold at most a ring's worth of jobs, counting
+ * those on the card (inflight) and those finished but not yet reaped (queued). A finished job
+ * frees its ring slot, so without the cap a process that submits and never reaps would grow
+ * kernel memory without bound. At the cap SUBMIT accepts nothing more (it returns 0, "REAP,
+ * then retry").
+ */
+static inline int ss_ring_file_full(const struct ss_ring *r, u32 inflight, u32 queued)
+{
+	return inflight + queued >= r->n;
+}
+
+void ss_ring_unreserve(struct ss_ring *r);
+int ss_ring_commit(struct ss_ring *r, void *owner, void *priv, u32 len);
+void ss_ring_doorbell(struct ss_ring *r);
+
+/*
+ * Collects what the card finished and hands it to done(). On a ring error or a passed deadline it
+ * fails every job in flight, soft-resets the card and starts the rings again. Returns how many
+ * completions it delivered, or -ENODEV / -ETIMEDOUT once the card is dead.
+ */
+int ss_ring_reap(struct ss_ring *r);
+
+/* Sends one op-0 job and waits: SS_RING_IMAGE_* or a negative errno. Call once, after init. */
+int ss_ring_probe_image(struct ss_ring *r);
+
+/* Stops the card (soft reset), fails every job in flight with err, wipes every buffer, and marks
+ * the ring dead. After it, the memory may be freed.
+ */
+void ss_ring_shutdown(struct ss_ring *r, int err);
+
+#endif

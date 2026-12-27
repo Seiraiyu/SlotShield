@@ -1,0 +1,234 @@
+/* SPDX-FileCopyrightText: 2026 The SlotShield authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* ss_mlkem768.c: libslotshield's layer 2 (design 1765, "The library"): ML-KEM-768 jobs in ss 5's
+   format (sw/include/ssmlkem_job.h, design 1738 "Job format"), checked field by field on the way
+   back, with every buffer that held a secret wiped. */
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "ss_lib_int.h"
+#include "ssmlkem_job.h"
+
+#define WIN 64u                                 /* jobs on the card at once per call */
+#define REQ_MAX (SSMLKEM_REQ_WORDS_DECAPS * 8u) /* the longest request: DECAPS, 3496 */
+#define RSP_MAX (SSMLKEM_RSP_WORDS_KEYGEN * 8u) /* the longest response: KEYGEN, 3600 */
+#define SUBMIT_WAIT_NS 2000000000ull            /* how long full rings may keep a job out */
+#define REAP_WAIT_NS 5000000000ull              /* the driver's own deadline (1 s) fires first */
+
+_Static_assert(SS_OP_KEYGEN == SSMLKEM_OP_KEYGEN && SS_OP_ENCAPS == SSMLKEM_OP_ENCAPS &&
+                   SS_OP_DECAPS == SSMLKEM_OP_DECAPS && SS_OP_CHECK_EK == SSMLKEM_OP_EKCHECK &&
+                   SS_OP_CHECK_DK == SSMLKEM_OP_DKCHECK,
+               "layer 2's op numbers are the engine's");
+_Static_assert(SS_OK == SSMLKEM_ST_OK && SS_EK_INVALID == SSMLKEM_ST_EK_INVALID &&
+                   SS_DK_INVALID == SSMLKEM_ST_DK_INVALID,
+               "layer 2's results are the engine's statuses");
+
+struct slot {
+  uint8_t req[REQ_MAX];
+  uint8_t rsp[RSP_MAX];
+  uint32_t tag;
+};
+
+static void put64(uint8_t *b, uint64_t v) {
+  for (unsigned j = 0; j < 8; j++) b[j] = (uint8_t)(v >> (8 * j));
+}
+
+static uint64_t get64(const uint8_t *b) {
+  uint64_t v = 0;
+  for (unsigned j = 0; j < 8; j++) v |= (uint64_t)b[j] << (8 * j);
+  return v;
+}
+
+static uint64_t now_ns(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
+
+static void nap(void) {
+  struct timespec t = {0, 20000};
+  nanosleep(&t, NULL);
+}
+
+static unsigned req_words(unsigned op) {
+  switch (op) {
+  case SS_OP_KEYGEN: return SSMLKEM_REQ_WORDS_KEYGEN;
+  case SS_OP_ENCAPS: return SSMLKEM_REQ_WORDS_ENCAPS;
+  case SS_OP_DECAPS: return SSMLKEM_REQ_WORDS_DECAPS;
+  case SS_OP_CHECK_EK: return SSMLKEM_REQ_WORDS_EKCHECK;
+  case SS_OP_CHECK_DK: return SSMLKEM_REQ_WORDS_DKCHECK;
+  default: return 0;
+  }
+}
+
+static unsigned rsp_words(unsigned op) {
+  switch (op) {
+  case SS_OP_KEYGEN: return SSMLKEM_RSP_WORDS_KEYGEN;
+  case SS_OP_ENCAPS: return SSMLKEM_RSP_WORDS_ENCAPS;
+  case SS_OP_DECAPS: return SSMLKEM_RSP_WORDS_DECAPS;
+  default: return SSMLKEM_RSP_WORDS_CHECK;
+  }
+}
+
+/* The header, then the inputs in the order the engine reads them; the length, or 0 for a bad op */
+static size_t frame(const struct ss_mlkem768_op *o, uint32_t tag, uint8_t *req) {
+  size_t n = 8;
+  put64(req, SSMLKEM_REQ_MAGIC | (uint64_t)SSMLKEM_VERSION << 16 | (uint64_t)o->op << 24 | (uint64_t)tag << 32);
+  switch (o->op) {
+  case SS_OP_KEYGEN:
+    memcpy(req + n, o->a, 32);
+    memcpy(req + n + 32, o->b, 32);
+    n += 64;
+    break;
+  case SS_OP_ENCAPS:
+    memcpy(req + n, o->a, SS_EK_BYTES);
+    memcpy(req + n + SS_EK_BYTES, o->b, 32);
+    n += SS_EK_BYTES + 32;
+    break;
+  case SS_OP_DECAPS:
+    memcpy(req + n, o->a, SS_DK_BYTES);
+    memcpy(req + n + SS_DK_BYTES, o->b, SS_CT_BYTES);
+    n += SS_DK_BYTES + SS_CT_BYTES;
+    break;
+  case SS_OP_CHECK_EK:
+    memcpy(req + n, o->a, SS_EK_BYTES);
+    n += SS_EK_BYTES;
+    break;
+  case SS_OP_CHECK_DK:
+    memcpy(req + n, o->a, SS_DK_BYTES);
+    n += SS_DK_BYTES;
+    break;
+  default:
+    return 0;
+  }
+  return n == (size_t)req_words(o->op) * 8u ? n : 0;
+}
+
+/* Every field checked before any output is written */
+static int decode(struct ss_mlkem768_op *o, uint32_t tag, const uint8_t *rsp, uint32_t len) {
+  uint64_t w0 = get64(rsp);
+  unsigned st;
+  if (len != rsp_words(o->op) * 8u) return -EPROTO;
+  if ((w0 & 0xffffu) != SSMLKEM_RSP_MAGIC || ((w0 >> 16) & 0xffu) != SSMLKEM_VERSION ||
+      ((w0 >> 24) & 0xffu) != o->op || (uint32_t)(w0 >> 32) != tag)
+    return -EPROTO;
+  st = (unsigned)(get64(rsp + 8) & 0xffu);
+  if (st != SSMLKEM_ST_OK && st != SSMLKEM_ST_EK_INVALID && st != SSMLKEM_ST_DK_INVALID) return -EPROTO;
+  switch (o->op) {
+  case SS_OP_KEYGEN:
+    memcpy(o->x, rsp + 16, SS_EK_BYTES);
+    memcpy(o->y, rsp + 16 + SS_EK_BYTES, SS_DK_BYTES);
+    break;
+  case SS_OP_ENCAPS:
+    memcpy(o->x, rsp + 16, SS_CT_BYTES);
+    memcpy(o->y, rsp + 16 + SS_CT_BYTES, SS_KEY_BYTES);
+    break;
+  case SS_OP_DECAPS:
+    memcpy(o->x, rsp + 16, SS_KEY_BYTES);
+    break;
+  default:
+    break;
+  }
+  return (int)st;
+}
+
+/* Decode r completions of a window; -EPROTO if one names a job the window doesn't have */
+static int take(struct ss_mlkem768_op *ops, unsigned k, const struct slot *s, const struct ss_cpl *cpl, int r) {
+  for (int i = 0; i < r; i++) {
+    unsigned x = (unsigned)cpl[i].user_tag;
+    if (x >= k) return -EPROTO;
+    if (cpl[i].err)
+      ops[x].result = cpl[i].err == EMSGSIZE ? -EPROTO : -cpl[i].err;
+    else
+      ops[x].result = decode(&ops[x], s[x].tag, s[x].rsp, cpl[i].len);
+  }
+  return 0;
+}
+
+/* One window: up to WIN ops framed, submitted, collected and decoded. When SUBMIT takes nothing
+   (the rings are full, or this file is at its cap of ring_slots jobs on the card or unreaped),
+   the window reaps what has finished before retrying, so it never waits on itself. */
+static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct slot *s) {
+  struct ss_job jobs[WIN];
+  struct ss_cpl cpl[WIN];
+  unsigned sent = 0, got = 0;
+  uint64_t end;
+  int r;
+  for (unsigned i = 0; i < k; i++) {
+    s[i].tag = ctx->next_tag++;
+    jobs[i] = (struct ss_job){i, (uintptr_t)s[i].req, (uintptr_t)s[i].rsp,
+                              (uint32_t)frame(&ops[i], s[i].tag, s[i].req), RSP_MAX};
+  }
+  end = now_ns() + SUBMIT_WAIT_NS;
+  while (sent < k) {
+    r = ss_submit(ctx, jobs + sent, k - sent);
+    if (r < 0) return r;
+    sent += (unsigned)r;
+    if (r == 0) {
+      if (now_ns() > end) return -EBUSY;
+      if (sent > got) {
+        r = ss_reap(ctx, cpl, sent - got, 0, 0);
+        if (r < 0) return r;
+        if (take(ops, k, s, cpl, r)) return -EPROTO;
+        got += (unsigned)r;
+      }
+      if (r == 0) nap();
+    }
+  }
+  end = now_ns() + REAP_WAIT_NS;
+  while (got < k) {
+    r = ss_reap(ctx, cpl, k - got, 1, REAP_WAIT_NS);
+    if (r < 0) return r;
+    if (r == 0 && now_ns() > end) return -ETIMEDOUT;
+    if (take(ops, k, s, cpl, r)) return -EPROTO;
+    got += (unsigned)r;
+  }
+  return 0;
+}
+
+int ss_mlkem768_batch(ss_ctx *ctx, struct ss_mlkem768_op *ops, size_t n) {
+  size_t w = n < WIN ? n : WIN;
+  struct slot *s;
+  int rc = 0;
+  if (ctx->broken) return -EIO;
+  for (size_t i = 0; i < n; i++) ops[i].result = -ECANCELED;
+  for (size_t i = 0; i < n; i++)
+    if (req_words(ops[i].op) == 0) {
+      ops[i].result = -EINVAL;
+      return -EINVAL;
+    }
+  if (n == 0) return 0;
+  if (!(s = calloc(w, sizeof *s))) return -ENOMEM;
+  for (size_t base = 0; base < n && !rc; base += WIN) {
+    unsigned k = (unsigned)(n - base < WIN ? n - base : WIN);
+    rc = window(ctx, ops + base, k, s);
+    explicit_bzero(s, (size_t)k * sizeof *s);
+  }
+  free(s);
+  if (rc) ctx->broken = 1;
+  return rc;
+}
+
+static int one(ss_ctx *ctx, unsigned op, const uint8_t *a, const uint8_t *b, uint8_t *x, uint8_t *y) {
+  struct ss_mlkem768_op o = {op, a, b, x, y, 0};
+  int rc = ss_mlkem768_batch(ctx, &o, 1);
+  return rc ? rc : o.result;
+}
+
+int ss_mlkem768_keygen(ss_ctx *c, const uint8_t d[32], const uint8_t z[32], uint8_t ek[1184], uint8_t dk[2400]) {
+  return one(c, SS_OP_KEYGEN, d, z, ek, dk);
+}
+
+int ss_mlkem768_encaps(ss_ctx *c, const uint8_t ek[1184], const uint8_t m[32], uint8_t ct[1088], uint8_t k[32]) {
+  return one(c, SS_OP_ENCAPS, ek, m, ct, k);
+}
+
+int ss_mlkem768_decaps(ss_ctx *c, const uint8_t dk[2400], const uint8_t ct[1088], uint8_t k[32]) {
+  return one(c, SS_OP_DECAPS, dk, ct, k, NULL);
+}
+
+int ss_mlkem768_check_ek(ss_ctx *c, const uint8_t ek[1184]) { return one(c, SS_OP_CHECK_EK, ek, NULL, NULL, NULL); }
+
+int ss_mlkem768_check_dk(ss_ctx *c, const uint8_t dk[2400]) { return one(c, SS_OP_CHECK_DK, dk, NULL, NULL, NULL); }

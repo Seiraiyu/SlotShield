@@ -47,7 +47,7 @@ for f in ss_mlkem ss_fips202; do
     exit 1
   fi
 done
-if ! "$CC" -std=c11 -O2 -Wall -Wextra -Werror -I"$G" -I"$P" -I"$ROOT/sw/bench" \
+if ! "$CC" -std=c11 -O2 -Wall -Wextra -Werror -I"$G" -I"$P" -I"$ROOT/sw/include" \
      -o "$TMP/ss-mlkem-prog-test" "$P/ss_mlkem_prog_test.c" "$P/ss_mlkem_prog_exec.c" \
      "$TMP/ss_mlkem.o" "$TMP/ss_fips202.o"; then
   out fail "the interpreter or its test does not build cleanly"
