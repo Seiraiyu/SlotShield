@@ -200,8 +200,7 @@ case $1 in
     chmod 0711 "$B"
     # In the background, so a signal interrupts the wait at once rather than after make
     # shellcheck disable=SC2086
-    $RUNAS make -C "$KDIR" M="$B/src/sw/driver" $mflag modules > "$B/make.log" 2>&1 &
-    if ! wait "$!"; then
+    if ! $RUNAS make -C "$KDIR" M="$B/src/sw/driver" $mflag modules > "$B/make.log" 2>&1; then
       cat "$B/make.log" >&2
       die "slotshield.ko did not build from $sha"
     fi
