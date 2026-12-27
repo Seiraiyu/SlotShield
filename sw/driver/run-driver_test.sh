@@ -117,7 +117,7 @@ expect "build: a modpost warning fails it" 1 "detail=module_warnings"
 
 # info: load, bind, the link, the tool's view; always unloaded at the end
 run info "$A"
-expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1"
+expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1 id_reset=0 id_reset_fail=0"
 check "info: unload, load, bind, lnk, then unload at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload "
 check "info: drv-load gets the commit and no words" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
 run info "$A" poll
@@ -154,6 +154,11 @@ run info "$A"
 expect "info: no probe line in the kernel log (an unreadable journal) fails it" 1 "detail=no_probe_line" "probe=0"
 run build "$A"
 expect "build: needs no probe line" 0 "result=pass" "probe=0"
+echo '2026-12-28T10:00:00-0500 bc2 kernel: slotshield 0000:85:00.0: BAR0 ID read ffffffffffffffff; function reset: 0; reread: 5353504300000003' > "$T/kernel.txt"
+echo "$probe" >> "$T/kernel.txt"
+echo '2026-12-28T10:00:02-0500 bc2 kernel: slotshield 0000:85:00.0: BAR0 ID read ffffffffffffffff; function reset: -25; not read again' >> "$T/kernel.txt"
+run info "$A"
+expect "info: probe's ID resets are counted, done and refused" 0 "result=pass" "probe=1 id_reset=1 id_reset_fail=1"
 echo "$probe" > "$T/kernel.txt"
 
 # loop and procs

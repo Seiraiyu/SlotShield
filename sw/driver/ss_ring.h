@@ -96,6 +96,22 @@ struct ss_ring {
 /* 2 or 3 for a SlotShield BAR0 ID ("SSPC" and a version we know), -1 for anything else */
 int ss_ring_id_version(u64 id);
 
+/* What ss_ring_id_check() read and did, for the caller's log */
+struct ss_id_check {
+	u64 first;		/* the first read of the ID */
+	u64 second;		/* the read after the reset; first when there was no reset */
+	int reset_tried;	/* 1 when the first read was all ones */
+	int reset_rc;		/* reset()'s return when tried */
+};
+
+/*
+ * Reads BAR0's ID through rd(ctx, SSDMA_OFF_R_ID). Only when that reads all ones (bench run 351:
+ * the endpoint's MMIO after vfio-pci released it) does it call reset(ctx), once, and on 0 read the
+ * ID again. Returns ss_ring_id_version() of the last read, or -1 when reset() failed.
+ */
+int ss_ring_id_check(u64 (*rd)(void *ctx, u32 off), int (*reset)(void *ctx), void *ctx,
+		     struct ss_id_check *c);
+
 /* Checks the ID, soft-resets the card, sets up both rings and enables both channels. */
 int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 		 const struct ss_ring_mem *m, struct ss_ring_job *jobs,
