@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
+// SsMlkemPolyFile: the engine's N_SLOTS (10) polynomial slots, each an ss 3 SsPolyBank2, and the port
+// muxes between them and the unit running now (design 1738, "Components"; plan 5.B decision 4). The
+// micro-op names up to three slots, each by a role:
+//   F  slot a: the source (NTT/INTT's first bank, basemul and elem's f, ENCODE's input)
+//   G  slot b: the second operand (basemul and elem's g)
+//   D  slot d: the result (NTT/INTT's second bank, basemul's accumulator and result, elem, CBD,
+//      SampleNTT and DECODE's output)
+// Each role has both read ports and both write ports of its slot. The engine drives a role's signals
+// from the running unit and zero otherwise, and the program generator guarantees the roles of one
+// micro-op name different slots, so each slot's ports are the OR of the roles that select it. All of
+// it is combinational: ss 3's units expect bank read data exactly RD_LAT edges after their address.
+// WIPE writes zero through port a of every slot at once (128 cycles). Slot numbers, addresses and
+// enables are public; data is secret and selected by masks only.
+`default_nettype none
+module SsMlkemPolyFile (
+  input  var logic        i_clk,
+  input  var logic [3:0]  i_sel_f,
+  input  var logic [3:0]  i_sel_g,
+  input  var logic [3:0]  i_sel_d,
+  input  var logic        i_wipe_en,
+  input  var logic [6:0]  i_wipe_addr,
+  // role F
+  input  var logic [6:0]  i_f_rd_addr_a,
+  input  var logic [6:0]  i_f_rd_addr_b,
+  output var logic [23:0] o_f_rd_data_a_sec,
+  output var logic [23:0] o_f_rd_data_b_sec,
+  input  var logic        i_f_wr_en,
+  input  var logic [6:0]  i_f_wr_addr_a,
+  input  var logic [6:0]  i_f_wr_addr_b,
+  input  var logic [23:0] i_f_wr_data_a_sec,
+  input  var logic [23:0] i_f_wr_data_b_sec,
+  // role G (read only)
+  input  var logic [6:0]  i_g_rd_addr_a,
+  output var logic [23:0] o_g_rd_data_a_sec,
+  // role D
+  input  var logic [6:0]  i_d_rd_addr_a,
+  input  var logic [6:0]  i_d_rd_addr_b,
+  output var logic [23:0] o_d_rd_data_a_sec,
+  output var logic [23:0] o_d_rd_data_b_sec,
+  input  var logic        i_d_wr_en_a,
+  input  var logic        i_d_wr_en_b,
+  input  var logic [6:0]  i_d_wr_addr_a,
+  input  var logic [6:0]  i_d_wr_addr_b,
+  input  var logic [23:0] i_d_wr_data_a_sec,
+  input  var logic [23:0] i_d_wr_data_b_sec
+);
+  import ssMlkemPkg::*;
+
+  logic [23:0] rd_a_sec [N_SLOTS];
+  logic [23:0] rd_b_sec [N_SLOTS];
+  logic [23:0] f_a_sec [N_SLOTS];   // each slot's read data, masked by "role F selects it"
+  logic [23:0] f_b_sec [N_SLOTS];
+  logic [23:0] g_a_sec [N_SLOTS];
+  logic [23:0] d_a_sec [N_SLOTS];
+  logic [23:0] d_b_sec [N_SLOTS];
+
+  generate
+    for (genvar gs = 0; gs < N_SLOTS; gs++) begin: l_slot
+      logic        hf, hg, hd;
+      logic [6:0]  ra, rb, wa_a, wa_b;
+      logic        we_a, we_b;
+      logic [23:0] wd_a_sec, wd_b_sec;
+      always_comb begin
+        hf       = (i_sel_f == 4'(gs));
+        hg       = (i_sel_g == 4'(gs));
+        hd       = (i_sel_d == 4'(gs));
+        ra       = (i_f_rd_addr_a & {7{hf}}) | (i_g_rd_addr_a & {7{hg}}) | (i_d_rd_addr_a & {7{hd}});
+        rb       = (i_f_rd_addr_b & {7{hf}}) | (i_d_rd_addr_b & {7{hd}});
+        we_a     = i_wipe_en || (i_f_wr_en && hf) || (i_d_wr_en_a && hd);
+        we_b     = !i_wipe_en && ((i_f_wr_en && hf) || (i_d_wr_en_b && hd));
+        wa_a     = i_wipe_en ? i_wipe_addr : ((i_f_wr_addr_a & {7{hf}}) | (i_d_wr_addr_a & {7{hd}}));
+        wa_b     = (i_f_wr_addr_b & {7{hf}}) | (i_d_wr_addr_b & {7{hd}});
+        wd_a_sec = ((i_f_wr_data_a_sec & {24{hf}}) | (i_d_wr_data_a_sec & {24{hd}})) & {24{!i_wipe_en}};
+        wd_b_sec = (i_f_wr_data_b_sec & {24{hf}}) | (i_d_wr_data_b_sec & {24{hd}});
+        f_a_sec[gs] = rd_a_sec[gs] & {24{hf}};
+        f_b_sec[gs] = rd_b_sec[gs] & {24{hf}};
+        g_a_sec[gs] = rd_a_sec[gs] & {24{hg}};
+        d_a_sec[gs] = rd_a_sec[gs] & {24{hd}};
+        d_b_sec[gs] = rd_b_sec[gs] & {24{hd}};
+      end
+      SsPolyBank2 u_bank (
+        .i_clk(i_clk), .i_rd_addr_a(ra), .i_rd_addr_b(rb),
+        .o_rd_data_a_sec(rd_a_sec[gs]), .o_rd_data_b_sec(rd_b_sec[gs]),
+        .i_wr_en_a(we_a), .i_wr_addr_a(wa_a), .i_wr_data_a_sec(wd_a_sec),
+        .i_wr_en_b(we_b), .i_wr_addr_b(wa_b), .i_wr_data_b_sec(wd_b_sec)
+      );
+    end
+  endgenerate
+
+  // The OR over slots of the masked read data: the selected slot's data, or zero.
+  always_comb begin
+    o_f_rd_data_a_sec = '0;
+    o_f_rd_data_b_sec = '0;
+    o_g_rd_data_a_sec = '0;
+    o_d_rd_data_a_sec = '0;
+    o_d_rd_data_b_sec = '0;
+    for (int unsigned s = 0; s < N_SLOTS; s++) begin
+      o_f_rd_data_a_sec = o_f_rd_data_a_sec | f_a_sec[s];
+      o_f_rd_data_b_sec = o_f_rd_data_b_sec | f_b_sec[s];
+      o_g_rd_data_a_sec = o_g_rd_data_a_sec | g_a_sec[s];
+      o_d_rd_data_a_sec = o_d_rd_data_a_sec | d_a_sec[s];
+      o_d_rd_data_b_sec = o_d_rd_data_b_sec | d_b_sec[s];
+    end
+  end
+endmodule
+`default_nettype wire
