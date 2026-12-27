@@ -1223,11 +1223,12 @@ command = "sh ci/host/sw-build.sh"
 # since subaya-platform #1207). Only modules_prepare runs, never vmlinux, so there is no kernel
 # Module.symvers and modpost can't resolve the kernel's symbols: KBUILD_MODPOST_WARN=1 makes those
 # warnings. That's safe because this job checks compiling and style only; plan 6.C's build on bc2
-# has the running kernel's full Module.symvers and resolves every symbol. nightly; pr if a warm run
-# is <= 5 min (plan 6.A decision 7).
+# has the running kernel's full Module.symvers and resolves every symbol. pr: a warm run takes about
+# 60 s (host run 25901), under plan 6.A decision 7's 5 min. A required check: after changing the pr
+# set, run ci/protect.
 [job."drv-build"]
 lane    = "host"
-sets    = ["nightly"]
+sets    = ["pr"]
 timeout = "30m"
 command = "sh ci/host/drv-build.sh"
 

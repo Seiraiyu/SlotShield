@@ -101,10 +101,10 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 
 | Set | What runs it | Jobs |
 |-----|--------------|------|
-| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
+| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
 | `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
-| `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual`; `drv-build` (ss 6.A), blocked on subaya-platform #1207 (the hosted host image can't build a kernel tree) until it moves to `nightly` |
+| `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual` |
 
 Each block's smoke is its fastest job, by the median run time of its last
 four green `pr` checks on `main` (two for Keccak), 2026-12-23:
@@ -1741,7 +1741,10 @@ RyuSim isn't involved (host lane and one script-only bench run). Commits are on
 | `sw-build`, seed 7 | 25808 | 8362696 | `dac9dc9c…1437` | pass, 11.9 s |
 | the whole `pr` set at the PR's first head | 25811–25836 | f10ebce | (each in `ci/out/<job>/result.json`) | every job pass, `sw-build` 25835 included |
 | `sw-build` after PR #72's review (the per-file cap, layer 1's broken check) | 25837 | da0abad | `e3a47929…2b97` | pass, 10.7 s: `RING_RESULT checks=69 errors=0` (t_cap added), `LIB_RESULT cases=667 checks=3099 errors=0` (100 batched keygens on a ring of 8 added) |
-| `drv-build` (Task 21) | — | — | — | **blocked**: the hosted host image can't prepare a kernel tree (subaya-platform #1207). In the `pending` set |
+| `drv-build` (Task 21), the module's first compile | 25898 | 3871024 | — | fail: `ss_done` collides with an enum constant in linux/seqlock.h; renamed `ss_cdev_done` (ea4c865) |
+| `drv-build` | 25899 | ea4c865 | — | compiles warning-free under `W=1 -Werror`; fail on checkpatch only (`kzalloc_obj` twice, a blank line), fixed in 27f9ea2 |
+| `drv-build`, cold | 25900 | 27f9ea2 | `68dbb423…0b2d` | pass, 56 s: `slotshield.ko` 48,536 bytes, `checkpatch.pl --strict: clean over 6 files` |
+| `drv-build`, warm | 25901 | 27f9ea2 | `36605f6d…5199` | pass, 60 s: under 5 min, so in `pr` (plan 6.A decision 7) |
 
 `LIB_RESULT cases=567` is the 167 NIST ML-KEM-768 cases (keygen, encaps, decaps, both key
 checks), 300 random chains and 100 batched keygens, all through libslotshield, the driver's
@@ -1751,10 +1754,12 @@ the wrong offset, `ss-lib-test` gives errors=112. After the review: without the 
 cap, `t_cap` fails 3 checks; without the batch window's reap-before-retry, the small-ring batch
 gives errors=101.
 
-The kernel module (Tasks 12–14) has not been compiled anywhere. It was read through for compile
-errors, API misuse, locking and checkpatch problems, and the findings are fixed in ca011aa (DMA
-freed only after bus mastering is off, a missing include, REAP losing a completion on EFAULT, and
-others). Its first compile is `ci/run drv-build` once #1207 is fixed.
+Before it could compile (subaya-platform #1207, live 2026-12-27), the kernel module was read
+through, and the findings are fixed in ca011aa (DMA freed only after bus mastering is off, a
+missing include, REAP losing a completion on EFAULT, and others). Its first compile then found
+one more: a name clash with the kernel's own `ss_done`. `drv-build` checks only compiling and
+style: with no `vmlinux` there's no kernel `Module.symvers`, so modpost's unresolved-symbol
+check (`KBUILD_MODPOST_WARN=1`) is plan 6.C's, built against bc2's own headers.
 
 What isn't proven here: anything on bc2 beyond the probe (6.C), interrupts (6.B), and ML-KEM on
 the card (6.D).

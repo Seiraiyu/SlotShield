@@ -34,7 +34,7 @@ with the identifier first, where `checkpatch.pl` looks for it (plan 6.A decision
 The driver runs on the bench host `cox-worker-3`. A driver crash can take that
 box down.
 
-**Not yet compiled.** `drv-build` (`ci/host/drv-build.sh`) builds the module with `W=1 -Werror`
-and runs `checkpatch.pl --strict`, but the hosted host lane can't prepare a kernel tree yet
-(subaya-platform #1207), so it sits in the `pending` set. The code was checked by reading;
-its first compile is `ci/run drv-build` once #1207 is fixed.
+`drv-build` (`ci/host/drv-build.sh`, in `pr`) builds the module with `W=1 -Werror` against the
+kernel in `KERNEL` and runs `checkpatch.pl --strict`. It checks compiling and style only: with no
+`vmlinux` there's no kernel `Module.symvers` to resolve symbols against, so that check is the
+real build on bc2 (plan 6.C).
