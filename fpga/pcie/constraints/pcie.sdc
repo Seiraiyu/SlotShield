@@ -33,16 +33,27 @@ create_generated_clock -name {clk_tl_80m} -divide_by 2 -source [get_pins {u_div/
 # mode does not dump our configured PCIE_1 component's .sdc. So applying it to PCIE_1 is an
 # inference: the two controllers are the same hard block, and Microchip's statement is that
 # MPERST_N is taken asynchronously and handled inside it. Only MPERST_N is carried over:
-# INTERRUPT[7:0] is tied to 8'h00 in SsPcieTop (no timed path), WAKEREQ is no port of ours,
+# INTERRUPT[7:0] was tied to 8'h00 until ss 6.B (see below), WAKEREQ is no port of ours,
 # and build 853's coverage reports 0 unconstrained paths without the TL_CLK false path.
 set_false_path -to [get_pins {u_pcie/PF_PCIE_C0_0/PCIE_1/MPERST_N}]
 
-# ss 4 (design 1670, plan 4.B): the TL clocks and the AXI clock are asynchronous. The only fabric path
-# between them is PF_PCIE's PCIE_1_LTSSM into SsPcieTop's two-flop synchroniser (ltssm_meta), a debug
-# view; no fabric logic runs on the TL clock. The TL clock is 80 MHz (clk_tl_80m) until PCIE_INIT_DONE
-# and 125 MHz (clk_tl_125m) after, through u_tlmux; both, their 160 MHz source and the PCIe REFCLK are
-# one group, and the 50 MHz board clock and the 100 MHz AXI clock made from it are the other. So the
-# mux output needs no clock of its own: every path through it is either inside PF_PCIE or cut here.
+# ss 6.B: PCIE_1_INTERRUPT[0] is now driven, by SsPcieIrq's TL-clocked flop. PF_PCIE's own
+# generated constraints declare INTERRUPT[0..7] a false-path endpoint (core-probe build 807's dump,
+# on PCIE_0, quoted above): the hard block takes it asynchronously and monitors it on TL_CLK. The
+# same inference as MPERST_N's carries it to PCIE_1.
+set_false_path -to [get_pins {u_pcie/PF_PCIE_C0_0/PCIE_1/INTERRUPT[*]}]
+
+# ss 4 (design 1670, plan 4.B): the TL clocks and the AXI clock are asynchronous. The fabric paths
+# between them are PF_PCIE's PCIE_1_LTSSM into SsPcieTop's two-flop synchroniser (ltssm_meta), a
+# debug view, and (ss 6.B) SsPcieIrq's toggle handshake: req_q into req_s and ack_q into ack_s, single
+# bits into two-flop synchronisers, plus axi_rst_n into its TL-side reset synchroniser (trst_s), so
+# cutting them is right. SsPcieIrq's TL side (u_irq: trst_s, req_s, int_q, ack_q) is the only fabric
+# logic on the TL clock; both TL clocks reach it through u_tlmux, and its paths within the TL domain
+# are timed at each. The TL clock is 80 MHz (clk_tl_80m) until PCIE_INIT_DONE and 125 MHz
+# (clk_tl_125m) after, through u_tlmux; both, their 160 MHz source and the PCIe REFCLK are one group,
+# and the 50 MHz board clock and the 100 MHz AXI clock made from it are the other. So the mux output
+# needs no clock of its own: every path through it is inside PF_PCIE, inside u_irq's TL side, or cut
+# here.
 set_clock_groups -asynchronous \
   -group [get_clocks {clk_50m clk_axi_100m}] \
   -group [get_clocks {refclk_100m clk_tl_125m clk_tl_80m clk_osc_160m}]

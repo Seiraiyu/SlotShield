@@ -14,7 +14,8 @@
 // Data path: BAR0's AXI master -> SsDmaTop's register slave; SsDmaTop's DMA master -> PF_PCIE's AXI
 // slave, whose one address-translation window passes AXI addresses through as host bus addresses;
 // SsDmaTop's H2C stream -> SsDmaLoop's FIFO -> its C2H stream (ss 5 puts the ML-KEM engine there).
-// Everything new runs on the AXI clock. The one crossing is the LTSSM debug bus (below).
+// Everything new runs on the AXI clock, except SsPcieIrq's pulse into PCIE_1_INTERRUPT[0], which
+// is made on the TL clock (ss 6.B). Crossings: the LTSSM debug bus, and SsPcieIrq's handshake.
 // Pins and their sources: constraints/pcie.pdc.
 `default_nettype none
 module SsPcieTop (
@@ -187,6 +188,20 @@ module SsPcieTop (
   logic c2h_tlast;
   logic [63:0] c2h_tdata_sec;
   logic dma_clr;
+  // ss 6.B: the completion interrupt. SsDmaTop's o_irq -> SsPcieIrq -> the bridge's IMASK_HOST and
+  // ISTATUS_HOST over PF_PCIE's APB link, then one TL-clock pulse on PCIE_1_INTERRUPT[0] (CORES.md,
+  // "Interrupts"). SsPcieIrq's status goes back to the host in BAR0 LINK[15:8].
+  logic        dma_irq;
+  logic        pcie_int;
+  logic [7:0]  irq_status;
+  logic [25:0] apb_paddr;
+  logic        apb_psel;
+  logic        apb_penable;
+  logic        apb_pwrite;
+  logic [31:0] apb_pwdata;
+  logic [31:0] apb_prdata;
+  logic        apb_pready;
+  logic        apb_pslverr;
 
   // LTSSM state for BAR0's LINK register. PF_PCIE drives it on its TL side, so it crosses into the
   // AXI clock through two flops per bit. Bits caught mid-change can read a mix of states for one
@@ -236,8 +251,8 @@ module SsPcieTop (
     .PCIESS_LANE_TXD2_N(o_txd_n[2]),
     .PCIESS_LANE_TXD3_P(o_txd_p[3]),
     .PCIESS_LANE_TXD3_N(o_txd_n[3]),
-    // No interrupts (MSI is ss 6's) and no error injection from the fabric.
-    .PCIE_1_INTERRUPT(8'h00),
+    // ss 6.B: interrupt source 0 is SsPcieIrq's pulse; no error injection from the fabric.
+    .PCIE_1_INTERRUPT({7'd0, pcie_int}),
     .PCIE_1_M_RDERR(1'b0),
     .PCIE_1_S_WDERR(1'b0),
     // Status: the LTSSM for LINK; the rest unused.
@@ -247,6 +262,17 @@ module SsPcieTop (
     .PCIE_1_INTERRUPT_OUT(),
     .PCIE_1_M_WDERR(),
     .PCIE_1_S_RDERR(),
+    // ss 6.B: the APB link to the bridge registers, on the AXI clock (50-125 MHz, DS50003188K).
+    .APB_S_PCLK(axi_clk),
+    .APB_S_PRESET_N(axi_rst_n),
+    .APB_S_PADDR(apb_paddr),
+    .APB_S_PSEL(apb_psel),
+    .APB_S_PENABLE(apb_penable),
+    .APB_S_PWRITE(apb_pwrite),
+    .APB_S_PWDATA(apb_pwdata),
+    .APB_S_PRDATA(apb_prdata),
+    .APB_S_PREADY(apb_pready),
+    .APB_S_PSLVERR(apb_pslverr),
     // BAR0 AXI master.
     .PCIESS_AXI_1_M_AWVALID(m_awvalid),
     .PCIESS_AXI_1_M_AWREADY(m_awready),
@@ -319,7 +345,7 @@ module SsPcieTop (
     .i_clk(axi_clk),
     .i_rst_n(axi_rst_n),
     .i_link(ltssm_sync),
-    .i_irq_hw(8'h00),
+    .i_irq_hw(irq_status),
     .i_s_awvalid(m_awvalid),
     .o_s_awready(m_awready),
     .i_s_awid(m_awid),
@@ -387,7 +413,7 @@ module SsPcieTop (
     .i_c2h_tdata_sec(c2h_tdata_sec),
     .i_c2h_tlast(c2h_tlast),
     .o_clr(dma_clr),
-    .o_irq()
+    .o_irq(dma_irq)
   );
 
   // The loopback FIFO: 2048 beats (16 KiB) of LSRAM, TLAST kept with each beat.
@@ -406,6 +432,25 @@ module SsPcieTop (
     .i_tready(c2h_tready),
     .o_tdata_sec(c2h_tdata_sec),
     .o_tlast(c2h_tlast)
+  );
+
+  // ss 6.B: o_irq to an MSI (SsPcieIrq.sv).
+  SsPcieIrq u_irq (
+    .i_clk(axi_clk),
+    .i_rst_n(axi_rst_n),
+    .i_init_done(pcie_init_done),
+    .i_irq(dma_irq),
+    .o_paddr(apb_paddr),
+    .o_psel(apb_psel),
+    .o_penable(apb_penable),
+    .o_pwrite(apb_pwrite),
+    .o_pwdata(apb_pwdata),
+    .i_prdata(apb_prdata),
+    .i_pready(apb_pready),
+    .i_pslverr(apb_pslverr),
+    .i_tl_clk(tl_clk),
+    .o_interrupt(pcie_int),
+    .o_status(irq_status)
   );
 endmodule
 `default_nettype wire
