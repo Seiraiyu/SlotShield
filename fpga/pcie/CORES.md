@@ -194,3 +194,61 @@ Not shown by any of these, and so not relied on: whether the bridge re-sends an 
 masked-in status bit stays set (we always clear first), and whether `INTERRUPT` is edge- or
 level-sampled (we drive one TL cycle from a TL-clocked flop, which either reading takes as one
 event).
+
+### Timing of the TL side (builds 931 and 932)
+
+`SsPcieIrq`'s TL-side flops (`u_irq`: `trst_s`, `req_s`, `int_q`, `ack_q`) are the only fabric logic
+on the TL clock. Both TL clocks reach them through `u_tlmux` (PF_NGMUX): 80 MHz `clk_tl_80m`
+until `PCIE_INIT_DONE`, 125 MHz `clk_tl_125m` after. SmartTime therefore propagates both clocks to
+every one of those flops and times paths launched by one and captured by the other.
+
+**Build 931** (`e7d633b`) failed on exactly that, and on nothing else. From
+`SsPcieTop_max_timing_multi_corner.xml`:
+
+```
+SET clk_tl_125m to clk_tl_80m
+Path 1  u_irq/trst_s[1]:CLK  u_irq/int_q:ALn     delay 0.840  slack -8.190  arrival 11.135  required 2.945
+Path 2  u_irq/trst_s[1]:CLK  u_irq/req_s[2]:ALn  delay 0.839  slack -8.189
+...     (req_s[1], req_s[0], ack_q: the same)
+```
+
+The arrival runs from `txpll_isnt_0:DIV_CLK` through `u_tlmux/PF_NGMUX_C0_0/I_NGMUX:CLK1`. The
+required time is an 80 MHz edge reached through the same mux's other input. The intra-clock paths
+between the same flops met, with about 11 ns of slack. The AXI↔TL crossings (`req_q`→`req_s[0]`,
+`ack_q`→`ack_s[0]`, `axi_rst_n`→`trst_s`) read "No Path": the existing asynchronous clock groups cut
+them, and each lands on a two-flop synchroniser.
+
+**Why cutting 80↔125 is right** (`a5414c4`, two `set_false_path` lines in `constraints/pcie.sdc`):
+- The mux drives the flops from one clock at a time, so no real launch on one clock is captured by
+  the other, except across the single switch at `PCIE_INIT_DONE`.
+- PF_NGMUX is the glitch-free clock mux. It switches without a runt pulse, so the switch itself
+  makes no short cycle. Its exact switching waveform is in Microchip's clocking guide, which isn't
+  in our file set. We don't rely on it beyond "no runt pulse".
+- Nothing is in flight across that switch. `SsPcieIrq` is reset by `axi_rst_n`, which `SsPcieTop`
+  releases after `DEVICE_INIT_DONE` and the CCC lock. Our documents don't say whether that comes
+  before or after `PCIE_INIT_DONE`. If it comes after, the TL flops are held in reset through the
+  switch. If it comes before, `trst_s` has already settled at 1, and `req_q` hasn't toggled:
+  `SsPcieIrq`'s AXI side waits in `S_INIT` for `PCIE_INIT_DONE`, then reads `BRIDGE_VER`, and only
+  then serves `o_irq`, which needs a DMA completion. Either way, every TL flop holds a steady value
+  through the switch. `trst_s` is a reset synchroniser, and
+  `req_s` a two-flop synchroniser, so they would tolerate an odd edge there anyway.
+- After the switch, every path is launched and captured on `clk_tl_125m`, and before it on
+  `clk_tl_80m`. Both are still timed.
+- `pcie-irq` (`verif/pcie/tb/ss_pcie_irq_tb.sv`) runs the switch in simulation: TL mode 0 starts at
+  80 MHz and changes to 125 MHz at `PCIE_INIT_DONE`. Modes 1 and 2 hold 80 and 125 MHz throughout,
+  all against the 100 MHz AXI clock (sim run 26062).
+
+**Build 932** (`a5414c4`) met timing:
+
+| Clock | Worst setup slack |
+|---|---|
+| `clk_axi_100m` | +3.475 ns |
+| `clk_tl_80m` | +10.802 ns |
+| `clk_tl_125m` | +6.767 ns |
+
+- **Coverage:** every check is constrained (setup 3953 and recovery 1380, none unconstrained).
+- **Clock crossings:** all six inter-clock sets read "No Path", and there are no max or min
+  violations.
+- **Utilisation:** 4LUT 3874 and DFF 2074, against build 912's 3713 and 1991.
+- **Initialisation data:** the same as 912 (`IMASK_HOST` 0, `ISTATUS_HOST` 0,
+  `PCIE_PCI_IRQ_DW0` 0x80000004).
