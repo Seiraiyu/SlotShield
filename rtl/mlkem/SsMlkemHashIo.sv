@@ -265,17 +265,12 @@ module SsMlkemHashIo (
     end
   end
 
+  // The write address f_wr_q is a public counter.
   always_ff @(posedge i_clk) begin
-    for (int unsigned i = 0; i < FDEPTH; i++) begin
-      if (push && (f_wr_q == 3'(i))) begin
-        f_data_sec[i] <= push_sec;
-        f_last[i]     <= l2_q;
-        f_bytes[i]    <= push_bytes;
-      end else begin
-        f_data_sec[i] <= f_data_sec[i];
-        f_last[i]     <= f_last[i];
-        f_bytes[i]    <= f_bytes[i];
-      end
+    if (push) begin
+      f_data_sec[f_wr_q] <= push_sec;
+      f_last[f_wr_q]     <= l2_q;
+      f_bytes[f_wr_q]    <= push_bytes;
     end
   end
 
