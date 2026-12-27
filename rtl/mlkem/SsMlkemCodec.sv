@@ -12,7 +12,9 @@
 //           branch-free f_csubq (a no-op below q), and for d = 12 the FIPS 203 7.2 modulus flag
 //           o_bad_sec ORs in (value >= q), as the sign bit of (q - 1 - value). The flag stays secret:
 //           it only ever reaches SsMlkemCmp's flag register and, from there, data masks and the status.
-// The fixed latencies are SsMlkemCodecCtrl's: 132 cycles for ENCODE, 133 for DECODE, every d.
+// The fixed latencies are SsMlkemCodecCtrl's: 133 cycles for ENCODE, 133 for DECODE, every d.
+// The d-dependent mask and shifts are a one-hot select of constant shifts, decoded once from the
+// public d when an op starts (plan 5.B Task 20, contingency D, after Libero build 928).
 `default_nettype none
 module SsMlkemCodec (
   input  var logic                i_clk,
@@ -52,6 +54,10 @@ module SsMlkemCodec (
   space_e      src_sp_q, dst_sp_q;
   logic [8:0]  src_addr_q, dst_addr_q;
   logic [11:0] dmask;                      // the low d bits
+  logic [11:0] dmask_q;                    // (1 << d) - 1, latched at start (public)
+  logic [3:0]  doh_q;                      // d one-hot, latched at start (public): [0] 1, [1] 4, [2] 10, [3] 12
+  logic        dec_emit;                   // DECODE drops 2d bits this cycle
+  logic [11:0] plo_sec, phi_sec;           // ENCODE: the word's two coefficients, masked to d bits
   logic [23:0] pbits_sec;                  // ENCODE: this poly word's 2d bits
   logic [191:0] acc_sec_q, base_sec, ins_sec, nxt_sec;
   logic [11:0] c0_sec, c1_sec;             // DECODE: the two coefficients leaving now
@@ -69,33 +75,52 @@ module SsMlkemCodec (
   always_ff @(posedge i_clk, negedge i_rst_n) begin
     if (!i_rst_n) begin
       src_sp_q   <= SP_IBUF;
+      dmask_q    <= '0;
+      doh_q      <= '0;
       src_addr_q <= '0;
       dst_sp_q   <= SP_OBUF;
       dst_addr_q <= '0;
     end else if (i_start && !o_busy) begin
       src_sp_q   <= i_src_sp;
+      dmask_q    <= 12'((13'd1 << i_d) - 13'd1);
+      doh_q      <= {i_d == 4'd12, i_d == 4'd10, i_d == 4'd4, i_d == 4'd1};
       src_addr_q <= i_src_addr;
       dst_sp_q   <= i_dst_sp;
       dst_addr_q <= i_dst_addr;
     end else begin
       src_sp_q   <= src_sp_q;
       src_addr_q <= src_addr_q;
+      dmask_q    <= dmask_q;
+      doh_q      <= doh_q;
       dst_sp_q   <= dst_sp_q;
       dst_addr_q <= dst_addr_q;
     end
   end
 
   always_comb begin
-    dmask     = (12'd1 << d) - 12'd1;
-    pbits_sec = {12'b0, i_p_rd_data_sec[11:0] & dmask} |
-                ({12'b0, i_p_rd_data_sec[23:12] & dmask} << d);
+    dmask     = dmask_q;
+    dec_emit  = emit && !enc;
+    plo_sec   = i_p_rd_data_sec[11:0] & dmask;
+    phi_sec   = i_p_rd_data_sec[23:12] & dmask;
+    pbits_sec = {12'b0, plo_sec}
+              | (({12'b0, phi_sec} << 1) & {24{doh_q[0]}})
+              | (({12'b0, phi_sec} << 4) & {24{doh_q[1]}})
+              | (({12'b0, phi_sec} << 10) & {24{doh_q[2]}})
+              | (({12'b0, phi_sec} << 12) & {24{doh_q[3]}});
     // The accumulator after this cycle's output (DECODE drops 2d bits), then this cycle's input
     // appended at bit cnt: ENCODE a poly word's 2d bits, DECODE a 64-bit buffer word.
-    base_sec  = acc_sec_q >> ({3'b0, d, 1'b0} & {8{emit && !enc}});
+    base_sec  = (acc_sec_q & {192{!dec_emit}})
+              | ((acc_sec_q >> 2) & {192{dec_emit && doh_q[0]}})
+              | ((acc_sec_q >> 8) & {192{dec_emit && doh_q[1]}})
+              | ((acc_sec_q >> 20) & {192{dec_emit && doh_q[2]}})
+              | ((acc_sec_q >> 24) & {192{dec_emit && doh_q[3]}});
     ins_sec   = (({168'b0, pbits_sec} << cnt) & {192{enc}}) | (({128'b0, i_w_rd_data_sec} << cnt) & {192{!enc}});
     nxt_sec   = base_sec | (ins_sec & {192{dv}});
     c0_sec    = acc_sec_q[11:0] & dmask;
-    c1_sec    = 12'(acc_sec_q[23:0] >> d) & dmask;
+    c1_sec    = 12'(((acc_sec_q[23:0] >> 1) & {24{doh_q[0]}})
+              | ((acc_sec_q[23:0] >> 4) & {24{doh_q[1]}})
+              | ((acc_sec_q[23:0] >> 10) & {24{doh_q[2]}})
+              | ((acc_sec_q[23:0] >> 12) & {24{doh_q[3]}})) & dmask;
     y0_sec    = {1'b0, Q - 13'd1} - {2'b0, c0_sec};
     y1_sec    = {1'b0, Q - 13'd1} - {2'b0, c1_sec};
     o_p_rd_addr     = rd_idx;
@@ -131,7 +156,7 @@ module SsMlkemCodec (
     end else if (i_start && !o_busy) begin
       bad_sec_q <= 1'b0;
     end else begin
-      bad_sec_q <= bad_sec_q | ((y0_sec[13] | y1_sec[13]) & (emit && !enc && (d == 4'd12)));
+      bad_sec_q <= bad_sec_q | ((y0_sec[13] | y1_sec[13]) & (dec_emit && doh_q[3]));
     end
   end
 endmodule

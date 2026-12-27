@@ -8,7 +8,8 @@
 // >> k) (INTT) (plan 3.B decision 2); the results are written RD_LAT + BF_LAT cycles later, to the
 // other bank. Layer L reads bank src ^ L[0]. o_done is high 7 layers + 1 cycles
 // (ssPolyPkg::NTT_CYCLES = 512 at the default RD_LAT; 519 in the engine) after the cycle in which
-// i_start was high.
+// i_start was high. o_rd_addr_a/_b are registered: computed a cycle ahead from the counters (plan
+// 5.B Task 20, contingency D, after Libero build 928).
 `default_nettype none
 module SsNttCtrl #(
   parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT   // address to data at the unit: 2 in ss 3, 3 in the engine
@@ -41,6 +42,10 @@ module SsNttCtrl #(
   logic [2:0] k;          // the half-distance in words is 2^k
   logic [6:0] cw;
   logic [5:0] c_rd, c_wr;
+  logic       inv_nx;                 // next cycle's inv_q, layer_q, cnt_q and k (public)
+  logic [2:0] layer_nx, k_nx;
+  logic [6:0] cnt_nx;
+  logic [6:0] rd_a_q, rd_b_q;         // the read addresses, computed a cycle ahead (plan 5.B Task 20, D)
 
   // c with a 0 inserted at bit k: the low word of the c-th butterfly pair.
   function automatic logic [6:0] f_word(input logic [5:0] c, input logic [2:0] kk);
@@ -91,14 +96,42 @@ module SsNttCtrl #(
     c_rd        = cnt_q[5:0];
     cw          = cnt_q - D;
     c_wr        = cw[5:0];
-    o_rd_addr_a = f_word(c_rd, k);
-    o_rd_addr_b = f_word(c_rd, k) | (7'd1 << k);
+    o_rd_addr_a = rd_a_q;
+    o_rd_addr_b = rd_b_q;
     o_zeta_idx  = inv_q ? 7'((8'd128 >> layer_q) - 8'd1) - 7'(c_rd >> k) : 7'(7'd1 << layer_q) + 7'(c_rd >> k);
     o_wr_en     = o_busy && (cnt_q >= D);
     o_wr_addr_a = f_word(c_wr, k);
     o_wr_addr_b = f_word(c_wr, k) | (7'd1 << k);
     o_rd_y      = src_q ^ layer_q[0];
     o_mode      = !inv_q ? BF_CT : ((layer_q == 3'd6) ? BF_GS_LAST : BF_GS);
+    if (!o_busy) begin
+      cnt_nx   = '0;
+      layer_nx = '0;
+      if (i_start) begin
+        inv_nx = i_inv;
+      end else begin
+        inv_nx = inv_q;
+      end
+    end else if (cnt_q == LAST) begin
+      cnt_nx   = '0;
+      layer_nx = layer_q + 3'd1;
+      inv_nx   = inv_q;
+    end else begin
+      cnt_nx   = cnt_q + 7'd1;
+      layer_nx = layer_q;
+      inv_nx   = inv_q;
+    end
+    k_nx = inv_nx ? layer_nx : 3'd6 - layer_nx;
+  end
+
+  always_ff @(posedge i_clk, negedge i_rst_n) begin
+    if (!i_rst_n) begin
+      rd_a_q <= 7'd0;                   // f_word(0, 6): the reset state's address
+      rd_b_q <= 7'd64;
+    end else begin
+      rd_a_q <= f_word(cnt_nx[5:0], k_nx);
+      rd_b_q <= f_word(cnt_nx[5:0], k_nx) | (7'd1 << k_nx);
+    end
   end
 endmodule
 `default_nettype wire
