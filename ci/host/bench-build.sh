@@ -4,7 +4,7 @@
 #
 # ci/host/bench-build.sh: the bench-build check (design 1670, "Host tool: bench-build"; plan 4.B).
 # Runs on Subaya's host lane, no hardware:
-#   1. sw/bench/ssdma_regs.h must equal a fresh gen_regs.py run over rtl/dma/ssDmaPkg.sv;
+#   1. sw/include/ssdma_regs.h must equal a fresh gen_regs.py run over rtl/dma/ssDmaPkg.sv;
 #   2. sw/bench builds with -Wall -Wextra -Werror (sw/bench/build.sh);
 #   3. the unit tests pass (ssdma-test, against the in-memory fake);
 #   4. ssdma-loop --fake passes in every mode, and in red mode;
@@ -29,13 +29,14 @@ if ! "$CC" -std=c11 -o "$TMP/probe" "$TMP/probe.c"; then
   exit 1
 fi
 
-if ! python3 "$B/gen_regs.py" "$ROOT/rtl/dma/ssDmaPkg.sv" > "$TMP/ssdma_regs.h"; then
+I=$ROOT/sw/include
+if ! python3 "$I/gen_regs.py" "$ROOT/rtl/dma/ssDmaPkg.sv" > "$TMP/ssdma_regs.h"; then
   out fail "gen_regs.py failed"
   exit 1
 fi
-if ! cmp -s "$TMP/ssdma_regs.h" "$B/ssdma_regs.h"; then
-  diff -u "$B/ssdma_regs.h" "$TMP/ssdma_regs.h"
-  out fail "sw/bench/ssdma_regs.h is stale: rerun sw/bench/gen_regs.py"
+if ! cmp -s "$TMP/ssdma_regs.h" "$I/ssdma_regs.h"; then
+  diff -u "$I/ssdma_regs.h" "$TMP/ssdma_regs.h"
+  out fail "sw/include/ssdma_regs.h is stale: rerun sw/include/gen_regs.py"
   exit 1
 fi
 if ! CC=$CC sh "$B/build.sh"; then
