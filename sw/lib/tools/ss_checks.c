@@ -9,6 +9,7 @@
 
 #include "ss_mlkem.h"
 #include "ss_vectors.h"
+#include "ssmlkem_job.h"
 
 #define EK SS_EK_BYTES
 #define DK SS_DK_BYTES
@@ -131,6 +132,61 @@ void ss_check_chains(ss_ctx *c, unsigned long n, uint64_t seed, struct ss_tally 
     }
     t->cases++;
   }
+}
+
+/* One raw job: len bytes, header word hdr, the rest zero. The response's status byte, or -1 when
+   the completion isn't one 16-byte SR packet with the header's tag. */
+static int raw_status(ss_ctx *c, uint64_t hdr, uint32_t len) {
+  static uint8_t req[SS_MAX_JOB_BYTES], rsp[SS_MAX_JOB_BYTES];
+  struct ss_job j = {7, (uintptr_t)req, (uintptr_t)rsp, len, sizeof rsp};
+  struct ss_cpl k;
+  memset(req, 0, len);
+  memset(rsp, 0, 16);
+  for (unsigned b = 0; b < 8; b++) req[b] = (uint8_t)(hdr >> (8 * b));
+  if (ss_submit(c, &j, 1) != 1 || ss_reap(c, &k, 1, 1, 5000000000ull) != 1) return -1;
+  if (k.user_tag != 7 || k.err != 0 || k.len != 16 || (rsp[0] | rsp[1] << 8) != SSMLKEM_RSP_MAGIC ||
+      ss_le32(rsp + 4) != (uint32_t)(hdr >> 32))
+    return -1;
+  return rsp[8];
+}
+
+void ss_check_statuses(ss_ctx *c, uint64_t seed, struct ss_tally *t) {
+  static const struct {
+    uint32_t magic, version, op, len;
+    int status;
+    const char *what;
+  } bad[] = {
+      {0x1234u, SSMLKEM_VERSION, SSMLKEM_OP_KEYGEN, 72, SSMLKEM_ST_BAD_HEADER, "a bad magic is BAD_HEADER"},
+      {SSMLKEM_REQ_MAGIC, SSMLKEM_VERSION + 1, SSMLKEM_OP_KEYGEN, 72, SSMLKEM_ST_BAD_HEADER, "a bad version is BAD_HEADER"},
+      {SSMLKEM_REQ_MAGIC, SSMLKEM_VERSION, 0, 72, SSMLKEM_ST_BAD_OP, "op 0 is BAD_OP"},
+      {SSMLKEM_REQ_MAGIC, SSMLKEM_VERSION, 6, 72, SSMLKEM_ST_BAD_OP, "op 6 is BAD_OP"},
+      {SSMLKEM_REQ_MAGIC, SSMLKEM_VERSION, SSMLKEM_OP_KEYGEN, 64, SSMLKEM_ST_BAD_LENGTH, "a keygen one word short is BAD_LENGTH"},
+      {SSMLKEM_REQ_MAGIC, SSMLKEM_VERSION, SSMLKEM_OP_KEYGEN, 80, SSMLKEM_ST_BAD_LENGTH, "a keygen one word long is BAD_LENGTH"},
+      {SSMLKEM_REQ_MAGIC, SSMLKEM_VERSION, SSMLKEM_OP_DECAPS, 72, SSMLKEM_ST_BAD_LENGTH, "a decaps with a keygen's length is BAD_LENGTH"},
+  };
+  static uint8_t d[32], z[32], m[32], ek[EK], dk[DK], ct[CT], k[32], k2[32], gek[EK], gdk[DK];
+  uint64_t s = seed ? seed : 1;
+  for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+    uint64_t hdr = bad[i].magic | (uint64_t)bad[i].version << 16 | (uint64_t)bad[i].op << 24 |
+                   (uint64_t)(0x51000000u + i) << 32;
+    ss_tally_check(t, raw_status(c, hdr, bad[i].len) == bad[i].status, bad[i].what, i);
+  }
+  fill(d, 32, &s);
+  fill(z, 32, &s);
+  fill(m, 32, &s);
+  ss_mlkem768_keygen_internal(gek, gdk, d, z);
+  ss_tally_check(t, ss_mlkem768_keygen(c, d, z, ek, dk) == SS_OK && memcmp(ek, gek, EK) == 0 && memcmp(dk, gdk, DK) == 0,
+                 "a good keygen after them equals golden", 0);
+  memcpy(gek, ek, EK);
+  gek[0] = 0xff;
+  gek[1] |= 0x0f; /* the first 12-bit coefficient becomes 4095 >= q */
+  ss_tally_check(t, ss_mlkem768_encaps(c, gek, m, ct, k) == SS_EK_INVALID, "encaps of a bad ek is SS_EK_INVALID", 0);
+  memcpy(gdk, dk, DK);
+  gdk[DK - 64] ^= 1; /* H(ek) inside dk */
+  ss_tally_check(t, ss_mlkem768_encaps(c, ek, m, ct, k) == SS_OK, "a good encaps", 0);
+  ss_tally_check(t, ss_mlkem768_decaps(c, gdk, ct, k2) == SS_DK_INVALID, "decaps with a bad dk is SS_DK_INVALID", 0);
+  ss_tally_check(t, ss_mlkem768_decaps(c, dk, ct, k2) == SS_OK && memcmp(k, k2, 32) == 0, "a good decaps after them recovers K", 0);
+  t->cases++;
 }
 
 void ss_check_batch(ss_ctx *c, unsigned n, uint64_t seed, struct ss_tally *t) {
