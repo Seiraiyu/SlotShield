@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# The upstream kernel drv-build compiles slotshield.ko against (plan 6.A Task 4): bc2's major.minor,
+# from bench run 334 (bc2 runs 7.0.0-48-generic). Change it when bc2's kernel moves to a new minor.
+# sha256 from https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc
+version=7.0
+url=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.0.tar.xz
+sha256=bb7f6d80b387c757b7d14bb93028fcb90f793c5c0d367736ee815a100b3891f0
