@@ -13,6 +13,8 @@
 //           output). From t = 4 one poly word (2d bits) leaves the accumulator every cycle (o_emit) and
 //           is written a cycle later, at t = 5 .. 132. The 128-bit window keeps the accumulator ahead
 //           of the 24 bits a cycle d = 12 uses, so no output waits. o_done at t = 133 = N_WORD + LAT_DEC_C.
+// o_cnt is registered: the controller computes next cycle's insert position from its counters one
+// cycle early (plan 5.B Task 20, contingency C, after Libero build 926).
 `default_nettype none
 module SsMlkemCodecCtrl (
   input  var logic       i_clk,
@@ -46,6 +48,12 @@ module SsMlkemCodecCtrl (
   logic [6:0] nwords;               // DECODE: 4d buffer words
   logic       rd_ok;
   logic [7:0] cnt_after;            // DECODE: bits left after this cycle's output
+  logic [7:0] cnt_q;                // o_cnt, computed a cycle ahead (build 926): the shift amount is a register
+  logic [7:0] acc_run;              // acc_q's next value while running
+  logic [7:0] t_run;                // t_q's next value while running
+  logic [7:0] nout_run;             // nout_q's next value while running
+  logic       emit_run;             // DECODE's o_emit in the next cycle while running
+  logic [7:0] cnt_run;              // o_cnt in the next cycle while running
 
   always_comb begin
     dv_enc    = dv3_q;
@@ -62,9 +70,18 @@ module SsMlkemCodecCtrl (
       o_emit    = (t_q >= 8'd4) && (nout_q < 8'd128);
       cnt_after = acc_q - (8'(d2) & {8{o_emit}});
     end
+    if (enc_q) begin
+      acc_run = acc_q + (8'(d2) & {8{dv_enc}}) - (8'd64 & {8{o_emit}});
+    end else begin
+      acc_run = cnt_after + (8'd64 & {8{dv2_q}});
+    end
+    t_run    = t_q + 8'd1;
+    nout_run = nout_q + {7'b0, o_emit && !enc_q};
+    emit_run = (t_run >= 8'd4) && (nout_run < 8'd128) && !enc_q;
+    cnt_run  = acc_run - (8'(d2) & {8{emit_run}});
     o_rd   = o_busy && rd_ok;
     o_dv   = enc_q ? dv_enc : dv2_q;
-    o_cnt  = cnt_after;
+    o_cnt  = cnt_q;
     o_enc  = enc_q;
     o_d    = d_q;
   end
@@ -83,6 +100,7 @@ module SsMlkemCodecCtrl (
       dv2_q    <= 1'b0;
       dv3_q    <= 1'b0;
       acc_q    <= '0;
+      cnt_q    <= '0;
       o_wr     <= 1'b0;
       o_wr_idx <= '0;
       wr_n_q   <= '0;
@@ -99,6 +117,7 @@ module SsMlkemCodecCtrl (
       dv2_q    <= 1'b0;
       dv3_q    <= 1'b0;
       acc_q    <= '0;
+      cnt_q    <= '0;
       o_wr     <= 1'b0;
       o_wr_idx <= o_wr_idx;
       wr_n_q   <= '0;
@@ -116,6 +135,7 @@ module SsMlkemCodecCtrl (
       dv2_q    <= 1'b0;
       dv3_q    <= 1'b0;
       acc_q    <= acc_q;
+      cnt_q    <= acc_q;
       o_wr     <= 1'b0;
       o_wr_idx <= o_wr_idx;
       wr_n_q   <= wr_n_q;
@@ -131,11 +151,8 @@ module SsMlkemCodecCtrl (
       dv1_q    <= o_rd;
       dv2_q    <= dv1_q;
       dv3_q    <= dv2_q;
-      if (enc_q) begin
-        acc_q <= acc_q + (8'(d2) & {8{dv_enc}}) - (8'd64 & {8{o_emit}});
-      end else begin
-        acc_q <= cnt_after + (8'd64 & {8{dv2_q}});
-      end
+      acc_q    <= acc_run;
+      cnt_q    <= cnt_run;
       o_wr     <= o_emit;
       o_wr_idx <= wr_n_q;
       wr_n_q   <= wr_n_q + {6'b0, o_emit};
