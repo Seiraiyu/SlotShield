@@ -1739,13 +1739,17 @@ RyuSim isn't involved (host lane and one script-only bench run). Commits are on
 | `reuse-lint` (the dual-licensed headers) | 25803 | 04b80b7 | `feef02b1…ef54` | pass |
 | `sw-build` (Task 20), seed 1 | 25806 | e931c93 | `47ed0f29…a854` | pass, 12.8 s: `RING_RESULT checks=62 errors=0`, `LIB_RESULT cases=567 checks=2996 errors=0`, every tool mode errors=0, the loopback `kat` red failed |
 | `sw-build`, seed 7 | 25808 | 8362696 | `dac9dc9c…1437` | pass, 11.9 s |
+| the whole `pr` set at the PR's first head | 25811–25836 | f10ebce | (each in `ci/out/<job>/result.json`) | every job pass, `sw-build` 25835 included |
+| `sw-build` after PR #72's review (the per-file cap, layer 1's broken check) | 25837 | da0abad | `e3a47929…2b97` | pass, 10.7 s: `RING_RESULT checks=69 errors=0` (t_cap added), `LIB_RESULT cases=667 checks=3099 errors=0` (100 batched keygens on a ring of 8 added) |
 | `drv-build` (Task 21) | — | — | — | **blocked**: the hosted host image can't prepare a kernel tree (subaya-platform #1207). In the `pending` set |
 
 `LIB_RESULT cases=567` is the 167 NIST ML-KEM-768 cases (keygen, encaps, decaps, both key
 checks), 300 random chains and 100 batched keygens, all through libslotshield, the driver's
 ring core and ss 5's engine program in C. Two mutation checks showed the tests can fail: with the
 ring core's generation compare disabled, `ss-ring-test` gives errors=3; with decaps' K decoded from
-the wrong offset, `ss-lib-test` gives errors=112.
+the wrong offset, `ss-lib-test` gives errors=112. After the review: without the fake's per-file
+cap, `t_cap` fails 3 checks; without the batch window's reap-before-retry, the small-ring batch
+gives errors=101.
 
 The kernel module (Tasks 12–14) has not been compiled anywhere. It was read through for compile
 errors, API misuse, locking and checkpatch problems, and the findings are fixed in ca011aa (DMA
