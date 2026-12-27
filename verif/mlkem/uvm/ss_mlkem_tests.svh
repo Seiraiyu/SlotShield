@@ -1,0 +1,279 @@
+// The engine's tests (plan 5.B; +UVM_TESTNAME=, one job each, see ss_mlkem_uvm_pkg's header).
+
+// 400_000_000 default units = 40M cycles of the 10-unit clock: the longest job (rand, NIST shards)
+// fits with room; the bench's watchdog stops at 50M.
+localparam time SS_MLKEM_TIMEOUT = 400_000_000;
+
+class ss_mlkem_base_test extends ss_base_test;
+  `uvm_component_utils(ss_mlkem_base_test)
+  ss_mlkem_env env;
+  virtual ss_mlkem_axis_if req_vif;
+  virtual ss_mlkem_axis_if rsp_vif;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    uvm_root::get().set_timeout(SS_MLKEM_TIMEOUT, 1);
+    env = ss_mlkem_env::type_id::create("env", this);
+    if (!uvm_config_db#(virtual ss_mlkem_axis_if)::get(this, "", "req_vif", req_vif))
+      `uvm_fatal("NOVIF", "ss_mlkem_base_test: no 'req_vif'")
+    if (!uvm_config_db#(virtual ss_mlkem_axis_if)::get(this, "", "rsp_vif", rsp_vif))
+      `uvm_fatal("NOVIF", "ss_mlkem_base_test: no 'rsp_vif'")
+  endfunction
+
+  virtual function int unsigned extra_checks();
+    return env.sb.n_checks + env.lat.n_checks + env.cyc.n_checks;
+  endfunction
+
+  // A subclass sends its KAT jobs and returns how many.
+  virtual task run_jobs(output int unsigned n);
+    n = 0;
+  endtask
+
+  // After the KAT jobs: raw packets, if the test has any.
+  virtual task after_jobs();
+  endtask
+
+  virtual task run_phase(uvm_phase phase);
+    int unsigned n;
+    phase.raise_objection(this);
+    ss_kat_require_golden();
+    run_jobs(n);
+    env.sb.n_expected = n;
+    wait (env.sb.n_jobs == env.sb.n_expected);   // every response checked; the phase timeout catches a hang
+    ss_check(env.cyc.n_jobs == n, $sformatf("the cycle check saw %0d of %0d jobs", env.cyc.n_jobs, n));
+    after_jobs();
+    phase.drop_objection(this);
+  endtask
+
+  // One raw packet; returns the response (null if none came within `wait_cycles`).
+  task raw_job(bit [63:0] words[$], int unsigned wait_cycles, output ss_mlkem_item r);
+    ss_mlkem_raw_seq seq = ss_mlkem_raw_seq::type_id::create("raw");
+    ss_mlkem_item    q;
+    seq.words = words;
+    seq.start(env.agent.sqr);
+    env.raw_req_fifo.get(q);
+    r = null;
+    fork
+      env.raw_rsp_fifo.get(r);
+      repeat (wait_cycles) @(negedge rsp_vif.clk);
+    join_any
+    disable fork;
+    if (r != null) env.cyc.check_pair(q, r);
+  endtask
+
+  // A raw packet that must get a response with this status (and the model's every word).
+  task raw_expect(string what, bit [63:0] words[$], bit [7:0] status);
+    ss_mlkem_item r;
+    raw_job(words, 2_000_000, r);
+    ss_check(r != null, {what, ": a response came"});
+    if (r != null)
+      ss_check(r.status == status, $sformatf("%s: status 'h%02h, expected 'h%02h", what, r.status, status));
+  endtask
+
+  // A good job's packet from golden-made inputs (the error tests' good jobs).
+  function void good_packet(ss_kat_op_e op, bit [31:0] tag, ref bit [63:0] w[$]);
+    ss_kat_item it = ss_kat_item::type_id::create("good");
+    ek_t ek;
+    dk_t dk;
+    ct_t ct;
+    k_t  k;
+    it.op = op;
+    it.d  = rand32();
+    it.z  = rand32();
+    it.m  = rand32();
+    ss_golden_mlkem768_keygen(it.d, it.z, ek, dk);
+    ss_golden_mlkem768_encaps(ek, it.m, ct, k);
+    it.ek = ek;
+    it.dk = dk;
+    it.ct = ct;
+    req_packet(it, tag, w);
+  endfunction
+endclass
+
+// mlkem-smoke: seven KAT jobs (every op, a tampered decaps, a failing ekcheck), then one framing
+// error (bad magic) and one good job after it, as raw packets.
+class ss_mlkem_smoke_test extends ss_mlkem_base_test;
+  `uvm_component_utils(ss_mlkem_smoke_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual task run_jobs(output int unsigned n);
+    ss_mlkem_smoke_seq seq = ss_mlkem_smoke_seq::type_id::create("seq");
+    seq.start(env.agent.sqr);
+    n = seq.n_sent;
+  endtask
+
+  virtual task after_jobs();
+    bit [63:0] w[$];
+    env.agent.set_raw(1'b1);
+    good_packet(SS_KAT_KEYGEN, 32'h0BAD_0001, w);
+    w[0][15:0] = 16'h0000;
+    raw_expect("bad magic", w, ssMlkemPkg::ST_BAD_HEADER);
+    good_packet(SS_KAT_KEYGEN, 32'h600D_0001, w);
+    raw_expect("a good keygen after the error", w, ssMlkemPkg::ST_OK);
+  endtask
+endclass
+
+// mlkem-uvm-nist[-s<k>]: every NIST case of +kat_vectors (+kat_cases counts), optionally sharded.
+class ss_mlkem_nist_test extends ss_mlkem_base_test;
+  `uvm_component_utils(ss_mlkem_nist_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual task run_jobs(output int unsigned n);
+    ss_mlkem_nist_seq seq = ss_mlkem_nist_seq::type_id::create("seq");
+    string v, c;
+    string counts[$];
+    if (!$value$plusargs("kat_vectors=%s", v)) `uvm_fatal("KAT_ARGS", "no +kat_vectors=<file>[:<file>...]")
+    if (!$value$plusargs("kat_cases=%s", c))   `uvm_fatal("KAT_ARGS", "no +kat_cases=<n>[:<n>...]")
+    void'($value$plusargs("kat_shards=%d", seq.shards));
+    void'($value$plusargs("kat_shard=%d", seq.shard));
+    split_list(v, seq.files);
+    split_list(c, counts);
+    foreach (counts[i]) seq.want_cases.push_back(counts[i].atoi());
+    seq.start(env.agent.sqr);
+    n = seq.n_sent;
+  endtask
+endclass
+
+// mlkem-uvm-rand: ss 1's random chains, +kat_rand=<jobs> (default 8) +seed=<n>.
+class ss_mlkem_rand_test extends ss_mlkem_base_test;
+  `uvm_component_utils(ss_mlkem_rand_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual task run_jobs(output int unsigned n);
+    ss_kat_rand_seq seq = ss_kat_rand_seq::type_id::create("seq");
+    int unsigned j;
+    seq.n_jobs = 8;
+    if ($value$plusargs("kat_rand=%d", j)) seq.n_jobs = j;
+    seq.seed = ss_tb_pkg::tb_seed;
+    seq.start(env.agent.sqr);
+    n = seq.n_sent;
+  endtask
+endclass
+
+// mlkem-uvm-errors (design 1738, "Error handling"): every framing error, the check failures, a
+// tampered dk, back-to-back jobs, a soft reset mid-job, heavy back-pressure, then good jobs again.
+// Raw packets throughout; each response is checked word for word against the model.
+class ss_mlkem_errors_test extends ss_mlkem_base_test;
+  `uvm_component_utils(ss_mlkem_errors_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual task after_jobs();
+    bit [63:0]    w[$], g[$];
+    bit [7:0]     bad_ops[3] = '{8'd0, 8'd6, 8'hFF};
+    ss_mlkem_item r;
+    env.agent.set_raw(1'b1);
+    good_packet(SS_KAT_KEYGEN, 32'hE000_0001, g);
+    raw_expect("a good keygen first", g, ssMlkemPkg::ST_OK);
+    // Header errors: the rest of the packet is discarded to tlast.
+    w = g; w[0][15:0] = 16'h4A54;
+    raw_expect("bad magic", w, ssMlkemPkg::ST_BAD_HEADER);
+    w = g; w[0][23:16] = 8'd2;
+    raw_expect("bad version", w, ssMlkemPkg::ST_BAD_HEADER);
+    foreach (bad_ops[i]) begin
+      w = g; w[0][31:24] = bad_ops[i];
+      raw_expect($sformatf("bad op %0d", bad_ops[i]), w, ssMlkemPkg::ST_BAD_OP);
+    end
+    w = g; void'(w.pop_back());
+    raw_expect("keygen one word short", w, ssMlkemPkg::ST_BAD_LENGTH);
+    w = g; w.push_back(64'h1234_5678_9ABC_DEF0);
+    raw_expect("keygen one word long", w, ssMlkemPkg::ST_BAD_LENGTH);
+    w.delete(); w.push_back(g[0]);
+    raw_expect("a header alone", w, ssMlkemPkg::ST_BAD_LENGTH);
+    // The FIPS 203 input checks: outputs masked, status set, same timing.
+    good_packet(SS_KAT_EKCHECK, 32'hE000_0002, w);
+    w[1][11:0] = 12'hFFF;
+    raw_expect("ekcheck, a coefficient >= q", w, ssMlkemPkg::ST_EK_INVALID);
+    good_packet(SS_KAT_ENCAPS, 32'hE000_0003, w);
+    w[1][11:0] = 12'hD01;
+    raw_expect("encaps, a coefficient >= q in ek", w, ssMlkemPkg::ST_EK_INVALID);
+    good_packet(SS_KAT_DKCHECK, 32'hE000_0004, w);
+    w[ssMlkemPkg::IB_DK_H][0] ^= 1'b1;
+    raw_expect("dkcheck, h flipped", w, ssMlkemPkg::ST_DK_INVALID);
+    good_packet(SS_KAT_DECAPS, 32'hE000_0005, w);
+    w[ssMlkemPkg::IB_DK_H][0] ^= 1'b1;
+    raw_expect("decaps, h flipped", w, ssMlkemPkg::ST_DK_INVALID);
+    // Soft reset mid-job: no response, the engine wipes, the next job is right.
+    good_packet(SS_KAT_DECAPS, 32'hE000_0006, w);
+    begin
+      ss_mlkem_raw_seq seq = ss_mlkem_raw_seq::type_id::create("raw");
+      ss_mlkem_item    q;
+      seq.words = w;
+      seq.start(env.agent.sqr);
+      env.raw_req_fifo.get(q);
+      repeat (3000) @(negedge req_vif.clk);
+      env.agent.drv.soft_reset();
+      repeat (40000) @(negedge req_vif.clk);
+      ss_check(env.raw_rsp_fifo.is_empty(), "soft reset mid-decaps: no response");
+    end
+    raw_expect("a good keygen after the soft reset", g, ssMlkemPkg::ST_OK);
+    // Heavy back-pressure: the latency check subtracts the stalls, so the cycle model still holds.
+    rsp_vif.bp_pct = 90;
+    good_packet(SS_KAT_ENCAPS, 32'hE000_0007, w);
+    raw_expect("encaps under 90% back-pressure", w, ssMlkemPkg::ST_OK);
+    good_packet(SS_KAT_KEYGEN, 32'hE000_0008, w);
+    raw_expect("keygen under 90% back-pressure", w, ssMlkemPkg::ST_OK);
+    rsp_vif.bp_pct = 25;
+    // Back to back: two good jobs and a bad one queued without waiting.
+    begin
+      bit [63:0] p[3][$];
+      good_packet(SS_KAT_DKCHECK, 32'hE000_0009, p[0]);
+      p[1] = g; p[1][0][15:0] = 16'h0;
+      good_packet(SS_KAT_ENCAPS, 32'hE000_000A, p[2]);
+      fork
+        for (int i = 0; i < 3; i++) begin
+          ss_mlkem_raw_seq seq = ss_mlkem_raw_seq::type_id::create("raw");
+          seq.words = p[i];
+          seq.start(env.agent.sqr);
+        end
+      join_none
+      for (int i = 0; i < 3; i++) begin
+        ss_mlkem_item q;
+        env.raw_req_fifo.get(q);
+        env.raw_rsp_fifo.get(r);
+        env.cyc.check_pair(q, r);
+        ss_check(r.status == (i == 1 ? ssMlkemPkg::ST_BAD_HEADER : ssMlkemPkg::ST_OK),
+                 $sformatf("back to back job %0d: status 'h%02h", i, r.status));
+      end
+    end
+    raw_expect("a good keygen last", g, ssMlkemPkg::ST_OK);
+  endtask
+endclass
+
+// mlkem-uvm-ni (design 1738, layer 3): twin pairs through ss_mlkem_ni_tb's two engines; every port
+// handshake must match on every cycle (the bench counts mismatches in ni_errors).
+class ss_mlkem_ni_test extends ss_mlkem_base_test;
+  `uvm_component_utils(ss_mlkem_ni_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual task run_jobs(output int unsigned n);
+    ss_mlkem_ni_seq  seq = ss_mlkem_ni_seq::type_id::create("seq");
+    longint unsigned c0 = req_vif.ni_cycles;
+    int unsigned     k;
+    if ($value$plusargs("ni_keys=%d", k)) seq.n_keys = k;
+    seq.start(env.agent.sqr);
+    n = seq.n_sent;
+    wait (env.sb.n_jobs == n);
+    ss_check(req_vif.ni_errors == 0, $sformatf("the twins' handshakes differed on %0d cycles", req_vif.ni_errors));
+    ss_check(req_vif.ni_cycles > c0 + 10000,
+             $sformatf("the lockstep comparison ran: %0d cycles compared", req_vif.ni_cycles - c0));
+  endtask
+endclass
