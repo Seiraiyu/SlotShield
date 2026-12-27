@@ -86,3 +86,9 @@ slug = "keccak-core"
 path = "fpga/keccak-core"
 device = "splash"
 top = "SsKeccakMeasureTop"
+
+[[apps]]
+name = "pcie-diag"
+slug = "pcie-diag"
+path = "fpga/pcie-diag"
+device = "splash"
