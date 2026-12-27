@@ -4,8 +4,8 @@
 #
 # ci/host/kmod-probe.sh: what Subaya's host lane has for building an out-of-tree Linux kernel module
 # (design 1765, phase 1; plan 6.A Task 3). Changes nothing. Prints each tool and the disk, then one
-# line: REPO_CHECK name=kmod-probe result=pass detail=<missing tools, or none>
-# It passes whenever it ran: the answer is the detail, which plan 6.A Task 4 reads.
+# line: REPO_CHECK name=kmod-probe result=pass (ci/run accepts nothing after result=pass).
+# It passes whenever it ran: the answer is the "missing:" line above it, which plan 6.A Task 4 reads.
 set -u
 missing=
 have() {
@@ -36,4 +36,5 @@ else
   echo "kernel.org: unreachable"
   missing="$missing kernel.org"
 fi
-echo "REPO_CHECK name=kmod-probe result=pass detail=${missing:- none}"
+echo "missing:${missing:- none}"
+echo "REPO_CHECK name=kmod-probe result=pass"
