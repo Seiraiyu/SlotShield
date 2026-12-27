@@ -287,7 +287,6 @@ err_thread:
 	kthread_stop(d->thread);
 err_irq:
 	ss_irq_off(d);
-err_ida:
 	ida_free(&ss_ida, d->index);
 err_ring:
 	mutex_lock(&d->lock);
