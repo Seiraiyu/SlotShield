@@ -1507,6 +1507,7 @@ Loopback on the kit (design 1670 phase 6; plan 1726). In progress. The run ids o
 
 | Issue | Effect on us |
 |---|---|
+| subaya-platform #1186 | a new App has to exist on `main` before its first CI build: `ci/run pcie-diag` refused ("Subaya's Apps come from the default branch"), and `suya app add` opened a bot PR to `main` (SlotShield #65) rather than registering it. Only the App's existence must be on `main`; `top` and `[apps.build]` are read from the built commit (#1143), so no `suya app set` PR is needed. ss 4.C's `pcie-diag` waited on that one PR cycle |
 | subaya-platform #1177 | fixed (suya 0.45.0, Subaya platform main-af9f6ad): `suya hw run --script-source repo` runs a bench script in the whole repo at the build's commit. Before it, the script's tree was only the App's path (`fpga/pcie`), so `sw/bench` wasn't there (runs 305, 306). Run 309 is the first bench script from the repo |
 | subaya-platform #1176 | fixed (suya 0.45.0): `suya hw run --pre-script` runs a script before programming, so ss 4.C's R7 (remove the device, reprogram, rescan) is one run. Before it, a reprogram took two runs (`sw/bench/README.md`; ss 4.B) |
 | subaya-platform #1105 | the generated Libero flow imported every `constraints/*.pdc` as I/O, which refuses `set_location` (PDCPF-302, build 817). Fixed: `*.fp.pdc` is imported with `-fp_pdc` (accepted on builds 828/837) |
