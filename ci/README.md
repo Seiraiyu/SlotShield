@@ -101,7 +101,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 
 | Set | What runs it | Jobs |
 |-----|--------------|------|
-| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
+| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
 | `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual`; `drv-build` (ss 6.A), blocked on subaya-platform #1207 (the hosted host image can't build a kernel tree) until it moves to `nightly` |
@@ -1722,6 +1722,38 @@ The cited commits are kept by tags, since the merge squashes the branch: `eviden
 Every job of a kind leaves the same value once `sample_cycles` is subtracted, and tampered decaps equals decaps: the program has no step whose time depends on anything but ρ. The figures agree with design 1738's estimate (DECAPS ≈ 16,400 cycles, 164 µs at 100 MHz; meeting the 150 µs objective is ss 7's). They are estimates until plan 5.B pins `LAT_SEQ`, `LAT_CODEC_C`, `LAT_MOVE_C` and the Keccak/sampler overlap to the RTL.
 
 **What this does not show:** anything about RTL. The packages carry no logic and nothing instantiates them yet. The engine's KAT-green evidence is plan 5.B's.
+
+## ss 6.A results
+
+Plan ss 6.A (design 1765, plan document 1768): the driver and libslotshield, off the board.
+RyuSim isn't involved (host lane and one script-only bench run). Commits are on
+`cox/ss-6-V9PWXKY1`; the header move to `sw/include/` is commit 49cff7f, alone.
+
+| Check | Run | Commit | Log sha256 | Result |
+|-------|-----|--------|------------|--------|
+| bc2 probe (Task 2) | hw 334 | d742b73 | `e79d2661…1160a` (`out/host.txt`) | kernel 7.0.0-48-generic, lockdown integrity, sig_enforce Y, headers installed, kdump loaded: [hw-334](../docs/hw/runs/hw-334.md) |
+| `kmod-probe` (Task 3) | 25786 | 49cff7f | `445135e2…d0ba` | judged fail by `ci/run`: the script printed `result=pass detail=…`, and a pass must end in `result=pass` (fixed in 04b80b7). Its facts stand |
+| `kmod-probe`, fixed | 25810 | 8362696 | `0968eecc…f0f1` | pass; `missing: flex bison bc gelf.h libelf.h`, uid 1000: subaya-platform #1207 |
+| `bench-build` after the header move (Tasks 5, 9) | 25800 | 570df75 | `521dd216…9713` | pass |
+| `mlkem-prog` after the header move (Task 5) | 25801 | abc5ede | `d3e5f3a1…5960` | pass |
+| `reuse-lint` (the dual-licensed headers) | 25803 | 04b80b7 | `feef02b1…ef54` | pass |
+| `sw-build` (Task 20), seed 1 | 25806 | e931c93 | `47ed0f29…a854` | pass, 12.8 s: `RING_RESULT checks=62 errors=0`, `LIB_RESULT cases=567 checks=2996 errors=0`, every tool mode errors=0, the loopback `kat` red failed |
+| `sw-build`, seed 7 | 25808 | 8362696 | `dac9dc9c…1437` | pass, 11.9 s |
+| `drv-build` (Task 21) | — | — | — | **blocked**: the hosted host image can't prepare a kernel tree (subaya-platform #1207). In the `pending` set |
+
+`LIB_RESULT cases=567` is the 167 NIST ML-KEM-768 cases (keygen, encaps, decaps, both key
+checks), 300 random chains and 100 batched keygens, all through libslotshield, the driver's
+ring core and ss 5's engine program in C. Two mutation checks showed the tests can fail: with the
+ring core's generation compare disabled, `ss-ring-test` gives errors=3; with decaps' K decoded from
+the wrong offset, `ss-lib-test` gives errors=112.
+
+The kernel module (Tasks 12–14) has not been compiled anywhere. It was read through for compile
+errors, API misuse, locking and checkpatch problems, and the findings are fixed in ca011aa (DMA
+freed only after bus mastering is off, a missing include, REAP losing a completion on EFAULT, and
+others). Its first compile is `ci/run drv-build` once #1207 is fixed.
+
+What isn't proven here: anything on bc2 beyond the probe (6.C), interrupts (6.B), and ML-KEM on
+the card (6.D).
 
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 
