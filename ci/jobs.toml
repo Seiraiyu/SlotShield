@@ -1237,6 +1237,80 @@ sources  = ["verif/common", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv"
 include  = ["verif/common"]
 plusargs = ["+test=all"]
 
+# Every NIST ML-KEM-768 case, ek/dk check sets included, dealt round-robin over the shards
+# (+kat_shards/+kat_shard, as ss 3.C did); the shard count is set by the measured runs.
+[job."mlkem-uvm-nist-s0"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/bench/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20", "+kat_shards=4", "+kat_shard=0"]
+
+[job."mlkem-uvm-nist-s1"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/bench/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20", "+kat_shards=4", "+kat_shard=1"]
+
+[job."mlkem-uvm-nist-s2"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/bench/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20", "+kat_shards=4", "+kat_shard=2"]
+
+[job."mlkem-uvm-nist-s3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/bench/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20", "+kat_shards=4", "+kat_shard=3"]
+
+[job."mlkem-uvm-rand"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/bench/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=8"]
+
+[job."mlkem-uvm-errors"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/bench/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_errors_test"]
+
 # The coding standard's constant-time greps over rtl/mlkem/: three empty, the fourth D1 and D2 only.
 [job."mlkem-ct-greps"]
 lane    = "host"
