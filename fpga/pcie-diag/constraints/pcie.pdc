@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# pcie.pdc: I/O for SsPcieTop on the MPF300-SPLASH-KIT (env 2.B, design 1537).
+# Written fresh for SlotShield: nothing here is copied from a Microchip PDC.
+#   [SCH n] MPF300-SPLASH-KIT schematic DVP-100-000496-004 rev 4, sheet n
+#           (Coxswain file set polarfire-splash-docs v2)
+# H7 and T3 are 3.3 V pins (SCH 15; see fpga/bringup/constraints/bringup.pdc), so LVCMOS33.
+
+# 50 MHz: Y2 -> R125 0R -> net CLK_50MHZ -> H7 (port i_clk_50mhz), GPIO239PB5 [SCH 8].
+# Libero's bank report (build 850) puts H7 in Bank5 at 3.30 V, although SCH 8 draws it on
+# the bank-4 symbol (bringup.pdc discusses this); bench runs 189/190 proved it on hardware.
+set_io -port_name {i_clk_50mhz} -pin_name {H7} -fixed true -io_std LVCMOS33 -DIRECTION INPUT
+# H7 reaches PF_CCC's PLL through CLKINT in SsPcieTop.sv, not a dedicated pad route (by
+# inference, fpga/pcie/CORES.md). The PLL's fixed site is a floorplan command, kept from
+# build 837: constraints/pcie.fp.pdc says why.
+
+# PCIe PERST#: edge connector RESET_L -> PCIE0_PERSTn -> T3, GPIO181NB4, bank 4 at 3.3 V
+# [SCH 13; SCH 8]
+set_io -port_name {i_perst_n} -pin_name {T3} -fixed true -io_std LVCMOS33 -DIRECTION INPUT
+
+# PCIe REFCLK: edge A14/A15 REFCLKp/n -> PCIe_Refclk_P/N -> XCVR_0A_REFCLK_P/N [SCH 13].
+# Pins from Libero's package data, PA5M300/fcg484.ddf (core-probe build 849):
+# R19 = XCVR_0A_REFCLK_P, R20 = XCVR_0A_REFCLK_N. (Builds 843/847: an unplaced refclk is
+# PRPF_009, and the P port on R20 is PDCPF-141; R20 had come from misreading the schematic
+# text, where each pin number sits a line above its net, CORES.md.) This locks the P leg
+# with the set_io form Libero takes for H7 and T3; the N leg is its differential partner.
+# No -io_std: the transceiver reference pad has a fixed standard.
+set_io -port_name {i_refclk_p} -pin_name {R19} -fixed true -DIRECTION INPUT
+# Lanes 0-3: PCIE0_RXn/TXn -> XCVR_0 lanes 0-3 [SCH 13]; their pins are read from the
+# build's pin report, not the schematic text. They are not constrained here: if P&R asks
+# for them, its message names the instance and the form.
+
+# pcie-diag only (plan 1726 Task 9a): the status line on the kit's console UART. R4 is
+# FT4232H channel C RXD, the pin fpga/bringup/constraints/bringup.pdc uses, proved on hardware by
+# bench runs 189 and 190 (build 796). Everything above is fpga/pcie/constraints/pcie.pdc unchanged.
+set_io -port_name {o_uart_tx} -pin_name {R4} -fixed true -io_std LVCMOS33 -DIRECTION OUTPUT
