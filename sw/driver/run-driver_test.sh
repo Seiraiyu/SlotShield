@@ -100,7 +100,8 @@ check() { # check <name> <got> <want>
   fi
 }
 
-: > "$T/kernel.txt"
+probe='2026-12-28T10:00:00-0500 bc2 kernel: slotshield 0000:85:00.0: slotshield0: SSPC v3, loopback image, 256 slots, interrupt mode'
+echo "$probe" > "$T/kernel.txt"
 : > "$T/make.txt"
 echo 1 > "$T/busy-rc"
 lspci_file 5GT/s x4
@@ -116,7 +117,7 @@ expect "build: a modpost warning fails it" 1 "detail=module_warnings"
 
 # info: load, bind, the link, the tool's view; always unloaded at the end
 run info "$A"
-expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0"
+expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1"
 check "info: unload, load, bind, lnk, then unload at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload "
 check "info: drv-load gets the commit and no words" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
 run info "$A" poll
@@ -141,13 +142,19 @@ run info "$A"
 expect "info: a refused load fails it" 1 "detail=drv_load"
 check "info: nothing to unload after a refused load" "$(grep -c '^drv-unload' "$T/calls")" 1
 rm "$T/fail-load"
-echo '2026-12-28T10:00:01-0500 bc2 kernel: BUG: kernel NULL pointer dereference, address: 0000000000000008' > "$T/kernel.txt"
+echo '2026-12-28T10:00:01-0500 bc2 kernel: BUG: kernel NULL pointer dereference, address: 0000000000000008' >> "$T/kernel.txt"
 run info "$A"
 expect "info: a BUG in the kernel log fails it" 1 "detail=kernel_log" "kernel_bad=1"
-echo '2026-12-28T10:00:01-0500 bc2 kernel: DMAR: [DMA Write NO_PASID] Request device [85:00.0] fault addr 0x10000000 [fault reason 0x05] PTE Write access is not set' > "$T/kernel.txt"
+echo "$probe" > "$T/kernel.txt"
+echo '2026-12-28T10:00:01-0500 bc2 kernel: DMAR: [DMA Write NO_PASID] Request device [85:00.0] fault addr 0x10000000 [fault reason 0x05] PTE Write access is not set' >> "$T/kernel.txt"
 run info "$A"
 expect "info: a DMAR fault fails it" 1 "detail=dmar" "dmar=1"
 : > "$T/kernel.txt"
+run info "$A"
+expect "info: no probe line in the kernel log (an unreadable journal) fails it" 1 "detail=no_probe_line" "probe=0"
+run build "$A"
+expect "build: needs no probe line" 0 "result=pass" "probe=0"
+echo "$probe" > "$T/kernel.txt"
 
 # loop and procs
 run loop "$A"

@@ -21,7 +21,9 @@
 #   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
 # when it ends, whatever happened (an exit trap), and fails on any DMAR fault, or a kernel oops, BUG,
-# WARN or signature refusal, in the run's window of the kernel log.
+# WARN or signature refusal, in the run's window of the kernel log. Every mode but build must also
+# find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log the bench user can't
+# read fails the run rather than passing it with nothing seen (PR #74's review).
 # The last line is SSDRV_RESULT mode=<m> result=pass|fail <fields> [detail=<why>]; exit 0 only on pass.
 # Captures in $SSDRV_OUT (default out/): build.txt, lib.txt, load.txt, lspci.txt, tool-<name>.txt,
 # interrupts.txt, reload.txt, vfio-sweep.txt, kernel.txt. Its test (run-driver_test.sh) replaces the
@@ -50,6 +52,7 @@ LOADED=
 BG=
 BAD=0
 DMAR=0
+PROBE=0
 mkdir -p "$OUT"
 
 add() { FIELDS="$FIELDS $*"; }
@@ -73,7 +76,8 @@ kernel() { # the run window's kernel lines that matter, and the count of bad one
     > "$OUT/kernel.txt" || true
   BAD=$(grep -cE 'BUG:|Oops|WARNING: CPU|Call Trace|general protection|Key was rejected|module verification' "$OUT/kernel.txt" || true)
   DMAR=$(grep -cE 'DMAR: \[(DMA (Read|Write)|INTR-REMAP)' "$OUT/kernel.txt" || true)
-  add "kernel_bad=$BAD dmar=$DMAR"
+  PROBE=$(grep -cE 'slotshield[0-9]+: SSPC v3,' "$OUT/kernel.txt" || true)
+  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE"
 }
 
 fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
@@ -83,6 +87,7 @@ fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
   kernel
   if [ "$v" = pass ] && [ "$BAD" -gt 0 ]; then v=fail why=kernel_log; fi
   if [ "$v" = pass ] && [ "$DMAR" -gt 0 ]; then v=fail why=dmar; fi
+  if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$PROBE" -eq 0 ]; then v=fail why=no_probe_line; fi
   echo "SSDRV_RESULT mode=$MODE result=$v$FIELDS${why:+ detail=$why}"
   if [ "$v" = pass ]; then exit 0; fi
   exit 1

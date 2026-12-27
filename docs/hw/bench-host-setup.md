@@ -223,6 +223,12 @@ sudo poweroff
 
 This sitting installs that helper, makes the key, enrols it, and gives the bench user the `slotshield` group for `/dev/slotshield0`. Everything after it is a Subaya bench run with nobody present.
 
+**The trust boundary this accepts (David, 2026-12-27, choice 1).** Loading a module signed with this key is root on bc2, and `drv-load` builds any commit reachable from a branch of our repository.
+- The bench runner runs as `stonelyd`, and so do the Coxswain members on bc2, and that user can push branches.
+- So any bench script, and anyone who can push a branch, can effectively get root on bc2.
+- What the helper does stop: forks (a pull request's commits are on no branch of ours) and anyone without push access.
+- The tighter mode is one line in the helper: `ACCEPT=main` builds only commits a reviewed PR merged into `main`. Switching needs a new helper on `main` and steps 2 and 3 of this sitting again.
+
 **It takes about 15 minutes, and step 6 reboots bc2.** The reboot stops the bench runner and every Coxswain session on bc2. Tell the coxswain before step 6; nothing may be mid-run then. Work at bc2's own screen and keyboard: step 6 needs the console. The kit stays as it is (switched on, build 932 in flash). Don't touch it.
 
 **1. Packages.** None: bench run 334 found the kernel headers, `make`, gcc 15.2.0, `sign-file`, `openssl` and `mokutil` installed, and plan 6.C's build-only bench run (339) built the module as the bench user, with modpost silent against bc2's own `Module.symvers`. Kbuild's notices there are harmless: "the compiler differs" names the same gcc 15.2.0-16ubuntu1 differently, and without `pahole` the module simply has no BTF, which it doesn't need.
@@ -255,13 +261,16 @@ sudo groupadd --system slotshield
 sudo usermod -aG slotshield stonelyd
 sudo install -o root -g root -m 0644 /tmp/70-slotshield.rules /etc/udev/rules.d/70-slotshield.rules
 sudo udevadm control --reload-rules
+echo ss-build | sudo tee -a /etc/cron.deny /etc/at.deny > /dev/null
 sudo -n /usr/local/sbin/ss-pcie-helper drv-unload
 id -u ss-build
+grep -x ss-build /etc/cron.deny /etc/at.deny
 ```
 
-The last two lines must print `not loaded`, then a number below 1000:
+The last three commands must print `not loaded`, then a number below 1000, then two lines, `/etc/cron.deny:ss-build` and `/etc/at.deny:ss-build`:
 - `not loaded` proves the new helper runs through sudo without a password;
-- the number is `ss-build`'s uid, and below 1000 means a system user.
+- the number is `ss-build`'s uid, and below 1000 means a system user;
+- the deny lines stop `ss-build` scheduling a `cron` or `at` job, which would outlive the helper killing its processes. The helper kills every `ss-build` process before each build, after it, and on every way out, so nothing one build leaves behind reaches the next.
 
 The new group reaches the bench runner at the reboot in step 6.
 

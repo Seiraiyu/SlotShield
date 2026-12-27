@@ -12,22 +12,33 @@
 #   lnk         print lspci -vv for our device
 #   drv-load <commit> [poll] [debug]
 #               build slotshield.ko from that commit, sign it with the SlotShield MOK and insmod it.
-#               The commit must be a full 40-hex id reachable from a branch head of $REPO: only team
-#               members push branches there, while a fork's commit, which GitHub also serves through
-#               our URL, is on none of them. The build runs as $BUILDER, a system user that exists
-#               for this alone and runs nothing else: not the shared nobody, whose other processes
-#               could swap the module between make and root's copy. Before root touches the output
-#               it kills every $BUILDER process, then takes the module only if it is a regular file
-#               at its own path (no symlink at it or above it) owned by $BUILDER. poll loads it with
-#               irq=0; debug builds it with SS_DEBUG=y (plan 6.C's recovery hook). Nothing else from
-#               the caller reaches make or insmod
+#               The commit must be a full 40-hex id reachable from a branch head of $REPO (ACCEPT=
+#               branches), or from main only (ACCEPT=main). A fork's commit, which GitHub also serves
+#               through our URL, is on no branch, so it is refused either way.
+#               THE TRUST BOUNDARY (David, 2026-12-27, choice 1): loading a module signed with the
+#               MOK is root on bc2, and with ACCEPT=branches anyone who can push a branch to $REPO
+#               can have one built and loaded. That includes every process running as the bench
+#               user: Subaya bench runs and the Coxswain members on bc2 both run as stonelyd, which
+#               can push. So any bench script, and anyone who can push a branch, can effectively get
+#               root on bc2. ACCEPT=main narrows it to commits a reviewed PR merged into main (the
+#               main ruleset); switching is the one line below.
+#               The build runs as $BUILDER, a system user that exists for this alone and runs nothing
+#               else (not the shared nobody, whose other processes could swap the module between
+#               make and root's copy; cron and at are denied to it in the runbook). Every $BUILDER
+#               process is killed before the build, after it, and on every way out, including a
+#               failed make, so nothing one build leaves running can reach a later one. After make,
+#               root kills $BUILDER's processes, makes the whole source tree root's, and only then
+#               takes the module: a regular file at its own path (no symlink at it or above it) that
+#               $BUILDER wrote. poll loads it with irq=0; debug builds it with SS_DEBUG=y (plan 6.C's
+#               recovery hook). Nothing else from the caller reaches make or insmod
 #   drv-unload  rmmod slotshield, if it is loaded
 #   drv-bind    hand our device to slotshield instead of vfio-pci (driver_override, then probe)
 # "Our device" is the one PCI function with vendor 0x11aa, device 0x1556 and class 0x108000 (design
 # 1670, "PCI identity"); any other count is refused, so it never touches the GPU, the NVMe or anything
 # else. bind refuses a device that shares its IOMMU group. The module is never installed under
 # /lib/modules, so bc2 always boots without it. PATH and the constants below are fixed. Its test
-# (ss-pcie-helper_test.sh) replaces only the 14 constant lines from SYS to RMMOD.
+# (ss-pcie-helper_test.sh) replaces only the 16 constant lines from SYS to RMMOD, and ACCEPT in a
+# copy of its own.
 set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -42,9 +53,12 @@ KDIR=/lib/modules/$(uname -r)/build
 MOK=/etc/slotshield/mok/slotshield-mok
 BUILDER=ss-build
 RUNAS="runuser -u ss-build --"
-PKILL="pkill -KILL -u ss-build"
+KILLALL="runuser -u ss-build -- kill -KILL -1"
+PGREP="pgrep -u ss-build"
+CHOWN=chown
 INSMOD=insmod
 RMMOD=rmmod
+ACCEPT=branches
 VENDOR=0x11aa
 DEVICE=0x1556
 CLASS=0x108000
@@ -56,6 +70,19 @@ die() {
 
 usage() {
   die "usage: ss-pcie-helper remove|rescan|bind|lnk|drv-unload|drv-bind, or drv-load <commit> [poll] [debug]"
+}
+
+# Kill every $BUILDER process; 0 once none is left. kill -1 signals all of the user's processes in
+# one pass, so a forking process can't slip past it; the loop waits until they are gone.
+reap() {
+  i=0
+  while :; do
+    $KILLALL 2> /dev/null || true
+    if ! $PGREP > /dev/null 2>&1; then return 0; fi
+    i=$((i + 1))
+    if [ "$i" -ge 50 ]; then return 1; fi
+    sleep 0.1
+  done
 }
 
 # The sysfs path of our one device, or a refusal.
@@ -130,35 +157,44 @@ case $1 in
       esac
     done
     [ ! -e "$SYS/module/slotshield" ] || die "slotshield is already loaded: drv-unload first"
+    case $ACCEPT in
+      branches) refs=refs/remotes/origin/ where="any branch" ;;
+      main) refs=refs/remotes/origin/main where=main ;;
+      *) die "ACCEPT is neither branches nor main" ;;
+    esac
     [ -d "$GITDIR" ] || git init -q --bare "$GITDIR"
     git -C "$GITDIR" fetch -q --prune "$REPO" '+refs/heads/*:refs/remotes/origin/*' ||
       die "cannot fetch the branches of $REPO"
     on=
-    for h in $(git -C "$GITDIR" for-each-ref --format='%(objectname)' refs/remotes/origin/); do
+    for h in $(git -C "$GITDIR" for-each-ref --format='%(objectname)' "$refs"); do
       if git -C "$GITDIR" merge-base --is-ancestor "$sha" "$h" 2> /dev/null; then
         on=$h
         break
       fi
     done
-    [ -n "$on" ] || die "$sha is not on any branch of $REPO: refused"
+    [ -n "$on" ] || die "$sha is not on $where of $REPO: refused"
+    # Nothing an earlier build left behind may see this one
+    reap || die "$BUILDER processes survive kill -KILL -1"
     B=$(mktemp -d /tmp/ss-drv.XXXXXX)
-    trap 'rm -rf "$B"' EXIT
+    trap 'reap || echo "ss-pcie-helper: $BUILDER processes survive" >&2; rm -rf "$B"' EXIT
     mkdir "$B/src"
     git -C "$GITDIR" archive "$sha" sw/driver sw/include | tar -x -C "$B/src"
-    chown -R "$BUILDER" "$B/src"
+    $CHOWN -R "$BUILDER" "$B/src"
     chmod 0711 "$B"
     # shellcheck disable=SC2086
     if ! $RUNAS make -C "$KDIR" M="$B/src/sw/driver" $mflag modules > "$B/make.log" 2>&1; then
       cat "$B/make.log" >&2
       die "slotshield.ko did not build from $sha"
     fi
-    # Nothing of the build may outlive it: $BUILDER runs nothing else, so this ends anything the
-    # commit's Makefile left running before root reads its output (pkill exits 1 when none are left)
-    $PKILL || true
+    # The build is over: no $BUILDER process is left, then the tree is root's, so nothing can
+    # rename, replace or rewrite anything in it between these checks and root's copy
+    reap || die "$BUILDER processes survive kill -KILL -1"
     ko=$B/src/sw/driver/slotshield.ko
+    own=$(stat -c %u "$ko" 2> /dev/null || true)
+    $CHOWN -R root:root "$B/src"
     [ "$(realpath -e "$ko" 2> /dev/null || true)" = "$ko" ] && [ -f "$ko" ] && [ ! -L "$ko" ] ||
       die "slotshield.ko is not a regular file at its own path (missing, or a symlink at it or above it)"
-    [ "$(stat -c %u "$ko")" = "$(id -u "$BUILDER")" ] || die "slotshield.ko is not owned by $BUILDER"
+    [ "$own" = "$(id -u "$BUILDER")" ] || die "slotshield.ko was not written by $BUILDER"
     install -m 0600 "$ko" "$B/slotshield.ko"
     "$KDIR/scripts/sign-file" sha512 "$MOK.priv" "$MOK.der" "$B/slotshield.ko" || die "signing failed"
     tail -c 28 "$B/slotshield.ko" | grep -q '~Module signature appended~' ||

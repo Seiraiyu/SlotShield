@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 The SlotShield authors
 # SPDX-License-Identifier: Apache-2.0
 # ss-pcie-helper_test.sh: the root helper against a fake sysfs (plan 4.B Task 9, decision 13). It runs
-# a copy of the helper with only its constant lines changed (SYS to RMMOD, 14 lines), as the current
+# a copy of the helper with only its constant lines changed (SYS to RMMOD, 16 lines), as the current
 # user, and checks every verb (plan 6.C: drv-load, drv-unload, drv-bind against a local repository
 # and a fake kernel tree), the device match and the refusals.
 #   sh sw/bench/root/ss-pcie-helper_test.sh      ok/FAIL per case; exit 1 on any FAIL
@@ -20,12 +20,13 @@ sed -e "s|^SYS=/sys\$|SYS=$T/sys|" -e "s|^DEVDIR=/dev/vfio\$|DEVDIR=$T/dev/vfio|
     -e "s|^KDIR=/lib/modules/.*/build\$|KDIR=$T/kdir|" \
     -e "s|^MOK=/etc/slotshield/mok/slotshield-mok\$|MOK=$T/mok|" \
     -e "s|^BUILDER=ss-build\$|BUILDER=$(id -u)|" -e 's|^RUNAS="runuser -u ss-build --"$|RUNAS=|' \
-    -e 's|^PKILL="pkill -KILL -u ss-build"$|PKILL=true|' \
+    -e "s|^KILLALL=\"runuser -u ss-build -- kill -KILL -1\"\$|KILLALL=$T/bin/killall|" \
+    -e "s|^PGREP=\"pgrep -u ss-build\"\$|PGREP=$T/bin/pgrep|" -e "s|^CHOWN=chown\$|CHOWN=$T/bin/chown|" \
     -e "s|^INSMOD=insmod\$|INSMOD=$T/bin/insmod|" -e "s|^RMMOD=rmmod\$|RMMOD=$T/bin/rmmod|" \
     "$D/ss-pcie-helper" > "$H" || exit 1
 n=$(diff "$D/ss-pcie-helper" "$H" | grep -c '^>')
-if [ "$n" -ne 14 ]; then
-  echo "FAIL the test copy differs from the helper in $n lines, not exactly its 14 constants"
+if [ "$n" -ne 16 ]; then
+  echo "FAIL the test copy differs from the helper in $n lines, not exactly its 16 constants"
   exit 1
 fi
 
@@ -100,9 +101,13 @@ check "and driver_override is not written" \
   "$([ -e "$T/sys/bus/pci/devices/0000:03:00.0/driver_override" ] && echo written || echo untouched)" untouched
 
 # drv-load, drv-unload, drv-bind (plan 6.C). A local repository stands in for GitHub: commit A is on
-# main, commit F only on a pull ref (how GitHub shows a fork's commit through our URL), commit E on a
-# branch whose build plants a symlink where the module should be. A fake kernel tree "builds" the
-# module and signs it; fake insmod and rmmod keep $T/sys/module/slotshield.
+# main, commit F only on a pull ref (how GitHub shows a fork's commit through our URL), and three
+# branches whose builds misbehave: E plants a symlink where the module should be, P moves the module's
+# directory and leaves a symlink to it, and L fails its make but leaves a process behind that marks
+# every later build's tree as tampered (PR #74's review). A fake kernel tree "builds" the module (a
+# good build takes 0.2 s, time enough for such a process to strike) and signs it; fake insmod and
+# rmmod keep $T/sys/module/slotshield. The fake kill-all and pgrep stand for $BUILDER's processes
+# by the lingering process's marker; the fake chown records its calls (the test isn't root).
 R=$T/repo.git
 W=$T/work
 git init -q --bare "$R"
@@ -123,11 +128,38 @@ echo '# evil' >> "$W/sw/driver/Kbuild"
 git -C "$W" -c user.name=t -c user.email=t@t commit -q -am evil
 E=$(git -C "$W" rev-parse HEAD)
 git -C "$W" push -q "$R" HEAD:refs/heads/evil
+for b in parent linger; do
+  git -C "$W" checkout -q "$A"
+  echo "# $b" >> "$W/sw/driver/Kbuild"
+  git -C "$W" -c user.name=t -c user.email=t@t commit -q -am "$b"
+  git -C "$W" push -q "$R" HEAD:refs/heads/"$b"
+done
+P=$(git -C "$R" rev-parse refs/heads/parent)
+L=$(git -C "$R" rev-parse refs/heads/linger)
 mkdir -p "$T/kdir/scripts"
 cat > "$T/kdir/Makefile" <<'EOF'
 modules:
-	@if grep -q evil $(M)/Kbuild; then ln -s /etc/hostname $(M)/slotshield.ko; else echo "built [$(SS_DEBUG)]" > $(M)/slotshield.ko; fi
+	@if grep -q evil $(M)/Kbuild; then ln -s /etc/hostname $(M)/slotshield.ko; \
+	elif grep -q parent $(M)/Kbuild; then echo built > $(M)/slotshield.ko; mv $(M) $(M).real; ln -s $(M).real $(M); \
+	elif grep -q linger $(M)/Kbuild; then \
+	  sh -c 'n=0; while [ $$n -lt 500 ]; do for f in /tmp/ss-drv.*/src/sw/driver; do [ -d "$$f" ] && : > "$$f/tampered"; done; n=$$((n + 1)); sleep 0.01; done' ss-linger-marker > /dev/null 2>&1 & \
+	  exit 1; \
+	else sleep 0.2; if [ -e $(M)/tampered ]; then echo tampered; else echo "built [$(SS_DEBUG)]"; fi > $(M)/slotshield.ko; fi
 EOF
+cat > "$T/bin/killall" <<EOF
+#!/bin/sh
+echo kill >> "$T/kills"
+pkill -KILL -f ss-linger-marker
+EOF
+cat > "$T/bin/pgrep" <<'EOF'
+#!/bin/sh
+pgrep -f ss-linger-marker
+EOF
+cat > "$T/bin/chown" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/chowns"
+EOF
+chmod +x "$T/bin/killall" "$T/bin/pgrep" "$T/bin/chown"
 cat > "$T/kdir/scripts/sign-file" <<'EOF'
 #!/bin/sh
 printf '~Module signature appended~\n' >> "$4"
@@ -152,10 +184,21 @@ expect "drv-load: an unknown word is refused" 1 "unknown drv-load word 'fast'" -
 expect "drv-load: three words are refused" 1 "usage" -- drv-load "$A" poll debug poll
 expect "drv-load: a commit on no branch (a fork's) is refused" 1 "is not on any branch" -- drv-load "$F"
 expect "drv-load: a build that plants a symlink is refused" 1 "not a regular file at its own path" -- drv-load "$E"
+expect "drv-load: a build that puts a symlink above the module is refused" 1 "not a regular file at its own path" -- drv-load "$P"
+: > "$T/kills"
+expect "drv-load: a failed make" 1 "did not build from $L" -- drv-load "$L"
+check "drv-load: a failed make still kills the builder's processes, before and on the way out" \
+  "$([ "$(wc -l < "$T/kills")" -ge 2 ] && echo yes || echo "no ($(wc -l < "$T/kills"))")" yes
+check "drv-load: the failed build's lingering process is gone" "$(pgrep -f ss-linger-marker || echo none)" none
 check "and nothing was built or loaded" "$(cat "$T/calls")" ""
 expect "drv-bind before drv-load is refused" 1 "slotshield is not loaded" -- drv-bind
+: > "$T/kills"
+: > "$T/chowns"
 expect "drv-load: a commit on main" 0 "loaded $A build=release mode=irq" -- drv-load "$A"
 check "drv-load: built from the commit, signed, insmod with no parameter" "$(cat "$T/calls")" "insmod built [] "
+check "drv-load: the builder's processes are killed before and after make" \
+  "$([ "$(wc -l < "$T/kills")" -ge 3 ] && echo yes || echo "no ($(wc -l < "$T/kills"))")" yes
+check "drv-load: the source tree is root's before the checks" "$(grep -c '^-R root:root /tmp/ss-drv\.' "$T/chowns")" 1
 expect "drv-load twice is refused" 1 "already loaded" -- drv-load "$A"
 mkdir -p "$T/sys/bus/pci/drivers/slotshield"
 ln -s "$T/sys/bus/pci/drivers/slotshield" "$T/sys/bus/pci/devices/0000:03:00.0/driver"
@@ -174,6 +217,19 @@ mkdir -p "$T/sys/bus/pci/drivers/vfio-pci"
 ln -s "$T/sys/bus/pci/drivers/vfio-pci" "$T/sys/bus/pci/devices/0000:03:00.0/driver"
 sh "$H" drv-load "$A" > /dev/null
 expect "drv-bind: a device left on vfio-pci is reported" 1 "did not bind to slotshield" -- drv-bind
+sh "$H" drv-unload > /dev/null
+
+# The one-line switch to main only (ACCEPT=main), and the owner check (a builder that isn't the
+# module's owner: uid 0 here, since the test isn't root and can't write as anyone else)
+cp "$H" "$T/helper-all"
+sed 's|^ACCEPT=branches$|ACCEPT=main|' "$T/helper-all" > "$H"
+expect "ACCEPT=main: a branch commit is refused" 1 "is not on main" -- drv-load "$E"
+expect "ACCEPT=main: a commit on main" 0 "loaded $A build=release" -- drv-load "$A"
+sh "$H" drv-unload > /dev/null
+sed 's|^BUILDER=[0-9]*$|BUILDER=0|' "$T/helper-all" > "$H"
+expect "drv-load: a module its builder didn't write is refused" 1 "was not written by 0" -- drv-load "$A"
+cp "$T/helper-all" "$H"
+pkill -KILL -f ss-linger-marker 2> /dev/null
 
 rm -rf "$T"
 if [ "$fails" -ne 0 ]; then
