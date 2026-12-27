@@ -57,3 +57,12 @@ set_false_path -to [get_pins {u_pcie/PF_PCIE_C0_0/PCIE_1/INTERRUPT[*]}]
 set_clock_groups -asynchronous \
   -group [get_clocks {clk_50m clk_axi_100m}] \
   -group [get_clocks {refclk_100m clk_tl_125m clk_tl_80m clk_osc_160m}]
+
+# ss 6.B (build 931): clk_tl_80m and clk_tl_125m both reach SsPcieIrq's TL-side flops through u_tlmux
+# (PF_NGMUX), so SmartTime timed paths launched by one and captured by the other ("SET clk_tl_125m to
+# clk_tl_80m": -8.19 ns on u_irq/trst_s[1] -> u_irq/*:ALn, and the req_s/ack_q chain). No such path
+# exists: the NGMUX drives one of them at a time and switches glitch-free once, at PCIE_INIT_DONE,
+# before SsPcieIrq sends anything (its AXI side waits for PCIE_INIT_DONE, then reads BRIDGE_VER).
+# Within each clock those paths are timed, and met with about 11 ns of slack in build 931.
+set_false_path -from [get_clocks {clk_tl_125m}] -to [get_clocks {clk_tl_80m}]
+set_false_path -from [get_clocks {clk_tl_80m}] -to [get_clocks {clk_tl_125m}]
