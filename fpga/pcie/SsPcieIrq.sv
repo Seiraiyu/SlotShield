@@ -154,7 +154,7 @@ module SsPcieIrq #(
       else wait_q <= '0;
       // S_FIRE's pulse covers every i_irq before it; one in the same cycle gets the next round.
       if (i_irq) pend_q <= 1'b1;
-      else if (state == S_FIRE) pend_q <= 1'b0;
+      else if (state == S_MASK) pend_q <= 1'b0;
       else pend_q <= pend_q;
       if ((state == S_ID) && done) id_ok_q <= ok && (i_prdata[23:12] == PRODUCT_ID);
       else id_ok_q <= id_ok_q;
