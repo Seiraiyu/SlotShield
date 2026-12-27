@@ -12,6 +12,7 @@
 
 #include "ss_ring.h"
 #include "ssdma_fake.h"
+#include "slotshield.h"
 #include "uapi/slotshield.h"
 
 struct ss_fake {
@@ -34,5 +35,9 @@ void ss_fake_free(struct ss_fake *f);
 int ss_fake_submit(struct ss_fake *f, const struct ss_job *jobs, unsigned n);
 /* The driver's REAP without waiting: completions written (0..max), or -ENODEV once dead and empty */
 int ss_fake_reap(struct ss_fake *f, struct ss_cpl *out, unsigned max);
+
+/* A library context over a new fake card (engine 0: loopback, 1: ML-KEM engine). *out, if not NULL,
+   gets the fake so a test can turn its knobs. ss_close frees both. */
+ss_ctx *ss_fake_open(int engine, unsigned log2, struct ss_fake **out);
 
 #endif

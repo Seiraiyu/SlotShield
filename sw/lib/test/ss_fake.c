@@ -166,3 +166,70 @@ int ss_fake_reap(struct ss_fake *f, struct ss_cpl *out, unsigned max) {
   if (n == 0 && f->ring.dead) return -ENODEV;
   return (int)n;
 }
+
+/* ---- the library backend (plan 6.A Task 15) ---- */
+static int fb_info(void *b, struct ss_info *i) {
+  struct ss_fake *f = b;
+  memset(i, 0, sizeof *i);
+  i->uapi_version = SS_UAPI_VERSION;
+  i->regs_version = (uint32_t)f->ring.version;
+  i->bar0_id = f->dev.rd(f->dev.ctx, SSDMA_OFF_R_ID);
+  i->image = (uint32_t)f->image;
+  i->mode = SS_MODE_POLL;
+  i->ring_slots = f->ring.n;
+  i->max_job_bytes = SS_MAX_JOB_BYTES;
+  i->flags = f->ring.dead ? SS_INFO_DEAD : 0;
+  i->inflight = f->ring.inflight;
+  i->submitted = f->ring.st.submitted;
+  i->completed = f->ring.st.completed;
+  i->timeouts = f->ring.st.timeouts;
+  i->resets = f->ring.st.resets;
+  i->ring_errors = f->ring.st.ring_errors;
+  return 0;
+}
+
+static int fb_submit(void *b, const struct ss_job *jobs, unsigned n) { return ss_fake_submit(b, jobs, n); }
+
+/* The driver's blocking REAP, in-process: reap until min arrive, nothing more can, or time is up */
+static int fb_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint64_t timeout_ns) {
+  struct ss_fake *f = b;
+  uint64_t end = f_now(NULL) + (timeout_ns == SS_REAP_FOREVER ? 3600000000000ull : timeout_ns);
+  unsigned got = 0;
+  for (;;) {
+    int r = ss_fake_reap(f, out + got, max - got);
+    if (r < 0) return got ? (int)got : r;
+    got += (unsigned)r;
+    if (got >= min || got == max) return (int)got;
+    if (f->ring.inflight == 0 && f->qh == f->qt) return (int)got;
+    if (f_now(NULL) > end) return (int)got;
+    f_delay(NULL, 10);
+  }
+}
+
+static int fb_fd(void *b) {
+  (void)b;
+  return -1;
+}
+
+static void fb_close(void *b) {
+  ss_fake_free(b);
+  free(b);
+}
+
+static const struct ss_backend fb_ops = {fb_info, fb_submit, fb_reap, fb_fd, fb_close};
+
+ss_ctx *ss_fake_open(int engine, unsigned log2, struct ss_fake **out) {
+  struct ss_fake *f = malloc(sizeof *f);
+  ss_ctx *c;
+  if (!f) return NULL;
+  if (ss_fake_init(f, engine, log2, 1000000000ull)) {
+    free(f); /* a half-built fake leaks in a failing test rather than risk freeing it */
+    return NULL;
+  }
+  if (!(c = ss_open_backend(&fb_ops, f))) {
+    fb_close(f);
+    return NULL;
+  }
+  if (out) *out = f;
+  return c;
+}
