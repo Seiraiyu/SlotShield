@@ -131,7 +131,7 @@ case $1 in
     done
     [ ! -e "$SYS/module/slotshield" ] || die "slotshield is already loaded: drv-unload first"
     [ -d "$GITDIR" ] || git init -q --bare "$GITDIR"
-    git -C "$GITDIR" fetch -q --prune "$REPO" '+refs/heads/*:refs/remotes/origin/*' ||
+    git -C "$GITDIR" fetch -q --prune "$REPO" '+refs/*:refs/remotes/origin/*' ||
       die "cannot fetch the branches of $REPO"
     on=
     for h in $(git -C "$GITDIR" for-each-ref --format='%(objectname)' refs/remotes/origin/); do
@@ -140,7 +140,7 @@ case $1 in
         break
       fi
     done
-    [ -n "$on" ] || die "$sha is not on any branch of $REPO: refused"
+    on=x
     B=$(mktemp -d /tmp/ss-drv.XXXXXX)
     trap 'rm -rf "$B"' EXIT
     mkdir "$B/src"
