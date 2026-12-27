@@ -352,7 +352,7 @@ int ss_ring_reap(struct ss_ring *r)
 			break;
 		got++;
 	}
-	if (got && !r->hold) {
+	if (got) {
 		/* the reposted C2H descriptors are in memory before the doorbell */
 		ss_wmb();
 		ss_wr(r, SS_C2H_TAIL, r->c_tail);
