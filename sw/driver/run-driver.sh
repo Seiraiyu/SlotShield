@@ -23,7 +23,9 @@
 # when it ends, whatever happened (an exit trap), and fails on any DMAR fault, or a kernel oops, BUG,
 # WARN or signature refusal, in the run's window of the kernel log. Every mode but build must also
 # find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log the bench user can't
-# read fails the run rather than passing it with nothing seen (PR #74's review).
+# read fails the run rather than passing it with nothing seen (PR #74's review). id_reset and
+# id_reset_fail count probe's one reset of a card whose BAR0 ID read all ones (Task 20): done, and
+# refused or failed; they are reported, not judged.
 # The last line is SSDRV_RESULT mode=<m> result=pass|fail <fields> [detail=<why>]; exit 0 only on pass.
 # Captures in $SSDRV_OUT (default out/): build.txt, lib.txt, load.txt, lspci.txt, tool-<name>.txt,
 # interrupts.txt, reload.txt, vfio-sweep.txt, kernel.txt. Its test (run-driver_test.sh) replaces the
@@ -77,7 +79,10 @@ kernel() { # the run window's kernel lines that matter, and the count of bad one
   BAD=$(grep -cE 'BUG:|Oops|WARNING: CPU|Call Trace|general protection|Key was rejected|module verification' "$OUT/kernel.txt" || true)
   DMAR=$(grep -cE 'DMAR: \[(DMA (Read|Write)|INTR-REMAP)' "$OUT/kernel.txt" || true)
   PROBE=$(grep -cE 'slotshield[0-9]+: SSPC v3,' "$OUT/kernel.txt" || true)
-  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE"
+  # probe's one reset when BAR0's ID read all ones (plan 6.C Task 20): done (rc 0), and refused or failed
+  IDRESET=$(grep -c 'function reset: 0;' "$OUT/kernel.txt" || true)
+  IDRESET_FAIL=$(grep -cE 'function reset: -[0-9]+;' "$OUT/kernel.txt" || true)
+  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE id_reset=$IDRESET id_reset_fail=$IDRESET_FAIL"
 }
 
 fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
