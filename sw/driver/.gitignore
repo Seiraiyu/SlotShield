@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# kbuild output
+*.o
+*.ko
+*.mod
+*.mod.c
+*.cmd
+.*.cmd
+Module.symvers
+modules.order
+.tmp_versions/
