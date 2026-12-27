@@ -96,3 +96,9 @@ top = "SsPcieDiagTop"
 
 [apps.build]
 commit_generic = "BUILD_COMMIT"
+
+[[apps]]
+name = "mlkem-synth"
+slug = "mlkem-synth"
+path = "fpga/mlkem-synth"
+device = "splash"
