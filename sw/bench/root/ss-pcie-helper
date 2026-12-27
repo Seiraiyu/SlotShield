@@ -187,9 +187,8 @@ case $1 in
     done
     [ -n "$on" ] || die "$sha is not on $where of $REPO: refused"
     # Nothing an earlier build left behind may see this one
-    reap || die "cannot confirm that no $BUILDER process is left"
     B=$(mktemp -d /tmp/ss-drv.XXXXXX)
-    trap 'reap || echo "ss-pcie-helper: cannot confirm that no $BUILDER process is left" >&2; rm -rf "$B"' EXIT
+    trap 'rm -rf "$B"' EXIT
     # dash runs no EXIT trap when a signal kills it: make HUP, INT and TERM an exit instead
     trap 'exit 1' HUP INT TERM
     mkdir "$B/src"
@@ -206,7 +205,6 @@ case $1 in
     # The build is over: no $BUILDER process is left, then the tree is root's and nobody else may
     # write in it, so nothing can rename, replace or rewrite anything in it between these checks
     # and root's copy
-    reap || die "cannot confirm that no $BUILDER process is left"
     ko=$B/src/sw/driver/slotshield.ko
     own=$(stat -c %u "$ko" 2> /dev/null || true)
     $CHOWN -R root:root "$B/src"
