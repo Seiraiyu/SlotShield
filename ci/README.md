@@ -1689,6 +1689,8 @@ Design 1748, plan 2W.A (doc 1749). This stage moves SlotShield from RyuSim 2.4.1
 
 **Friction (Subaya):** `suya tools set ryusim 2.4.2-9b1369c --mode exact` wrote the lock but warned that it skipped the project mirror sync for lack of project context. Re-run with `SUBAYA_PROJECT=360`, it said "already pinned" and didn't sync either. This is harmless for us, because `ci/run` and Subaya's checks read the committed lock, but it's worth knowing.
 
+**Commits.** The roadmap merge squashes the branch, so the cited commits are tagged: `evidence/ss-2w-sweep` (7597292, every run in the tables; 0430a4d, sim 24744, is in its history) and `evidence/ss-2w-trace-proof` (a207e8d). The branch's final head, which differs from 7597292 only in this file and the two `rtl/` READMEs, is `evidence/ss-2w-final`.
+
 **Runs.** Times: the `pr` set took 40 min, the nightly set 5 h 31 min (many cold compiles, #1175), and the negatives 37 min.
 
 `pr` set:
