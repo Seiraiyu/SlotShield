@@ -4,6 +4,6 @@ schema = 1
 generated_by = "suya"
 
 [tools.ryusim]
-version  = "2.4.2-9b1369c"
-image    = "subaya/ryusim@sha256:737a5234b13457e05440f947e78fbfee4fce78076a74686e9f9295108ea792f3"
+version  = "2.4.3-88c1df4"
+image    = "subaya/ryusim@sha256:cf7d8f4f9dec6a368e6bac2576978509bf06314807103dd1e03dee19059ec631"
 pin_mode = "exact"
