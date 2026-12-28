@@ -104,7 +104,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
 | `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
-| `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual` |
+| `pending` | by name only | jobs waiting on a fix: none today |
 
 Each block's smoke is its fastest job, by the median run time of its last
 four green `pr` checks on `main` (two for Keccak), 2026-12-23:
