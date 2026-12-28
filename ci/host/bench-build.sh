@@ -9,7 +9,8 @@
 #   3. the unit tests pass (ssdma-test, against the in-memory fake);
 #   4. ssdma-loop --fake passes in every mode, and in red mode;
 #   5. the root helper passes its fake-sysfs test;
-#   6. run-loopback.sh's modes pass their test against fakes.
+#   6. run-loopback.sh's modes pass their test against fakes;
+#   7. build-kat.sh builds ssmlkem-kat; its unit tests pass (mlkem-kat-test, plan 5.C);
 # Ends with one line: REPO_CHECK name=bench-build result=pass|fail|error
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -64,5 +65,15 @@ if ! sh "$B/run-loopback_test.sh"; then
   out fail "run-loopback test"
   exit 1
 fi
+if ! CC=$CC sh "$B/build-kat.sh"; then
+  out fail "ssmlkem-kat does not build cleanly"
+  exit 1
+fi
+if ! "$B/mlkem-kat-test" "$ROOT/verif/kat/vectors" > "$TMP/kat-test.txt" 2>&1; then
+  cat "$TMP/kat-test.txt"
+  out fail "mlkem-kat-test"
+  exit 1
+fi
+grep '^MLKEM_KAT_TEST' "$TMP/kat-test.txt"
 rm -rf "$TMP"
 out pass
