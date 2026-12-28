@@ -8,3 +8,6 @@ Written before the first run. bugs_probe prints, on the default options:
 
 a4s.py reruns our own benches with --all-four-state. #900 hides an x behind a 0, so if any of our RTL or
 benches used a register before writing it, the default run would pass and this one would go red. All must stay green.
+
+bugs_uvmshapes asks #930 and #985 of the shapes uvm-core uses. By the standard: p=7 n=3, sum=16, s2b=61626364. Its first two lines are the
+issues' own cases, which should show the bugs (05 and 0000).
