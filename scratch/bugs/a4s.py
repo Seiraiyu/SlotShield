@@ -9,6 +9,7 @@ tag, opts, jobs = sys.argv[1], [o for o in sys.argv[2].split(',') if o], sys.arg
 J = tomllib.loads(sh('git', 'show', 'HEAD:ci/jobs.toml').stdout)['job']
 J['bugs-probe'] = dict(top='bugs_probe', tb='scratch/bugs/bugs_probe.sv', sources=['verif/common', 'rtl/poly'], include=['verif/common'])
 J['bugs-uvmshapes'] = dict(top='bugs_uvmshapes', tb='scratch/bugs/bugs_uvmshapes.sv', sources=['verif/common'], include=['verif/common'])
+J['bugs-shapes2'] = dict(top='bugs_shapes2', tb='scratch/bugs/bugs_shapes2.sv', sources=['verif/common'], include=['verif/common'])
 J['r965-port'] = dict(top='r965_port', tb='scratch/r965/r965_port.sv', include=['verif/common', 'scratch/r965'], sources=['verif/common', 'scratch/r965/r965_body.svh', 'rtl/poly', 'rtl/keccak', 'rtl/mlkem', 'verif/mlkem/SsMlkemLeakyWrap.sv', 'verif/mlkem/tb/ss_mlkem_wipe_check.sv', 'verif/mlkem/uvm/ss_mlkem_axis_if.sv'])
 def one(n):
     j = J[n]; out = f'scratch/out/{tag}/{n}'; os.makedirs(out, exist_ok=True)
