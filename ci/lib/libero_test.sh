@@ -16,11 +16,18 @@ STUB=$T/stub; mkdir -p "$STUB" "$T/bin"; export STUB
 cat > "$T/bin/suya" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$STUB/calls"
+[ "${1:-}" = --idempotency-key ] && shift 2
 [ "${1:-}" = --json ] && shift
 case $1 in
   version) echo "suya 0.41.0 (stub)" ;;
   auth)    echo '{"item":{}}' ;;
-  ci)      touch "$STUB/ci_started"
+  ci)      # the submit's exit code: the next line of $STUB/submit_rcs, 0 when there is none
+           rc=$(sed -n 1p "$STUB/submit_rcs" 2>/dev/null); sed -i 1d "$STUB/submit_rcs" 2>/dev/null
+           if [ "${rc:-0}" -eq 16 ]; then # what suya 0.48.0 prints under --json
+             echo '{"error":{"code":"outcome_unknown","message":"submit outcome unknown","details":{"idempotency_key":"key-abc123"}}}'
+             echo "suya: submit outcome unknown" >&2; exit 16
+           elif [ "${rc:-0}" -ne 0 ]; then echo "suya: stub error" >&2; exit "$rc"; fi
+           touch "$STUB/ci_started"
            if [ -f "$STUB/ci_sleep" ]; then sleep "$(cat "$STUB/ci_sleep")"; fi
            cat "$STUB/suite.json" ;;
   build)
@@ -78,7 +85,8 @@ git init -q --bare "$T/origin.git"
 git -C "$T/repo" remote add origin "$T/origin.git"
 git -C "$T/repo" push -q origin HEAD:refs/heads/test
 
-export SUYA="$T/bin/suya" SUBAYA_PROJECT=360 CI_LIBERO_POLL=1 CI_LIBERO_WAIT=4
+export SUYA="$T/bin/suya" SUBAYA_PROJECT=360 CI_LIBERO_POLL=1 CI_LIBERO_WAIT=4 CI_SUBMIT_RETRY_WAIT=0
+unset SUBAYA_IDEMPOTENCY_KEY 2>/dev/null || true
 fails=0
 
 # stub state helpers
@@ -200,6 +208,32 @@ expect "a drifted flow fails"                1 "run ci/flow write t-gen"        
 reset_stub; suite t-gen success 910; report 1 succeeded met '["out/top.job"]'
 git -C "$T/repo" -c user.name=test -c user.email=test@invalid commit -q --allow-empty -m "test: unpushed"
 expect "unpushed HEAD refuses"            2 "push it first"                      -- t-gen
+
+# suya exit 16 (ss 2W.B): the build may exist, so the submit is re-run with the printed key.
+git -C "$T/repo" push -q -f origin HEAD:refs/heads/test
+ci_runs() { # ci_runs <name> <n> <with key>: n `suya ci run` calls in all, <with key> with the printed key
+  all=$(grep -c 'ci run --job' "$STUB/calls" || true)
+  keyed=$(grep -c '^--idempotency-key key-abc123 --json ci run --job' "$STUB/calls" || true)
+  if [ "$all" -eq "$2" ] && [ "$keyed" -eq "$3" ]; then echo "ok   $1"
+  else echo "FAIL $1: $all submit(s), $keyed with the key (want $2, $3)"; fails=$((fails + 1)); fi
+}
+reset_stub; echo 16 > "$STUB/submit_rcs"; cp "$T/flow.log" "$STUB/log.txt"; suite t-gen success 916; report 1 succeeded met '["out/top.job"]'
+expect "exit 16, then the build: judged"     0 "timing met"                      -- t-gen
+ci_runs "exit 16: one re-run, with the key"  2 1
+
+reset_stub; printf '16\n16\n16\n16\n' > "$STUB/submit_rcs"
+expect "exit 16 every time is unknown"       1 "SUBAYA_IDEMPOTENCY_KEY=key-abc123 ci/run t-gen" -- t-gen
+ci_runs "exit 16 every time: stops at 3"     3 2
+
+reset_stub; echo 7 > "$STUB/submit_rcs"
+expect "exit 7 starts no build"              1 "Subaya started no build"         -- t-gen
+ci_runs "exit 7: no re-run"                  1 0
+
+reset_stub; printf '7\n6\n7\n' > "$STUB/submit_rcs"
+export SUBAYA_IDEMPOTENCY_KEY=key-abc123
+expect "recovery: exit 7 or 6 is still unknown" 1 "SUBAYA_IDEMPOTENCY_KEY=key-abc123 ci/run t-gen" -- t-gen
+ci_runs "recovery: every submit has the key" 3 3
+unset SUBAYA_IDEMPOTENCY_KEY
 
 if [ "$fails" -ne 0 ]; then echo "libero_test: $fails case(s) failed"; exit 1; fi
 echo "libero_test: all cases passed"

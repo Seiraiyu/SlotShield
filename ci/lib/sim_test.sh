@@ -7,6 +7,8 @@
 # The throwaway repo gets the WORKING TREE's ci/ (committed there), so this runs before you commit.
 # trace = false is Subaya's boolean (sim 8.C): ci/run passes it as --no-trace, CI_TRACE=on
 # overrides it for one run, and ci/run refuses what Subaya refuses (catalogue.ts:169).
+# Also every lane's submit outcome (ss 2W.B): suya exit 16 (unknown: the run may exist) is re-run
+# with the printed idempotency key, a bounded number of times; exit 7 (refused) is not re-run.
 set -eu
 ROOT=$(git rev-parse --show-toplevel)
 T=$(mktemp -d "${TMPDIR:-/tmp}/sim-test.XXXXXX")
@@ -28,6 +30,18 @@ tb       = "verif/smoke/tb/ss_smoke_tb.sv"
 sources  = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
 include  = ["verif/common"]
 plusargs = ["+test=count"]
+
+[job."t-lint"]
+lane    = "lint"
+sets    = ["manual"]
+timeout = "15m"
+files   = ["verif/smoke/SsSmokeCounter.sv"]
+
+[job."t-host"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "15m"
+command = "true"
 
 [job."t-sim-notrace"]
 lane     = "sim"
@@ -52,7 +66,22 @@ export PIN
 cat > "$T/bin/suya" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$STUB/calls"
+[ "${1:-}" = --idempotency-key ] && shift 2
 [ "${1:-}" = --json ] && shift
+# A submit takes its exit code from the next line of $STUB/submit_rcs (0 when there is none).
+# 16 prints what suya 0.48.0 prints (cmd/suya/main.go, internal/cli/submit.go).
+case "$1 ${2:-}" in "sim run"|"host run"|"lint --job")
+  rc=$(sed -n 1p "$STUB/submit_rcs" 2>/dev/null); sed -i 1d "$STUB/submit_rcs" 2>/dev/null
+  case ${rc:-0} in
+    0)  ;;
+    16) msg='submit outcome unknown: no answer from POST /v1/sim/runs within 3m2s (request r1, idempotency key key-abc123).'
+        hint='The job may have been created. Re-run with --idempotency-key key-abc123 to get it without starting a second one.'
+        case " $* " in *" --json "*)
+          jq -n --arg m "$msg $hint" '{error: {code: "outcome_unknown", message: $m, details: {idempotency_key: "key-abc123"}}}' ;; esac
+        printf 'suya: %s\n%s\n' "$msg" "$hint" >&2; exit 16 ;;
+    *)  echo "suya: stub error (request r1)" >&2; exit "$rc" ;;
+  esac ;;
+esac
 case $1 in
   version) echo "suya STUBVER (stub)" ;;
   auth)    echo '{"item":{}}' ;;
@@ -66,14 +95,20 @@ case $1 in
       cancel) ;;
       *) echo "stub suya: unexpected call: $*" >&2; exit 9 ;;
     esac ;;
+  host)
+    case $2 in
+      run)   echo '{"item":{"id":"77"}}' ;;
+      fetch) while [ $# -gt 0 ]; do case $1 in -o) echo "REPO_CHECK name=t-host result=pass" > "$2" ;; esac; shift; done ;;
+    esac ;;
+  lint)    echo "lint run 77 submitted (1 file)" ;;
   *) echo "stub suya: unexpected call: $*" >&2; exit 9 ;;
 esac
 EOF
 sed -i "s/STUBVER/$(cat "$ROOT/ci/suya.version")/" "$T/bin/suya"
 chmod +x "$T/bin/suya"
 
-export SUYA="$T/bin/suya" SUBAYA_PROJECT=360
-unset CI_TRACE 2>/dev/null || true
+export SUYA="$T/bin/suya" SUBAYA_PROJECT=360 CI_SUBMIT_RETRY_WAIT=0
+unset CI_TRACE SUBAYA_IDEMPOTENCY_KEY 2>/dev/null || true
 fails=0
 
 reset_stub() { rm -rf "$STUB"; mkdir -p "$STUB"; }
@@ -155,6 +190,60 @@ trace       = false
 trace_depth = "2"'
 expect "trace = false with trace_depth refuses" 2 "trace = false with trace_depth" -- t-sim
 undo
+
+# ── the submit's outcome: exit 16 is re-run with the key, exit 7 is a refusal ──
+# The stub's report has no host exit code and no svlint log, so t-host and t-lint end red (exit 1)
+# after their run id: these cases check the submit only.
+rcs() { reset_stub; printf '%s\n' "$@" > "$STUB/submit_rcs"; } # rcs <exit code>...: one per submit
+submits() { # submits <name> <n> <with key>: n submits in all, <with key> of them with the printed key
+  all=$(grep -cE '(sim run|host run|lint) --' "$STUB/calls" || true)
+  keyed=$(grep -cE '^--idempotency-key key-abc123 (sim run|host run|lint) --' "$STUB/calls" || true)
+  if [ "$all" -eq "$2" ] && [ "$keyed" -eq "$3" ]; then pass "$1"
+  else flunk "$1: $all submit(s), $keyed with the key (want $2, $3)"; sed 's/^/     | /' "$STUB/calls"; fi
+}
+
+rcs 16
+expect "exit 16, then a run: passes"             0 "sim run 77 succeeded, pass" -- t-sim
+submits    "exit 16: one re-run, with the key"   2 1
+
+rcs 16 16 16 16
+expect "exit 16 every time: fails"               1 "SUBAYA_IDEMPOTENCY_KEY=key-abc123 ci/run t-sim" -- t-sim
+submits    "exit 16 every time: stops at 3"      3 2
+result_is  "exit 16 every time: status unknown"  t-sim '.status == "unknown" and .verdict == "fail" and (.detail | contains("key-abc123"))'
+
+rcs 7
+expect "exit 7 is refused"                       1 "Subaya refused the submit" -- t-sim
+submits    "exit 7: no re-run"                   1 0
+result_is  "exit 7: status refused"              t-sim '.status == "refused"'
+
+rcs 16 7 6
+expect "exit 7 or 6 after a 16 is still unknown" 1 "Do not start a new run" -- t-sim
+submits    "exit 7 or 6 after a 16: keeps the key" 3 2
+
+# The recovery command: the key comes from the environment, so the run it names may exist from the start.
+rcs 7 6 7
+export SUBAYA_IDEMPOTENCY_KEY=key-abc123
+expect "recovery: exit 7 or 6 is still unknown"  1 "SUBAYA_IDEMPOTENCY_KEY=key-abc123 ci/run t-sim" -- t-sim
+submits    "recovery: every submit has the key"  3 3
+result_is  "recovery: status unknown"            t-sim '.status == "unknown" and (.detail | contains("key-abc123"))'
+rcs 7
+expect "recovery: exit 7, then the run: passes"  0 "sim run 77 succeeded, pass" -- t-sim
+submits    "recovery: one re-run, with the key"  2 2
+unset SUBAYA_IDEMPOTENCY_KEY
+
+rcs 16
+expect "host: exit 16, then a run id"            1 "host run 77" -- t-host
+submits    "host: one re-run, with the key"      2 1
+
+rcs 16
+expect "lint: exit 16, then a run id"            1 "lint run 77 (1 file(s))" -- t-lint
+submits    "lint: one re-run, with the key"      2 1
+
+reset_stub
+export SUBAYA_IDEMPOTENCY_KEY=key-abc123
+expect "--set refuses one key for many jobs"     2 "one key names one submit" -- --set manual
+unset SUBAYA_IDEMPOTENCY_KEY
+not_called "--set with a key: nothing submitted" "sim run"
 
 if [ "$fails" -ne 0 ]; then echo "sim_test: $fails case(s) failed"; exit 1; fi
 echo "sim_test: all cases passed"
