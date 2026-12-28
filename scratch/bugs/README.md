@@ -11,3 +11,38 @@ benches used a register before writing it, the default run would pass and this o
 
 bugs_uvmshapes asks #930 and #985 of the shapes uvm-core uses. By the standard: p=7 n=3, sum=16, s2b=61626364. Its first two lines are the
 issues' own cases, which should show the bugs (05 and 0000).
+
+## Results (2.4.2-9b1369c; rtl/, verif/ and ci/ as at ss-5b 3ff202a)
+
+| Sim | Bench | Options | Result | Log sha256 |
+|---|---|---|---|---|
+| 28572 | bugs-probe | default | checks=2 errors=0 | 95ac8e8eb22197ec68910fb2a308e288d23f3d1b32ec5fe3b65ef02175fb5daf |
+| 28577 | poly-ntt-roundtrip | --all-four-state | checks=1402 errors=0 | 8ba8277a3aeeac50f82e57c49f8abb5f87cced05849868b7c6405634f629b154 |
+| 28578 | bugs-probe | --all-four-state | checks=2 errors=0 | 1ced692c8c3744107eaa8d556adc105cc03181f35b0267b518430873638c84f8 |
+| 28579 | r965-port | --all-four-state | checks=42 errors=0 | d60d57aefeffe9fbf132c37cd3899d860216d7377799bc7bd5529a609b11618a |
+| 28580 | bugs-uvmshapes | default | checks=3 errors=2 | 50a623c4334096e49b007595f3cf299ce864ba2d147a8b8b1f1e15d093ff630f |
+| 28589 | poly-basemul | --all-four-state | checks=1218 errors=0 | 0f6552708266e70e9ea7fb7289cbdd134a5d973f806f10b725b5461c6bd22eb0 |
+| 28592 | poly-cbd-rand | --all-four-state | checks=1502 errors=0 | e6be49942c3187b47f5283fb7c9aebeb1f1779028f21c280a8dd19d543883209 |
+| 28596 | poly-sample-ntt-seed | --all-four-state | checks=1802 errors=0 | 3b8092ede3662d875c068f75869d71d29323fe8f89aba4ec321e670f0bd4b101 |
+| 28597 | poly-elem-add | --all-four-state | checks=422 errors=0 | f79972b5eac34e9b1f3042f60b059f62950a53eb33d84d7c3f90440a87b0b1e3 |
+| 28599 | poly-compress | --all-four-state | checks=170 errors=0 | b015d876d30bbef441b756fc765d0675146d4d505d49344fafce82c58d0912f9 |
+| 28600 | bugs-shapes2 | default | checks=2 errors=1 | 545ec62005cad3858edbf52a51e696001b880c9ef01395746f11c7f80dd87435 |
+| 28603 | poly-bank2 | --all-four-state | checks=65 errors=0 | 0494c83cc09959167b495c2cbddbf6517456325829b89a221bb3c2f6b67f155e |
+| 28605 | keccak-rand | --all-four-state | checks=733 errors=0 | 7b06a2db6170e46ce8beb1cb6c551ef18107612afbcce05a8054ae9beaba4bbb |
+| 28606 | dma-plain-smoke | --all-four-state | checks=4138 errors=0 | fdead65aa14ab16785f904be5348120f0682e6d6f0cd8c7c63fa1ce36b53e8c7 |
+| 28609 | dma-plain-errors | --all-four-state | checks=6550 errors=0 | fc4fdabf1d3958cdf56fcd6d2cb64d063ae883462b35c364613fe8d0860a3d93 |
+| 28611 | bugs-shapes3 | default | checks=2 errors=2 | 916bba75de2fa976b969b1555d5e9713a31e052c93433be6340f159a5eebb158 |
+| 28615 | dma-plain-reset | --all-four-state | checks=38297 errors=0 | 377766267dbea95f9ba3af0eac740a90fdb1820b9fbb9489581da622dafdb2e0 |
+| 28616 | mlkem-codec-encode | --all-four-state | checks=963 errors=0 | 9763a255ae88a27427e4594bcd23df65d068c9bd173f4a50e0eed9eba160c107 |
+| 28617 | mlkem-codec-decode | --all-four-state | checks=963 errors=0 | 15b35b77e7872304fb9f9f81fadd9b02e0cc43b9960a6bd341fb77b336fd0423 |
+| 28619 | bugs-shapes4 | default | checks=1 errors=0 | ce0b20d76e020774d2149888206cb506243e21844fb38055f2d6d98ca0d951fa |
+| 28622 | mlkem-cmp | --all-four-state | checks=1786 errors=0 | 83705714c2cefbb1814c5a9571d130b592f4ad1176b7f1effddd83a37922529d |
+| 28624 | bringup-echo | --all-four-state | checks=492 errors=0 | 649db7fd13ee98097680739b927093c27537452abbe186d7c2e68bd668c5a895 |
+| 28625 | pcie-irq | --all-four-state | checks=93 errors=0 | 743c842e939e955dda9551adec7dd8ed114b01c444c956b95fe99e5c056d33ae |
+| 28626 | pcie-status | --all-four-state | checks=10423 errors=0 | 94b13023cf34f16a25568617ddd8daae34e797a32f35cc6f8ad86bda901be239 |
+| 28627 | apb-probe | --all-four-state | checks=89 errors=0 | f672b23c938b0955be7b750f620f77e4745ddfac9e7763e97053031b7488ae92 |
+
+- 28572 prints 00001110 for #948: the cpp route. The --rtl-kernel option is not in the v2.4.2 or v2.4.3 source.
+- 28580, 28600, 28611, 28619 are probes that show RyuSim bugs, so their errors are expected findings, not ours:
+  - #930 also hits class fields: `class c; node p; function new(node p_); p = p_; endfunction endclass` leaves p null.
+  - not in the tracker: a value written to a `logic` or `bit` vector inside a function by `$swrite(r, "%0s", s)` displays right, but converts to 0 in a 2-state use: `bit [31:0] b = f("abcd")` gives 0, and `f("abcd") === 32'h61626364` gives 0. None of our code does this; uvm-core's uvm_string_to_bits does, and only its transaction recorder calls it.
