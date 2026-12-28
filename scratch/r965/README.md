@@ -21,3 +21,9 @@ A wipe is counted 514 edges after the edge that sampled the clr. W = both counts
 Sweep: 6 + 9 (505-513) gaps add 1 each, 17 (514-530) add 2 each: 10 + 15 + 34 = 59.
 Control (inside, hier, none): s = 1 1 3 3 5. #965 says 2.4.2 prints 0 0 2 2 4 for inside and hier.
 "direct" is a diagnostic: no real bench waits on the registers themselves.
+
+Round 1 (17b1bfe): port, assign and direct didn't compile (sims 28174, 28172, 28173: a stringify operator
+used outside a macro, our mistake). r965_control (28171) printed 0 0 2 2 4 for all three cases, but its
+"none" case shares clock k with waiting cases, so it is no baseline.
+r965_control_none is the isolated one, written before its first run: s must be 1 1 3 3 5, on 2.4.2 as well
+if #965 needs a waiting process. The predictions above are unchanged.

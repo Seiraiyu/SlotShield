@@ -80,7 +80,7 @@ module `R965_TOP;
   localparam string EXP_HIST = " 1 2 1 2 3 2 3 4 3 4 5 6 7 8 9 10";
   initial begin
     int unsigned w;
-    ss_tb_pkg::tb_start(`"`R965_TOP`", "wipe");
+    ss_tb_pkg::tb_start(`R965_NAME, "wipe");
     req_if.clr = 0; req_if.tvalid = 0; req_if.tdata = 0; req_if.tlast = 0; rsp_if.tready = 1;
     repeat (3) @(negedge clk);
     rst_n = 1'b1;
