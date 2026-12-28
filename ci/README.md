@@ -38,7 +38,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/mlkem-prog.sh` | the `mlkem-prog` job and, with `--corrupt`, `neg-mlkem-prog` (ss 5.A) | `rtl/mlkem/tools/mlkem_prog.py --check` (the program's static checks; the three generated files fresh), then the C interpreter over every NIST ML-KEM-768 case (and the golden model against NIST), 1,000 random chains, the framing errors and the cycle model. No simulator, no hardware |
 | `ci/host/sw-build.sh` | the `sw-build` job (ss 6.A) | `sw/lib`'s `-Wall -Wextra -Werror` build, `ss-ring-test` (the driver's ring core on the card fake), `ss-lib-test` (every NIST ML-KEM-768 case, 300 chains and a batch through libslotshield on the fake engine) and `slotshield-tool --fake` in every mode, plus one red. No kernel, no hardware |
 | `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then the debug build (`SS_DEBUG=y`, plan 6.C) the same way, then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
-| `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md` |
+| `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md`. **No full run yet on the suya 0.48.0 pin**: the org secrets were revoked on 2026-12-26 (`docs/public/audit.md`), so only the pin's checksum and each `suya` call were checked (PR #76). ss 10 runs it when they are next minted |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
 | `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set, and the `tags` ruleset (`v*`, `evidence/*`: no deletion, no update), both with no bypass actors; `--check` reports drift |
@@ -234,21 +234,32 @@ switch to other work. Never route around it.
 
 ### When a submit gets no answer
 
-`suya`'s exit code says what became of a submit (0.48.0 on; subaya-platform #1157):
+`ci/run` makes an idempotency key for every submit (suya 0.48.0 on;
+subaya-platform #1157). Subaya answers a repeated key with the run it already
+made, so asking again with the same key can't start a second one. `suya`'s exit
+code says what became of the submit:
 
-| Exit | Meaning | What `ci/run` does |
+| `suya` ends with | sim, host, lint | `libero`, `libero-cmd` |
 |---|---|---|
-| 16 | sent, no answer: **the run may exist** | asks for the same run again with the idempotency key `suya` printed, up to 3 submits in all. Subaya returns the run if it exists and starts it once if it doesn't |
-| 7 | the server answered with its own error: no run | reports the refusal and stops, exit 1 |
+| 16: sent, no answer | asked again with the same key | the same |
+| 7: the server's own error, or 6: never sent | refused, exit 1, no retry | asked again with the same key |
+| another error, or stopped at the wait cap | refused, exit 1 | unknown, unless the build shows in Subaya's list |
 
-If it is still unknown, `result.json` has `status: "unknown"` and `ci/run` prints
-the command that asks again: `SUBAYA_IDEMPOTENCY_KEY=<key> ci/run <job>`, at the
-same commit and within 24 hours. If that command refuses because a Libero build
-is in flight, check the App it names: if it's this job's, the build was made, so
+The Libero lanes differ because `suya ci run` submits **and** then polls: an
+error there can come after Subaya took the submit. Only a finished suite is a
+definite answer.
+
+`ci/run` submits at most 3 times. If the outcome is still unknown, it exits 1,
+`result.json` has `status: "unknown"`, and it prints `suya`'s reason and the
+command that asks again: `SUBAYA_IDEMPOTENCY_KEY=<key> ci/run <job>`, with
+`CI_SEED` and `CI_TRACE` if they were set. Run it at the same commit, on the
+same branch and within 24 hours. If it refuses because a Libero build is in
+flight, check the App it names: if it's this job's, the build was made, so
 follow it with `ci/run --follow <id>`; if not, ask again when that one has ended.
-**Never re-run it without the key**: that can start a second run, and a second Libero build on the one seat. The same goes for a
-`suya` command you typed yourself, such as `suya hw run`: add
-`--idempotency-key <key>`.
+
+**Never re-run it without the key**: that can start a second run, and a second
+Libero build on the one seat. The same goes for a `suya` command you typed
+yourself, such as `suya hw run`: if it exits 16, add `--idempotency-key <key>`.
 
 ## Sim logs: where the evidence lives
 
