@@ -140,7 +140,7 @@ Subaya refuses the whole of ci/jobs.toml for this (catalogue.ts:169), so every P
 # the key is known however suya ends. Subaya answers a repeated key with the run it already made.
 # suya's exit code: 16 = sent, no answer, the run may exist; 6 = never sent; 7 = the server's own
 # error. On the sim, host and lint lanes suya only submits, so 6 or 7 alone means no run. SUBMIT_DOUBT
-# is set once the run may exist: after a 16, when the key came from the environment (a person asking
+# is set once the run may exist: after a 16 or a suya killed by a signal (above 128), when the key came from the environment (a person asking
 # again), and on the Libero lanes from the start (suya ci run polls too: see run_libero).
 SUBMIT_TRIES=3                               # submits in all, the first included
 SUBMIT_WAIT=${CI_SUBMIT_RETRY_WAIT:-10}      # seconds between them (the tests set 0)
@@ -157,7 +157,7 @@ submit_again() { # submit_again <job>: 0 when the submit must be re-run with the
   case $SUBMIT_RC in
     16)  SUBMIT_DOUBT=1 ;;
     6|7) [ -n "$SUBMIT_DOUBT" ] || return 1 ;;   # in doubt, it says nothing about the first attempt
-    *)   return 1 ;;
+    *)   if [ "$SUBMIT_RC" -gt 128 ]; then SUBMIT_DOUBT=1; fi; return 1 ;;
   esac
   [ "$SUBMIT_N" -lt "$SUBMIT_TRIES" ] || return 1
   SUBMIT_N=$((SUBMIT_N + 1))
@@ -499,6 +499,10 @@ newest_build() { # newest_build <app>: id of the App's newest build, any status 
   esac
 }
 
+build_at() { # build_at <id> <sha>: does Subaya record this commit for the build? (recipe.commit, #1133)
+  [ "$("$SUYA" build report "$1" --json 2>/dev/null | jq -r '.item.recipe.commit // empty' 2>/dev/null)" = "$2" ]
+}
+
 build_status() { "$SUYA" build report "$1" --json 2>/dev/null | jq -r '.item.status // "unknown"' 2>/dev/null || echo unknown; }
 
 head_pushed() { # HEAD is the tip of some branch on origin: Subaya builds what GitHub has
@@ -589,11 +593,12 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
 
   id=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | .run_id // empty][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
   concl=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | .conclusion // empty][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
-  if [ -z "$id" ] && [ "$before" != unknown ]; then # no suite yet (our cap, or #908): nothing was in flight before, so an in-flight build is ours
-    b=$(inflight "$app"); b=${b%% *}; if [ "$b" != "$before" ]; then id=$b; fi
-  fi
-  if [ -z "$id" ] && [ "$before" != unknown ]; then # it may already have finished inside our cap (build 837): any build newer than the submit is ours
-    b=$(newest_build "$app") || b=; if [ -n "$b" ] && [ "$b" != "$before" ]; then id=$b; fi
+  # No suite (our cap, #908, or a lost poll): look for our build. It must be newer than the submit and
+  # at our commit. In flight, or already finished inside our cap (build 837). Anything else: unknown.
+  if [ -z "$id" ] && [ "$before" != unknown ]; then
+    b=$(inflight "$app"); b=${b%% *}
+    [ -n "$b" ] || b=$(newest_build "$app") || b=
+    if [ -n "$b" ] && [ "$b" != "$before" ] && build_at "$b" "$sha"; then id=$b; fi
   fi
   if [ -z "$id" ]; then
     why=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | "check \(.conclusion // .status): \(.summary // "no summary")"][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
