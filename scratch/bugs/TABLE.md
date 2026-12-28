@@ -1,16 +1,18 @@
 # Every open `bug` on Seiraiyu/RyuSimAlt against our code (ss 2W.B; scratch, never merged)
 
-Read 2026-12-28 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c and the vendored uvm-core 2020.3.1. RyuSim 2.4.2-9b1369c.
+Read 2026-12-28 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (its SystemVerilog is main's) and the vendored uvm-core 2020.3.1. RyuSim 2.4.2-9b1369c.
 
-94 issues: 53 dropped, 36 not exposed, 3 backdoor probe only, 1 open for the 8 engine modules until 2.4.3, 1 cannot be audited.
+96 issues: 53 dropped, 37 not exposed, 3 backdoor probe only, 1 open for the 8 engine modules until 2.4.3, 1 cannot be audited, 1 exposed: stimulus only.
 
 | Issue | Verdict | Why |
 |---|---|---|
+| #1014 repeat (expr) evaluates its count before every iteration: a loop that changes the count runs the wrong number  | exposed: stimulus only | three random waits redraw the count each iteration, so they are shorter than written: ss_pcie_irq_tb.sv:227, ss_dma_tb.sv:648, ss_axi_mst_driver.svh:26 (measured: README). No check, KAT vector or expected value depends on them. Every other count (14 parameters, 2 task arguments, 19 in uvm-core) is not changed by its body |
 | #919 VeeR EL2 Dhrystone: 4-state x-init route runs 627,224 cycles vs 355,033 on 2-state and Verilator (same minstre | cannot be audited | its cause is unknown: VeeR EL2 Dhrystone takes more cycles with x-init than two-state; no code shape to look for |
 | #900 cpp route: an FF-written variable reads 0, not X, before its first write under x-init (two-state rule 8, IEEE  | open for the 8 engine modules until 2.4.3 | the 0 appears for registers fed only by constants (28572); our unreset pipelines read x there. RTL whose registers might be read unwritten: our plain benches stay green with --all-four-state, where every such register is x. Not covered with valid jobs: SsMlkemTop, Engine, Seq, Frame, HashIo, PolyFile, Seeds, Words (ss-5b); their UVM benches do not build on 2.4.2 (28655: #921, #920) |
 | #975 A VPI deposit on a variable nobody reads comes back after the design has written it again | backdoor probe only | the probe deposits on o_data; o_data is a flop and the bench reads it; the bug needs a combinational variable nobody reads. 22970 stands |
 | #974 VPI: reading a string variable returns an old value when nothing in the design ran since the write | backdoor probe only | string reads by VPI; the probe reads no string. 22970 stands |
 | #973 VPI: a write to a register in the same time step as its clock edge survives the edge | backdoor probe only | uvm_hdl_* is used only by ss_backdoor_probe_test; it deposits at time 100, a falling clock edge; the DUT uses rising edges. 22970 stands |
+| #1013 A function called with constant arguments can be folded at compile time: its $display output is lost and a $sw | not exposed | ours: 169 non-void functions, 12 with an effect the evaluator could ignore; none is folded: each reads or writes state outside itself, or gets a variable argument, or both. uvm-core: singletons, reports and the name cache use class or static objects. Our shapes measured right (28772): plusarg, $fopen, package counter, singleton, bench-memory read. The result contract (ss_tb_pkg) writes package counters and reports by $error |
 | #1009 Wrong value at time 0: an input on a tran net, beside an instance on a child-driven net with an inout port | not exposed | no tran, inout, supply, pull or undriven-net reader |
 | #1004 An always_ff write to a forced variable wakes its readers and gives a false edge | not exposed | no force, release, assign/deassign statement anywhere |
 | #1001 A continuous assignment that calls a function with a side effect runs more than once at time 0 for one operand | not exposed | 8 assigns call a function; all 8 functions are pure |

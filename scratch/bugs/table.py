@@ -51,14 +51,16 @@ g('open for the 8 engine modules until 2.4.3','the 0 appears for registers fed o
 g('cannot be audited','its cause is unknown: VeeR EL2 Dhrystone takes more cycles with x-init than two-state; no code shape to look for',919)
 g(N,'no enum next() or prev()',893)
 g(N,'no nested module',878)
+g(N,'ours: 169 non-void functions, 12 with an effect the evaluator could ignore; none is folded: each reads or writes state outside itself, or gets a variable argument, or both. uvm-core: singletons, reports and the name cache use class or static objects. Our shapes measured right (28772): plusarg, $fopen, package counter, singleton, bench-memory read. The result contract (ss_tb_pkg) writes package counters and reports by $error',1013)
+g('exposed: stimulus only','three random waits redraw the count each iteration, so they are shorter than written: ss_pcie_irq_tb.sv:227, ss_dma_tb.sv:648, ss_axi_mst_driver.svh:26 (measured: README). No check, KAT vector or expected value depends on them. Every other count (14 parameters, 2 task arguments, 19 in uvm-core) is not changed by its body',1014)
 miss=set(B)-set(T); extra=set(T)-set(B); print('missing',sorted(miss),'extra',sorted(extra))
 json.dump({k:v for k,v in T.items()},open('/tmp/auscan/table.json','w'))
 import collections; print(collections.Counter(v[0] for v in T.values()),len(T))
 
 o=['# Every open `bug` on Seiraiyu/RyuSimAlt against our code (ss 2W.B; scratch, never merged)','',
-'Read 2026-12-28 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c and the vendored uvm-core 2020.3.1. RyuSim 2.4.2-9b1369c.','']
+'Read 2026-12-28 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (its SystemVerilog is main\'s) and the vendored uvm-core 2020.3.1. RyuSim 2.4.2-9b1369c.','']
 C=collections.Counter(v[0] for v in T.values()); o+=[f'{len(T)} issues: '+', '.join(f'{n} {k}' for k,n in C.most_common())+'.','','| Issue | Verdict | Why |','|---|---|---|']
-R=['cannot be audited','open for the 8 engine modules until 2.4.3','backdoor probe only','not exposed','dropped']
+R=['exposed: stimulus only','cannot be audited','open for the 8 engine modules until 2.4.3','backdoor probe only','not exposed','dropped']
 for k,v in sorted(T.items(),key=lambda x:(R.index(x[1][0]),-x[0])): o.append(f'| #{k} {B[k].replace("|",chr(92)+"|")[:110]} | {v[0]} | {v[1].replace("||",chr(92)+"|"+chr(92)+"|")} |')
 o+=['','Three open issues without the bug label describe orders the standard leaves open: #966 (no process waits on a design register), #970 (no `iff`), #971 (no clocked block reads a value another module writes with a blocking assignment on the same edge). Not exposed.','']
 open('/tmp/s965/scratch/bugs/TABLE.md','w').write(chr(10).join(o))
