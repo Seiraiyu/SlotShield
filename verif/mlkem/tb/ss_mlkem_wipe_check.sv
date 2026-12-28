@@ -15,6 +15,8 @@
 // fails at the next job. The last job's wipe runs after its response: the test waits for o_wipes to
 // reach o_owed and checks they are equal (ss_mlkem_base_test::check_wipes).
 //
+// Never wait on n_wipes or n_owed from outside: wait on nets tied to o_wipes and o_owed (RyuSimAlt #965).
+//
 // Reports through $error (RyuSimAlt #888) and counts an error in ss_tb_pkg. Lives in verif/, never
 // in rtl/.
 module ss_mlkem_wipe_check (
