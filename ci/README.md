@@ -1996,6 +1996,44 @@ got a 502 and was retried as 26241 after the run list showed no run at that comm
 What isn't proven here: ML-KEM through the driver on the card (6.D), and the root cause of the
 all-ones BAR0 after vfio-pci's release (a finding for ss 9, `docs/hw/runs/hw-339-356.md`).
 
+## ss 5.C results
+
+Plan 1785, the engine behind the DMA. **Tasks 1-5 only so far**: the KAT tool, its bench script, and
+the seam in the shell. None of them needs the engine's RTL, so they ran before 5.B merged. Tasks 6-12
+(the system bench and `mlkem-image`) follow PR #68.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `bench-build` red (Task 1) | 26555 | dec0878 | `e043d18bd8cb33184772c4771117fcc8bea89e85994d1d41a362cb6deabbe4b5` | fail as planned: no `mlkem_kat.c` |
+| `bench-build` (Task 2) | 26556 | 63b10c5 | `7f87252745bebe9e1b81ee199ff5a3e966138e564a0a0a625395a177e883ed1c` | pass, `MLKEM_KAT_TEST tests=16 failed=0` |
+| `bench-build` red (Task 3) | 26557 | 588804e | `1252e51b4d30f9d6a62575501c31037b06275aac77b7f08bbd59ec4d9376f522` | fail as planned: `ssmlkem-kat` is a stub |
+| `bench-build` (Task 3) | 26558 | 724023d | `5cfa3757d81735b1ba98b65881cb2c4e3fdf4ef4d53ab5892552fa5c9cb62873` | pass: every mode `errors=0` on the fake engine (`nist` 167 cases, 1,630 checks), and a loopback card fails |
+| `bench-build` red (Task 4) | 26559 | 8049ee0 | `0f68906260a0cde2437c1df3c334e91d9965317f9ecb625e12066c70b3e76699` | fail as planned: no `run-mlkem-kat.sh` |
+| `bench-build` (Task 4) | 26560 | 9ba16d4 | `5b1be6302f55d85740cbd32bcca43f2051d55526bfb334e8187f4f01e9ebea1c` | pass in 21.9 s: `run-mlkem-kat_test.sh`, and `run-loopback_test.sh` unchanged |
+| `lint-sv` (Task 5, `SsPcieUser`) | 26561 | a102c9a | `83f8fcd83f2a9397ed0f5804e9ca96970f3a2fd6696cc118070a8e99f3799e26` | pass, 0 violations in 48 files |
+| `pcie-regen` (Task 5) | build 939 | a102c9a | `572ece99b47acbf78d69882ba6742dc3b4d8c4a58cba43d21d4f1da636a86ddc` | timing **met**. `ci/run` judged it fail, as planned, only because the committed flow lacked `SsPcieUser.sv`; after `ci/flow write`, `ci/flow check pcie-regen --build 939` matches. `.job` sha256 `a144ba298ff18b604dcec569582ddcfb48546f92528a85720c699e1b7a550855` |
+| `lint-sv` (Task 5, `pcie-diag` header) | 26562 | 397314f | `54b25eb54ab3435926ebcbc4d89119050d3cfb252cb9a5489f6d2e80ebad60dd` | pass, 0 violations in 48 files |
+
+The fake engine is ss 5.A's program model, not the RTL: these runs test the tool. No card has run it yet.
+
+**Build 939 against 932.** The seam adds only wires, so the two should match:
+
+| | 932 | 939 |
+|---|---|---|
+| Worst setup slack `clk_axi_100m` / `clk_tl_80m` / `clk_tl_125m` (ns) | 3.475 / 10.802 / 6.767 | 2.816 / 11.220 / 7.185 |
+| Worst hold slack, same clocks (ns) | 0.074 / 0.077 / 0.077 | 0.072 / 0.078 / 0.078 |
+| Setup and hold checks, constrained / unconstrained | 5,333 / 0 each | 5,333 / 0 each |
+| DFF, LSRAM, uSRAM, carry cells | 2,074, 10, 11, 1,301 | the same |
+| 4LUT | 3,874 | 3,759 |
+
+The 115 fewer 4LUTs, more than the plan's "few cells", come from the synthesis mapper. The
+compiler's log differs only by the new `SsPcieUser` module and the order it reads the files in. The
+mapper then holds the same 1,581 registers at every pass, but its timing-driven passes take another
+route: 10 iterations in 932 and 7 in 939, duplicating different register-block and H2C logic. The
+0.66 ns less setup slack is on the same 100 MHz clock and leaves 2.8 ns. PF_PCIE's initialisation
+data (`Design_Initialization_Data_Report`) is identical. Build 939 is evidence only and was not
+programmed: the kit's loopback image stays 932.
+
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 
 Design 1748, plan 2W.A (doc 1749). This stage moves SlotShield from RyuSim 2.4.1-44e4a2d to **2.4.2-9b1369c**, takes out the one bench workaround David allowed for RyuSimAlt #898, and re-proves every cited job on the new version. Every run below is RyuSim 2.4.2-9b1369c (`ran_digest` `sha256:737a5234b13457e05440f947e78fbfee4fce78076a74686e9f9295108ea792f3`, the catalogue's and the lock's) on runner-home1 through `ci/run`, one job at a time, at **commit 7597292** (`evidence/ss-2w-sweep`). All 140 sim runs report that version and digest, checked from their `result.json` files.
