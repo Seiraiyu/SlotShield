@@ -225,6 +225,14 @@ has the timing, worst slack, clock and the `.job`'s sha256), `report.json`,
 (`libero-cmd`). Subaya labels the bitstream `firmware.elf` (subaya-platform
 #898): it is the `.job`.
 
+**Cite only builds whose commit Subaya records** (`suya build report <id> --json`,
+`.item.recipe.commit`), above all in the final submission (ss 10). Before
+subaya-platform #1133, CI builds recorded none: no build up to 853 has one, and
+every cited build from 858 on does. For 11 passing builds cited below, the only record of the
+commit is therefore ours: 789, 790, 793, 796, 807, 818, 823, 827, 838, 850 and
+853. The other 13 cited passing builds record the commit we cite (checked in
+PR #76's review, 2026-12-28).
+
 ## When Subaya or RyuSim gets in the way
 
 The work blocks. Search the open issues (subaya-platform for Subaya, RyuSimAlt
@@ -243,11 +251,14 @@ code says what became of the submit:
 |---|---|---|
 | 16: sent, no answer | asked again with the same key | the same |
 | 7: the server's own error, or 6: never sent | refused, exit 1, no retry | asked again with the same key |
-| another error, or stopped at the wait cap | refused, exit 1 | unknown, unless the build shows in Subaya's list |
+| killed by a signal (above 128), our stop at the wait cap included | unknown, no retry | unknown, unless our build shows in Subaya's list |
+| another error | refused, exit 1 | unknown, unless our build shows in Subaya's list |
 
 The Libero lanes differ because `suya ci run` submits **and** then polls: an
 error there can come after Subaya took the submit. Only a finished suite is a
-definite answer.
+definite answer. Without one, `ci/run` takes a build from Subaya's list as its own
+only if it is newer than the submit **and** Subaya records our commit for it
+(`recipe.commit`).
 
 `ci/run` submits at most 3 times. If the outcome is still unknown, it exits 1,
 `result.json` has `status: "unknown"`, and it prints `suya`'s reason and the
@@ -2193,7 +2204,7 @@ Negatives (red as designed: `ci/run` matched each job's `expect_log`) and `uvm-b
 | subaya-platform #1105 | the generated Libero flow imported every `constraints/*.pdc` as I/O, which refuses `set_location` (PDCPF-302, build 817). Fixed: `*.fp.pdc` is imported with `-fp_pdc` (accepted on builds 828/837) |
 | subaya-platform #1119 | a transient Synplify licence-checkout failure on `cox-fpga-1` (build 830, also ss 2's 829); cleared by David |
 | subaya-platform #1127 | a Libero CI check stays `queued` after its build finishes, so `suya ci run` never returns (builds 837, 840, 843). `ci/run` recovers the result with `--follow`; PR #32 makes it find the build itself |
-| subaya-platform #1133 | Libero builds submitted through `suya ci run --ref` carry a null commit (builds 837 to 853); `ci/run` records the commit |
+| subaya-platform #1133 | fixed (cited builds from 858 on record their commit). Before it, every build submitted through `suya ci run --ref` has a null commit (all we cite up to 853), and only `ci/run`'s `result.json` names it: see "Libero lanes" |
 | subaya-platform #1044 | closed: FlashPro bench support. Subaya programs `splash-a` (PROGRAM + VERIFY, IDCODE checked) and captures its UART (runs 189, 190) |
 | subaya-platform #1082 | `--uart-send` only on boards the owner allows; `splash-a` is listen-only. So 2.C has no nonce echo and no LED2-LED8 check; they become a follow-up run once it ships (David, Q2375) |
 | subaya-platform #1114 | the UART capture has no port-open time or per-line timestamps, so the second banner can't be placed at VERIFY's end (H1 stays inference). It also holds the board's output from the run's start, before PROGRAM, so a `--uart-fail` can match the previous image (run 294). Commented with the evidence |
