@@ -27,3 +27,13 @@ used outside a macro, our mistake). r965_control (28171) printed 0 0 2 2 4 for a
 "none" case shares clock k with waiting cases, so it is no baseline.
 r965_control_none is the isolated one, written before its first run: s must be 1 1 3 3 5, on 2.4.2 as well
 if #965 needs a waiting process. The predictions above are unchanged.
+
+## Two instances (written before the first run)
+
+r965_twin is ss_mlkem_ni_tb.sv's shape: two engines, two wipe checkers, one block waiting on the four
+nets at the checkers' output ports. Both twins get the same soft resets, so by the same argument each
+must print the table above, A and B alike: counts 1 2 3 4 6 8 9 10, the same history, sweep 59/59,
+0 mismatching cycles against each twin's model, 0 cycles where the twins' counts differ, 0 lockstep errors.
+r965_twin_skew is a diagnostic: twin B's soft resets come 7 cycles later, so a value taken from the
+wrong instance would show. Each twin must still print the same counts and history and 0 mismatching
+cycles; the twins' counts must differ in some cycles.

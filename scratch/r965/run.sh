@@ -5,7 +5,7 @@ export SUBAYA_PROJECT=360
 one() {
   t=$1; S=$(mktemp -d); O=scratch/out/$t; mkdir -p "$O"
   F="verif/common scratch/r965/$t.sv"
-  case $t in r965_control*) ;; *) F="$F scratch/r965/r965_body.svh rtl/poly rtl/keccak rtl/mlkem verif/mlkem/SsMlkemLeakyWrap.sv verif/mlkem/tb/ss_mlkem_wipe_check.sv verif/mlkem/uvm/ss_mlkem_axis_if.sv" ;; esac
+  case $t in r965_control*) ;; *) F="$F scratch/r965/r965_body.svh scratch/r965/r965_twin_body.svh rtl/poly rtl/keccak rtl/mlkem verif/mlkem/SsMlkemLeakyWrap.sv verif/mlkem/tb/ss_mlkem_wipe_check.sv verif/mlkem/uvm/ss_mlkem_axis_if.sv" ;; esac
   git archive HEAD $F | tar -x -C "$S"
   suya sim run --tool ryusim --cluster runner-home1 --source "$S" --tb scratch/r965/$t.sv --top $t --no-cache --no-trace --json \
     --arg -I/src/verif/common --arg -I/src/scratch/r965 --arg +seed=1 --arg +ryusim_seed=1 > "$O/submit.json" 2> "$O/submit.err"
