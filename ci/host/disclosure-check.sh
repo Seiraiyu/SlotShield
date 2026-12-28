@@ -40,6 +40,9 @@ raw\.githubusercontent\.com/usnistgov/ACVP-Server	usnistgov/ACVP-Server
 github\.com/Seiraiyu/SlotShield	-
 api\.github\.com	-
 ^https://[A-Za-z0-9.-]+\.invalid(/|$)	-'
+# Fail closed: without this file, or its url, the kernel's download would just drop out of the list.
+if grep -qE '^url=https://' "$ROOT/sw/driver/KERNEL" 2>/dev/null; then echo "ok      sw/driver/KERNEL names its download"
+else echo "MISSING sw/driver/KERNEL has no url=https://... line: drv-build's kernel download can't be checked"; miss=$((miss + 1)); fi
 for u in $(cd "$ROOT" && grep -ohE 'https://[A-Za-z0-9./_${}-]+' ci/host/*.sh ci/host/*.py sw/driver/KERNEL | sort -u); do
   hit=$(printf '%s\n' "$MAP" | while IFS='	' read -r pat txt; do
           if printf '%s\n' "$u" | grep -qE "$pat"; then printf '%s\n' "$txt"; break; fi
