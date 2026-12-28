@@ -46,3 +46,10 @@ issues' own cases, which should show the bugs (05 and 0000).
 - 28580, 28600, 28611, 28619 are probes that show RyuSim bugs, so their errors are expected findings, not ours:
   - #930 also hits class fields: `class c; node p; function new(node p_); p = p_; endfunction endclass` leaves p null.
   - not in the tracker: a value written to a `logic` or `bit` vector inside a function by `$swrite(r, "%0s", s)` displays right, but converts to 0 in a 2-state use: `bit [31:0] b = f("abcd")` gives 0, and `f("abcd") === 32'h61626364` gives 0. None of our code does this; uvm-core's uvm_string_to_bits does, and only its transaction recorder calls it.
+
+## UVM with --all-four-state (written before the runs)
+
+Of the RTL and fpga modules, the plain benches miss the ML-KEM engine (SsMlkemEngine, Frame, HashIo, PolyFile, Seeds, Seq, Top, Words; ss-5b
+only) and the board and synthesis tops, which no simulation instantiates. Only the engine's UVM benches reach those eight with valid jobs. They
+don't build on 2.4.2 (RyuSimAlt #921), so mlkem-smoke is expected to fail to build here too. uvm-smoke is the control: it shows whether uvm-core
+itself runs in this mode, and must pass.

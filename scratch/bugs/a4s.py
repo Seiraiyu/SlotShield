@@ -24,6 +24,7 @@ def one(n):
         c = ['suya', 'sim', 'run', '--tool', 'ryusim', '--cluster', 'runner-home1', '--source', S, '--tb', j['tb'], '--top', j['top'], '--no-cache', '--no-trace', '--json']
         for i in j.get('include', []): c += ['--arg', f'-I/src/{i}']
         for d in j.get('dpi', []): c += ['--arg', f'/src/{d}']
+        if j.get('uvm_dpi'): c += [f"--arg=--uvm-dpi=/src/{j['uvm_dpi']}"]
         for o in opts: c += [f'--arg={o}']
         for p in j.get('plusargs', []) + ['+seed=1', '+ryusim_seed=1']: c += ['--arg', p]
         r = sh(*c)
@@ -39,7 +40,7 @@ def one(n):
     sh('suya', 'sim', 'fetch', str(i), '--kind', 'log', '--out', f'{out}/log.txt')
     t = open(f'{out}/log.txt', errors='replace').read()
     inv = re.findall(r'invoke: ryusim compile.*', t)
-    keep = [l[:200] for l in t.splitlines() if re.search(r'^(shown|p=|PROBE|TB_RESULT|R965 (sweep|model|history))|CHECK FAILED|error:', l)][:14]
+    keep = [l[:200] for l in t.splitlines() if re.search(r'^(shown|p=|PROBE|TB_RESULT|R965 (sweep|model|history))|CHECK FAILED|error:|^UVM_(ERROR|FATAL)', l)][:14]
     return '\n'.join([f'== {n} sim {i} {st} opts_seen={[o for o in opts if inv and o in inv[0]]} log {hashlib.sha256(t.encode()).hexdigest() if False else hashlib.sha256(open(f"{out}/log.txt","rb").read()).hexdigest()}', *keep])
 with ThreadPoolExecutor(3) as ex:
     for r in ex.map(one, jobs): print(r, flush=True)
