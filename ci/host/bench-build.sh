@@ -12,6 +12,7 @@
 #   6. run-loopback.sh's modes pass their test against fakes;
 #   7. build-kat.sh builds ssmlkem-kat; its unit tests pass (mlkem-kat-test, plan 5.C);
 #   8. ssmlkem-kat passes every mode on the fake engine, and fails on a loopback card;
+#   9. run-mlkem-kat.sh's modes pass their test against fakes.
 # Ends with one line: REPO_CHECK name=bench-build result=pass|fail|error
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -88,6 +89,10 @@ for mode in id nist chains red all; do
 done
 if $K --fake loopback --mode nist > "$TMP/kat-loop.txt" 2>&1; then
   out fail "ssmlkem-kat passed on a loopback card: its checks cannot fail"
+  exit 1
+fi
+if ! sh "$B/run-mlkem-kat_test.sh"; then
+  out fail "run-mlkem-kat test"
   exit 1
 fi
 rm -rf "$TMP"
