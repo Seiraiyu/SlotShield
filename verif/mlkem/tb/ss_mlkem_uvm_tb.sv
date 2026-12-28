@@ -34,6 +34,23 @@ module ss_mlkem_uvm_tb;
     .job_begin(u_dut.u_top.u_eng.u_seq.o_job_begin), .wipe_req(u_dut.u_top.u_eng.u_seq.i_wipe_req),
     .o_wipes(wipes), .o_owed(owed)
   );
+
+  // The polynomial slots' port contract (sim 28866).
+  int unsigned role_writes;
+  ss_mlkem_role_check u_role (
+    .clk(clk), .rst_n(u_dut.u_top.rst_e_n_q), .kind(u_dut.u_top.u_eng.uop.kind), .op(u_dut.u_top.u_eng.uop.op),
+    .sel_f(u_dut.u_top.u_eng.u_pf.i_sel_f), .sel_g(u_dut.u_top.u_eng.u_pf.i_sel_g), .sel_d(u_dut.u_top.u_eng.u_pf.i_sel_d),
+    .f_ra_a(u_dut.u_top.u_eng.u_pf.i_f_rd_addr_a), .f_ra_b(u_dut.u_top.u_eng.u_pf.i_f_rd_addr_b),
+    .g_ra_a(u_dut.u_top.u_eng.u_pf.i_g_rd_addr_a),
+    .d_ra_a(u_dut.u_top.u_eng.u_pf.i_d_rd_addr_a), .d_ra_b(u_dut.u_top.u_eng.u_pf.i_d_rd_addr_b),
+    .f_we(u_dut.u_top.u_eng.u_pf.i_f_wr_en), .d_we_a(u_dut.u_top.u_eng.u_pf.i_d_wr_en_a), .d_we_b(u_dut.u_top.u_eng.u_pf.i_d_wr_en_b),
+    .f_wr_a({u_dut.u_top.u_eng.u_pf.i_f_wr_addr_a, u_dut.u_top.u_eng.u_pf.i_f_wr_data_a_sec}),
+    .f_wr_b({u_dut.u_top.u_eng.u_pf.i_f_wr_addr_b, u_dut.u_top.u_eng.u_pf.i_f_wr_data_b_sec}),
+    .d_wr_a({u_dut.u_top.u_eng.u_pf.i_d_wr_addr_a, u_dut.u_top.u_eng.u_pf.i_d_wr_data_a_sec}),
+    .d_wr_b({u_dut.u_top.u_eng.u_pf.i_d_wr_addr_b, u_dut.u_top.u_eng.u_pf.i_d_wr_data_b_sec}),
+    .o_writes(role_writes)
+  );
+
   always @(wipes or owed) begin
     req_if.wipe_done = wipes;
     req_if.wipe_owed = owed;
