@@ -8,7 +8,7 @@
 # trace = false is Subaya's boolean (sim 8.C): ci/run passes it as --no-trace, CI_TRACE=on
 # overrides it for one run, and ci/run refuses what Subaya refuses (catalogue.ts:169).
 # Also every lane's submit outcome (ss 2W.B): suya exit 16 (unknown: the run may exist) is re-run
-# with the printed idempotency key, a bounded number of times; exit 7 (refused) is not re-run.
+# with ci/run's own idempotency key, a bounded number of times; exit 7 (refused) is not re-run.
 set -eu
 ROOT=$(git rev-parse --show-toplevel)
 T=$(mktemp -d "${TMPDIR:-/tmp}/sim-test.XXXXXX")
@@ -66,7 +66,7 @@ export PIN
 cat > "$T/bin/suya" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$STUB/calls"
-[ "${1:-}" = --idempotency-key ] && shift 2
+key=none; if [ "${1:-}" = --idempotency-key ]; then key=$2; shift 2; fi
 [ "${1:-}" = --json ] && shift
 # A submit takes its exit code from the next line of $STUB/submit_rcs (0 when there is none).
 # 16 prints what suya 0.48.0 prints (cmd/suya/main.go, internal/cli/submit.go).
@@ -74,10 +74,10 @@ case "$1 ${2:-}" in "sim run"|"host run"|"lint --job")
   rc=$(sed -n 1p "$STUB/submit_rcs" 2>/dev/null); sed -i 1d "$STUB/submit_rcs" 2>/dev/null
   case ${rc:-0} in
     0)  ;;
-    16) msg='submit outcome unknown: no answer from POST /v1/sim/runs within 3m2s (request r1, idempotency key key-abc123).'
-        hint='The job may have been created. Re-run with --idempotency-key key-abc123 to get it without starting a second one.'
+    16) msg="submit outcome unknown: no answer from POST /v1/sim/runs within 3m2s (request r1, idempotency key $key)."
+        hint="The job may have been created. Re-run with --idempotency-key $key to get it without starting a second one."
         case " $* " in *" --json "*)
-          jq -n --arg m "$msg $hint" '{error: {code: "outcome_unknown", message: $m, details: {idempotency_key: "key-abc123"}}}' ;; esac
+          jq -n --arg m "$msg $hint" --arg k "$key" '{error: {code: "outcome_unknown", message: $m, details: {idempotency_key: $k}}}' ;; esac
         printf 'suya: %s\n%s\n' "$msg" "$hint" >&2; exit 16 ;;
     *)  echo "suya: stub error (request r1)" >&2; exit "$rc" ;;
   esac ;;
@@ -108,7 +108,7 @@ sed -i "s/STUBVER/$(cat "$ROOT/ci/suya.version")/" "$T/bin/suya"
 chmod +x "$T/bin/suya"
 
 export SUYA="$T/bin/suya" SUBAYA_PROJECT=360 CI_SUBMIT_RETRY_WAIT=0
-unset CI_TRACE SUBAYA_IDEMPOTENCY_KEY 2>/dev/null || true
+unset CI_TRACE CI_SEED SUBAYA_IDEMPOTENCY_KEY 2>/dev/null || true
 fails=0
 
 reset_stub() { rm -rf "$STUB"; mkdir -p "$STUB"; }
@@ -195,49 +195,76 @@ undo
 # The stub's report has no host exit code and no svlint log, so t-host and t-lint end red (exit 1)
 # after their run id: these cases check the submit only.
 rcs() { reset_stub; printf '%s\n' "$@" > "$STUB/submit_rcs"; } # rcs <exit code>...: one per submit
-submits() { # submits <name> <n> <with key>: n submits in all, <with key> of them with the printed key
+sent_key() { sed -n 's/^--idempotency-key \([^ ]*\) .*/\1/p' "$STUB/calls" | sort -u; } # one line: one key on every keyed submit
+submits() { # submits <name> <n> [<key>]: n submits in all, every one with the same key (<key>, if given)
   all=$(grep -cE '(sim run|host run|lint) --' "$STUB/calls" || true)
-  keyed=$(grep -cE '^--idempotency-key key-abc123 (sim run|host run|lint) --' "$STUB/calls" || true)
-  if [ "$all" -eq "$2" ] && [ "$keyed" -eq "$3" ]; then pass "$1"
-  else flunk "$1: $all submit(s), $keyed with the key (want $2, $3)"; sed 's/^/     | /' "$STUB/calls"; fi
+  keyed=$(grep -cE '^--idempotency-key [A-Za-z0-9_-]{6,120} (sim run|host run|lint) --' "$STUB/calls" || true)
+  keys=$(sent_key | grep -c . || true)
+  if [ "$all" -eq "$2" ] && [ "$keyed" -eq "$2" ] && [ "$keys" -eq 1 ] && [ "${3:-$(sent_key)}" = "$(sent_key)" ]; then pass "$1"
+  else flunk "$1: $all submit(s), $keyed with a key, $keys different key(s) (want $2, $2, 1)"; sed 's/^/     | /' "$STUB/calls"; fi
 }
+prints() { # prints <name> <text>: ci/run's last output has <text>
+  if grep -qF -- "$2" "$T/out.txt"; then pass "$1"; else flunk "$1: no '$2'"; sed 's/^/     | /' "$T/out.txt"; fi
+}
+
+reset_stub
+expect "a submit that works"                     0 "sim run 77 succeeded, pass" -- t-sim
+submits    "the first submit has ci/run's key"   1
+first=$(sent_key)
+reset_stub
+expect "the same job again"                      0 "sim run 77 succeeded, pass" -- t-sim
+if [ -n "$first" ] && [ "$(sent_key)" != "$first" ]; then pass "every ci/run makes a new key"
+else flunk "every ci/run makes a new key: '$first', then '$(sent_key)'"; fi
 
 rcs 16
 expect "exit 16, then a run: passes"             0 "sim run 77 succeeded, pass" -- t-sim
-submits    "exit 16: one re-run, with the key"   2 1
+submits    "exit 16: one re-run, with the key"   2
 
 rcs 16 16 16 16
-expect "exit 16 every time: fails"               1 "SUBAYA_IDEMPOTENCY_KEY=key-abc123 ci/run t-sim" -- t-sim
-submits    "exit 16 every time: stops at 3"      3 2
-result_is  "exit 16 every time: status unknown"  t-sim '.status == "unknown" and .verdict == "fail" and (.detail | contains("key-abc123"))'
+expect "exit 16 every time: fails"               1 "submit outcome unknown" -- t-sim
+submits    "exit 16 every time: stops at 3"      3
+prints     "exit 16 every time: prints the key it sent" ": SUBAYA_IDEMPOTENCY_KEY=$(sent_key) ci/run t-sim"
+result_is  "exit 16 every time: status unknown"  t-sim '.status == "unknown" and .verdict == "fail" and (.detail | contains("'"$(sent_key)"'"))'
 
-rcs 7
-expect "exit 7 is refused"                       1 "Subaya refused the submit" -- t-sim
-submits    "exit 7: no re-run"                   1 0
-result_is  "exit 7: status refused"              t-sim '.status == "refused"'
+rcs 16 16 16
+export CI_SEED=7 CI_TRACE=on
+expect "the recovery command keeps CI_SEED and CI_TRACE" 1 ": CI_SEED=7 CI_TRACE=on SUBAYA_IDEMPOTENCY_KEY=" -- t-sim
+unset CI_SEED CI_TRACE
+
+for l in sim host lint; do for x in 7 6; do
+  rcs $x
+  expect "$l: exit $x is refused"                1 "Subaya refused the submit: suya: stub error" -- t-$l
+  submits    "$l: exit $x: no re-run"            1
+  result_is  "$l: exit $x: status refused"       t-$l '.status == "refused"'
+done; done
 
 rcs 16 7 6
 expect "exit 7 or 6 after a 16 is still unknown" 1 "Do not start a new run" -- t-sim
-submits    "exit 7 or 6 after a 16: keeps the key" 3 2
+submits    "exit 7 or 6 after a 16: keeps the key" 3
+prints     "exit 7 or 6 after a 16: shows suya's reason" "suya: stub error"
 
 # The recovery command: the key comes from the environment, so the run it names may exist from the start.
 rcs 7 6 7
 export SUBAYA_IDEMPOTENCY_KEY=key-abc123
-expect "recovery: exit 7 or 6 is still unknown"  1 "SUBAYA_IDEMPOTENCY_KEY=key-abc123 ci/run t-sim" -- t-sim
-submits    "recovery: every submit has the key"  3 3
+expect "recovery: exit 7 or 6 is still unknown"  1 ": SUBAYA_IDEMPOTENCY_KEY=key-abc123 ci/run t-sim" -- t-sim
+submits    "recovery: every submit has the key"  3 key-abc123
 result_is  "recovery: status unknown"            t-sim '.status == "unknown" and (.detail | contains("key-abc123"))'
 rcs 7
 expect "recovery: exit 7, then the run: passes"  0 "sim run 77 succeeded, pass" -- t-sim
-submits    "recovery: one re-run, with the key"  2 2
+submits    "recovery: one re-run, with the key"  2 key-abc123
+rcs 1
+expect "recovery: a 4xx (the key's request differs) shows why" 1 "suya: stub error" -- t-sim
+submits    "recovery: a 4xx: no re-run"          1 key-abc123
+result_is  "recovery: a 4xx: status unknown"     t-sim '.status == "unknown"'
 unset SUBAYA_IDEMPOTENCY_KEY
 
 rcs 16
 expect "host: exit 16, then a run id"            1 "host run 77" -- t-host
-submits    "host: one re-run, with the key"      2 1
+submits    "host: one re-run, with the key"      2
 
 rcs 16
 expect "lint: exit 16, then a run id"            1 "lint run 77 (1 file(s))" -- t-lint
-submits    "lint: one re-run, with the key"      2 1
+submits    "lint: one re-run, with the key"      2
 
 reset_stub
 export SUBAYA_IDEMPOTENCY_KEY=key-abc123
