@@ -30,7 +30,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
 | `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
-| `ci/lib/sim_test.sh` | you | tests ci/run's sim-lane `trace` key against a stub suya (`sh ci/lib/sim_test.sh`) |
+| `ci/lib/sim_test.sh` | you | tests ci/run's sim-lane `trace` key and what it does with suya's submit exit codes, against a stub suya (`sh ci/lib/sim_test.sh`) |
 | `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
 | `ci/host/secrets.sh`, `gitleaks-fetch.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256 in `gitleaks-fetch.sh` (shared with `public-audit`); default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
@@ -231,6 +231,24 @@ The work blocks. Search the open issues (subaya-platform for Subaya, RyuSimAlt
 for RyuSim), file what is new with the exact command, run id and output (and the
 IEEE 1800-2017 clause, for RyuSim), link it from the PR, tell the coxswain, and
 switch to other work. Never route around it.
+
+### When a submit gets no answer
+
+`suya`'s exit code says what became of a submit (0.48.0 on; subaya-platform #1157):
+
+| Exit | Meaning | What `ci/run` does |
+|---|---|---|
+| 16 | sent, no answer: **the run may exist** | asks for the same run again with the idempotency key `suya` printed, up to 3 submits in all. Subaya returns the run if it exists and starts it once if it doesn't |
+| 7 | the server answered with its own error: no run | reports the refusal and stops, exit 1 |
+
+If it is still unknown, `result.json` has `status: "unknown"` and `ci/run` prints
+the command that asks again: `SUBAYA_IDEMPOTENCY_KEY=<key> ci/run <job>`, at the
+same commit and within 24 hours. If that command refuses because a Libero build
+is in flight, check the App it names: if it's this job's, the build was made, so
+follow it with `ci/run --follow <id>`; if not, ask again when that one has ended.
+**Never re-run it without the key**: that can start a second run, and a second Libero build on the one seat. The same goes for a
+`suya` command you typed yourself, such as `suya hw run`: add
+`--idempotency-key <key>`.
 
 ## Sim logs: where the evidence lives
 
