@@ -176,14 +176,15 @@ static void nist_job(struct kat_job *j, unsigned op, const uint8_t *v) {
 }
 
 int kat_nist(struct kat_run *r, const char *dir) {
-  static const char *const file[] = { "mlkem768_keygen.hex", "mlkem768_encaps.hex", "mlkem768_decaps.hex",
-                                      "mlkem768_ekcheck.hex", "mlkem768_dkcheck.hex" };
+  static const char *const set[] = { "keygen", "encaps", "decaps", "ekcheck", "dkcheck" };
   struct kat_job *j = calloc(KAT_BATCH, sizeof *j);
   uint64_t before = r->cases;
   int rc = j ? 0 : -1;
   for (unsigned op = 1; op <= 5 && rc == 0; op++) {
     struct ss_vecs v;
-    if (ss_vecs_load(&v, dir, file[op - 1], op)) {
+    char file[32];
+    snprintf(file, sizeof file, "mlkem768_%s.hex", set[op - 1]);
+    if (ss_vecs_load(&v, dir, file, op)) {
       rc = -1;
       break;
     }
@@ -192,7 +193,7 @@ int kat_nist(struct kat_run *r, const char *dir) {
       while (n < KAT_BATCH && i < v.count) nist_job(&j[n++], op, ss_vec(&v, i++));
       rc = kat_batch(r, j, n);
     }
-    printf("nist: %s: %u cases\n", file[op - 1], v.count);
+    printf("nist: %s: %u cases\n", file, v.count);
     ss_vecs_free(&v);
   }
   free(j);
