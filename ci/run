@@ -35,7 +35,10 @@
 # because Subaya refuses the whole file for them (catalogue.ts:169).
 #
 # When Subaya refuses, hangs or answers wrongly, ci/run reports it and stops:
-# it never retries or resubmits (design 1536, Subaya-blocked rule).
+# it never retries or resubmits (design 1536, Subaya-blocked rule). The one exception is a
+# submit whose outcome is unknown (suya exit 16, 0.48.0 on): the run may exist, so ci/run asks
+# for that same run again with the idempotency key suya printed, which can't start a second one.
+# Still unknown after SUBMIT_TRIES: SUBAYA_IDEMPOTENCY_KEY=<key> ci/run <job> asks again.
 set -eu
 
 # The checkout is the one this script lives in, not the caller's cwd, so ci/run works when
@@ -130,6 +133,53 @@ preflight() {
   bad=$(trace_lint "$JOBS"; if [ -f "$NEG" ]; then trace_lint "$NEG"; fi)
   [ -z "$bad" ] || die "$bad
 Subaya refuses the whole of ci/jobs.toml for this (catalogue.ts:169), so every PR check would fail"
+}
+
+# ── submits (ss 2W.B) ─────────────────────────────────────────────────────────
+# suya's exit code says what became of a submit: 16 = sent, no answer, the run may exist; 7 (the
+# server answered with its own error) and the rest = no run. suya has already retried once itself.
+SUBMIT_TRIES=3                               # submits in all, the first included
+SUBMIT_WAIT=${CI_SUBMIT_RETRY_WAIT:-10}      # seconds between them (the tests set 0)
+
+# A key in the environment is a person asking again for a submit whose outcome is still unknown,
+# so it counts as seen from the start: exit 6 or 7 is then asked again too, and never "refused".
+submit_begin() { SUBMIT_RC=0 SUBMIT_KEY=${SUBAYA_IDEMPOTENCY_KEY:-} SUBMIT_N=1; }
+
+submit_again() { # submit_again <job> <suya's stdout>: 0 when the submit must be re-run with $SUBMIT_KEY
+  case $SUBMIT_RC in
+    16) # .error.details under --json, else the message on stderr (suya lint has no --json here)
+        k=$(jq -r '.error.details.idempotency_key // empty' "$2" 2>/dev/null || true)
+        [ -n "$k" ] || k=$(sed -n 's/.*Re-run with --idempotency-key \([A-Za-z0-9_-]*\) .*/\1/p' "$OUT/submit.err" | head -n 1)
+        SUBMIT_KEY=${k:-$SUBMIT_KEY} ;;
+    6|7) ;;          # after a 16 this says nothing about the first attempt: keep asking
+    *) return 1 ;;
+  esac
+  [ -n "$SUBMIT_KEY" ] && [ "$SUBMIT_N" -lt "$SUBMIT_TRIES" ] || return 1
+  SUBMIT_N=$((SUBMIT_N + 1))
+  say "$1: submit outcome unknown (suya exit $SUBMIT_RC); asking again with --idempotency-key $SUBMIT_KEY (try $SUBMIT_N of $SUBMIT_TRIES)"
+  sleep "$SUBMIT_WAIT"
+}
+
+submit() { # submit <job> <suya args>...: stdout in $OUT/submit.json, stderr in $OUT/submit.err
+  sjob=$1; shift
+  submit_begin
+  while :; do
+    # suya finds .suya/toolchain.lock by walking up from the cwd: submit from $ROOT, or a ci/run
+    # started outside the checkout runs the project mirror's pin, not ours (sims 12803/12804).
+    SUBMIT_RC=0
+    ( cd "$ROOT" && "$SUYA" ${SUBMIT_KEY:+--idempotency-key "$SUBMIT_KEY"} "$@" ) > "$OUT/submit.json" 2> "$OUT/submit.err" || SUBMIT_RC=$?
+    submit_again "$sjob" "$OUT/submit.json" || return 0
+  done
+}
+
+no_run() { # no_run <job> <lane> <what a definite refusal is called> <why>: Subaya gave no run id
+  if [ "$SUBMIT_RC" -eq 16 ] || [ -n "$SUBMIT_KEY" ]; then
+    write_result "$1" "$2" "" unknown fail "submit outcome unknown after $SUBMIT_N tries, idempotency key ${SUBMIT_KEY:-none}: the run may exist: $4"
+    say "$1: submit outcome unknown: the run may exist. Do not start a new run. Ask for it again, at this commit and within 24 h, with: SUBAYA_IDEMPOTENCY_KEY=${SUBMIT_KEY:-<key>} ci/run $1"
+  else
+    write_result "$1" "$2" "" refused fail "$3: $4"
+    say "$1: $3: $4"
+  fi
 }
 
 stage() { # stage <dir> <repo-path>...: copy repo paths from HEAD into <dir>, repo-shaped
@@ -233,14 +283,10 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   for p in $pargs; do set -- "$@" --arg "$p"; done
   set -- "$@" --arg "+seed=$seed" --arg "+ryusim_seed=$seed"
 
-  # suya finds .suya/toolchain.lock by walking up from the cwd: submit from $ROOT, or a ci/run
-  # started outside the checkout runs the project mirror's pin, not ours (sims 12803/12804).
-  ( cd "$ROOT" && "$SUYA" sim run "$@" ) > "$OUT/submit.json" 2> "$OUT/submit.err" || true
+  submit "$job" sim run "$@"
   id=$(jq -r '.item.id // empty' "$OUT/submit.json" 2>/dev/null || true)
   if [ -z "$id" ]; then
-    why=$(cat "$OUT/submit.err" "$OUT/submit.json" 2>/dev/null)
-    write_result "$job" sim "" refused fail "refused at submit: $why"
-    say "$job: Subaya refused the submit: $why"
+    no_run "$job" sim "Subaya refused the submit" "$(cat "$OUT/submit.err" "$OUT/submit.json" 2>/dev/null)"
     return 1
   fi
   RUN_ID=$id
@@ -303,12 +349,10 @@ run_host() { # a lane = "host" job: a committed command on Subaya's hosted host 
     for c in $(job_get "$job" caches || true); do set -- "$@" --cache "$c"; done
     set -- "$@" -- "$cmd"
   fi
-  ( cd "$ROOT" && "$SUYA" "$@" ) > "$OUT/submit.json" 2> "$OUT/submit.err" || true
+  submit "$job" "$@"
   id=$(jq -r '.item.id // empty' "$OUT/submit.json" 2>/dev/null || true)
   if [ -z "$id" ]; then
-    why=$(cat "$OUT/submit.err" "$OUT/submit.json" 2>/dev/null)
-    write_result "$job" host "" refused fail "refused at submit: $why"
-    say "$job: Subaya refused the submit: $why"
+    no_run "$job" host "Subaya refused the submit" "$(cat "$OUT/submit.err" "$OUT/submit.json" 2>/dev/null)"
     return 1
   fi
   RUN_ID=$id
@@ -354,13 +398,12 @@ run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (de
   # The hosted pool claims a lint run at once, but give it the job's whole timeout, as for host.
   CLAIM_MAX=$TIMEOUT
   # --job reads files and config from ci/jobs.toml, so this lints exactly what the S1 check lints.
-  ( cd "$ROOT" && "$SUYA" lint --job "$job" --no-cache --no-wait ) > "$OUT/submit.txt" 2>&1 || true
+  submit "$job" lint --job "$job" --no-cache --no-wait
+  cat "$OUT/submit.json" "$OUT/submit.err" > "$OUT/submit.txt"   # plain text: suya lint runs without --json
   id=$(sed -n 's/^lint run \([0-9][0-9]*\) submitted.*/\1/p' "$OUT/submit.txt" | head -n 1)
   nfiles=$(sed -n 's/^lint run [0-9][0-9]* submitted (\([0-9][0-9]*\) files\{0,1\}).*/\1/p' "$OUT/submit.txt" | head -n 1)
   if [ -z "$id" ]; then
-    why=$(cat "$OUT/submit.txt")
-    write_result "$job" lint "" error fail "suya lint gave no run id: $why"
-    say "$job: Subaya refused the submit: $why"
+    no_run "$job" lint "Subaya refused the submit" "$(cat "$OUT/submit.txt")"
     return 1
   fi
   RUN_ID=$id
@@ -507,16 +550,20 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
   fi
 
   before=$(newest_build "$app")
-  # From $ROOT, like every submit (the lock walk-up); exec keeps $! the suya process itself.
-  ( cd "$ROOT" && exec "$SUYA" --json ci run --job "$job" --ref "$sha" ) > "$OUT/suite.json" 2> "$OUT/submit.err" &
-  CI_PID=$!
-  waited=0
-  while kill -0 "$CI_PID" 2>/dev/null && [ "$waited" -lt "$LIBERO_WAIT" ]; do
-    sleep "$LIBERO_POLL"; waited=$((waited + LIBERO_POLL))
+  submit_begin; waited=0
+  while :; do
+    # From $ROOT, like every submit (the lock walk-up); exec keeps $! the suya process itself.
+    ( cd "$ROOT" && exec "$SUYA" ${SUBMIT_KEY:+--idempotency-key "$SUBMIT_KEY"} --json ci run --job "$job" --ref "$sha" ) > "$OUT/suite.json" 2> "$OUT/submit.err" &
+    CI_PID=$!
+    while kill -0 "$CI_PID" 2>/dev/null && [ "$waited" -lt "$LIBERO_WAIT" ]; do
+      sleep "$LIBERO_POLL"; waited=$((waited + LIBERO_POLL))
+    done
+    if kill -0 "$CI_PID" 2>/dev/null; then kill "$CI_PID" 2>/dev/null || true; fi
+    SUBMIT_RC=0; wait "$CI_PID" 2>/dev/null || SUBMIT_RC=$?
+    CI_PID=
+    # Exit 16: without the key a second submit could queue a second build on the one seat (#1157).
+    submit_again "$job" "$OUT/suite.json" || break
   done
-  if kill -0 "$CI_PID" 2>/dev/null; then kill "$CI_PID" 2>/dev/null || true; fi
-  wait "$CI_PID" 2>/dev/null || true
-  CI_PID=
 
   id=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | .run_id // empty][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
   concl=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | .conclusion // empty][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
@@ -529,8 +576,7 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
   if [ -z "$id" ]; then
     why=$(jq -r --arg j "$job" '[(.item // .).checks[]? | select(.job_name == $j) | "check \(.conclusion // .status): \(.summary // "no summary")"][0] // empty' "$OUT/suite.json" 2>/dev/null || true)
     [ -n "$why" ] || why=$(cat "$OUT/submit.err" "$OUT/suite.json" 2>/dev/null)
-    write_result "$job" "$lane" "" refused fail "Subaya started no build: $why"
-    say "$job: Subaya started no build: $why"
+    no_run "$job" "$lane" "Subaya started no build" "$why"
     return 1
   fi
   st=$(build_status "$id")
@@ -643,6 +689,7 @@ main() {
       done ;;
     --set)
       [ $# -eq 2 ] || die "usage: ci/run --set <set>"
+      [ -z "${SUBAYA_IDEMPOTENCY_KEY:-}" ] || die "SUBAYA_IDEMPOTENCY_KEY is set: one key names one submit, so use it with ci/run <job>, not --set"
       preflight
       fails=0 n=0 running=0
       for j in $(jobs_all); do
