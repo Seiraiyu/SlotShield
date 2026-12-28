@@ -18,6 +18,9 @@ J['min-swrite2'] = dict(top='t', tb='scratch/bugs/min_swrite2.sv')
 J['fold-probe'] = dict(top='fold_probe', tb='scratch/bugs/fold_probe.sv', plusargs=['+kinds=5'])
 for n, t in (('pcie-irq', 'ss_pcie_irq_tb.sv'), ('dma-plain-reset', 'ss_dma_tb.sv')): J['wait-' + n] = dict(J[n], tb='scratch/bugs/wait/' + t)
 J['wait-dma-regs'] = json.loads(json.dumps(J['dma-regs']).replace('verif/dma/uvm', 'scratch/bugs/wait/uvm'))
+# #900: the engine modules no plain bench instantiates, one operation per run, a quarter of the NIST cases each
+for op, n in (('keygen', 25), ('encaps', 50), ('decaps', 52)):
+    J['a4s-nist-' + op] = dict(J['mlkem-uvm-nist-s0'], plusargs=['+UVM_TESTNAME=ss_mlkem_nist_test', f'+kat_vectors=/src/verif/kat/vectors/mlkem768_{op}.hex', f'+kat_cases={n}', '+kat_shards=4', '+kat_shard=0'])
 J['r965-port'] = dict(top='r965_port', tb='scratch/r965/r965_port.sv', include=['verif/common', 'scratch/r965'], sources=['verif/common', 'scratch/r965/r965_body.svh', 'rtl/poly', 'rtl/keccak', 'rtl/mlkem', 'verif/mlkem/SsMlkemLeakyWrap.sv', 'verif/mlkem/tb/ss_mlkem_wipe_check.sv', 'verif/mlkem/uvm/ss_mlkem_axis_if.sv'])
 def one(n):
     j = J[n]; out = f'scratch/out/{tag}/{n}'; os.makedirs(out, exist_ok=True)
