@@ -37,3 +37,17 @@ must print the table above, A and B alike: counts 1 2 3 4 6 8 9 10, the same his
 r965_twin_skew is a diagnostic: twin B's soft resets come 7 cycles later, so a value taken from the
 wrong instance would show. Each twin must still print the same counts and history and 0 mismatching
 cycles; the twins' counts must differ in some cycles.
+
+## Rerun on RyuSim 2.4.3-88c1df4 (2026-12-28, commit 7daa1bf)
+
+2.4.3 doesn't fix #965, so the same results as on 2.4.2 were expected, and that is what came back. Every run's `ran_digest` is `cf7d8f4f…ec631`.
+
+| Case | Sim | Result | Log sha256 |
+|---|---|---|---|
+| r965_control | 28865 | fails as #965 says: 3 checks, 3 errors | `f68ac12feb5e69339bf5949be0f906c29c0cdc9c27f5b998902fd0f8400e796c` |
+| r965_control_none | 28868 | 1 check, 0 errors | `9b36ac7192a83c7134ee343ccfebe0a30ec84a1b9c02b63ad0f9a652d959e427` |
+| r965_port | 28867 | 42 checks, 0 errors | `b31cd73c0ee63db25c086154cc2ccb82964272a7573a28370952d784c049c6ef` |
+| r965_assign | 28910 | 42 checks, 0 errors | `2203c5358098fb9eaa30e83944846586f68c41e6fbd665d73a9380272f866a57` |
+| r965_direct | 28911 | 42 checks, 0 errors | `85ebcd7504858e5cae39cc2ba0ffeb4b6c8227b67d9e3612913999ae1cf710d4` |
+| r965_twin | 28912 | 86 checks, 0 errors | `8aa42fefb3c4dabe4b468eac006f676af1ec343027598834991050de7124ab64` |
+| r965_twin_skew | 28917 | 86 checks, 0 errors | `062532e9ad09e1f408b34689a0ebbc588ed592a7e61ae3e56fbd395fa29e6436` |
