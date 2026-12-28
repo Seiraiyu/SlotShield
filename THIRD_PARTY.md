@@ -22,6 +22,7 @@ third-party RTL**, our own commitment (Proposal §11, "Third-party content"). Th
 | PF_NGMUX 1.0.101 | Microchip | as above | as above | `fpga/pcie/components/PF_NGMUX_C0.tcl` |
 | PF_CCC 2.2.222 | Microchip | as above | as above | `fpga/pcie/components/PF_CCC_C0.tcl` |
 | PF_INIT_MONITOR 2.0.308 | Microchip | as above | as above | `fpga/bringup/components/PF_INIT_MONITOR_C0.tcl`, `fpga/pcie/components/PF_INIT_MONITOR_C0.tcl` |
+| PF_DRI 1.1.104 | Microchip | as above; only in the `pcie-diag` diagnostic image, not in the product design | as above | `fpga/pcie-diag/components/PF_DRI_C0.tcl` (`fpga/core-probe/pf-dri/` holds a probe copy) |
 | *(still to come: the DDR4 controller in ss 7)* | | | | |
 
 ## Open-source software in this repository (vendored)
@@ -41,6 +42,7 @@ third-party RTL**, our own commitment (Proposal §11, "Third-party content"). Th
 | Name | Version / pin | Licence | Used for |
 |------|---------------|---------|----------|
 | Linux kernel | the bench host's kernel | GPL-2.0 | the driver's target (`sw/driver/`, ss 6) |
+| Linux kernel source | 7.0 (`linux-7.0.tar.xz` from cdn.kernel.org, sha256 pinned in `sw/driver/KERNEL`) | GPL-2.0-only WITH Linux-syscall-note (build check only; downloaded on each run on Subaya, not shipped) | the `drv-build` PR check: compiles `sw/driver/` against it and runs its `checkpatch.pl`. (`kmod-probe` only checks that cdn.kernel.org answers) |
 | OpenSSL 3 | the host's OpenSSL 3 | Apache-2.0 | the provider's host (`sw/provider/`, ss 8); X25519 stays in its software |
 | svlint | 0.9.3 (Subaya's lint lane) | MIT | RTL lint with `.svlint.toml` (job `lint-sv`, a required PR check; image `subaya/svlint:0.9.3-cd4e620`) |
 | reuse | 6.3.0, hash-locked with its dependencies in `ci/host/reuse.lock` | GPL-3.0-or-later (tool only; run on Subaya, not shipped) | the `reuse-lint` PR check |
