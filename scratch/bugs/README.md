@@ -68,6 +68,6 @@ Predicted: `fold_probe.sv` prints ok for every shape (#1013), and the random wai
 | 28772 | `fold_probe`: our call shapes and repeat counts | all ok; `repeat ($urandom_range(3, 0))` averages 1.21 (1.5 intended), `(60, 0)` averages 8.41 (30 intended), longest 28 of 4000 | `0797abc5f8653c46ae67b5f25e668d92daf69c7d92271f6ec82388ba9a2a55b2` |
 | 28774 | `pcie-irq` with the wait printed (`wait/`) | 93 checks, 0 errors. 1800 waits: mean 8.35 cycles, longest 28; 0 to 60 (mean 30) intended | `b1cb1976daa79eb5e644bcda0093ae5f5636a0da189542c545cbb93871f29fab` |
 | 28773 | `dma-plain-reset` with the wait printed | 38297 checks, 0 errors. 60 waits: mean 24.9, longest 60; 0 to 400 (mean 200) intended | `fcdb1083d974007c7b5bcf597b74a15b4592dea2f92ab4c06c69bbca6fda6fa3` |
-| 28779 | `dma-regs` with the wait printed | see below | |
+| 28779 | `dma-regs` with the wait printed | 290 checks, 0 errors. 114 waits: mean 1.23 (1.5 intended); 0, 1, 2, 3 cycles came 26, 43, 38, 7 times | `231a6a386302d3a8f34886cba0135185e8fd18245b92620ab1386ff50b0311e5` |
 
 The check counts equal the cited runs', so the instrumented benches took the same path.
