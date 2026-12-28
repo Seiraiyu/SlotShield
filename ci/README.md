@@ -2013,6 +2013,10 @@ the seam in the shell. None of them needs the engine's RTL, so they ran before 5
 | `lint-sv` (Task 5, `SsPcieUser`) | 26561 | a102c9a | `83f8fcd83f2a9397ed0f5804e9ca96970f3a2fd6696cc118070a8e99f3799e26` | pass, 0 violations in 48 files |
 | `pcie-regen` (Task 5) | build 939 | a102c9a | `572ece99b47acbf78d69882ba6742dc3b4d8c4a58cba43d21d4f1da636a86ddc` | timing **met**. `ci/run` judged it fail, as planned, only because the committed flow lacked `SsPcieUser.sv`; after `ci/flow write`, `ci/flow check pcie-regen --build 939` matches. `.job` sha256 `a144ba298ff18b604dcec569582ddcfb48546f92528a85720c699e1b7a550855` |
 | `lint-sv` (Task 5, `pcie-diag` header) | 26562 | 397314f | `54b25eb54ab3435926ebcbc4d89119050d3cfb252cb9a5489f6d2e80ebad60dd` | pass, 0 violations in 48 files |
+| `secret-scan` at f745f53 | 26564 | f745f53 | `a8d70f922ceba7f718e8c1b54fd1d1cf6850d327c34255903b915a1199e338eb` | fail, a false positive: `generic-api-key` read `mlkem_kat.c`'s list of NIST vector file names (`keygen.hex", "...`) as a key and its value. No secret was there |
+| `secret-scan` after 6c6a351 builds the names instead | 26566 | 6c6a351 | `4062a885c7c805c18bb0656e085fbfe1b575b376749aa936ad868ede4d4fe286` | pass, rules unchanged |
+| `bench-build` with that change | 26567 | 6c6a351 | `a50f8c2de3b0fe0f241b6983d7a0a42b1fa1def2a469095ed4d8a06b8a50d3f4` | pass, the same cases and checks as 26560 |
+| `reuse-lint` | 26568 | 6c6a351 | `18c8cb1d925e26ac32306c722ea4648cd7f846c7196b858e1313ee210006fd62` | pass |
 
 The fake engine is ss 5.A's program model, not the RTL: these runs test the tool. No card has run it yet.
 
