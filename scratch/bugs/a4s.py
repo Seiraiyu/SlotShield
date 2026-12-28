@@ -12,6 +12,8 @@ J['bugs-uvmshapes'] = dict(top='bugs_uvmshapes', tb='scratch/bugs/bugs_uvmshapes
 J['bugs-shapes2'] = dict(top='bugs_shapes2', tb='scratch/bugs/bugs_shapes2.sv', sources=['verif/common'], include=['verif/common'])
 J['bugs-shapes3'] = dict(top='bugs_shapes3', tb='scratch/bugs/bugs_shapes3.sv', sources=['verif/common'], include=['verif/common'])
 J['bugs-shapes4'] = dict(top='bugs_shapes4', tb='scratch/bugs/bugs_shapes4.sv', sources=['verif/common'], include=['verif/common'])
+J['min-swrite'] = dict(top='t', tb='scratch/bugs/min_swrite.sv')
+J['min-930'] = dict(top='t', tb='scratch/bugs/min_930.sv')
 J['r965-port'] = dict(top='r965_port', tb='scratch/r965/r965_port.sv', include=['verif/common', 'scratch/r965'], sources=['verif/common', 'scratch/r965/r965_body.svh', 'rtl/poly', 'rtl/keccak', 'rtl/mlkem', 'verif/mlkem/SsMlkemLeakyWrap.sv', 'verif/mlkem/tb/ss_mlkem_wipe_check.sv', 'verif/mlkem/uvm/ss_mlkem_axis_if.sv'])
 def one(n):
     j = J[n]; out = f'scratch/out/{tag}/{n}'; os.makedirs(out, exist_ok=True)
@@ -37,7 +39,7 @@ def one(n):
     sh('suya', 'sim', 'fetch', str(i), '--kind', 'log', '--out', f'{out}/log.txt')
     t = open(f'{out}/log.txt', errors='replace').read()
     inv = re.findall(r'invoke: ryusim compile.*', t)
-    keep = [l[:200] for l in t.splitlines() if re.search(r'^(PROBE|TB_RESULT|R965 (sweep|model|history))|CHECK FAILED|error:', l)][:14]
+    keep = [l[:200] for l in t.splitlines() if re.search(r'^(shown|p=|PROBE|TB_RESULT|R965 (sweep|model|history))|CHECK FAILED|error:', l)][:14]
     return '\n'.join([f'== {n} sim {i} {st} opts_seen={[o for o in opts if inv and o in inv[0]]} log {hashlib.sha256(t.encode()).hexdigest() if False else hashlib.sha256(open(f"{out}/log.txt","rb").read()).hexdigest()}', *keep])
 with ThreadPoolExecutor(3) as ex:
     for r in ex.map(one, jobs): print(r, flush=True)
