@@ -6,7 +6,8 @@
 # "Third-party disclosure"). Subaya host lane, manual set: a one-shot for env 4.A that ss 10 reruns.
 #   - every vendored tree under verif/third_party/, and verif/kat/vectors/, has a row naming its path
 #   - every Microchip core configured in fpga/*/components/*_C0.tcl has a row naming the core
-#   - every URL a ci/host script downloads from maps (MAP below) to a piece that has a row
+#   - every URL in a ci/host script, and in sw/driver/KERNEL (the kernel drv-build downloads), maps
+#     (MAP below) to a piece that has a row
 #   - every image pinned in ci/jobs.toml appears in THIRD_PARTY.md
 # Ends with one line: REPO_CHECK name=disclosure-check result=pass|fail
 set -u
@@ -30,19 +31,22 @@ for c in $(cd "$ROOT" && ls fpga/*/components/*_C0.tcl 2>/dev/null | sed 's|.*/|
 done
 
 # A download host or path (ERE) and the THIRD_PARTY.md text that discloses it; "-" = not third-party
-# material (our own repo, GitHub's API). An unmapped URL fails: add a mapping and a row.
+# material (our own repo, GitHub's API, or a test's .invalid name, which never resolves: RFC 6761).
+# An unmapped URL fails: add a mapping and a row.
 MAP='github\.com/gitleaks/	gitleaks
 subaya-dev\.com/cli/	Subaya and `suya`
+cdn\.kernel\.org/pub/linux/kernel/	| Linux kernel source 
 raw\.githubusercontent\.com/usnistgov/ACVP-Server	usnistgov/ACVP-Server
 github\.com/Seiraiyu/SlotShield	-
-api\.github\.com	-'
-for u in $(cd "$ROOT" && grep -ohE 'https://[A-Za-z0-9./_${}-]+' ci/host/*.sh ci/host/*.py | sort -u); do
+api\.github\.com	-
+^https://[A-Za-z0-9.-]+\.invalid(/|$)	-'
+for u in $(cd "$ROOT" && grep -ohE 'https://[A-Za-z0-9./_${}-]+' ci/host/*.sh ci/host/*.py sw/driver/KERNEL | sort -u); do
   hit=$(printf '%s\n' "$MAP" | while IFS='	' read -r pat txt; do
           if printf '%s\n' "$u" | grep -qE "$pat"; then printf '%s\n' "$txt"; break; fi
         done)
   case $hit in
     '') echo "MISSING download $u: no mapping in disclosure-check.sh"; miss=$((miss + 1)) ;;
-    -)  echo "ok      $u (ours or GitHub's API, not third-party material)" ;;
+    -)  echo "ok      $u (ours, GitHub's API or a reserved test name, not third-party material)" ;;
     *)  need "$hit" "download $u" ;;
   esac
 done
