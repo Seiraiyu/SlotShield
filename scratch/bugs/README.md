@@ -71,3 +71,16 @@ Predicted: `fold_probe.sv` prints ok for every shape (#1013), and the random wai
 | 28779 | `dma-regs` with the wait printed | 290 checks, 0 errors. 114 waits: mean 1.23 (1.5 intended); 0, 1, 2, 3 cycles came 26, 43, 38, 7 times | `231a6a386302d3a8f34886cba0135185e8fd18245b92620ab1386ff50b0311e5` |
 
 The check counts equal the cited runs', so the instrumented benches took the same path.
+
+## #900 on 2.4.3 with --all-four-state: the engine modules (2026-12-28)
+
+ss-5b aaebaf6's RTL (this branch differs by one comment). A quarter of each operation's NIST cases.
+
+| Op | Sim | Result | Log sha256 |
+|---|---|---|---|
+| keygen | 28919 | pass, checks=95 errors=0 | `259158a6649b71f1b9d25195ae9b2839dd4b1bce4f1ea201480a8d61144b6d75` |
+| encaps | 28920 | red, checks=173 errors=91: c2 wrong in all 13 jobs | `c1e78c01e1a90031f36d8daecccd184678103b8b4b2750d92824f20fb554e2fc` |
+| decaps | 28932 | red, checks=134 errors=28: K wrong in 4 of 13 jobs | `d8bcc28980214ad30747fcd5013eb9403af006458e8617be4413b96ffa17bc27` |
+| mlkem-smoke | 28918 | cancelled: the cause was known | |
+
+The cause is our RTL, not RyuSim (ss-5, from 28866's waveform): SsMlkemEngine ORs the NTT's leftover write address and data into a slot a decode is writing. #900 stays open for the 8 engine modules until ss-5's fix is in and encaps and decaps are green here.
