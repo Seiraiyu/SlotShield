@@ -1,0 +1,23 @@
+# RyuSimAlt #965 against ss-5b's wipe checker (scratch, never merged)
+
+Uses the real SsMlkemLeakyWrap, SsMlkemTop, ss_mlkem_wipe_check and ss_mlkem_axis_if from ss-5b 3ff202a.
+Predictions, written before the first run, from IEEE 1800-2017 4.4.2, 4.5, 9.4.2 and 10.4: the Active
+region empties before the next NBA region, so at the clock edge that samples i_clr the check's
+"posedge clk" pass runs first and the "negedge rst_n" pass (rst_e_n_q falls by NBA) runs after it,
+reading the n_wipes the first pass wrote; and a process waiting on owed sees both changes.
+
+A wipe is counted 514 edges after the edge that sampled the clr. W = both counts before the step.
+- gap 2: owed W+1 then W in one slot; then one wipe: W+1.   gap 3, 513: the same end.
+- gap 514: n_wipes becomes W+1 in the slot the reset falls, so owed = W+1 (an old n_wipes gives W); end W+2.
+- gap 515 and more: end W+2.
+
+| Case | port, assign, direct must print |
+|---|---|
+| reset, gap2, gap3, gap513, gap514, gap515, single, badpacket | wipes = owed = 1, 2, 3, 4, 6, 8, 9, 10 |
+| history of owed | 1 2 1 2 3 2 3 4 3 4 5 6 7 8 9 10 |
+| sweep, gaps 1-6 and 505-530 | 59 / 59 |
+| model | 0 mismatching cycles |
+
+Sweep: 6 + 9 (505-513) gaps add 1 each, 17 (514-530) add 2 each: 10 + 15 + 34 = 59.
+Control (inside, hier, none): s = 1 1 3 3 5. #965 says 2.4.2 prints 0 0 2 2 4 for inside and hier.
+"direct" is a diagnostic: no real bench waits on the registers themselves.
