@@ -2,12 +2,12 @@
 
 Read 2026-12-28 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c and the vendored uvm-core 2020.3.1. RyuSim 2.4.2-9b1369c.
 
-94 issues: 53 dropped, 36 not exposed, 3 backdoor probe only, 1 not exposed, measured, 1 cannot be audited.
+94 issues: 53 dropped, 36 not exposed, 3 backdoor probe only, 1 open for the 8 engine modules until 2.4.3, 1 cannot be audited.
 
 | Issue | Verdict | Why |
 |---|---|---|
 | #919 VeeR EL2 Dhrystone: 4-state x-init route runs 627,224 cycles vs 355,033 on 2-state and Verilator (same minstre | cannot be audited | its cause is unknown: VeeR EL2 Dhrystone takes more cycles with x-init than two-state; no code shape to look for |
-| #900 cpp route: an FF-written variable reads 0, not X, before its first write under x-init (two-state rule 8, IEEE  | not exposed, measured | the 0 appears for registers fed only by constants (28572); our unreset pipelines read x there. RTL whose registers might be read unwritten: our plain benches stay green with --all-four-state, where every such register is x |
+| #900 cpp route: an FF-written variable reads 0, not X, before its first write under x-init (two-state rule 8, IEEE  | open for the 8 engine modules until 2.4.3 | the 0 appears for registers fed only by constants (28572); our unreset pipelines read x there. RTL whose registers might be read unwritten: our plain benches stay green with --all-four-state, where every such register is x. Not covered with valid jobs: SsMlkemTop, Engine, Seq, Frame, HashIo, PolyFile, Seeds, Words (ss-5b); their UVM benches do not build on 2.4.2 (28655: #921, #920) |
 | #975 A VPI deposit on a variable nobody reads comes back after the design has written it again | backdoor probe only | the probe deposits on o_data; o_data is a flop and the bench reads it; the bug needs a combinational variable nobody reads. 22970 stands |
 | #974 VPI: reading a string variable returns an old value when nothing in the design ran since the write | backdoor probe only | string reads by VPI; the probe reads no string. 22970 stands |
 | #973 VPI: a write to a register in the same time step as its clock edge survives the edge | backdoor probe only | uvm_hdl_* is used only by ss_backdoor_probe_test; it deposits at time 100, a falling clock edge; the DUT uses rising edges. 22970 stands |

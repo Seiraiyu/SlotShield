@@ -53,3 +53,8 @@ Of the RTL and fpga modules, the plain benches miss the ML-KEM engine (SsMlkemEn
 only) and the board and synthesis tops, which no simulation instantiates. Only the engine's UVM benches reach those eight with valid jobs. They
 don't build on 2.4.2 (RyuSimAlt #921), so mlkem-smoke is expected to fail to build here too. uvm-smoke is the control: it shows whether uvm-core
 itself runs in this mode, and must pass.
+
+- 28656 uvm-smoke --all-four-state: checks=64 errors=0 (log ad62b87c20c76349ea7dab8037e2f73ab414bfae15ba07f6566db8bd902a52e5). uvm-core runs in this mode.
+- 28655 mlkem-smoke --all-four-state: doesn't build, RyuSimAlt #921 and #920 as on the default options. Once 2.4.3 is pinned: rerun it, plus a UVM KAT job
+  each for keygen, encaps and decaps, with --all-four-state on ss-5b's code, beside the gate.
+- Filed: RyuSimAlt #1013 ($swrite; sims 28649, 28662) and a comment on #930 (class fields; sim 28650).
