@@ -1,19 +1,51 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 The SlotShield authors
 # SPDX-License-Identifier: Apache-2.0
-# ss-pcie-helper: the bench host's root helper for the ss 4 loopback card (design 1670, "Host access on
-# bc2"; David, Q2397). Installed root-owned at /usr/local/sbin/ss-pcie-helper, with one sudoers line
-# letting the bench user run exactly that path (sw/bench/README.md). Four verbs and nothing else:
-#   remove  detach our device from Linux before the kit is reprogrammed
-#   rescan  rescan the PCI bus after programming
-#   bind    bind our device to vfio-pci and give /dev/vfio/<group> to the bench user;
-#           prints "bdf=<dddd:bb:dd.f> group=<n>"
-#   lnk     print lspci -vv for our device
+# ss-pcie-helper: the bench host's root helper for the SlotShield card (design 1670, "Host access on
+# bc2", David Q2397; design 1765, "Host access on bc2" and "Module signing", David Q2504). Installed
+# root-owned at /usr/local/sbin/ss-pcie-helper from main, checked by sha256, with one sudoers line
+# letting the bench user run exactly that path (docs/hw/bench-host-setup.md). Seven verbs:
+#   remove      detach our device from Linux before the kit is reprogrammed
+#   rescan      rescan the PCI bus after programming
+#   bind        bind our device to vfio-pci and give /dev/vfio/<group> to the bench user;
+#               prints "bdf=<dddd:bb:dd.f> group=<n>"
+#   lnk         print lspci -vv for our device
+#   drv-load <commit> [poll] [debug]
+#               build slotshield.ko from that commit, sign it with the SlotShield MOK and insmod it.
+#               The commit must be a full 40-hex id reachable from a branch head of $REPO (ACCEPT=
+#               branches), or from main only (ACCEPT=main). A fork's commit, which GitHub also serves
+#               through our URL, is on no branch, so it is refused either way.
+#               THE TRUST BOUNDARY (David, 2026-12-27, choice 1): loading a module signed with the
+#               MOK is root on bc2, and with ACCEPT=branches anyone who can push a branch to $REPO
+#               can have one built and loaded. That includes every process running as the bench
+#               user: Subaya bench runs and the Coxswain members on bc2 both run as stonelyd, which
+#               can push. So any bench script, and anyone who can push a branch, can effectively get
+#               root on bc2. ACCEPT=main builds only commits merged into main through a PR with
+#               green checks. The main ruleset requires no approval, so a holder of the owner's
+#               token can still merge its own PR: against the bench user, main adds a public PR
+#               trail and green CI, not a review. Switching is the one line below.
+#               The build runs as $BUILDER, a system user that exists for this alone and runs nothing
+#               else (not the shared nobody, whose other processes could swap the module between
+#               make and root's copy; cron, at and linger are denied to it in the runbook). Every
+#               $BUILDER process is killed before the build, after it, and on every way out: a failed
+#               make, and a HUP, INT or TERM (a timed-out or cancelled bench run), which the helper
+#               turns into an exit so its EXIT trap runs; make runs in the background so a signal
+#               needn't wait for it. A SIGKILL, which no trap sees, or a second signal while the EXIT
+#               trap runs can skip that cleanup; the reap before the next build covers it. So nothing
+#               one build leaves running can reach a later one. After
+#               make, root kills $BUILDER's processes, makes the whole source tree root's and not
+#               writable by group or others, and only then takes the module: a regular file at its
+#               own path (no symlink at it or above it) that $BUILDER wrote. poll loads it with irq=0;
+#               debug builds it with SS_DEBUG=y (plan 6.C's recovery hook). Nothing else from the
+#               caller reaches make or insmod
+#   drv-unload  rmmod slotshield, if it is loaded
+#   drv-bind    hand our device to slotshield instead of vfio-pci (driver_override, then probe)
 # "Our device" is the one PCI function with vendor 0x11aa, device 0x1556 and class 0x108000 (design
 # 1670, "PCI identity"); any other count is refused, so it never touches the GPU, the NVMe or anything
-# else. bind refuses a device that shares its IOMMU group. It takes nothing from its caller but the
-# verb: PATH and the constants below are fixed. Its test (ss-pcie-helper_test.sh) replaces only the
-# five constant lines SYS, DEVDIR, OWNER, MODPROBE and LSPCI.
+# else. bind refuses a device that shares its IOMMU group. The module is never installed under
+# /lib/modules, so bc2 always boots without it. PATH and the constants below are fixed. Its test
+# (ss-pcie-helper_test.sh) replaces only the 16 constant lines from SYS to RMMOD, and ACCEPT in a
+# copy of its own.
 set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -22,6 +54,18 @@ DEVDIR=/dev/vfio
 OWNER=stonelyd
 MODPROBE="modprobe vfio-pci"
 LSPCI=lspci
+GITDIR=/var/lib/slotshield/git
+REPO=https://github.com/Seiraiyu/SlotShield
+KDIR=/lib/modules/$(uname -r)/build
+MOK=/etc/slotshield/mok/slotshield-mok
+BUILDER=ss-build
+RUNAS="runuser -u ss-build --"
+KILLALL="runuser -u ss-build -- kill -KILL -1"
+PGREP="pgrep -u ss-build"
+CHOWN=chown
+INSMOD=insmod
+RMMOD=rmmod
+ACCEPT=branches
 VENDOR=0x11aa
 DEVICE=0x1556
 CLASS=0x108000
@@ -29,6 +73,31 @@ CLASS=0x108000
 die() {
   echo "ss-pcie-helper: $*" >&2
   exit 1
+}
+
+usage() {
+  die "usage: ss-pcie-helper remove|rescan|bind|lnk|drv-unload|drv-bind, or drv-load <commit> [poll] [debug]"
+}
+
+# Kill every $BUILDER process; 0 once pgrep says none is left (its exit 1), 1 if some survive 5 s or
+# pgrep fails any other way: it fails closed. kill -1 signals all of the user's processes in one
+# pass, so a forking process can't slip past it; the loop waits until they are gone.
+reap() {
+  i=0
+  while :; do
+    $KILLALL 2> /dev/null || true
+    if $PGREP > /dev/null 2>&1; then
+      :
+    else
+      rc=$?
+      if [ "$rc" -eq 1 ]; then return 0; fi
+      echo "ss-pcie-helper: pgrep failed ($rc)" >&2
+      return 1
+    fi
+    i=$((i + 1))
+    if [ "$i" -ge 50 ]; then return 1; fi
+    sleep 0.1
+  done
 }
 
 # The sysfs path of our one device, or a refusal.
@@ -47,7 +116,8 @@ ours() {
   echo "$found"
 }
 
-[ $# -eq 1 ] || die "usage: ss-pcie-helper remove|rescan|bind|lnk"
+[ $# -ge 1 ] || usage
+if [ "$1" != drv-load ] && [ $# -ne 1 ]; then usage; fi
 case $1 in
   remove)
     d=$(ours)
@@ -76,7 +146,104 @@ case $1 in
     d=$(ours)
     $LSPCI -vv -s "$(basename "$d")"
     ;;
+  drv-load)
+    { [ $# -ge 2 ] && [ $# -le 4 ]; } || usage
+    sha=$2
+    case $sha in *[!0-9a-f]* | '') die "not a full lowercase commit id: $sha" ;; esac
+    [ "${#sha}" -eq 40 ] || die "not a full lowercase commit id: $sha"
+    shift 2
+    poll=
+    mflag=
+    kind=release
+    mode=irq
+    for w in "$@"; do
+      case $w in
+        poll)
+          [ -z "$poll" ] || die "poll given twice"
+          poll=irq=0
+          mode=poll
+          ;;
+        debug)
+          [ -z "$mflag" ] || die "debug given twice"
+          mflag=SS_DEBUG=y
+          kind=debug
+          ;;
+        *) die "unknown drv-load word '$w' (poll|debug)" ;;
+      esac
+    done
+    [ ! -e "$SYS/module/slotshield" ] || die "slotshield is already loaded: drv-unload first"
+    case $ACCEPT in
+      branches) refs=refs/remotes/origin/ where="any branch" ;;
+      main) refs=refs/remotes/origin/main where=main ;;
+      *) die "ACCEPT is neither branches nor main" ;;
+    esac
+    [ -d "$GITDIR" ] || git init -q --bare "$GITDIR"
+    git -C "$GITDIR" fetch -q --prune "$REPO" '+refs/heads/*:refs/remotes/origin/*' ||
+      die "cannot fetch the branches of $REPO"
+    on=
+    for h in $(git -C "$GITDIR" for-each-ref --format='%(objectname)' "$refs"); do
+      if git -C "$GITDIR" merge-base --is-ancestor "$sha" "$h" 2> /dev/null; then
+        on=$h
+        break
+      fi
+    done
+    [ -n "$on" ] || die "$sha is not on $where of $REPO: refused"
+    # Nothing an earlier build left behind may see this one
+    reap || die "cannot confirm that no $BUILDER process is left"
+    B=$(mktemp -d /tmp/ss-drv.XXXXXX)
+    trap 'reap || echo "ss-pcie-helper: cannot confirm that no $BUILDER process is left" >&2; rm -rf "$B"' EXIT
+    # dash runs no EXIT trap when a signal kills it: make HUP, INT and TERM an exit instead
+    trap 'exit 1' HUP INT TERM
+    mkdir "$B/src"
+    git -C "$GITDIR" archive "$sha" sw/driver sw/include | tar -x -C "$B/src"
+    $CHOWN -R "$BUILDER" "$B/src"
+    chmod 0711 "$B"
+    # In the background, so a signal interrupts the wait at once rather than after make
+    # shellcheck disable=SC2086
+    $RUNAS make -C "$KDIR" M="$B/src/sw/driver" $mflag modules > "$B/make.log" 2>&1 &
+    if ! wait "$!"; then
+      cat "$B/make.log" >&2
+      die "slotshield.ko did not build from $sha"
+    fi
+    # The build is over: no $BUILDER process is left, then the tree is root's and nobody else may
+    # write in it, so nothing can rename, replace or rewrite anything in it between these checks
+    # and root's copy
+    reap || die "cannot confirm that no $BUILDER process is left"
+    ko=$B/src/sw/driver/slotshield.ko
+    own=$(stat -c %u "$ko" 2> /dev/null || true)
+    $CHOWN -R root:root "$B/src"
+    chmod -R go-w "$B/src"
+    [ "$(realpath -e "$ko" 2> /dev/null || true)" = "$ko" ] && [ -f "$ko" ] && [ ! -L "$ko" ] ||
+      die "slotshield.ko is not a regular file at its own path (missing, or a symlink at it or above it)"
+    [ "$own" = "$(id -u "$BUILDER")" ] || die "slotshield.ko was not written by $BUILDER"
+    install -m 0600 "$ko" "$B/slotshield.ko"
+    "$KDIR/scripts/sign-file" sha512 "$MOK.priv" "$MOK.der" "$B/slotshield.ko" || die "signing failed"
+    tail -c 28 "$B/slotshield.ko" | grep -q '~Module signature appended~' ||
+      die "the module carries no signature"
+    # shellcheck disable=SC2086
+    $INSMOD "$B/slotshield.ko" $poll || die "insmod refused slotshield.ko (the kernel log says why)"
+    echo "loaded $sha build=$kind mode=$mode"
+    ;;
+  drv-unload)
+    if [ -e "$SYS/module/slotshield" ]; then
+      $RMMOD slotshield || die "rmmod slotshield failed"
+      echo "unloaded"
+    else
+      echo "not loaded"
+    fi
+    ;;
+  drv-bind)
+    [ -e "$SYS/module/slotshield" ] || die "slotshield is not loaded: drv-load first"
+    d=$(ours)
+    bdf=$(basename "$d")
+    echo slotshield > "$d/driver_override"
+    if [ -e "$d/driver" ]; then echo "$bdf" > "$d/driver/unbind"; fi
+    echo "$bdf" > "$SYS/bus/pci/drivers_probe"
+    drv=$(readlink "$d/driver" 2> /dev/null || true)
+    [ "${drv##*/}" = slotshield ] || die "$bdf did not bind to slotshield (the kernel log says why)"
+    echo "bdf=$bdf driver=slotshield"
+    ;;
   *)
-    die "unknown verb '$1' (remove|rescan|bind|lnk)"
+    die "unknown verb '$1' (remove|rescan|bind|lnk|drv-load|drv-unload|drv-bind)"
     ;;
 esac

@@ -52,7 +52,7 @@ class Verdict(unittest.TestCase):
         self.assertIn("no subaya-connector check runs read", out)
 
     def test_markers(self):
-        self.assertEqual(pc.log_markers("pass\nlane sim, run 23675\nhttps://subaya-dev.com/x"), [])
+        self.assertEqual(pc.log_markers("pass\nlane sim, run 23675\nhttps://example.invalid/x"), [])
         self.assertEqual(pc.log_markers("TB_RESULT tb=x\n[libero] timing=met"), ["TB_RESULT", "[libero]"])
 
 if __name__ == "__main__":

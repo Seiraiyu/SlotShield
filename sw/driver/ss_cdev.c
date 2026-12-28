@@ -324,6 +324,23 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 	return n;
 }
 
+#ifdef SS_DEBUG
+/* SS_IOC_DBG_HOLD, debug builds only (plan 6.C): the recovery test's wedged card */
+static long ss_ioctl_dbg_hold(struct ssf *f)
+{
+	struct ssd *d = f->d;
+	long rc = 0;
+
+	mutex_lock(&d->lock);
+	if (d->dead)
+		rc = -ENODEV;
+	else
+		ss_ring_dbg_hold(&d->ring);
+	mutex_unlock(&d->lock);
+	return rc;
+}
+#endif
+
 static long ss_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct ssf *f = file->private_data;
@@ -336,6 +353,10 @@ static long ss_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		return ss_ioctl_submit(f, p);
 	case SS_IOC_REAP:
 		return ss_ioctl_reap(f, p);
+#ifdef SS_DEBUG
+	case SS_IOC_DBG_HOLD:
+		return ss_ioctl_dbg_hold(f);
+#endif
 	default:
 		return -ENOTTY;
 	}

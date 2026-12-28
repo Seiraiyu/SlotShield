@@ -1,10 +1,10 @@
 /* SPDX-FileCopyrightText: 2026 The SlotShield authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* ss-ring-test: the ring core (sw/driver/ss_ring.c) against the card fake (plan 6.A Task 11). The ID
-   check, the image probe, loopback stress at several ring sizes (16-bit index rollover at log2 1),
-   a full ring, bad lengths, the engine hook, deadlines, ring errors (a foreign tag, an H2C halt),
-   truncation, wiping, and shutdown. Prints each failed check and RING_RESULT checks=<n> errors=<m>;
-   exits 1 on any failure. */
+   check and its one reset on all ones (plan 6.C Task 20), the image probe, loopback stress at several
+   ring sizes (16-bit index rollover at log2 1), a full ring, bad lengths, the engine hook, deadlines,
+   the debug hold (plan 6.C), ring errors (a foreign tag, an H2C halt), truncation, wiping, and
+   shutdown. Prints each failed check and RING_RESULT checks=<n> errors=<m>; exits 1 on any failure. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,6 +74,48 @@ static void t_id(void) {
   T(ss_ring_id_version(0x5353504300000001ull) < 0, "ID SSPC v1 refused");
   T(ss_ring_id_version(0x5353504300000004ull) < 0, "ID SSPC v4 refused");
   T(ss_ring_id_version(0) < 0 && ss_ring_id_version(~0ull) < 0, "0 and all-ones refused");
+}
+
+/* ss_ring_id_check (plan 6.C Task 20, runs 351 and 354): the ID reads, then reset returns rc */
+struct idfake {
+  uint64_t reads[2];
+  unsigned nread, nreset;
+  uint32_t off;
+  int rc;
+};
+static uint64_t idf_rd(void *ctx, uint32_t off) {
+  struct idfake *f = ctx;
+  f->off = off;
+  return f->reads[f->nread < 2 ? f->nread++ : 1];
+}
+static int idf_reset(void *ctx) {
+  struct idfake *f = ctx;
+  f->nreset++;
+  return f->rc;
+}
+
+static void t_id_check(void) {
+  struct ss_id_check c;
+  struct idfake good = {{0x5353504300000003ull, 0}, 0, 0, 0, 0};
+  T(ss_ring_id_check(idf_rd, idf_reset, &good, &c) == 3 && good.nreset == 0 && good.nread == 1 &&
+    !c.reset_tried && c.second == 0x5353504300000003ull && good.off == SSDMA_OFF_R_ID,
+    "id check: a good ID, one read, no reset");
+  struct idfake cured = {{~0ull, 0x5353504300000003ull}, 0, 0, 0, 0};
+  T(ss_ring_id_check(idf_rd, idf_reset, &cured, &c) == 3 && cured.nreset == 1 && cured.nread == 2 &&
+    c.reset_tried && c.reset_rc == 0 && c.first == ~0ull && c.second == 0x5353504300000003ull,
+    "id check: all ones, one reset, then a good ID");
+  struct idfake still = {{~0ull, ~0ull}, 0, 0, 0, 0};
+  T(ss_ring_id_check(idf_rd, idf_reset, &still, &c) < 0 && still.nreset == 1 && still.nread == 2 &&
+    c.reset_tried && c.second == ~0ull, "id check: all ones, one reset, still all ones: refused");
+  struct idfake noreset = {{~0ull, 0x5353504300000003ull}, 0, 0, 0, -25};
+  T(ss_ring_id_check(idf_rd, idf_reset, &noreset, &c) < 0 && noreset.nreset == 1 &&
+    noreset.nread == 1 && c.reset_rc == -25, "id check: a refused reset is not read again: refused");
+  struct idfake zero = {{0, 0x5353504300000003ull}, 0, 0, 0, 0};
+  T(ss_ring_id_check(idf_rd, idf_reset, &zero, &c) < 0 && zero.nreset == 0 && zero.nread == 1,
+    "id check: a wrong ID that isn't all ones: refused, no reset");
+  struct idfake v1 = {{0x5353504300000001ull, 0x5353504300000003ull}, 0, 0, 0, 0};
+  T(ss_ring_id_check(idf_rd, idf_reset, &v1, &c) < 0 && v1.nreset == 0,
+    "id check: an unknown version: refused, no reset");
 }
 
 static void t_probe(void) {
@@ -259,6 +301,41 @@ static void t_timeout(void) {
   ss_fake_free(&f);
 }
 
+/* Plan 6.C's recovery hook: with the hold on, the card gets no C2H buffer back, so once its four are
+   used the next jobs pass their deadline and the ring recovers as from a wedged card; the reset
+   clears the hold and the next job is good. */
+static void t_hold(void) {
+  static uint8_t in[8][64], out[8][64];
+  struct ss_job j[8];
+  struct ss_cpl c[8];
+  struct ss_fake f;
+  int n, got = 0;
+  if (ss_fake_init(&f, 0, 2, 50000000ull)) { /* 4 slots, 50 ms */
+    T(0, "the fake starts");
+    return;
+  }
+  for (unsigned i = 0; i < 8; i++) {
+    fill(in[i], 64);
+    j[i] = job(i, in[i], 64, out[i], 64);
+  }
+  ss_ring_dbg_hold(&f.ring);
+  T(f.ring.hold == 1, "the hold is on");
+  T(ss_fake_submit(&f, j, 4) == 4, "a ring's worth of jobs goes in");
+  while (got < 4 && (n = ss_fake_reap(&f, c + got, 4 - (unsigned)got)) > 0) got += n;
+  T(got == 4 && c[0].err == 0 && c[3].err == 0 && memcmp(out[3], in[3], 64) == 0,
+    "they come back: the card had its four C2H buffers");
+  T(ss_fake_submit(&f, j + 4, 4) == 4, "four more go in");
+  T(ss_fake_reap(&f, c, 4) == 0, "nothing comes back: no C2H buffer was given back to the card");
+  sleep_ms(70);
+  n = ss_fake_reap(&f, c, 4);
+  T(n == 4 && c[0].err == ETIMEDOUT && c[3].err == ETIMEDOUT, "past the deadline they fail ETIMEDOUT");
+  T(f.ring.st.resets == 1 && f.ring.hold == 0 && !f.ring.dead, "one reset, and it cleared the hold");
+  fill(in[0], 64);
+  T(one(&f, in[0], 64, out[0], 64, c) == 0 && c[0].err == 0 && memcmp(out[0], in[0], 64) == 0,
+    "the next job after the reset is good");
+  ss_fake_free(&f);
+}
+
 static void t_ring_errors(void) {
   static uint8_t in[64], out[64];
   struct ss_fake f;
@@ -345,6 +422,7 @@ static void t_irq(void) {
 
 int main(void) {
   t_id();
+  t_id_check();
   t_probe();
   t_loop(1, 70000, 64); /* 70,000 jobs through 2 slots: the 16-bit indices wrap */
   t_loop(3, 5000, 512);
@@ -356,6 +434,7 @@ int main(void) {
   t_truncate();
   t_engine();
   t_timeout();
+  t_hold();
   t_ring_errors();
   t_shutdown();
   t_irq();
