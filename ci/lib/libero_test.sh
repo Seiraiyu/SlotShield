@@ -99,9 +99,9 @@ reset_stub() { rm -rf "$STUB"; mkdir -p "$STUB"; echo '{"data":[]}' > "$STUB/lis
 suite() { # suite <job> <conclusion> <build id>
   printf '{"item":{"id":"s1","finished":true,"checks":[{"job_name":"%s","lane":"x","status":"completed","conclusion":"%s","run_id":"%s"}]}}\n' "$1" "$2" "$3" > "$STUB/suite.json"
 }
-report() { # report <n> <status> <timing> <files json> [<dir>]
-  printf '{"item":{"id":"9","status":"%s","recipe":{"dir":"%s"},"result":{"files":%s,"summary":{"timing":"%s","worst_slack_ns":1.5,"clock":"clk_50m"}}}}\n' \
-    "$2" "${5:-fpga/t-gen}" "$4" "$3" > "$STUB/report.$1.json"
+report() { # report <n> <status> <timing> <files json> [<dir>]; its commit is $AT (a JSON value), else HEAD
+  printf '{"item":{"id":"9","status":"%s","recipe":{"dir":"%s","commit":%s},"result":{"files":%s,"summary":{"timing":"%s","worst_slack_ns":1.5,"clock":"clk_50m"}}}}\n' \
+    "$2" "${5:-fpga/t-gen}" "${AT:-\"$(git -C "$T/repo" rev-parse HEAD)\"}" "$4" "$3" > "$STUB/report.$1.json"
 }
 # expect <name> <exit> <pattern in ci/run's output> -- <ci/run args>
 expect() {
@@ -270,6 +270,16 @@ reset_stub; echo 30 > "$STUB/ci_sleep"; echo '{}' > "$STUB/suite.json"; echo bef
 echo '{"data":[{"id":"800","status":"succeeded"}]}' > "$STUB/list_after.json"; cp "$T/flow.log" "$STUB/log.txt"; report 1 succeeded met '["out/top.job"]'
 expect "an old build is never judged as ours" 1 "Do not start a new run"         -- t-gen
 unknown "an old build is never judged as ours: unknown"
+
+# A newer build that isn't at our commit is somebody else's: finished or running, it is never ours.
+for at in '"0123456789abcdef0123456789abcdef01234567"' null; do for st in succeeded running; do
+  submit_rcs 7a 7a 7a; cp "$T/flow.log" "$STUB/log.txt"
+  echo '{"data":[{"id":"800","status":"succeeded"}]}' > "$STUB/list.json"
+  echo '{"data":[{"id":"919","status":"'$st'"},{"id":"800","status":"succeeded"}]}' > "$STUB/list_after.json"
+  AT=$at report 1 $st met '["out/top.job"]'
+  expect "a newer $st build at commit $at isn't ours" 1 "Do not start a new run" -- t-gen
+  unknown "a newer $st build at commit $at: unknown, with the key"
+done; done
 
 submit_rcs 7 6 7
 export SUBAYA_IDEMPOTENCY_KEY=key-abc123

@@ -79,6 +79,7 @@ case "$1 ${2:-}" in "sim run"|"host run"|"lint --job")
         case " $* " in *" --json "*)
           jq -n --arg m "$msg $hint" --arg k "$key" '{error: {code: "outcome_unknown", message: $m, details: {idempotency_key: $k}}}' ;; esac
         printf 'suya: %s\n%s\n' "$msg" "$hint" >&2; exit 16 ;;
+    137) kill -KILL $$ ;;   # suya killed by a signal, saying nothing
     *)  echo "suya: stub error (request r1)" >&2; exit "$rc" ;;
   esac ;;
 esac
@@ -237,6 +238,15 @@ for l in sim host lint; do for x in 7 6; do
   submits    "$l: exit $x: no re-run"            1
   result_is  "$l: exit $x: status refused"       t-$l '.status == "refused"'
 done; done
+
+# Killed by a signal, suya can't say whether Subaya took the submit.
+for l in sim host lint; do
+  rcs 137
+  expect "$l: suya killed: unknown"              1 "submit outcome unknown (suya exit 137)" -- t-$l
+  submits    "$l: suya killed: no re-run"        1
+  prints     "$l: suya killed: prints the key"   ": SUBAYA_IDEMPOTENCY_KEY=$(sent_key) ci/run t-$l"
+  result_is  "$l: suya killed: status unknown"   t-$l '.status == "unknown"'
+done
 
 rcs 16 7 6
 expect "exit 7 or 6 after a 16 is still unknown" 1 "Do not start a new run" -- t-sim
