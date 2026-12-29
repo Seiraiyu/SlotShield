@@ -13,6 +13,7 @@ MPF300T-1FCG484E, and to program it.
 | `core-probe/` | `libero-cmd` probe that reports the Libero install's cores, their configuration and device data (env 2.A/2.B) |
 | `poly-synth/` | ss 3's polynomial units for Libero's 5.0 ns area and timing measurement (`libero-poly-synth`, plan 3.B); measured, never programmed |
 | `mlkem-synth/` | ss 5: the engine alone at 5.0 ns for area and Fmax (App `mlkem-synth`, job `libero-mlkem-synth`, manual); measured, never programmed |
+| `mlkem-image/` | the ss 5 image: `pcie/`'s shell `SsPcieTop` with one ML-KEM-768 engine behind the DMA, at 100 MHz (App and job `mlkem-image`, manual; plan 5.C). `bench-build` checks that its `components/` and `constraints/` equal `pcie/`'s |
 | `prog/` | the bench host: `uart-check`, which judges a Subaya bench run's UART capture (env 2.C), plus the diagnostics `fpexpress` (FlashPro Express wrapper) and `scan-chain.tcl`. See `docs/hw/bench-host-setup.md` |
 | `<design>/` | Libero Tcl, IP generator configuration (`components/*.tcl`) and constraints for a design, added by the stage that needs them |
 

@@ -1348,6 +1348,16 @@ app     = "pcie-regen"
 path    = "fpga/pcie"
 sources = ["rtl/dma"]
 
+# ss 5.C (design 1738): the engine image: fpga/pcie's shell with the ML-KEM-768 engine as its user
+# logic. Timing met at the 100 MHz AXI clock. Programmed only in plan 5.D.
+[job."mlkem-image"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "mlkem-image"
+path    = "fpga/mlkem-image"
+sources = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+
 # ss 4.C (plan 1726 Task 9a): the pcie-diag image, the loopback image plus a UART status line
 # (fpga/pcie-diag/README.md). Same sources as pcie-regen, plus fpga/bringup/rtl for SsUartTx.
 # Built for the R3 diagnosis; programmed only on the coxswain's go.

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # ci/host/mlkem-ct-greps.sh: the coding standard's four constant-time greps over rtl/mlkem/
+# and the engine image's user block, fpga/mlkem-image/SsPcieUser.sv, which carries the engine's _sec nets
 # (docs/coding-standard.md, "Secret-carrying signals end in _sec"; design 1738, "How review checks
 # it"; plan ss 5.B). The first three must print nothing. The fourth must print exactly the engine's
 # two declassification points and nothing else:
@@ -14,9 +15,13 @@ set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT" || exit 1
 out() { echo "REPO_CHECK name=mlkem-ct-greps result=$1${2:+ detail=$2}"; }
-FILES=$(ls rtl/mlkem/*.sv 2>/dev/null)
+FILES=$(ls rtl/mlkem/*.sv fpga/mlkem-image/SsPcieUser.sv 2>/dev/null)
 if [ -z "$FILES" ]; then
   out fail "no rtl/mlkem/*.sv"
+  exit 1
+fi
+if [ ! -f fpga/mlkem-image/SsPcieUser.sv ]; then   # ls would only skip it
+  out fail "no fpga/mlkem-image/SsPcieUser.sv"
   exit 1
 fi
 FAIL=0
