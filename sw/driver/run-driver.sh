@@ -32,8 +32,9 @@
 # read fails the run rather than passing it with nothing seen (PR #74's review). id_reset and
 # id_reset_fail count probe's one reset of a card whose BAR0 ID read all ones (Task 20): done, and
 # refused or failed; they are reported, not judged.
+# While loaded, lspci must show BusMaster+ and RlxdOrd-; after every unload, BusMaster- (busmaster=off).
 # The last line is SSDRV_RESULT mode=<m> result=pass|fail <fields> [detail=<why>]; exit 0 only on pass.
-# Captures in $SSDRV_OUT (default out/): build.txt, lib.txt, load.txt, lspci.txt, tool-<name>.txt,
+# Captures in $SSDRV_OUT (default out/): build.txt, lib.txt, load.txt, lspci.txt, lspci-unloaded.txt, tool-<name>.txt,
 # interrupts.txt, reload.txt, vfio-sweep.txt, kernel.txt. Its test (run-driver_test.sh) replaces the
 # commands through the SSDRV_* variables; on the bench they are all unset.
 set -u
@@ -62,6 +63,7 @@ BG=
 BAD=0
 DMAR=0
 PROBE=0
+BUSMASTER=off
 mkdir -p "$OUT"
 
 add() { FIELDS="$FIELDS $*"; }
@@ -75,6 +77,9 @@ unload() { # stop our background tool, then the module: on every way out
   if [ -n "$LOADED" ]; then
     $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1 || add unload=fail
     LOADED=
+    # the card may not master the bus once its driver is gone (plan 6.D Task 20)
+    $SUDO "$H" lnk > "$OUT/lspci-unloaded.txt" 2>&1 || true
+    if ! grep -q 'Control:.*BusMaster-' "$OUT/lspci-unloaded.txt"; then BUSMASTER=on; fi
   fi
 }
 trap unload EXIT
@@ -91,7 +96,7 @@ kernel() { # the run window's kernel lines that matter, and the count of bad one
   IDRESET_FAIL=$(grep -cE 'function reset: -[0-9]+;' "$OUT/kernel.txt" || true)
   # the driver's own soft resets (rate-limited lines: SS_IOC_INFO has the count)
   CARDRESET=$(grep -c 'card soft-reset:' "$OUT/kernel.txt" || true)
-  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE id_reset=$IDRESET id_reset_fail=$IDRESET_FAIL card_reset_lines=$CARDRESET"
+  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE id_reset=$IDRESET id_reset_fail=$IDRESET_FAIL card_reset_lines=$CARDRESET busmaster=$BUSMASTER"
 }
 
 fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
@@ -102,6 +107,7 @@ fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
   if [ "$v" = pass ] && [ "$BAD" -gt 0 ]; then v=fail why=kernel_log; fi
   if [ "$v" = pass ] && [ "$DMAR" -gt 0 ]; then v=fail why=dmar; fi
   if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$PROBE" -eq 0 ]; then v=fail why=no_probe_line; fi
+  if [ "$v" = pass ] && [ "$BUSMASTER" != off ]; then v=fail why=busmaster; fi
   # a soft reset nobody asked for fails the run; ereset must have logged its own
   case $MODE in
     recover | reload) ;;
@@ -181,6 +187,9 @@ info() { # load, then the link and the driver's view of the card
   width=$(sed -n 's/.*LnkSta:.*Width \(x[0-9]*\).*/\1/p' "$OUT/lspci.txt" | head -n 1)
   add "speed=${speed:-none} width=${width:-none}"
   if [ "$speed" != 5GT/s ] || [ "$width" != x4 ]; then fin fail link; fi
+  # both must hold while the driver runs, or the check after the unload would say nothing
+  grep -q 'Control:.*BusMaster+' "$OUT/lspci.txt" || fin fail busmaster_off_while_loaded
+  grep -q 'RlxdOrd-' "$OUT/lspci.txt" || fin fail relaxed_ordering
   tool info info || fin fail info
   want=2
   case " $OPTS " in *" poll "*) want=1 ;; esac

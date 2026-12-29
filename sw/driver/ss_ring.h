@@ -157,8 +157,8 @@ int ss_ring_reap(struct ss_ring *r);
 /* Sends one op-0 job and waits: SS_RING_IMAGE_* or a negative errno. Call once, after init. */
 int ss_ring_probe_image(struct ss_ring *r);
 
-/* Stops the card (soft reset), fails every job in flight with err, wipes every buffer, and marks
- * the ring dead. After it, the memory may be freed.
+/* Stops the card (soft reset), ends its DMA (dma_off), fails every job in flight with err, wipes
+ * every buffer, and marks the ring dead. After it, the memory may be freed. May sleep.
  */
 void ss_ring_shutdown(struct ss_ring *r, int err);
 

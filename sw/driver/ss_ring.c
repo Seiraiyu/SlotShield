@@ -147,7 +147,8 @@ static void ss_fail_all(struct ss_ring *r, int err)
 /*
  * Soft reset, and wait for it: from then on the card does no DMA, and what it wrote before is in
  * memory (a read's completion pushes the writes ahead of it). A card that doesn't come back is
- * marked dead; its owner then calls ss_ring_shutdown() or frees the memory, and both wipe.
+ * marked dead but may still write to memory; its owner then calls ss_ring_shutdown(), which ends
+ * its DMA and wipes, or, if ss_ring_init() failed, ends the DMA and frees.
  */
 static int ss_ring_quiesce(struct ss_ring *r)
 {
@@ -517,6 +518,8 @@ void ss_ring_shutdown(struct ss_ring *r, int err)
 			r->p->delay_us(r->p->ctx, 10);
 		}
 	}
+	/* a card that never finished its reset can still write: end that before the wipe */
+	r->p->dma_off(r->p->ctx);
 	ss_fail_all(r, err);
 	ss_wipe_all(r);
 	r->dead = 1;
