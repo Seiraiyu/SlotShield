@@ -2,7 +2,7 @@
 
 Read 2026-12-28 and 2026-12-29 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (its SystemVerilog is main's) and the vendored uvm-core 2020.3.1. The measurements are on RyuSim 2.4.2-9b1369c.
 
-115 issues: 66 dropped, 43 not exposed, 3 backdoor probe only, 1 open for the 8 engine modules until 2.4.3, 1 cannot be audited, 1 exposed: stimulus only.
+116 issues: 66 dropped, 45 not exposed, 3 backdoor probe only, 1 cannot be audited, 1 exposed: stimulus only.
 
 | Issue | Verdict | Why |
 |---|---|---|
