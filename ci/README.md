@@ -102,8 +102,8 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 
 | Set | What runs it | Jobs |
 |-----|--------------|------|
-| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (129 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
+| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (134 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual` |
 
@@ -2402,9 +2402,11 @@ all-ones BAR0 after vfio-pci's release (a finding for ss 9, `docs/hw/runs/hw-339
 
 ## ss 5.C results
 
-Plan 1785, the engine behind the DMA. **Tasks 1-5 only so far**: the KAT tool, its bench script, and
-the seam in the shell. None of them needs the engine's RTL, so they ran before 5.B merged. Tasks 6-12
-(the system bench and `mlkem-image`) follow PR #68.
+Plan 1785, the engine behind the DMA. Nothing here has run on a card: plan 5.D programs the kit.
+
+### Tasks 1-5: the KAT tool, its bench script and the shell's seam
+
+None of these needs the engine's RTL, so they ran before 5.B merged.
 
 | Job | Run | Commit | Log sha256 | Result |
 |---|---|---|---|---|
@@ -2441,6 +2443,40 @@ route: 10 iterations in 932 and 7 in 939, duplicating different register-block a
 0.66 ns less setup slack is on the same 100 MHz clock and leaves 2.8 ns. PF_PCIE's initialisation
 data (`Design_Initialization_Data_Report`) is identical. Build 939 is evidence only and was not
 programmed: the kit's loopback image stays 932.
+
+### Tasks 6-10: the engine behind the DMA in simulation
+
+The system bench (`verif/mlkem/sys/`, described in `verif/mlkem/README.md`) puts `fpga/mlkem-image/SsPcieUser.sv`, the file the bitstream is built from, behind the real `SsDmaTop`. Jobs go in and answers come out through host memory. All sims ran RyuSim 2.4.3-88c1df4.
+
+| Task | Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|---|
+| 6 | `mlkem-smoke` | 30217 | b267840 | `08605c4a3a67eb30d118d801677a4b0a74a60066b6d1b4c96875e3cef5b84918` | pass, `checks=89 errors=0`; the role checker watched 45,504 cycles with a slot write |
+| 6 | `neg-mlkem-uvm-norole` | 30219 | b267840 | `83613b5513c39dfc40c28286ad8580995117d424ca8217ed4b32424b59f184c3` | fails as it must, `checks=89 errors=1`: with the role checker blinded, "the role checker watched the slot writes: 0 cycles" is the only error |
+| 6 | `dma-smoke` | 30220 | b267840 | `f8165b36cbfe816b79f0bcce57e0ee0506a4d5a0ba555bba45b96d0a5c272989` | pass, `checks=10693 errors=0` |
+| 6 | `neg-mlkem-ni-norole` | 30221 | b267840 | `9bdd9cdb2b022bc0b40d75328f7e055b4bc6b647350b42737203217cf9e99a30` | fails as it must, `checks=59 errors=1`: the same for twin B's checker alone (twin A's saw 66,432 cycles) |
+| 6 | `mlkem-uvm-ni` | 30309 | b267840 | `e5eaaf8f0c0675dca01d66738da7eb13a9390ade6e24fd4f02f31c8f773ba1a8` | pass, `checks=59 errors=0`; 66,432 on each twin |
+| 6 | `mlkem-uvm-errors` | 30315 | b267840 | `1efe77e160205e00cb8ed7694890fefdf6feeda9c137af3b5da776c75ba66e7c` | pass, `checks=133 errors=0`; 63,598 |
+| 6 | `mlkem-uvm-nist-s0` | 30316 | b267840 | `35c55ec1666f257ef94dd3d518c2f0f8d36e46ceade5ddc9e7bfa71b3e3c9574` | pass, `checks=486 errors=0` |
+| 6 | `dma-sg-random` | 30318 | b267840 | `1f1fd27e3ce89c5d34d83f15bd656ad47ee5991115b0d0cc0a8c52ea1f3e44af` | pass, `checks=415867 errors=0` |
+| 6 | `dma-ring-wrap` | 30387 | b267840 | `6ed7398c02d7588f634497368ffdfaaec0bc2123bfb269c784c702ef0bc59815` | pass, `checks=26835 errors=0` |
+| 6 | `dma-backpressure` | 30487 | b267840 | `7a6cb934e51a50a7d9e9926cdade94189626501551ac2c97f3efb9c6785c53ad` | pass, `checks=11048 errors=0` |
+| 6 | `dma-errors` | 30510 | b267840 | `d0270850bffc5516aebdb47c3053405a7b0e0f905acc4462d9a9b907195a847f` | pass, `checks=15255 errors=0` |
+| 6 | `dma-noninterference` | 30511 | b267840 | `44ce53528698b1d69ca38707e8472f2456a4cf12ecf898b1c54a72b5f9bf7b7f` | pass, `checks=40003 errors=0` |
+| 6 | `dma-irq` | 30513 | b267840 | `3c6fd81e465c8aef5c2087f61ededb4fec793740b1a5770a0b668bc49649a1e1` | pass, `checks=64376 errors=0` |
+| 7 | `mlkem-sys-smoke`, red | 30225 | cd8001c | `27d64109237bd3b292468c96d23c194cabddb2d28f5502f8e006fd7e5b1dca10` | fail as planned: the only error is the unknown module `SsPcieUser` |
+| 7 | `lint-sv` | 30235 | 886f6aa | `d69382043bc4f17075640d7e7753b9ff1276709644b8b612097f8824ec76aca1` | pass, 0 violations in 62 files |
+| 7 | `mlkem-sys-smoke` | 30308 | fd4f133 | `ac59417485bd2253d731eb4e98785ebee974f54a92d9dfb3bb2cfa84ff60b6c0` | pass, `checks=14407 errors=0`; traced; 105,660 watched write cycles; `decaps` and `decaps-tampered` both 14,557 cycles, before and after the soft reset |
+| 8 | `mlkem-sys-nist-s1` | 30518 | 650c598 | `81ca69ad3888bdad5a39b649efe97e10ce904a995261209e950eac86093d26ed` | pass, `checks=32385 errors=0` |
+| 8 | `mlkem-sys-nist-s2` | 30523 | 650c598 | `419fe3c6c602f8c39fdfdefc75b8eec71321e182193f4a021eb11cdd19af9022` | pass, `checks=32385 errors=0` |
+| 9 | `neg-mlkem-sys-corrupt` | 30514 | 650c598 | `57d86430bf95f141040ec67b112dd02f6cf68aa33d8f9ec8ee006c4e795c4488` | fails as it must, `checks=14407 errors=892`: one `KAT_WIRE` ("the request on the wire (keygen) is not the one sent") and 891 `DMA_DATA`, the flipped bit and the different answer it led to. Traced |
+| 10 | `bench-build`, red | 30237 | 5dda691 | `344560852c64e7ae677a82ad21e286ede4f592d432df4ceb099bf85e2f00b2f2` | fail as planned: `fpga/mlkem-image/components differs …`, no copies yet |
+| 10 | `lint-sv` | 30238 | 650c598 | `a8999e77d56693644e4b3fb63f6604c6fef4b0c6189a861f719659f04b71ed47` | pass, 0 violations in 62 files |
+| 10 | `reuse-lint` | 30239 | 650c598 | `3b01633bde247077f0eb4e433fe33090de6cfbb0c32b3df9e8c32e9a8458036a` | pass |
+| 10 | `disclosure-check` | 30240 | 650c598 | `0f1349b2c8d58b2644b82b355de7eac908e26fc6629396b1d49272f2799f0268` | pass |
+| 10 | `mlkem-ct-greps` | 30241 | 650c598 | `f2cbf4badf3799207d6648535b488db16d172bddccf98ab161d3d233300494f1` | pass |
+| 10 | `bench-build` | 30242 | 650c598 | `807eba194ed3400cbe133bc9360c0fb65113a0afd36b5be083191310878f732f` | pass |
+
+Task 6 moved code that existing benches use, so its reruns show that nothing changed for them. It also closes PR #68's review finding 2: every engine test now requires that the role checker watched more than 10,000 cycles with a slot write, and the two `norole` negatives show that check fail.
 
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 
