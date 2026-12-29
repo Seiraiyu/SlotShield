@@ -49,6 +49,12 @@ package ss_golden_pkg;
   import "DPI-C" function int  ss_golden_decompress(input int y, input int d);
   import "DPI-C" function void ss_golden_cbd2(
     input bit [8*SS_CBD_BYTES-1:0] b, output bit [SS_POLY_BITS-1:0] f);
+  // ss 5 (plan 5.B Task 5): ByteEncode_d and ByteDecode_d (Algorithms 5, 6), d = 1, 4, 10, 12. b is
+  // 384 bytes; ByteEncode_d fills the first 32*d. ByteDecode_12 reduces every value mod q.
+  import "DPI-C" function void ss_golden_byte_encode(
+    input bit [SS_POLY_BITS-1:0] f, input int d, output bit [8*384-1:0] b);
+  import "DPI-C" function void ss_golden_byte_decode(
+    input bit [8*384-1:0] b, input int d, output bit [SS_POLY_BITS-1:0] f);
   // Algorithm 7 on the first n bytes of b: returns the bytes consumed, or 0 if b ran out first.
   import "DPI-C" function int  ss_golden_sample_ntt_stream(
     input bit [8*SS_XOF_MAX-1:0] b, input int n, output bit [SS_POLY_BITS-1:0] a);
