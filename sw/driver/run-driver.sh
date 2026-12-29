@@ -89,7 +89,9 @@ kernel() { # the run window's kernel lines that matter, and the count of bad one
   # probe's one reset when BAR0's ID read all ones (plan 6.C Task 20): done (rc 0), and refused or failed
   IDRESET=$(grep -c 'function reset: 0;' "$OUT/kernel.txt" || true)
   IDRESET_FAIL=$(grep -cE 'function reset: -[0-9]+;' "$OUT/kernel.txt" || true)
-  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE id_reset=$IDRESET id_reset_fail=$IDRESET_FAIL"
+  # the driver's own soft resets (rate-limited lines: SS_IOC_INFO has the count)
+  CARDRESET=$(grep -c 'card soft-reset:' "$OUT/kernel.txt" || true)
+  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE id_reset=$IDRESET id_reset_fail=$IDRESET_FAIL card_reset_lines=$CARDRESET"
 }
 
 fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
@@ -100,6 +102,12 @@ fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
   if [ "$v" = pass ] && [ "$BAD" -gt 0 ]; then v=fail why=kernel_log; fi
   if [ "$v" = pass ] && [ "$DMAR" -gt 0 ]; then v=fail why=dmar; fi
   if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$PROBE" -eq 0 ]; then v=fail why=no_probe_line; fi
+  # a soft reset nobody asked for fails the run; ereset must have logged its own
+  case $MODE in
+    recover | reload) ;;
+    ereset) if [ "$v" = pass ] && [ "$CARDRESET" -eq 0 ]; then v=fail why=no_reset_line; fi ;;
+    *) if [ "$v" = pass ] && [ "$CARDRESET" -gt 0 ]; then v=fail why=card_reset; fi ;;
+  esac
   echo "SSDRV_RESULT mode=$MODE result=$v$FIELDS${why:+ detail=$why}"
   if [ "$v" = pass ]; then exit 0; fi
   exit 1
@@ -285,9 +293,18 @@ case $MODE in
   kat) IMG=2; lib; info; tool kat kat || fin fail kat ;;
   chains) IMG=2; lib; info; tool chains procs 8 chains 12500 || fin fail chains ;;
   statuses) IMG=2; lib; info; tool statuses statuses || fin fail statuses ;;
-  emodes) IMG=2; lib; modes 20000 2000 ;;
+  emodes) IMG=2; lib; modes 20000 2000; tool cycles cycles 200 || fin fail cycles ;;
+  ereset)
+    case " $OPTS " in *" debug "*) ;; *) fin fail ereset_needs_debug ;; esac
+    IMG=2
+    lib
+    info
+    tool kill kill 100 || fin fail kill
+    tool reset reset 10000 || fin fail reset
+    tool kat kat || fin fail kat_after_reset
+    ;;
   *)
-    echo "usage: run-driver.sh build|info|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes <commit> [poll] [debug]"
+    echo "usage: run-driver.sh build|info|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes|ereset <commit> [poll] [debug]"
     exit 2
     ;;
 esac

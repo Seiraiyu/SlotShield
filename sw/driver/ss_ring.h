@@ -71,6 +71,7 @@ struct ss_ring_stats {
 	u64 timeouts;
 	u64 resets;
 	u64 ring_errors;
+	u64 mid_answer;			/* resets that cut an answer's C2H write short */
 };
 
 struct ss_ring {
@@ -178,5 +179,12 @@ int ss_ring_irq(struct ss_ring *r);
  * as it does from a wedged card. The reset clears the hold.
  */
 void ss_ring_dbg_hold(struct ss_ring *r);
+
+/*
+ * A ring error on demand (plan 6.D; reached only through debug builds' SS_IOC_DBG_RESET): the ring
+ * recovers now, exactly as from a real one, so a test can land the soft reset while the engine is
+ * working. Every job in flight fails EIO. 0, or a negative errno once the card is dead.
+ */
+int ss_ring_dbg_reset(struct ss_ring *r);
 
 #endif

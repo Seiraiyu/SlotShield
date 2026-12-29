@@ -145,18 +145,14 @@ static void ss_fail_all(struct ss_ring *r, int err)
 }
 
 /*
- * Soft reset, then both rings from scratch: every buffer wiped, every C2H buffer posted, both
- * channels enabled. A card that doesn't come back is marked dead.
+ * Soft reset, and wait for it: from then on the card does no DMA, and what it wrote before is in
+ * memory (a read's completion pushes the writes ahead of it). A card that doesn't come back is
+ * marked dead; its owner then calls ss_ring_shutdown() or frees the memory, and both wipe.
  */
-static int ss_ring_start(struct ss_ring *r)
+static int ss_ring_quiesce(struct ss_ring *r)
 {
 	u64 end, ctrl;
-	u32 i;
-	int ch;
 
-	for (ch = 0; ch < 2; ch++)
-		memset(r->m.desc[ch], 0, (size_t)r->n * SSDMA_DESC_BYTES);
-	ss_wipe_all(r);
 	ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_RESET);
 	end = ss_now(r) + (u64)SS_RING_RESET_US * 1000;
 	for (;;) {
@@ -167,13 +163,45 @@ static int ss_ring_start(struct ss_ring *r)
 			return -ENODEV;
 		}
 		if (!(ctrl & SS_CTRL_RESET))
-			break;
+			return 0;
 		if (ss_now(r) > end) {
 			r->dead = 1;
 			return -ETIMEDOUT;
 		}
 		r->p->delay_us(r->p->ctx, 10);
 	}
+}
+
+/*
+ * After ss_ring_quiesce() and before the wipe: did the reset cut an answer short? Every posted C2H
+ * buffer was wiped, and an answer's first word is never 0, so the first buffer with no status yet
+ * holds something only if the card was part way through writing an answer to it.
+ */
+static int ss_ring_mid_answer(const struct ss_ring *r)
+{
+	u32 i, s;
+
+	for (i = 0; i < r->n; i++) {
+		s = ss_slot(r, (u16)(r->c_head + i));
+		if (!(ss_ld32(ss_desc(r, 1, s) + SS_DESC_STATUS) & (SSDMA_ST_DONE | SSDMA_ST_ERR)))
+			return ss_get32(r->m.buf[1][s]) != 0;
+	}
+	return 0;
+}
+
+/*
+ * On a quiet card, both rings from scratch: every buffer wiped, every C2H buffer posted, both
+ * channels enabled. The wipe comes after the soft reset, never before: until then the card can
+ * still write an answer into a buffer already wiped.
+ */
+static void ss_ring_fill(struct ss_ring *r)
+{
+	u32 i;
+	int ch;
+
+	for (ch = 0; ch < 2; ch++)
+		memset(r->m.desc[ch], 0, (size_t)r->n * SSDMA_DESC_BYTES);
+	ss_wipe_all(r);
 	ss_wr(r, SSDMA_OFF_R_H2C_BLK + SSDMA_OFF_C_BASE, r->m.desc_bus[0]);
 	ss_wr(r, SSDMA_OFF_R_H2C_BLK + SSDMA_OFF_C_LOG2, r->log2);
 	ss_wr(r, SSDMA_OFF_R_C2H_BLK + SSDMA_OFF_C_BASE, r->m.desc_bus[1]);
@@ -191,13 +219,14 @@ static int ss_ring_start(struct ss_ring *r)
 	ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_EN);
 	r->hold = 0;
 	ss_wr(r, SS_C2H_TAIL, r->c_tail);
-	return 0;
 }
 
 int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 		 const struct ss_ring_mem *m, struct ss_ring_job *jobs,
 		 unsigned int log2, u64 timeout_ns)
 {
+	int rc;
+
 	memset(r, 0, sizeof(*r));
 	if (log2 < 1 || log2 > 12)
 		return -EINVAL;
@@ -214,7 +243,11 @@ int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 		r->dead = 1;
 		return -ENODEV;
 	}
-	return ss_ring_start(r);
+	rc = ss_ring_quiesce(r);
+	if (rc)
+		return rc;
+	ss_ring_fill(r);
+	return 0;
 }
 
 u8 *ss_ring_reserve(struct ss_ring *r)
@@ -275,11 +308,19 @@ static void ss_job_settle(struct ss_ring_job *j)
 /* A ring error or a passed deadline: fail everything in flight, reset, start again */
 static int ss_ring_recover(struct ss_ring *r, int why)
 {
+	int rc;
+
 	if (why == -EIO)
 		r->st.ring_errors++;
 	r->st.resets++;
 	ss_fail_all(r, why);
-	return ss_ring_start(r);
+	rc = ss_ring_quiesce(r);
+	if (rc)
+		return rc;
+	if (ss_ring_mid_answer(r))
+		r->st.mid_answer++;
+	ss_ring_fill(r);
+	return 0;
 }
 
 static int ss_any_expired(const struct ss_ring *r)
@@ -484,4 +525,11 @@ void ss_ring_shutdown(struct ss_ring *r, int err)
 void ss_ring_dbg_hold(struct ss_ring *r)
 {
 	r->hold = 1;
+}
+
+int ss_ring_dbg_reset(struct ss_ring *r)
+{
+	if (r->dead)
+		return -ENODEV;
+	return ss_ring_recover(r, -EIO);
 }

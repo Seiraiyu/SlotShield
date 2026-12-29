@@ -18,7 +18,7 @@
 #include <linux/ioctl.h>
 #include <linux/types.h>
 
-#define SS_UAPI_VERSION 2
+#define SS_UAPI_VERSION 3
 #define SS_MAX_JOB_BYTES 4096 /* one bounce buffer: every request and response fits */
 #define SS_MAX_BATCH 256      /* jobs per SUBMIT, completions per REAP */
 
@@ -47,6 +47,7 @@ struct ss_info {
 	__u64 resets;
 	__u64 ring_errors;
 	__u64 irqs;
+	__u64 mid_answer; /* resets that found an answer part way into host memory (version 3) */
 };
 
 struct ss_job {
@@ -86,5 +87,8 @@ struct ss_reap {
    now until the card's next reset, finished C2H buffers aren't given back to the card, so jobs pass
    their deadline and the driver resets the card as it would a wedged one. Version 2 added it. */
 #define SS_IOC_DBG_HOLD _IO(SS_IOC_MAGIC, 3)
+/* Debug builds only (plan 6.D): the driver recovers now, as from a ring error. Every job in flight
+   fails EIO, the card is soft-reset and the rings start again. Version 3 added it. */
+#define SS_IOC_DBG_RESET _IO(SS_IOC_MAGIC, 4)
 
 #endif

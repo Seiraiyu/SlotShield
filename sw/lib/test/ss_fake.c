@@ -186,6 +186,7 @@ static int fb_info(void *b, struct ss_info *i) {
   i->timeouts = f->ring.st.timeouts;
   i->resets = f->ring.st.resets;
   i->ring_errors = f->ring.st.ring_errors;
+  i->mid_answer = f->ring.st.mid_answer;
   return 0;
 }
 

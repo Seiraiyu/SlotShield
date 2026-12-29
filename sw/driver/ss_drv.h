@@ -38,6 +38,7 @@ struct ssd {
 	struct task_struct *thread;
 	int irq;			/* the MSI's Linux irq, or 0 in poll mode (plan 6.B) */
 	u64 irqs;			/* MSIs handled, under lock */
+	u64 resets_logged;		/* ring.st.resets when last logged, under lock */
 	struct miscdevice misc;
 	char name[24];
 	int index;
