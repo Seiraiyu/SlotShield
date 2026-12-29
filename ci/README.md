@@ -103,7 +103,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (79 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (129 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: `neg-keccak-uvm-leak` (ss 2.C), blocked on RyuSimAlt #909 until its follow-up PR moves it back to `manual` |
 
@@ -116,6 +116,7 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
 | Keccak | `keccak-perm` | 46 s | `keccak-sha3-256` 76 s, the rest 83–149 s |
 | poly | `poly-rom` | 33 s | `poly-bank2` 37 s, the rest 43–315 s (`poly-intt-1` 315 s) |
 | golden model | `golden-kat-dkcheck` | 34 s | the other ML-KEM KATs 35–36 s, golden-poly 37–39 s, FIPS 202 KATs 41–42 s |
+| ML-KEM engine (ss 5.B) | `mlkem-smoke` (UVM) | 52 s warm (sim 29521 at 7a1661f) | the coxswain's bar for a UVM smoke is a warm run of about 5 min or less end to end. Untraced for speed and memory. `mlkem-top`, the engine without UVM, stays `nightly` with its waveform |
 | DMA (ss 4.A) | `dma-smoke` (UVM) | 43 s warm | chosen by the coxswain's bar for a UVM smoke, a warm run of about 5 min or less end to end: sim 23627 at 1c27f25 took 43 s wall (27 s on the runner, 5.7 s simulating, object cache 88 hits / 0 misses). A cold compile of a new source set takes about 13 min (sim 23549 at 9777db4, 805 s). The plain `dma-plain-smoke` stays `nightly`: the UVM env is the stage's gate |
 
 The PCIe responder block (`pcie-resp-*`) was retired in plan 4.B with `SsPcieAxiResp`: `SsDmaRegs` replaced it, `dma-regs` and `dma-plain-regs` carry its checks (the mapping is in "ss 4.B results"), and `dma-smoke` exercises BAR0 in `pr`.
@@ -1766,14 +1767,79 @@ Every job of a kind leaves the same value once `sample_cycles` is subtracted, an
 
 ## ss 5.B results
 
-The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below went through `ci/run` on Subaya, one at a time. Each RyuSim run used the pin in `.suya/toolchain.lock` at its commit, and its row gives the full version: RyuSim 2.4.1-44e4a2d up to the merge of ss 2W (2f33333), and RyuSim 2.4.2-9b1369c from contingency C (61bb737) on. The host and lint lanes have no simulator.
+The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below went through `ci/run` on Subaya. Each RyuSim run used the pin in `.suya/toolchain.lock` at its commit, and its row gives the full version: RyuSim 2.4.1-44e4a2d up to the merge of ss 2W (2f33333), RyuSim 2.4.2-9b1369c from contingency C (61bb737) on, and RyuSim 2.4.3-88c1df4 from 04d82bb on. The host and lint lanes have no simulator.
 
-**Where it stands: the RTL is complete, and its UVM KAT gate is blocked on RyuSim.** The engine's UVM bench doesn't build on RyuSim 2.4.1 or 2.4.2: the generated C++ fails to compile (RyuSimAlt#921; `mlkem-smoke` sim 24847 on 2.4.1-44e4a2d, sim 26348 on 2.4.2-9b1369c, which also shows #920). The errors test also hits RyuSimAlt#920. Both are scheduled for RyuSim 2.4.3, which ss 2W.B will pin. Under our rules we don't reshape RTL or bench code around a simulator bug, so every engine UVM run (`mlkem-smoke`, the NIST shards, rand, errors, ni and the two negatives) is pending 2.4.3. The rows marked *pending* are filled in then. Libero: the engine measured 180.2 MHz at 5.0 ns (build 933). The coxswain amended the gate to "measured and recorded for ss 7" (below).
+**Where it stands: the engine is KAT-green in UVM on RyuSim 2.4.3-88c1df4.** All 167 NIST ML-KEM-768 cases pass, as do the random chains, the error and back-pressure test and the non-interference bench, and the three negatives fail as they must. The runs are at cad2d12, whose RTL and benches are those of 40ba6df; cad2d12 changes only the two jobs files (the UVM jobs run without a trace, below). The first UVM run found a real fault in our RTL, described next. Timing: the engine measures **175.2 MHz** at the 5.0 ns constraint (build 1018), so it doesn't meet 200 MHz. Design 1738's amended gate is a measured figure recorded for ss 7, not "met".
+
+### The role fault
+
+**What was wrong (sim 28866).** Encaps returned a wrong c2, from byte 960 on, and an honest decaps returned a wrong K. The ten polynomial slots sit behind three roles: F (source), G (second operand) and D (result). `SsMlkemPolyFile` ORs together the address and data of every role that selects a slot, so a role that isn't in use must drive zero. A role picks its slot by the low four bits of its operand's address, whatever memory that operand is in. DECODE's source is a word buffer, not a slot, but role F still reads the low bits of the buffer address as a slot number. In five of the program's DECODEs (micro-ops 45, 95, 132, 179 and 191) that number is the slot DECODE is writing. The engine masked role F's write enable but not its write address and data, so the NTT's last address and data were ORed into those five DECODEs' writes and words landed in the wrong places.
+
+**Why no earlier test saw it.** Until sim 28866, every 5.B result came from unit benches, the C interpreter, lint and synthesis. **None of them ran a valid encaps or decaps through the whole engine**, so none supported a claim that the assembled engine was correct. The unit benches have their own memories. The C interpreter runs the same program but doesn't model port muxes. The generator checks that the slots a micro-op names are different, but doesn't count a buffer address as naming a slot. The only bench that ran the whole engine was the UVM one, and RyuSim couldn't build it before 2.4.3.
+
+**The fixes.** Every mask is a decode of the public micro-op. No register was added and no cycle count changed.
+
+| Mask | Was | Effect | Fixed in |
+|---|---|---|---|
+| Role F and D NTT write address and data | none | **wrong c2 and K** (sim 28866) | 7ab90ec, `is_ntt` |
+| Role F read address from the codec | `is_cod`, so also on in DECODE | no wrong result known | 7ab90ec, `is_enc` |
+| Role D write port a from the codec | `is_cod`, so also on in ENCODE | none: the write enable is 0 there (sim 29096) | 40ba6df, `is_dec` |
+| Role D write port a from HashIo | `is_hio`, so also on in HASH | none: the write enable is 0 there (sim 29445) | 40ba6df, `is_smp` |
+
+The last one was hidden at first: the role checker stopped reporting after four errors per rule, and ENCODE used up all four. 46d9844 limits the reports per check and micro-op kind instead, and sim 29445 then showed both.
+
+**What catches it now.**
+- `ss_mlkem_role_check` checks every role's reads and writes on every cycle. It is bound in the UVM bench, on both twins of the non-interference bench, and in `mlkem-top`.
+- `mlkem-top` runs whole keygen, encaps, decaps and tampered-decaps jobs through `SsMlkemTop` against the golden model, without UVM. A future gap in RyuSim's UVM support can't leave the assembled engine untested again.
+- `mlkem-smoke`, the same kinds of job in UVM, is in the `pr` set.
+
+**Left out on purpose.** Role F's select could also depend on the operand's memory space, so that a buffer address never selects a slot. That adds logic in front of the slot read-address registers, the path that limited the clock in build 929. `ss_mlkem_role_check` guards the rule instead.
+
+#### Audit: every shared port and AND-OR mux in the engine, at 40ba6df
+
+Two kinds of select exist. An **AND-OR mux** is right only if every term except the wanted one is zero. A **priority mux** (`?:`, `if`) picks one driver, so a leftover value elsewhere can't reach it. Every mask below is a decode of the micro-op's public fields.
+
+**Polynomial roles (`SsMlkemEngine` into `SsMlkemPolyFile`), all AND-OR.** "Used by" is what the micro-op table in `ssMlkemPkg` says.
+
+| Port | Used by | Terms and masks |
+|---|---|---|
+| F read a | POLY, ENCODE | NTT `is_ntt`, basemul `is_bm`, elem `is_el`, codec `is_enc` (was `is_cod` until 7ab90ec) |
+| F read b | NTT, INTT | `is_ntt` |
+| F write a, b (enable, address, data) | NTT, INTT | `is_ntt` (address and data were **unmasked** until 7ab90ec: the fault) |
+| G read a | BM, BMACC, ADD, SUB | basemul `is_bm`, elem `is_el`. COMP and DECOMP don't use G but drive it with F's own address: on F's slot the OR leaves the address unchanged, and no other slot is read then |
+| D read a | NTT, INTT, BM, BMACC | `is_ntt`, `is_bm` |
+| D read b | NTT, INTT | `is_ntt` |
+| D write a | POLY, CBD, SAMPLE, DECODE | `is_ntt`, `is_bm`, `is_el`, HashIo `is_smp` (was `is_hio` until 40ba6df), codec `is_dec` (was `is_cod` until 40ba6df) |
+| D write b | NTT, INTT | `is_ntt` (address and data were **unmasked** until 7ab90ec) |
+| wipe | WIPE | priority on port a's address; data masked with `!i_wipe_en`; port b's enable forced off |
+| read data out | | AND-OR over the slots by the role's select: one slot matches at most, so one term at most |
+
+**Word roles (`SsMlkemEngine` into `SsMlkemWords`).** Addresses, spaces and the RAM ports are priority muxes, so an idle unit can't merge into another's address. The write enable and the write data are AND-OR, masked by `is_hio`, `is_cod` and `is_mov`, which exclude each other; each unit raises its own enable only in the kinds that write words (HASH; ENCODE; SELECT, MASK, COPY). Role B is zero outside `is_mov`. The read data out is AND-OR on the role's space, delayed to the data: the spaces exclude each other.
+
+**`done`** is an OR of the units' pulses. Only the started unit can pulse.
+
+**Inside the units:**
+- `SsMlkemHashIo`: the push word is masked by `t2_q` and its inverse; the slot write by `is_cbd` and `is_sample`, from its own latched kind.
+- `SsMlkemCodec`: the shift terms are masked by a one-hot of d; the insert by `enc` and its inverse.
+- `SsMlkemCmp`: the write word is masked by `is_copy`, `is_sel` and `is_mask`; the flag select by three values of one field.
+- `SsMlkemFrame`: the response word is masked by `w0_2_q`, `w1_2_q` and "neither", which come from two different read indices.
+- `rtl/poly`: `f_sel24` selects by a bit and its inverse; basemul's accumulator is masked by `acc`.
+
+**Left as it is, on purpose:** role F's select is the low four bits of `a_addr` whatever space `a` is in, so an idle F can still name D's slot. Decoding the space there would add logic in front of the slot read-address registers, build 929's limiting path. The masks make the overlap harmless, and `ss_mlkem_role_check` checks them on every port, every cycle, in every engine bench.
+
+**One mux depends on state, not on a mask:** the codec ORs new bits into its accumulator above the fill count, so the bits there must already be zero. The codec benches cover that for all four values of d.
+
+### Reading the engine's UVM runs
+
+- **They run untraced.** A traced RyuSim run's memory grows with its length (RyuSimAlt#916). The first NIST shard was evicted at about 9.6 GiB (sim 29459), and we cancelled the other three on the same curve (29460, 29461, 29463). None of the four gives a verdict. With `trace = false` a shard stays at or below 0.5 GiB. If an untraced shard fails, rerun only the failing vectors with `CI_TRACE=on`.
+- **Sizes.** Four NIST shards, 190 to 216 s each, of 42, 42, 42 and 41 cases (25 keygen, 50 encaps, 52 decaps, 20 ekcheck and 20 dkcheck in all). `mlkem-uvm-rand` keeps `+kat_rand=8`.
+- **Constant latency.** With the public SAMPLE cycles subtracted, every job of a kind takes the same time, end to end: keygen 7,359 cycles, encaps 9,841, decaps 14,557 (tampered included), ekcheck 413, dkcheck 394.
+
 
 **Merging main (ss 6.A, 6.B), c9bbb1a.** ss 6.A moved the generated host headers to `sw/include/`, so 5.B's references moved with them: the UVM jobs' sources, `ss_mlkem_prog_exec.h`'s include and `ssMlkemPkg.sv`'s header comment. ss 6.B added `SsDmaTop`'s input `i_irq_hw`. No 5.B file elaborates `SsDmaTop` and no 5.B job compiles `rtl/dma`, so nothing needed a tie-off and no DMA job was rerun for 5.B. The Task 17 rows below at c9bbb1a are the reruns.
 
 **The PR #68 review (2026-12-27), rows marked R.** The review found seven things, and all are fixed at 369ec5d:
-- The wipe checker now counts the wipes owed (one per reset, job and error response) against the wipes done. A job that begins with a wipe still owed fails, and the test's end check needs done == owed. It is bound on both twins of `ss_mlkem_ni_tb`, and its negative is `neg-mlkem-uvm-nowipe`. The checker and its negative run with the UVM jobs on 2.4.3.
+- The wipe checker now counts the wipes owed (one per reset, job and error response) against the wipes done. A job that begins with a wipe still owed fails, and the test's end check needs done == owed. It is bound on both twins of `ss_mlkem_ni_tb`, and its negative is `neg-mlkem-uvm-nowipe`. The checker and its negative ran with the UVM jobs on 2.4.3 (sim 29498).
 - The ROMs accept `RD_LAT` 1 to 4 only. Any other value raises an elaboration `$error`, which `neg-mlkem-rom-badlat` shows.
 - Stale comments are fixed.
 - A false "sim build 933" row is removed, and the RyuSim versions are given in full.
@@ -1805,11 +1871,7 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | 9 | `lint-sv` | `SsMlkemSeq` | lint 24829 | d6c0256 | svlint 0.9.3 | pass | `89d3cd003a21fc33f1b16b6256b50bae789381297a6055ebca4dce58480146c0` |
 | 10 | `lint-sv` | `SsMlkemFrame` | lint 24830 | 33c0c1e | svlint 0.9.3 | pass | `8b692417bff6457da1267ff5eb94977ca4d418f4750d4cd2da73cbe8da321ce2` |
 | 11 | `mlkem-smoke` | **blocked:** the generated C++ doesn't compile (`ryu_cls.p_uvm_pkg.hpp`: member access into incomplete type `TimeSlotScheduler`), RyuSimAlt#921 | sim 24847 | 88dcc8b | RyuSim 2.4.1-44e4a2d | fail (RyuSim) | `420f72406911dd007cbbfb7b7f74a857f7356a53ed60ea36801eb626f25d7770` |
-| 11 | `mlkem-smoke` | *pending RyuSim 2.4.3* | | | | | |
-| 12 | `mlkem-uvm-nist-s0` … `-s3`, `mlkem-uvm-rand`, `mlkem-uvm-errors` | *pending RyuSim 2.4.3* (errors also needs #920) | | | | | |
 | 13 | `mlkem-uvm-ni`, red | `ci/run` refuses before upload: `verif/mlkem/tb/ss_mlkem_ni_tb.sv` isn't in HEAD | — | bcce10b | — | refused as expected | — |
-| 13 | `mlkem-uvm-ni` | *pending RyuSim 2.4.3* | | | | | |
-| 14 | `neg-mlkem-uvm-leak`, `neg-mlkem-uvm-flip` | *pending RyuSim 2.4.3* | | | | | |
 | 15 | `mlkem-ct-greps`, red | a probe module with a secret before `?:` (commit ba6b05a, reverted in 12fd52f) is caught by grep 2 | host 25200 | ba6b05a | host | fail as expected | `5124ecf08fef4973662aaaae24aae4643297033523b8729672ddf19f537d9380` |
 | 15 | `mlkem-ct-greps` | greps 1–3 print nothing; grep 4 prints D1 (`SsMlkemFrame.sv:100`) and D2 (`SsMlkemHashIo.sv:116`) only | host 25204 | f7adcb7 | host | pass | `52b98f3dc676593fa1b2aa30ddbb0b9ab4add5439f7f8354354e62fe9ebb217d` |
 | 16 | `libero-mlkem-synth`, red | refused before a build: Apps come from the default branch, and `mlkem-synth` isn't there yet | suite 636 | 7a13ffa | — | refused as expected | — |
@@ -1912,7 +1974,57 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 | R | `poly-ntt-lat4` | the engine's RD_LAT | sim 26331 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `714e5765cee1b187090f78b273436e8b90cb6e737c6f61720338deac96e0bcd8` |
 | R | `poly-intt-lat4` |  | sim 26346 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `9369fd3ff868dd62e1837c9d92d4186996d1e433cd6f5c3cbb7d71edb9809367` |
 | R | `poly-basemul-lat4` |  | sim 26347 | 369ec5d | RyuSim 2.4.2-9b1369c | pass | `843dade041068905e98fe8dbd615290cd1e7ffce6c0c7c091c15cb71f135fa8f` |
-| R | `mlkem-smoke` | RyuSim 2.4.2 still can't build the UVM bench: RyuSimAlt#920 (`good_packet`'s `ref` queue element) and #921 (`TimeSlotScheduler`) | sim 26348 | 369ec5d | RyuSim 2.4.2-9b1369c | fail (RyuSim emitter bugs; pending 2.4.3) | `2e372448b029245c3449ecd276cfbfd2e0d572aa16e28c50a252b500492bee65` |
+| R | `mlkem-smoke` | RyuSim 2.4.2 still can't build the UVM bench: RyuSimAlt#920 (`good_packet`'s `ref` queue element) and #921 (`TimeSlotScheduler`) | sim 26348 | 369ec5d | RyuSim 2.4.2-9b1369c | fail (RyuSim emitter bugs) | `2e372448b029245c3449ecd276cfbfd2e0d572aa16e28c50a252b500492bee65` |
+| 11 | `mlkem-smoke` | the first build and run of the UVM bench. Encaps c2 wrong from byte 960, honest decaps K wrong: **our RTL** (see "The role fault") | sim 28866 | 04d82bb | RyuSim 2.4.3-88c1df4 | **fail** | `dc8113b3c083cfd7720fd4e7aa1fc81572bf399315311f5e43857a93fd7663df` |
+| 11 | `mlkem-top` | red: the new role checker and whole-engine bench on the same RTL. Role F's leftover writes named (rule 3), and the same wrong c2 and K | sim 29060 | fba2c02 | RyuSim 2.4.3-88c1df4 | fail as expected, `checks=34 errors=16` | `7a508bdff4cfee5dcb7fb10ab2e93265a83b2a6889488a40b350c24dc9286554` |
+| 11 | `lint-sv` | the first fix | lint 29075 | 7ab90ec | svlint 0.9.3 | pass | `08ea72197da37ec1aff85ed256a4fc98aec3bd8fb5f60120934e5097378700aa` |
+| 11 | `mlkem-ct-greps` | the first fix | host 29076 | 7ab90ec | host | pass | `84b52b489ab9894c76eb85c0c231c801d1bf306c975c7170bc50cabd038000e0` |
+| 11 | `mlkem-smoke` | the first fix: every data check passes; the role checker reports role D driven during ENCODE | sim 29096 | 7ab90ec | RyuSim 2.4.3-88c1df4 | **fail**, `checks=88 errors=4` | `900df3090fa72bb71514e55d93984a2287b839ed8ecffeabef56619529d0c28a` |
+| 11 | `mlkem-top` | red: the checker limits its reports per check and kind. ENCODE (4 reports) and HASH (4) both drive idle role D; every output byte is right | sim 29445 | 46d9844 | RyuSim 2.4.3-88c1df4 | fail as expected, `checks=34 errors=8` | `f5f5d6deb64c70a9cdc1bd2c30bfc95bfe396f35bf8bff9695ce4e60439ac6fe` |
+| 11 | `lint-sv` | the second fix, the RTL this PR keeps | lint 29449 | 40ba6df | svlint 0.9.3 | pass | `5c7a919638e7eb451dbc9f816c5e4562b702dad509330fd2cfda89934c243819` |
+| 11 | `mlkem-ct-greps` | D1 and D2 only | host 29455 | 40ba6df | host | pass | `d7bd52a967d03e939632df7d6dcc0e254747720102395b19dff5bc54434cd67d` |
+| 11 | `mlkem-top` | keygen, encaps, decaps and tampered decaps, two rounds, against the golden model, with the role checker | sim 29456 | 40ba6df | RyuSim 2.4.3-88c1df4 | pass, `checks=34 errors=0` | `ae6a03919173cbac1cef5821c8e191bd3555ae9ac36ffaad722e0451c74a2e1f` |
+| 11 | `mlkem-smoke` | the UVM smoke, with the role and wipe checkers and the cycle model | sim 29448 | 40ba6df | RyuSim 2.4.3-88c1df4 | pass, `checks=88 errors=0` | `94f15a0683504d5dd8bf4f828d41c06d40eafbe331313fcd3aa80d5fa5131708` |
+| 11 | `mlkem-prog` | the program and its cycle model are unchanged | host 29464 | 40ba6df | host | pass | `5accfcd0a7deea38c138994de938d6161282e09372a7878ed3f2c6065b2a7c6d` |
+| 11 | `neg-mlkem-prog` |  | host 29465 | 40ba6df | host | fails as it must | `0135aa384de23b7e894da5eff5e1c649f407a84f5d90f3aa314cc338e8f54d4c` |
+| 12 | `mlkem-uvm-nist-s0` | traced: memory grew to about 9.6 GiB and the node evicted the run (RyuSim #916). No error in its log up to then | sim 29459 | 40ba6df | RyuSim 2.4.3-88c1df4 | **no verdict** (evicted) | — |
+| 12 | `mlkem-uvm-nist-s1` | traced and on the same memory curve (7 to 9 GiB): we cancelled it | sim 29460 | 40ba6df | RyuSim 2.4.3-88c1df4 | **no verdict** (cancelled) | `6172aa23759797d57d8a5759297f0deb9f02402754f3affd5a53c5646db1116e` |
+| 12 | `mlkem-uvm-nist-s2` | traced and on the same memory curve (7 to 9 GiB): we cancelled it | sim 29461 | 40ba6df | RyuSim 2.4.3-88c1df4 | **no verdict** (cancelled) | `0699cd8c6dba2353c0a7a0198ae914273b27cf6611c79ec94b85dcef29b68b66` |
+| 12 | `mlkem-uvm-nist-s3` | traced and on the same memory curve (7 to 9 GiB): we cancelled it | sim 29463 | 40ba6df | RyuSim 2.4.3-88c1df4 | **no verdict** (cancelled) | `d9cc6b52e51b1b7a9011bd594b9c3a8a2e387e0531e13220a2fcf002f8873c96` |
+| 12 | `mlkem-uvm-nist-s0` | 42 of the 167 NIST cases, untraced | sim 29488 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=485 errors=0` | `ffdaa7a5e565d2f584a3f63df4526cf83e7c4865cdef876bb6256be98f331650` |
+| 12 | `mlkem-uvm-nist-s1` | 42 of the 167 NIST cases, untraced | sim 29489 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=485 errors=0` | `b63581fd055813d69e27a1a5d450ee64eff171c470eaa5faf3c845e6f303e2a5` |
+| 12 | `mlkem-uvm-nist-s2` | 42 of the 167 NIST cases, untraced | sim 29494 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=485 errors=0` | `008c31f1a7bb431492191cabb40981b2a5e889d9bce77725c14e01b84cf421e1` |
+| 12 | `mlkem-uvm-nist-s3` | 41 of the 167 NIST cases, untraced | sim 29495 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=472 errors=0` | `280347a58a173eafad80a3e64c109df0da0904300c462611db9948c4836e156a` |
+| 12 | `mlkem-uvm-rand` | two random keygen → encaps → decaps → tampered-decaps chains | sim 29503 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=82 errors=0` | `8077fbb4b820afa971f985d1e7a61045e36fdfd3e4b1566e8d10bead8f9490f7` |
+| 12 | `mlkem-uvm-errors` | framing errors, soft reset, 90% back-pressure | sim 29505 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=132 errors=0` | `7a46bb463cf28bacc93cb0b0a94b48eb4ce0ac2f36998bfdd4dabf405d9788d4` |
+| 13 | `mlkem-uvm-ni` | two engines in lockstep, encaps and decaps with the same public inputs and different secrets: no handshake differed on any cycle | sim 29497 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=57 errors=0` | `f9fe363ff5c5ef96fa340044964ad46be2e1ab7b30c46fbb3e83038886d7012f` |
+| 14 | `neg-mlkem-uvm-leak` | a secret-dependent stall: "decaps jobs took 2 different latencies: 14557 … 14558" | sim 29510 | cad2d12 | RyuSim 2.4.3-88c1df4 | fails as it must, `checks=156 errors=11` | `eece301ab5d7ddb9dcda7cf6abb009d7daa3e7d7e74b745e5205f4d629e8d789` |
+| 14 | `neg-mlkem-uvm-flip` | a corrupted output bit: `KAT_MISMATCH`, first differing byte 0 | sim 29512 | cad2d12 | RyuSim 2.4.3-88c1df4 | fails as it must, `checks=45 errors=13` | `1ee1f786b33a24bb062a6eca114d0a5468adcc57c45672e761ebf94af6cef977` |
+| 14 | `neg-mlkem-uvm-nowipe` | every wipe hidden from the checker: "WIPE: a job began with 0 of 1 owed wipes done" | sim 29498 | cad2d12 | RyuSim 2.4.3-88c1df4 | fails as it must, `checks=45 errors=5` | `61f3fdc0fcb17b3c6c86f0fe7ed0e104ebb220254a64d6b06c41b849f437ab4a` |
+| 20 | `libero-mlkem-synth` | the RTL this PR keeps. **Timing failed at 5.0 ns: worst slack −0.709 ns, Fmax 175.2 MHz**, the current figure for ss 7. 4LUT 24,079 / 25,000, DFF 8,203, Math 46 / 50, LSRAM 4 / 8, uSRAM 67 / 64 | build 1018 | 40ba6df | Libero 2026.1 | fail (timing); recorded under the amended gate | `55a7e386f5effeef093e790a279aaa83545fa7c4f685eb8f3910778de5f918b5` |
+| 12 | `mlkem-smoke` | the engine's `pr` smoke, untraced | sim 29521 | 7a1661f | RyuSim 2.4.3-88c1df4 | pass, `checks=88 errors=0` | `87efa02dd972195759bd003a2b7931f73090ddba65d766a274f4ea2cb1fd2b40` |
+| 17 | `mlkem-codec-encode` | the unit bench again, on 2.4.3 | sim 29507 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=963 errors=0` | `371b44e58711bde1ff771a2be786a2c44b0622f9573607e666ac1e81eec96cf4` |
+| 17 | `mlkem-codec-decode` | the unit bench again, on 2.4.3 | sim 29511 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=963 errors=0` | `27ee68f87badffff14008dd8463bdcddf0988213dd058a37e27ade6b1e6d9b01` |
+| 17 | `mlkem-codec-mod12` | the unit bench again, on 2.4.3 | sim 29515 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=3127 errors=0` | `fcde5d9d1e0557afb0258511d5eac907325548fc6257402d941cffe6754a73e9` |
+| 17 | `mlkem-cmp` | the unit bench again, on 2.4.3 | sim 29518 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=1786 errors=0` | `37ae619c865e76f60d9c536497f16b9392822dc9e9dfb2913c2de67bd1482027` |
+| 17 | `poly-ntt-lat4` | the unit bench again, on 2.4.3 | sim 29539 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=3147 errors=0` | `dcf69586f32d6cbfd561a1b9667032da854e9abbb169fe5228f3b103cf413359` |
+| 17 | `poly-intt-lat4` | the unit bench again, on 2.4.3 | sim 29546 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=3147 errors=0` | `b2afec817cdd0561582e2b04b9562e97dfc089329a42fd8e15d377a5db0c95e3` |
+| 17 | `poly-ntt-roundtrip-lat4` | the unit bench again, on 2.4.3 | sim 29554 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=1402 errors=0` | `fd5b8fa226f3f09b3920bb12c1559785bd324165d4a36d673e0f5f691dc10d80` |
+| 17 | `poly-basemul-lat4` | the unit bench again, on 2.4.3 | sim 29550 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=1218 errors=0` | `ca702ea8f61afb14ccc8322d87e1f4fa58b6237547d4b12b89339067e9e8f1a2` |
+| 17 | `poly-basemul-acc-lat4` | the unit bench again, on 2.4.3 | sim 29544 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=1218 errors=0` | `bf66d16e678fb2b2309cc4fde8d32d69d83b7a09b89d69a7961c49ad1a2a3bc6` |
+| 17 | `poly-elem-add-lat4` | the unit bench again, on 2.4.3 | sim 29543 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=422 errors=0` | `747886e0a144d7a34565733ad24cb3abd25ab31d3065cbb5dbcb038fb12bf11c` |
+| 17 | `poly-elem-sub-lat4` | the unit bench again, on 2.4.3 | sim 29541 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=422 errors=0` | `f543d6defaed9dc805d9f4ee8f2e724f9dff09ca7e4823162bda1202717991c8` |
+| 17 | `poly-compress-lat4` | the unit bench again, on 2.4.3 | sim 29508 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=170 errors=0` | `323c4308fdbe8f46211b16410356e7479ebf4b6481996613b520ffa4b8225d04` |
+| 17 | `poly-decompress-lat4` | the unit bench again, on 2.4.3 | sim 29513 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=26 errors=0` | `cd570a9e6eaf4a5dec1348c64ca425eefa20911dbde1a59aace1c9255d026b60` |
+| 17 | `poly-ntt-lat3` | the unit bench again, on 2.4.3 | sim 29516 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=3147 errors=0` | `38779beb29d04a2bb00627a901d74856ea15bfceb8f083d1ad921658ec039d1b` |
+| 17 | `poly-intt-lat3` | the unit bench again, on 2.4.3 | sim 29540 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=3147 errors=0` | `877a4573b5affb900813575a4124fdc97492bcaad0f470a184fe7aa0707ed2e5` |
+| 17 | `poly-ntt-roundtrip-lat3` | the unit bench again, on 2.4.3 | sim 29551 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=1402 errors=0` | `8f5a3ea995cdc61a251a563012094f87c958914e333af3f678bcff8cfa4211f2` |
+| 17 | `poly-basemul-lat3` | the unit bench again, on 2.4.3 | sim 29565 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=1218 errors=0` | `fa181ccc40829878625c4978d7581e65798d1a54d0dcd1e6ffebd875016ccfae` |
+| 17 | `poly-basemul-acc-lat3` | the unit bench again, on 2.4.3 | sim 29564 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=1218 errors=0` | `1fa0e24667046718bc746d2420f0501605ad85b192c02afa4edb8f8892c0bc61` |
+| 17 | `poly-elem-add-lat3` | the unit bench again, on 2.4.3 | sim 29552 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=422 errors=0` | `ad54a02366d6ac069f2734f2569f25eda8c8be982f44c87b525be707612a21fd` |
+| 17 | `poly-elem-sub-lat3` | the unit bench again, on 2.4.3 | sim 29547 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=422 errors=0` | `e2521cfd8c2531859fe14d5280207eaa336e8f282addc9a54e70c2e0c62935a3` |
+| 17 | `poly-compress-lat3` | the unit bench again, on 2.4.3 | sim 29545 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=170 errors=0` | `8cd66902a5b9041b3e8fef8983948cda83579c8e279f43d2bd3acfdb0297fdd6` |
+| 17 | `poly-decompress-lat3` | the unit bench again, on 2.4.3 | sim 29542 | cad2d12 | RyuSim 2.4.3-88c1df4 | pass, `checks=26 errors=0` | `bb01df923efe61cb4c43260a460d6e058c4a66f75af76b72aec19ffabfe4d8bc` |
 
 **Contingency E: ss 3's jobs rerun at the defaults** (commit 0532464, RyuSim 2.4.2-9b1369c, all pass):
 
@@ -1978,7 +2090,7 @@ The ML-KEM-768 engine RTL (design 1738 phases 3–5; plan 1746). Every run below
 
 ### The cycle model, pinned (Task 2)
 
-`ssMlkemPkg` now carries `LAT_SEQ` = 2, `LAT_HASH_C` = 4, `LAT_ENC_C` = 4 (encode = 132 cycles), `LAT_DEC_C` = 5 (decode = 133), `LAT_MOVE_C` = 4 (n + 4) and `LAT_E2E_C` = 6 (end to end = `job_cycles` + response words + 6). SAMPLE's time is simulated in C (`sample_unit_cycles`, first beat at 34 cycles), because it depends on how many SHAKE128 blocks the public ρ needs. The codec benches check `LAT_ENC_C` and `LAT_DEC_C` against the RTL, and both agree (Task 5). The end-to-end check against the whole engine is `mlkem-smoke`'s, pending 2.4.3. From host run 24727:
+`ssMlkemPkg` now carries `LAT_SEQ` = 2, `LAT_HASH_C` = 4, `LAT_ENC_C` = 4 (encode = 132 cycles), `LAT_DEC_C` = 5 (decode = 133), `LAT_MOVE_C` = 4 (n + 4) and `LAT_E2E_C` = 6 (end to end = `job_cycles` + response words + 6). SAMPLE's time is simulated in C (`sample_unit_cycles`, first beat at 34 cycles), because it depends on how many SHAKE128 blocks the public ρ needs. The codec benches check `LAT_ENC_C` and `LAT_DEC_C` against the RTL, and both agree (Task 5). The end-to-end check against the whole engine is `mlkem-smoke`'s (sim 29448). From host run 24727:
 
 ```
 PROG_CYCLES kind=keygen jobs=1025 job_cycles=8882..8978 job_minus_sample=6789
@@ -2005,7 +2117,7 @@ PROG_CYCLES kind=ekcheck jobs=270 job_cycles=405..405 job_minus_sample=405
 PROG_CYCLES kind=dkcheck jobs=270 job_cycles=386..386 job_minus_sample=386
 ```
 
-Against run 24727: KEYGEN +57, ENCAPS +75, DECAPS +113 cycles, EKCHECK and DKCHECK unchanged. Those are exactly the counts plan 1746's revision predicted before any RTL changed. DECAPS is 165.3–166.2 µs at 100 MHz (was 164.1–165.1) and 82.6–83.1 µs at 200 MHz. The generator now refuses a package whose `ENG_RD_LAT` isn't `ssPolyPkg::RD_LAT + 1`. The engine's UVM runs, pending RyuSim 2.4.3, check this model.
+Against run 24727: KEYGEN +57, ENCAPS +75, DECAPS +113 cycles, EKCHECK and DKCHECK unchanged. Those are exactly the counts plan 1746's revision predicted before any RTL changed. DECAPS is 165.3–166.2 µs at 100 MHz (was 164.1–165.1) and 82.6–83.1 µs at 200 MHz. The generator now refuses a package whose `ENG_RD_LAT` isn't `ssPolyPkg::RD_LAT + 1`. Task 20 re-pinned the model before the engine's UVM runs, so they check the later one.
 
 
 ### The cycle model, re-pinned at ENG_RD_LAT 4 (Task 20, contingency E)
@@ -2021,11 +2133,11 @@ PROG_CYCLES kind=ekcheck jobs=270 job_cycles=405..405 job_minus_sample=405
 PROG_CYCLES kind=dkcheck jobs=270 job_cycles=386..386 job_minus_sample=386
 ```
 
-Compared with Task 19's model, that is KEYGEN +57, ENCAPS +75 and DECAPS +113 cycles, as plan 1746 predicted. Compared with run 24727 (before either register), it is +114 / +150 / +226. DECAPS takes 166.4–167.3 µs at 100 MHz, 83.2–83.7 µs at 200 MHz, and 92.3–92.9 µs at the measured 180.2 MHz. This is the model the engine's UVM runs check once RyuSim 2.4.3 is pinned.
+Compared with Task 19's model, that is KEYGEN +57, ENCAPS +75 and DECAPS +113 cycles, as plan 1746 predicted. Compared with run 24727 (before either register), it is +114 / +150 / +226. DECAPS takes 166.4–167.3 µs at 100 MHz, 83.2–83.7 µs at 200 MHz, and 92.3–92.9 µs at the measured 180.2 MHz. This is the model the engine's UVM runs check, and they agree with it (`mlkem-smoke` sim 29448, the NIST shards and `mlkem-uvm-rand`). At build 1018's 175.2 MHz, DECAPS takes 95.0–95.5 µs.
 
 ### The engine's measured Fmax, for ss 7 (Task 20)
 
-Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the last timing attempt the coxswain authorised in 5.B. **The engine closes at 180.2 MHz (−0.548 ns at 5.0 ns), not 200 MHz.** The coxswain then amended the 5.B gate (design 1738, "Amendment (coxswain, 2026-12-27): the 5.B Libero gate"): the gate is now this build measured and recorded for ss 7, and the 200 MHz target moves to ss 7's engine clock domain.
+Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the last timing attempt the coxswain authorised in 5.B. **The engine closed at 180.2 MHz (−0.548 ns at 5.0 ns), not 200 MHz.** With the role masks added later, **the current figure is 175.2 MHz** (build 1018, below). The coxswain then amended the 5.B gate (design 1738, "Amendment (coxswain, 2026-12-27): the 5.B Libero gate"): the gate is now a build measured and recorded for ss 7, and the 200 MHz target moves to ss 7's engine clock domain.
 
 | Build | Change | Worst slack | Fmax | Worst-path class |
 |------|------|------|------|------|
@@ -2033,9 +2145,12 @@ Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the
 | 926 | PolyFile read-data register (Task 19, +1 read cycle) | −0.713 ns | 175 MHz | codec: `d_q`/`acc_q` → `cnt_after` → 192-bit shift → `acc_sec_q` |
 | 928 | C: codec insert position registered (0 cycles) | −0.767 ns | 174 MHz | codec `d` mask carry chain → `pbits`; NTT `layer_q` → read address → slot RAM |
 | 929 | D: codec d-decode latched, NTT addresses a cycle ahead (0 cycles) | −0.709 ns | 176 MHz | `o_uop.kind` → unit decode → role address mux → slot OR → bank half → uSRAM |
-| 933 | E: slot read addresses registered (+1 read cycle) | −0.548 ns | **180.2 MHz** | IBUF/OBUF LSRAM → word role mux → codec 64-bit insert → `acc_sec_q`; Keccak client FIFO count → Keccak state |
+| 933 | E: slot read addresses registered (+1 read cycle) | −0.548 ns | 180.2 MHz | IBUF/OBUF LSRAM → word role mux → codec 64-bit insert → `acc_sec_q`; Keccak client FIFO count → Keccak state |
+| 1018 | the role masks (7ab90ec, 40ba6df; 0 cycles) | −0.709 ns | **175.2 MHz** | Keccak client `done_q`, FIFO count and read pointer → Keccak state (all 20 worst paths) |
 
-The remaining paths are the word side of the role fabric feeding the codec's insert, and the Keccak client's handshake into the core. Neither was among build 902's classes, and neither goes through the poly side, which is now registered on both address and data. The coxswain amends design 1738's 5.0 ns gate to this measured figure. ss 7's engine-clock design takes 180.2 MHz and this path list as its input (design 1738, "Risk carried to ss 7").
+The remaining paths are the word side of the role fabric feeding the codec's insert, and the Keccak client's handshake into the core. Neither was among build 902's classes, and neither goes through the poly side, which is now registered on both address and data. The coxswain amends design 1738's 5.0 ns gate to this measured figure. ss 7's engine-clock design takes 175.2 MHz and this path list as its input (design 1738, "Risk carried to ss 7").
+
+**Build 1018 against 933.** None of 1018's 20 worst paths goes through the logic the masks changed; they are 933's second path class. That is consistent with place-and-route variation, but one build doesn't prove it. For ss 7: eight engines at 175.2 MHz give about 104k ops/s, a margin of about 4% on the portal's 100k (it was 7% at 180.2 MHz), and the cluster's own Fmax is unmeasured.
 
 ### RTL changes made while executing (none functional)
 
@@ -2050,7 +2165,7 @@ The bench needed one fix of our own (Task 3): `pull_words` declared its offsets 
 
 - Power and electromagnetic side channels (design 1738 says the RTL's constant-time construction covers timing only).
 - Anything through the DMA (plan 5.C) or on the kit (plan 5.D).
-- Until RyuSim 2.4.3: the engine's KAT results, the end-to-end cycle check and the dynamic non-interference check.
+- 200 MHz: build 1018 fails timing at 5.0 ns, and nothing in 5.B met it.
 
 ## ss 6.A results
 
@@ -2484,9 +2599,10 @@ Negatives (red as designed: `ci/run` matched each job's `expect_log`) and `uvm-b
 
 | Issue | Effect on us |
 |---|---|
-| RyuSimAlt#921 | the engine's UVM bench doesn't build on 2.4.1 or 2.4.2: `ryu_schedule.1.cpp` includes `ryu_cls.p_uvm_pkg.hpp`, which schedules an NBA on an incomplete `TimeSlotScheduler`. Reduced to `uvm-smoke` + one `SsMlkemTop` instance (sims 25189, 25196). Blocks every ss 5.B UVM job until 2.4.3 |
-| RyuSimAlt#920 | an element of an unpacked array of queues passed to a `ref` argument binds a const `SvQueue` (23-line repro, sims 24867/24864). Blocks `mlkem-uvm-errors` until 2.4.3 |
+| RyuSimAlt#921 | the engine's UVM bench doesn't build on 2.4.1 or 2.4.2: `ryu_schedule.1.cpp` includes `ryu_cls.p_uvm_pkg.hpp`, which schedules an NBA on an incomplete `TimeSlotScheduler`. Reduced to `uvm-smoke` + one `SsMlkemTop` instance (sims 25189, 25196). **Fixed in 2.4.3**: the bench builds and runs (sim 28866 on) |
+| RyuSimAlt#920 | an element of an unpacked array of queues passed to a `ref` argument binds a const `SvQueue` (23-line repro, sims 24867/24864). **Fixed in 2.4.3**: `mlkem-uvm-errors` passes (sim 29505) |
 | RyuSimAlt#922 | a false "combinational cycle" warning for an element-wise OR chain over an array in a generate (sims 25206/25207; diagnostic only). `SsMlkemPolyFile` uses a function instead (David: keep) |
+| subaya-platform #1241 | open: an invalid `.subaya/project.toml` on `main` is refused without a visible error. Two `pcie-diag` App blocks were on `main`; PR #68 removes one (7a1661f). After any manifest change merges, run `suya app list` and look for "not synced" on stderr: its exit code stays 0 |
 | subaya-platform #1200 | open (friction): `suya hw run --script-source repo` runs the script at the build's commit, so a bench script newer than the build can't run against its bitstream (run 319). ss 4.C used inline `--script` logic instead (`hw-318-322.md`) |
 | subaya-platform #1197 | open: `suya hw run` programs only a build's own artifact, so a vendor reference `.job` (AN4597's Splash Kit PCIe endpoint, the A/B check for ss 4.C's untrained link) can't be programmed through Subaya. Waiting; not routed around (`hw-317.md`) |
 | subaya-platform #1195 | open (platform friction, low priority): `suya hw` can't read PolarFire transceiver lane status (RX electrical-idle or signal detect, CDR lock) on a bench run. SmartDebug over the FlashPro JTAG would read it with no rebuild, but Subaya doesn't reach it and our bench rule keeps us inside Subaya. So ss 4.C's per-lane question (does the kit hear the host at all?) needs another diagnostic build: a DRI reader in `pcie-diag`, waiting on the PolarFire DRI User Guide for the protocol (runs 313–316) |
@@ -2533,7 +2649,7 @@ Negatives (red as designed: `ci/run` matched each job's `expect_log`) and `uvm-b
 | RyuSimAlt #910 | `pkg::cls::static_fn(ifc_inst)` is emitted as a member call on the interface (`no member named 'hold_pkg_set' in Ifc`, sim 23374; IEEE 1800-2017 8.10, 8.23). Found while reducing #909; doesn't affect our benches, which use `uvm_config_db#(...)::set` |
 | RyuSimAlt #913 | an interface function that calls a module function by hierarchical name is refused when a package class reaches it through a virtual interface (IEEE 1800-2017 25.9, 23.6). Sim 23450 is refused; the same call made directly passes in sim 23434. Found by ss 4.A's gate probe; not blocking, because the DMA UVM bench uses a class declared inside the bench module instead (plan 1672, revision 2) |
 | RyuSimAlt #901 | under RyuSim 2.4.0, a testbench `@(posedge clk)` continuation read a register after that edge's nonblocking update (IEEE 1800-2017 4.4.2, 10.4.2), and an unrelated `$display` hid it; every ss 4 BAR0 read came back one word high (sims 19256-19262; reproducer 19269 vs 19264). David chose to wait for the fix, not change the bench. Fixed for us by the 2.4.1-44e4a2d image (`-nba-elision` off, PR #44): ss 4.A.0's runs are green on it. 2.4.2-9b1369c fixes it in RyuSim itself (NBA elision off by default, nothing forced), and every `dma-plain-*` job is green on it ("ss 2W results") |
-| RyuSimAlt #916 | a traced run's memory grows with its length (the FST trace). Answered with Subaya's `trace = false` job key, which `ci/run` passes as `--no-trace`: `dma-plain-rollover` peaked at 77 MB untraced (sim 25460) against 12.6 GB traced on 2.4.1 (sim 24248). That is traced against untraced, not 2.4.1 against 2.4.2 ("ss 2W results") |
+| RyuSimAlt #916 | a traced run's memory grows with its length (the FST trace). Answered with Subaya's `trace = false` job key, which `ci/run` passes as `--no-trace`: `dma-plain-rollover` peaked at 77 MB untraced (sim 25460) against 12.6 GB traced on 2.4.1 (sim 24248). That is traced against untraced, not 2.4.1 against 2.4.2 ("ss 2W results"). The engine's UVM jobs hit it too: NIST shard sim 29459 was evicted at about 9.6 GiB traced, and the same shard untraced (sim 29488) peaked at 0.5 GiB |
 | subaya-platform #1111 | the Libero reports bundle has no per-instance utilisation report, so ss 2.B's Libero table gives whole-top figures (filed from build 823) |
 | subaya-platform #1112 | Synplify's `run_options.txt` says `-package FCG1152` while the device, P&R and bitstream are FCG484; Subaya's recipe passes FCG484 to `new_project`, so it looks like Libero's own choice (filed from build 823) |
 | subaya-platform #1120 | stored build logs carry licence details when a checkout fails (build 829); Subaya is redacting them. Such logs are never bundled or quoted |
