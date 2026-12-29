@@ -17,12 +17,18 @@ cat > "$T/bin/helper" <<'EOF'
 echo "$*" >> "$FAKE/calls"
 case $1 in
   drv-load) [ ! -e "$FAKE/fail-load" ] || exit 1; echo "loaded $2" ;;
-  drv-unload) rm -f "$FAKE/bound"; echo unloaded ;;
+  drv-unload) # a line in unload-<n> joins the kernel log at the n-th unload
+    rm -f "$FAKE/bound"
+    n=$(grep -c '^drv-unload' "$FAKE/calls")
+    if [ -e "$FAKE/unload-$n" ]; then cat "$FAKE/unload-$n" >> "$FAKE/kernel.txt"; fi
+    echo unloaded ;;
   drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; : > "$FAKE/bound"; echo "bdf=0000:85:00.0 driver=slotshield" ;;
   lnk)
     if [ -e "$FAKE/bound" ] || [ -e "$FAKE/bm-stuck" ]; then cat "$FAKE/lspci.txt"
     else sed 's/BusMaster+/BusMaster-/' "$FAKE/lspci.txt"; fi ;;
-  remove) echo "removed 0000:85:00.0" ;;
+  remove) # as unload-<n>: a line in at-remove joins the kernel log now
+    if [ -e "$FAKE/at-remove" ]; then cat "$FAKE/at-remove" >> "$FAKE/kernel.txt"; fi
+    echo "removed 0000:85:00.0" ;;
   rescan) echo rescanned ;;
   *) exit 1 ;;
 esac
@@ -80,7 +86,7 @@ run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every comman
   (cd "$T/run" && FAKE=$T SSDRV_SUDO= SSDRV_HELPER="$T/bin/helper" SSDRV_JOURNAL="$T/bin/journal" \
     SSDRV_MAKEKO="$T/bin/makeko" SSDRV_KO="$T/slotshield.ko" SSDRV_BUILDLIB=true \
     SSDRV_TOOL="$T/bin/tool" SSDRV_LOOPBACK="$T/bin/loopback" SSDRV_DEV=/dev/null \
-    SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 \
+    SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 SSDRV_JWAIT=0 SSDRV_SYS="$T/sys" \
     sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
   LAST=$(grep '^SSDRV_RESULT' "$T/out.txt" | tail -n 1)
 }
@@ -110,11 +116,17 @@ echo "$probe" > "$T/kernel.txt"
 : > "$T/make.txt"
 echo 1 > "$T/busy-rc"
 lspci_file 5GT/s x4
+P=$T/sys/bus/pci/devices/0000:85:00.0
+mkdir -p "$P/iommu_group"
+echo 0x11aa > "$P/vendor"
+echo 0x1556 > "$P/device"
+echo 0x108000 > "$P/class"
+echo DMA-FQ > "$P/iommu_group/type"
 printf '           CPU0       CPU1\n 150:          7          3  IR-PCI-MSI-524288-edge      slotshield0\n' > "$T/interrupts"
 
 # build: the module against the running kernel and the library, as the bench user
 run build "$A"
-expect "build: the module and the library" 0 "result=pass" "ko_bytes=3"
+expect "build: the module and the library" 0 "result=pass" "ko_bytes=3" "busmaster=none"
 echo "WARNING: modpost: missing MODULE_DESCRIPTION() in slotshield.o" > "$T/make.txt"
 run build "$A"
 expect "build: a modpost warning fails it" 1 "detail=module_warnings"
@@ -151,7 +163,7 @@ check "info: unloaded after the failed bind" "$(tail -n 2 "$T/calls" | tr '\n' '
 rm "$T/fail-bind"
 : > "$T/fail-load"
 run info "$A"
-expect "info: a refused load fails it" 1 "detail=drv_load"
+expect "info: a refused load fails it" 1 "detail=drv_load" "busmaster=none"
 check "info: nothing to unload after a refused load" "$(grep -c '^drv-unload' "$T/calls")" 1
 rm "$T/fail-load"
 echo '2026-12-28T10:00:01-0500 bc2 kernel: BUG: kernel NULL pointer dereference, address: 0000000000000008' >> "$T/kernel.txt"
@@ -171,6 +183,80 @@ echo "$probe" >> "$T/kernel.txt"
 echo '2026-12-28T10:00:02-0500 bc2 kernel: slotshield 0000:85:00.0: BAR0 ID read ffffffffffffffff; function reset: -25; not read again' >> "$T/kernel.txt"
 run info "$A"
 expect "info: probe's ID resets are counted, done and refused" 0 "result=pass" "probe=1 id_reset=1 id_reset_fail=1"
+echo "$probe" > "$T/kernel.txt"
+
+# a WARN: older kernels say "WARNING: CPU", 7.0 "WARNING: file:line at func, CPU#n", or without the file
+for w in 'WARNING: CPU: 3 PID: 1 at mm/slub.c:1 kfree+0x1/0x2' \
+  'WARNING: mm/slub.c:6700 at free_large_kmalloc+0x5a/0x80, CPU#3: insmod/4242' \
+  'WARNING: at free_large_kmalloc+0x5a/0x80, CPU#3: insmod/4242'; do
+  { echo "$probe"; echo "2026-12-28T10:00:01-0500 bc2 kernel: $w"; } > "$T/kernel.txt"
+  run info "$A"
+  expect "info: '$w' fails it" 1 "detail=kernel_log" "kernel_bad=1"
+done
+echo "$probe" > "$T/kernel.txt"
+
+# the IOMMU must translate for the card before the driver may load (plan 6.D Task 20)
+run info "$A"
+expect "iommu: DMA-FQ goes on" 0 "result=pass" "iommu=DMA-FQ"
+echo DMA > "$P/iommu_group/type"
+run info "$A"
+expect "iommu: DMA goes on" 0 "result=pass" "iommu=DMA"
+iommu_bad() { # iommu_bad <name> <the field's value>
+  run info "$A"
+  expect "iommu: $1 fails it" 1 "detail=iommu" "iommu=$2" "busmaster=none"
+  check "iommu: $1: nothing loaded" "$(grep -c '^drv-load\|^drv-bind' "$T/calls")" 0
+}
+echo identity > "$P/iommu_group/type"
+iommu_bad identity identity
+echo unknown > "$P/iommu_group/type"
+iommu_bad "an unknown type" unknown
+rm "$P/iommu_group/type"
+iommu_bad "a missing type" none
+mkdir "$P/iommu_group/type" # there, but it can't be read (the test may run as root)
+iommu_bad "an unreadable type" none
+rmdir "$P/iommu_group/type"
+echo DMA-FQ > "$P/iommu_group/type"
+echo 0x1557 > "$P/device"
+iommu_bad "no card" none
+echo 0x1556 > "$P/device"
+
+# a card that was lost: the run fails, and never loads again (rev-6d's finding 1). Each line as
+# the driver prints it, written at the n-th unload; the first is the one before the first load.
+K='2026-12-29T10:00:01-0500 bc2 kernel: slotshield 0000:85:00.0:'
+stuck='the card did not come back from its soft reset (-110), STATUS 2; reprogram it before loading the driver again'
+lost() { # lost <what> <the unload it comes at> <loads allowed> <mode> [words]
+  what=$1 at=$2 loads=$3
+  shift 3
+  echo "$K $line" > "$T/unload-$at"
+  run "$1" "$A" ${2:+"$2"}
+  rm "$T/unload-$at"
+  echo "$probe" > "$T/kernel.txt"
+  expect "$1: $what fails it" 1 "detail=card_lost" "card_lost=1"
+  check "$1: $what: no load after it" "$(grep -c '^drv-load' "$T/calls")" "$loads"
+}
+for line in "$stuck" 'the card stopped answering; jobs fail with ENODEV' \
+  'the card still shows a read pending, or is gone' \
+  'the card did not start: -110, STATUS 2; reprogram it before loading the driver again'; do
+  lost "'${line%%[;,(]*}' at the unload" 2 1 info
+done
+line=$stuck
+lost "a reset that failed at the unload before the first load" 1 0 info
+lost "a reset that failed at an unload" 2 1 modes
+lost "a reset that failed at an unload" 2 1 handback
+check "handback: no VFIO sweep on a lost card" "$(grep -c '^loopback' "$T/calls")" 0
+lost "a reset that failed at the first cycle" 2 1 reload
+lost "a reset that failed at the third cycle" 6 3 reload
+echo "$K $stuck" > "$T/at-remove"
+run reload "$A"
+rm "$T/at-remove"
+expect "reload: a reset that failed at the remove fails it" 1 "detail=card_lost"
+check "reload: a reset that failed at the remove: no rescan, no rebind" "$(grep -c '^rescan\|^drv-bind' "$T/calls")" 1
+echo "$probe" > "$T/kernel.txt"
+# the journal can't be read: nothing would show a lost card, so no second load
+: > "$T/kernel.txt"
+run modes "$A"
+expect "modes: no probe line before the second load fails it" 1 "detail=no_probe_line"
+check "modes: no second load without the first's probe line" "$(grep -c '^drv-load' "$T/calls")" 1
 echo "$probe" > "$T/kernel.txt"
 
 # loop and procs
@@ -226,6 +312,7 @@ check "chains: 100,000 chains in 8 processes" "$(tail -n 1 "$T/tool-calls")" "pr
 run statuses "$A"
 expect "statuses: the engine's statuses" 0 "result=pass" "statuses=0"
 check "statuses: the tool's call" "$(tail -n 1 "$T/tool-calls")" "statuses"
+lost "a reset that failed at an unload" 2 1 emodes
 run emodes "$A"
 expect "emodes: interrupt then poll on the engine" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0"
 check "emodes: engine-sized runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 20000;latency 2000;info;rate 20000;latency 2000;cycles 200;"
