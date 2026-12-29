@@ -14,13 +14,15 @@
 //   trace_intt every INTT of the same chains
 `include "ss_tb_defs.svh"
 
-module ss_poly_ntt_tb;
+module ss_poly_ntt_tb #(
+  parameter int unsigned XLAT = 0   // extra read registers between the banks and the DUT (plan 5.B Task 18)
+);
   import ss_tb_pkg::*;
   import ss_golden_pkg::*;
   import ss_poly_tb_pkg::*;
   import ssPolyPkg::*;
 
-  localparam int unsigned CYCLES = 512;   // ssPolyPkg::NTT_CYCLES, written out
+  localparam int unsigned CYCLES = 512 + 7 * XLAT;   // ssPolyPkg::NTT_CYCLES, written out; +7 per extra read register
 
   logic        clk = 1'b0;
   logic        rst_n = 1'b0;
@@ -37,6 +39,7 @@ module ss_poly_ntt_tb;
   logic [23:0] tb_data = '0;
   logic [6:0]  pa_rd, pa_wr;               // what port a of each bank sees
   logic [23:0] x_pa_wd, y_pa_wd;
+  logic [23:0] cx_a, cx_b, cy_a, cy_b;     // read data as the core sees it: XLAT registers later
   string       test;
   int unsigned first, count;      // the shard: cases [first, first + count), count 0 = to the end
   int unsigned n_ops = 0;
@@ -58,10 +61,19 @@ module ss_poly_ntt_tb;
   SsPolyBank2 u_y (.i_clk(clk), .i_rd_addr_a(pa_rd), .i_rd_addr_b(rd_b), .o_rd_data_a_sec(yq_a),
                    .o_rd_data_b_sec(yq_b), .i_wr_en_a(y_we || ld_y), .i_wr_addr_a(pa_wr),
                    .i_wr_data_a_sec(y_pa_wd), .i_wr_en_b(y_we), .i_wr_addr_b(wr_b), .i_wr_data_b_sec(wd_b));
-  SsNttCore u_dut (.i_clk(clk), .i_rst_n(rst_n), .i_start(start), .i_inv(inv), .i_src(src),
+  generate
+    if (XLAT == 0) begin: l_direct
+      assign {cx_a, cx_b, cy_a, cy_b} = {xq_a, xq_b, yq_a, yq_b};
+    end else begin: l_xlat
+      SsPolyDelay #(.W(96), .N(XLAT)) u_xlat (.i_clk(clk), .i_d_sec({xq_a, xq_b, yq_a, yq_b}),
+                                              .o_q_sec({cx_a, cx_b, cy_a, cy_b}));
+    end
+  endgenerate
+
+  SsNttCore #(.RD_LAT(RD_LAT + XLAT)) u_dut (.i_clk(clk), .i_rst_n(rst_n), .i_start(start), .i_inv(inv), .i_src(src),
                    .o_busy(busy), .o_done(done), .o_rd_addr_a(rd_a), .o_rd_addr_b(rd_b),
-                   .i_x_rd_data_a_sec(xq_a), .i_x_rd_data_b_sec(xq_b),
-                   .i_y_rd_data_a_sec(yq_a), .i_y_rd_data_b_sec(yq_b),
+                   .i_x_rd_data_a_sec(cx_a), .i_x_rd_data_b_sec(cx_b),
+                   .i_y_rd_data_a_sec(cy_a), .i_y_rd_data_b_sec(cy_b),
                    .o_x_wr_en(x_we), .o_y_wr_en(y_we), .o_wr_addr_a(wr_a), .o_wr_addr_b(wr_b),
                    .o_wr_data_a_sec(wd_a), .o_wr_data_b_sec(wd_b));
 
@@ -185,7 +197,7 @@ module ss_poly_ntt_tb;
     tb_start("ss_poly_ntt_tb", test);
     void'($urandom(tb_seed));
     `SS_CHECK_EQ(ss_golden_selftest(), SS_GOLDEN_MAGIC, "golden model linked")
-    `SS_CHECK_EQ(CYCLES, NTT_CYCLES, "the bench's latency is ssPolyPkg::NTT_CYCLES")
+    `SS_CHECK_EQ(CYCLES, NTT_CYCLES + 7 * XLAT, "the bench's latency is ssPolyPkg::NTT_CYCLES at the core's read latency")
     repeat (2) @(negedge clk);
     rst_n = 1'b1;
     @(negedge clk);

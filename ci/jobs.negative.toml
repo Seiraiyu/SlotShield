@@ -550,4 +550,69 @@ sets       = ["manual"]
 timeout    = "10m"
 command    = "sh ci/host/mlkem-prog.sh --corrupt"
 expect     = "fail"
-expect_log = "PROG_CHECK FAILED"
+expect_log = "PROG_CHECK FAILED encaps c equals NIST"
+
+# ss 5.B (plan 5.B Task 14): the engine's two UVM negatives, both on SsMlkemLeakyWrap. +leak holds a
+# response's first output word one cycle when its bit 0 is set: the latency check must fail. +flip
+# inverts that bit on every response: the KAT scoreboard must fail.
+[job."neg-mlkem-uvm-leak"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "60m"
+trace    = false
+expect     = "fail"
+expect_log = "different latencies"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=16", "+leak"]
+
+[job."neg-mlkem-uvm-flip"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "30m"
+trace    = false
+expect     = "fail"
+expect_log = "KAT_MISMATCH"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=4", "+flip"]
+
+# The wipe check must fail when the engine never wipes (PR #68 review, finding 4): +drop_wipe hides
+# every wipe from ss_mlkem_wipe_check, so the first job begins with its reset wipe owed.
+[job."neg-mlkem-uvm-nowipe"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "30m"
+trace    = false
+expect     = "fail"
+expect_log = "WIPE: a job began"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=4", "+drop_wipe"]
+
+
+# The ROMs' RD_LAT guard (PR #68 review, finding 6): RD_LAT 5 must stop elaboration with the ROMs'
+# $error. A run whose log shows "the guard did not stop elaboration" instead means the simulator
+# elaborated it anyway; read the log, not only the verdict.
+[job."neg-mlkem-rom-badlat"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+expect     = "fail"
+expect_log = "RD_LAT 5 is not supported"
+top        = "ss_poly_rom_badlat_tb"
+tb         = "verif/poly/tb/ss_poly_rom_badlat_tb.sv"
+sources    = ["verif/common", "rtl/poly"]
+include    = ["verif/common"]

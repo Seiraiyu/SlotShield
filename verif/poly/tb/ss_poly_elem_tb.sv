@@ -10,13 +10,15 @@
 //   trace        every ADD, SUB, COMPRESS and DECOMPRESS of +chains=<n> traced ML-KEM chains (plan ss 3.C)
 `include "ss_tb_defs.svh"
 
-module ss_poly_elem_tb;
+module ss_poly_elem_tb #(
+  parameter int unsigned XLAT = 0   // extra read registers between the banks and the DUT (plan 5.B Task 18)
+);
   import ss_tb_pkg::*;
   import ss_golden_pkg::*;
   import ss_poly_tb_pkg::*;
   import ssPolyPkg::*;
 
-  localparam int unsigned CYCLES = 135;   // ssPolyPkg::ELEM_CYCLES, written out
+  localparam int unsigned CYCLES = 135 + XLAT;   // ssPolyPkg::ELEM_CYCLES, written out; +1 per extra read register
 
   logic        clk = 1'b0;
   logic        rst_n = 1'b0;
@@ -34,6 +36,7 @@ module ss_poly_elem_tb;
   logic [23:0] h_data;
   logic [6:0]  h_rd_addr = '0;     // the bench reads H
   logic [23:0] h_rd;
+  logic [23:0] f_in, g_in;         // read data as the DUT sees it: XLAT registers later
   string       test;
   int unsigned n_ops = 0;
 
@@ -46,8 +49,16 @@ module ss_poly_elem_tb;
                  .i_rd_addr(rd_addr), .o_rd_data_sec(g_rd));
   SsPolyRam u_h (.i_clk(clk), .i_wr_en(h_en), .i_wr_addr(h_addr), .i_wr_data_sec(h_data),
                  .i_rd_addr(h_rd_addr), .o_rd_data_sec(h_rd));
-  SsPolyElem u_dut (.i_clk(clk), .i_rst_n(rst_n), .i_start(start), .i_op(op), .o_busy(busy),
-                    .o_done(done), .o_rd_addr(rd_addr), .i_f_data_sec(f_rd), .i_g_data_sec(g_rd),
+  generate
+    if (XLAT == 0) begin: l_direct
+      assign {f_in, g_in} = {f_rd, g_rd};
+    end else begin: l_xlat
+      SsPolyDelay #(.W(48), .N(XLAT)) u_xlat (.i_clk(clk), .i_d_sec({f_rd, g_rd}), .o_q_sec({f_in, g_in}));
+    end
+  endgenerate
+
+  SsPolyElem #(.RD_LAT(RD_LAT + XLAT)) u_dut (.i_clk(clk), .i_rst_n(rst_n), .i_start(start), .i_op(op), .o_busy(busy),
+                    .o_done(done), .o_rd_addr(rd_addr), .i_f_data_sec(f_in), .i_g_data_sec(g_in),
                     .o_wr_en(h_en), .o_wr_addr(h_addr), .o_wr_data_sec(h_data));
 
   // The control contract: never start a busy unit (design 1629 "Control interface").
@@ -200,7 +211,7 @@ module ss_poly_elem_tb;
     tb_start("ss_poly_elem_tb", test);
     void'($urandom(tb_seed));
     `SS_CHECK_EQ(ss_golden_selftest(), SS_GOLDEN_MAGIC, "golden model linked")
-    `SS_CHECK_EQ(CYCLES, ELEM_CYCLES, "the bench's latency is ssPolyPkg::ELEM_CYCLES")
+    `SS_CHECK_EQ(CYCLES, ELEM_CYCLES + XLAT, "the bench's latency is ssPolyPkg::ELEM_CYCLES at the DUT's read latency")
     repeat (2) @(negedge clk);
     rst_n = 1'b1;
     @(negedge clk);

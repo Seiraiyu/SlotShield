@@ -54,7 +54,7 @@ third-party RTL**, our own commitment (Proposal §11, "Third-party content"). Th
 |------|---------|--------|----------|---------------|
 | Libero SoC (with its bundled synthesis) | 2026.1, Silver licence | Microchip | synthesis, place and route, IP generation, bitstream | `cox-fpga-1`, through Subaya |
 | FlashPro Express | from Libero SoC 2026.1 | Microchip | programming the Splash Kit | the bench host, through `fpga/prog/fpexpress` |
-| RyuSim | 2.4.2-9b1369c (pinned in `.suya/toolchain.lock`) | Seiraiyu | the only simulator, SystemVerilog + UVM | `runner-home1`, through Subaya |
+| RyuSim | 2.4.3-88c1df4 (pinned in `.suya/toolchain.lock`) | Seiraiyu | the only simulator, SystemVerilog + UVM | `runner-home1`, through Subaya |
 | Subaya and `suya` | suya ≥ 0.48.0 (`ci/suya.version`) | Seiraiyu | every simulation, build, lint and repo check; PR checks (`subaya-connector`); `public-audit` downloads suya 0.48.0 by sha256 to fetch cited logs; generated each `libero`-lane App's Libero flow (`fpga/*/flow/build.tcl`, taken from the build log by `ci/flow`; ours to license, as generator output built from our own files, and published under Apache-2.0 with Seiraiyu's OK: David, Q3, 2026-12-24) | Subaya |
 
 ## AI tools (§13)
