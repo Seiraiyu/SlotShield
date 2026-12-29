@@ -1,0 +1,172 @@
+// SPDX-FileCopyrightText: 2026 The SlotShield authors
+// SPDX-License-Identifier: Apache-2.0
+// The system tests (plan 5.C). ss_mlkem_sys_base_test sets up host memory, reads BAR0's ID, brings the
+// rings up, runs body(), then requires: every KAT job checked, everything posted finished (HEADs, byte
+// counts and STATUS, ss_dma_host::finish), every wipe the engine owed done, and the
+// slot port checker to have been watching.
+
+// 200_000_000 default units = 20M cycles of the 10-unit clock; the bench's watchdog stops at 25M.
+localparam time SS_SYS_TIMEOUT = 200_000_000;
+
+class ss_mlkem_sys_base_test extends ss_base_test;
+  `uvm_component_utils(ss_mlkem_sys_base_test)
+  ss_mlkem_sys_env         env;
+  virtual ss_mlkem_axis_if req_vif;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    uvm_root::get().set_timeout(SS_SYS_TIMEOUT, 1);
+    env = ss_mlkem_sys_env::type_id::create("env", this);
+    if (!uvm_config_db#(virtual ss_mlkem_axis_if)::get(this, "", "req_vif", req_vif))
+      `uvm_fatal("NOVIF", "ss_mlkem_sys_base_test: no 'req_vif'")
+  endfunction
+
+  virtual function int unsigned extra_checks();
+    return env.sb.n_checks + env.host.n_checks + env.kat_sb.n_checks + env.lat.n_checks + env.cyc.n_checks;
+  endfunction
+
+  virtual task body();
+  endtask
+
+  // A KAT sequence of n jobs has ended: wait for every answer to reach host memory and be checked.
+  task drain(int unsigned n);
+    env.kat_sb.n_expected += n;
+    env.drv.wait_idle();
+    wait (env.kat_sb.n_jobs == env.kat_sb.n_expected);
+  endtask
+
+  task check_wipes();
+    for (int unsigned c = 0; c < 4 * ssMlkemPkg::BUF_WORDS && req_vif.wipe_done != req_vif.wipe_owed; c++)
+      @(posedge req_vif.clk);
+    ss_check(req_vif.wipe_owed > 0 && req_vif.wipe_done == req_vif.wipe_owed,
+             $sformatf("wipes: %0d done of %0d owed", req_vif.wipe_done, req_vif.wipe_owed));
+  endtask
+
+  // The slot port checker was watching (the engine benches' check_roles).
+  function void check_roles();
+    ss_check(req_vif.role_writes > SS_MLKEM_MIN_ROLE_WRITES,
+             $sformatf("the role checker watched the slot writes: %0d cycles", req_vif.role_writes));
+    `uvm_info("ROLE", $sformatf("role checker: %0d cycles with a slot write", req_vif.role_writes), UVM_LOW)
+  endfunction
+
+  virtual task run_phase(uvm_phase phase);
+    phase.raise_objection(this);
+    ss_kat_require_golden();
+    env.host.seed(ss_tb_pkg::tb_seed);
+    env.host.setup();
+    env.dmae.mem.set_timing(20, 10);   // 20% stalls, 0-10 cycles of read latency
+    wait (env.host.vif.rst_n === 1'b1);
+    env.host.cycles(4);
+    env.host.expect_reg(env.host.rm.id, 64'h5353_5043_0000_0003, "BAR0 ID reads SSPC v3");
+    env.host.init(4, 4);
+    env.sb.jobs_restart();
+    env.drv.go();
+    body();
+    env.drv.wait_idle();
+    env.drv.hold();
+    env.host.finish(env.drv.cmin, env.drv.cmax);
+    check_wipes();
+    check_roles();
+    phase.drop_objection(this);
+  endtask
+endclass
+
+// mlkem-sys-smoke: seven KAT jobs, the completion interrupt, a framing error and a good job after it,
+// a request over exactly 3 descriptors, an answer over 8 buffers, a soft reset in the middle of a
+// decaps and seven KAT jobs after that.
+class ss_mlkem_sys_smoke_test extends ss_mlkem_sys_base_test;
+  `uvm_component_utils(ss_mlkem_sys_smoke_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  task send_raw(bit [63:0] w[$]);
+    ss_mlkem_raw_seq seq = ss_mlkem_raw_seq::type_id::create("raw");
+    seq.words = w;
+    seq.start(env.sqr);
+  endtask
+
+  task raw(string what, bit [63:0] w[$], bit [7:0] status);
+    int unsigned n = env.sb.n_done;
+    send_raw(w);
+    env.drv.wait_idle();
+    ss_check(env.sb.n_done == n + 1, {what, ": one answer in host memory"});
+    ss_check(env.sb.last_status == status,
+             $sformatf("%s: status 'h%02h, expected 'h%02h", what, env.sb.last_status, status));
+  endtask
+
+  virtual task body();
+    ss_mlkem_smoke_seq seq   = ss_mlkem_smoke_seq::type_id::create("seq");
+    ss_mlkem_smoke_seq after = ss_mlkem_smoke_seq::type_id::create("after");
+    ss_dma_reg_block   rm  = env.host.rm;
+    bit [63:0]         w[$];
+    longint unsigned   irq0;
+    int unsigned       n;
+    seq.start(env.sqr);
+    drain(seq.n_sent);
+    // The engine's answers raise the DMA's completion interrupt (ss 6.B): one pulse on enabling with
+    // IRQ_PEND[0] set, one for the next answer after a clear.
+    irq0 = env.dmae.mem.irq_count();
+    env.host.expect_reg(rm.irq_pend, 1, "the answers set IRQ_PEND[0]");
+    env.host.wr(rm.irq_en, 1);
+    env.host.wr(rm.irq_pend, 1);
+    good_packet(SS_KAT_KEYGEN, 32'h0BAD_0001, w);
+    w[0][15:0] = 16'h0000;
+    raw("bad magic", w, ssMlkemPkg::ST_BAD_HEADER);
+    ss_check(env.dmae.mem.irq_count() == irq0 + 2, "one interrupt pulse on enable, one for the answer");
+    good_packet(SS_KAT_KEYGEN, 32'h600D_0001, w);
+    raw("a good keygen after the error", w, ssMlkemPkg::ST_OK);
+    // One request over exactly 3 descriptors, then one answer over many buffers: a keygen's 3600 bytes
+    // fill seven of 512 and part of an eighth. raw() waits for idle, so the knobs change between jobs.
+    env.drv.mink = 3;
+    n = env.host.h_tail;
+    good_packet(SS_KAT_DECAPS, 32'h600D_0003, w);
+    raw("a decaps over 3 descriptors", w, ssMlkemPkg::ST_OK);
+    ss_check(env.host.h_tail == n + 3, "the decaps went out over exactly 3 H2C descriptors");
+    env.drv.mink = 1;
+    env.drv.cmin = 512;
+    env.drv.cmax = 512;
+    n = env.sb.c_done;
+    good_packet(SS_KAT_KEYGEN, 32'h600D_0004, w);
+    raw("a keygen into 512-byte buffers", w, ssMlkemPkg::ST_OK);
+    ss_check(env.sb.c_done == n + 8, "the keygen's answer filled exactly 8 C2H buffers");
+    env.drv.cmin = 64;
+    env.drv.cmax = 4096;
+    // Soft reset through CTRL, 3000 cycles into a decaps: no answer, the engine wipes, and the rings
+    // and the engine work again.
+    n = env.sb.n_sreq;
+    good_packet(SS_KAT_DECAPS, 32'hDEAD_0001, w);
+    send_raw(w);
+    while (env.sb.n_sreq == n) env.host.cycles(8);
+    env.host.cycles(3000);
+    env.drv.hold();
+    ss_check(env.sb.n_done != env.sb.n_posted, "the decaps was still running at the soft reset");
+    env.host.init(4, 4);
+    env.sb.jobs_restart();
+    env.cyc.reqs.delete();             // the dropped decaps never answers
+    env.drv.go();
+    after.start(env.sqr);              // every op again, with a new key, scored like the first seven
+    drain(after.n_sent);
+  endtask
+endclass
+
+// mlkem-sys-nist-s<k>: the NIST cases of +kat_vectors, shard k of +kat_shards.
+class ss_mlkem_sys_nist_test extends ss_mlkem_sys_base_test;
+  `uvm_component_utils(ss_mlkem_sys_nist_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual task body();
+    ss_mlkem_nist_seq seq = ss_mlkem_nist_seq::type_id::create("seq");
+    seq.from_plusargs();
+    seq.start(env.sqr);
+    drain(seq.n_sent);
+  endtask
+endclass
