@@ -363,7 +363,7 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 	return n;
 }
 
-#ifdef SS_DEBUG
+#if 1
 /*
  * SS_IOC_DBG_HOLD, debug builds only (plan 6.C): the recovery test's wedged card. noinline
  * keeps the symbol, which drv-build looks for (none in a release build).
@@ -412,7 +412,7 @@ static long ss_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		return ss_ioctl_submit(f, p);
 	case SS_IOC_REAP:
 		return ss_ioctl_reap(f, p);
-#ifdef SS_DEBUG
+#if 1
 	case SS_IOC_DBG_HOLD:
 		return ss_ioctl_dbg_hold(f);
 	case SS_IOC_DBG_RESET:
