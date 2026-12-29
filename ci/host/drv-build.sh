@@ -126,6 +126,13 @@ if strings "$DRV/slotshield.ko" | grep -q 'SS_IOC_DBG_HOLD and SS_IOC_DBG_RESET 
   out fail "the release build carries the debug ioctls"
   exit 1
 fi
+# and no handler for them: ss_ioctl_dbg_* are noinline, so they are symbols whenever they are built
+nm "$DRV/slotshield.ko" > "$W/release.nm" || { out error "nm failed"; exit 1; }
+if ! grep -q ' ss_ioctl_info\| ss_ioctl$' "$W/release.nm" || grep 'ss_ioctl_dbg_' "$W/release.nm"; then
+  out fail "the release build has a debug ioctl's handler (or no ioctl symbols at all)"
+  exit 1
+fi
+echo "release build: no ss_ioctl_dbg_* symbol"
 make -C "$DRV" KDIR="$K" clean >/dev/null 2>&1
 
 # The debug build (SS_IOC_DBG_HOLD, plan 6.C; SS_IOC_DBG_RESET, plan 6.D) must build as cleanly
@@ -137,6 +144,10 @@ if ! make -C "$DRV" KDIR="$K" W=1 KBUILD_MODPOST_WARN=1 SS_DEBUG=y > "$W/debug.l
 fi
 if ! strings "$DRV/slotshield.ko" | grep -q 'SS_IOC_DBG_HOLD and SS_IOC_DBG_RESET are available'; then
   out fail "the debug build does not carry the debug ioctls"
+  exit 1
+fi
+if [ "$(nm "$DRV/slotshield.ko" | grep -c 'ss_ioctl_dbg_\(hold\|reset\)')" -ne 2 ]; then
+  out fail "the debug build does not have both debug ioctl handlers as symbols"
   exit 1
 fi
 echo "debug build (SS_DEBUG=y): clean, with the debug ioctls"

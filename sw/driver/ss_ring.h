@@ -101,6 +101,7 @@ struct ss_ring {
 	int version;			/* the register map's: 2 or 3 */
 	u32 irq_mask;			/* IRQ_EN while interrupts are on (v3), else 0 */
 	int dead;			/* no MMIO from now on */
+	int stop_rc;			/* -ETIMEDOUT or -ENODEV once the card was lost, else 0 */
 	int probe_kind;			/* ss_ring_probe_image()'s answer, -1 while waiting */
 	int hold;			/* debug hold: no C2H TAIL writes until the next reset */
 	struct ss_ring_stats st;

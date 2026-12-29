@@ -324,7 +324,9 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 			   (u64)job_timeout_ms * NSEC_PER_MSEC);
 	if (ret) {
 		mutex_unlock(&d->lock);
-		dev_err(&pdev->dev, "the card did not start: %d\n", ret);
+		dev_err(&pdev->dev,
+			"the card did not start: %d, STATUS %llx; reprogram it before loading the driver again\n",
+			ret, ss_mmio_rd(d, SSDMA_OFF_R_STATUS));
 		goto err_dma;
 	}
 	ret = ss_ring_probe_image(&d->ring);
@@ -379,7 +381,7 @@ err_irq:
 	ida_free(&ss_ida, d->index);
 err_ring:
 	mutex_lock(&d->lock);
-	ss_ring_shutdown(&d->ring, -ENODEV);
+	ss_stop_card(d);
 	mutex_unlock(&d->lock);
 err_dma:
 	ss_dma_off(d);			/* no DMA once the memory goes */

@@ -26,6 +26,21 @@ MODULE_PARM_DESC(poll_us,
 		 "poll mode: microseconds between reaps while jobs are in flight (default 5)");
 
 /*
+ * Under d->lock: ss_ring_shutdown(), and an error line if the card didn't finish its soft reset,
+ * here or in a recovery before. That line is the operator's cue to reprogram the card before the
+ * next load (plan 6.D Task 20); run-driver.sh looks for it.
+ */
+void ss_stop_card(struct ssd *d)
+{
+	int rc = ss_ring_shutdown(&d->ring, -ENODEV);
+
+	if (rc)
+		dev_err(&d->pdev->dev,
+			"the card did not come back from its soft reset (%d), STATUS %llx; reprogram it before loading the driver again\n",
+			rc, d->plat.rd(d, SSDMA_OFF_R_STATUS));
+}
+
+/*
  * Under d->lock: the card stops, its DMA ends, every job in flight fails ENODEV, every waiter
  * wakes. It sleeps, so call it only from process context (the thread, the MSI's thread, an
  * ioctl, remove).
@@ -36,7 +51,7 @@ void ss_mark_dead(struct ssd *d)
 
 	if (d->dead)
 		return;
-	ss_ring_shutdown(&d->ring, -ENODEV);
+	ss_stop_card(d);
 	WRITE_ONCE(d->dead, 1);
 	list_for_each_entry(f, &d->files, node)
 		wake_up_interruptible(&f->wq);
@@ -349,8 +364,11 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 }
 
 #ifdef SS_DEBUG
-/* SS_IOC_DBG_HOLD, debug builds only (plan 6.C): the recovery test's wedged card */
-static long ss_ioctl_dbg_hold(struct ssf *f)
+/*
+ * SS_IOC_DBG_HOLD, debug builds only (plan 6.C): the recovery test's wedged card. noinline
+ * keeps the symbol, which drv-build looks for (none in a release build).
+ */
+static noinline long ss_ioctl_dbg_hold(struct ssf *f)
 {
 	struct ssd *d = f->d;
 	long rc = 0;
@@ -365,7 +383,7 @@ static long ss_ioctl_dbg_hold(struct ssf *f)
 }
 
 /* SS_IOC_DBG_RESET, debug builds only (plan 6.D): a ring error on demand, with jobs in flight */
-static long ss_ioctl_dbg_reset(struct ssf *f)
+static noinline long ss_ioctl_dbg_reset(struct ssf *f)
 {
 	struct ssd *d = f->d;
 	long rc = -ENODEV;
@@ -373,12 +391,8 @@ static long ss_ioctl_dbg_reset(struct ssf *f)
 	mutex_lock(&d->lock);
 	if (!d->dead) {
 		rc = ss_ring_dbg_reset(&d->ring);
-		if (rc < 0) {
-			dev_err(&d->pdev->dev,
-				"the card did not come back from a reset (%ld), STATUS %llx; jobs fail with ENODEV\n",
-				rc, d->plat.rd(d, SSDMA_OFF_R_STATUS));
+		if (rc < 0)
 			ss_mark_dead(d);
-		}
 		ss_log_reset(d);
 	}
 	mutex_unlock(&d->lock);
