@@ -12,7 +12,8 @@
 #   6. run-loopback.sh's modes pass their test against fakes;
 #   7. build-kat.sh builds ssmlkem-kat; its unit tests pass (mlkem-kat-test, plan 5.C);
 #   8. ssmlkem-kat passes every mode on the fake engine, and fails on a loopback card;
-#   9. run-mlkem-kat.sh's modes pass their test against fakes.
+#   9. run-mlkem-kat.sh's modes pass their test against fakes;
+#   10. fpga/mlkem-image's components/ and constraints/ equal fpga/pcie's (plan 5.C decision 3).
 # Ends with one line: REPO_CHECK name=bench-build result=pass|fail|error
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -95,5 +96,11 @@ if ! sh "$B/run-mlkem-kat_test.sh"; then
   out fail "run-mlkem-kat test"
   exit 1
 fi
+for d in components constraints; do
+  if ! diff -r "$ROOT/fpga/pcie/$d" "$ROOT/fpga/mlkem-image/$d"; then
+    out fail "fpga/mlkem-image/$d differs from fpga/pcie/$d: copy it again"
+    exit 1
+  fi
+done
 rm -rf "$TMP"
 out pass
