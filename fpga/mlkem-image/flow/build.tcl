@@ -37,6 +37,7 @@ import_files -hdl_source {../../rtl/keccak/SsKeccakF1600.sv}
 import_files -hdl_source {../../rtl/keccak/SsKeccakRound.sv}
 import_files -hdl_source {../../rtl/keccak/ssKeccakPkg.sv}
 import_files -hdl_source {../../rtl/mlkem/SsMlkemBuf.sv}
+import_files -hdl_source {../../rtl/mlkem/SsMlkemClrGate.sv}
 import_files -hdl_source {../../rtl/mlkem/SsMlkemCmp.sv}
 import_files -hdl_source {../../rtl/mlkem/SsMlkemCodec.sv}
 import_files -hdl_source {../../rtl/mlkem/SsMlkemCodecCtrl.sv}

@@ -1358,6 +1358,19 @@ app     = "mlkem-image"
 path    = "fpga/mlkem-image"
 sources = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
 
+# PR #84 review, finding 1: the committed flow of mlkem-image, then timing with asynchronous pins no longer
+# ending paths, and the netlist after place and route (fpga/mlkem-image/flow/async.tcl). It makes a .job
+# too, which is never programmed: the image is mlkem-image's build. Its artifact is a tar of out/async.
+[job."mlkem-image-async"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "2h"
+app           = "mlkem-image"
+path          = "fpga/mlkem-image"
+sources       = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+command       = "sh flow/async.sh"
+artifact_glob = "out/async.tar.gz"
+
 # ss 4.C (plan 1726 Task 9a): the pcie-diag image, the loopback image plus a UART status line
 # (fpga/pcie-diag/README.md). Same sources as pcie-regen, plus fpga/bringup/rtl for SsUartTx.
 # Built for the R3 diagnosis; programmed only on the coxswain's go.
