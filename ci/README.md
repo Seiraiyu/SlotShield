@@ -2137,7 +2137,7 @@ Compared with Task 19's model, that is KEYGEN +57, ENCAPS +75 and DECAPS +113 cy
 
 ### The engine's measured Fmax, for ss 7 (Task 20)
 
-Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the last timing attempt the coxswain authorised in 5.B. **The engine closed at 180.2 MHz (−0.548 ns at 5.0 ns), not 200 MHz.** With the role masks added later, **the current figure is 175.2 MHz** (build 1018, below). The coxswain then amended the 5.B gate (design 1738, "Amendment (coxswain, 2026-12-27): the 5.B Libero gate"): the gate is now a build measured and recorded for ss 7, and the 200 MHz target moves to ss 7's engine clock domain.
+Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the last timing attempt the coxswain authorised in 5.B. **The engine closed at 180.2 MHz (−0.548 ns at 5.0 ns), not 200 MHz.** On that result the coxswain amended the 5.B gate (design 1738, "Amendment (coxswain, 2026-12-27): the 5.B Libero gate"): the gate is now a build measured and recorded for ss 7, and the 200 MHz target moves to ss 7's engine clock domain. The role masks came after the amendment, on 2026-12-28. With them, **the current figure is 175.2 MHz** (build 1018, below).
 
 | Build | Change | Worst slack | Fmax | Worst-path class |
 |------|------|------|------|------|

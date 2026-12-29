@@ -15,7 +15,7 @@ Verification of ss 5's ML-KEM-768 engine (design 1738).
 | `tb/ss_mlkem_cmp_tb.sv` | The compare unit bench: every micro-op and the three check flags, including every single-bit difference |
 | `tb/ss_mlkem_wipe_check.sv` | Checks that the end-of-job wipe visits every address of every memory |
 | `tb/ss_mlkem_top_tb.sv` | Whole jobs through `SsMlkemTop` without UVM, against the golden model: keygen, encaps, decaps and tampered decaps, two rounds. The quick check of the assembled engine; it doesn't depend on RyuSim's UVM support |
-| `tb/ss_mlkem_role_check.sv` | `SsMlkemPolyFile`'s port contract, on every port, every cycle: a role that the micro-op doesn't use drives zero, and no slot is written while two roles drive it. Bound in every engine bench. Added after sim 28866 (`ci/README.md`, "The role fault") |
+| `tb/ss_mlkem_role_check.sv` | `SsMlkemPolyFile`'s port contract, on every port, every cycle: a role that the micro-op doesn't use drives zero, and no slot is written while two roles drive it. Bound in every engine bench, and every test requires its count of watched slot writes to pass a floor, so a blind checker fails. Added after sim 28866 (`ci/README.md`, "The role fault") |
 | `SsMlkemLeakyWrap.sv` | `SsMlkemTop` exactly, unless `+leak` (a secret-dependent stall) or `+flip` (a corrupted output) is given: the negatives' DUT. Verification only, never in `rtl/` |
 
 Run, each with `ci/run <job>` (nothing here is compiled or run outside Subaya):
@@ -23,6 +23,6 @@ Run, each with `ci/run <job>` (nothing here is compiled or run outside Subaya):
 - unit benches: `mlkem-codec-encode`, `mlkem-codec-decode`, `mlkem-codec-mod12`, `mlkem-cmp`;
 - the engine without UVM: `mlkem-top`;
 - the engine in UVM: `mlkem-smoke` (the block's smoke), `mlkem-uvm-nist-s0` to `-s3` (every NIST ML-KEM-768 case, in shards), `mlkem-uvm-rand`, `mlkem-uvm-errors`, `mlkem-uvm-ni`;
-- the negatives, which must fail: `neg-mlkem-uvm-leak` (the latency check catches a secret-dependent stall), `neg-mlkem-uvm-flip` (the scoreboard catches a corrupted output) and `neg-mlkem-uvm-nowipe` (the wipe checker catches a missing wipe).
+- the negatives, which must fail: `neg-mlkem-uvm-leak` (the latency check catches a secret-dependent stall), `neg-mlkem-uvm-flip` (the scoreboard catches a corrupted output), `neg-mlkem-uvm-nowipe` (the wipe checker catches a missing wipe), and `neg-mlkem-uvm-norole` and `neg-mlkem-ni-norole` (the test catches a role checker that has stopped watching; the second blinds only twin B's).
 
 The UVM jobs need RyuSim 2.4.3 or later (RyuSimAlt#920, #921); results are in `ci/README.md`, "ss 5.B results".

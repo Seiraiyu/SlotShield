@@ -6,11 +6,16 @@
 // fits with room; the bench's watchdog stops at 50M.
 localparam time SS_MLKEM_TIMEOUT = 400_000_000;
 
+// The role checker must have looked at more slot writes than this (ss_mlkem_top_tb's bound): one NTT
+// alone writes for hundreds of cycles, so any test that runs a few whole jobs is far above it.
+localparam int unsigned SS_MLKEM_MIN_ROLE_WRITES = 10_000;
+
 class ss_mlkem_base_test extends ss_base_test;
   `uvm_component_utils(ss_mlkem_base_test)
   ss_mlkem_env env;
   virtual ss_mlkem_axis_if req_vif;
   virtual ss_mlkem_axis_if rsp_vif;
+  protected bit two_engines;   // rsp_vif carries twin B's checker counts (ss_mlkem_ni_tb)
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -49,6 +54,7 @@ class ss_mlkem_base_test extends ss_base_test;
     ss_check(env.cyc.n_jobs == n, $sformatf("the cycle check saw %0d of %0d jobs", env.cyc.n_jobs, n));
     after_jobs();
     check_wipes();
+    check_roles();
     phase.drop_objection(this);
   endtask
 
@@ -68,6 +74,17 @@ class ss_mlkem_base_test extends ss_base_test;
                        req_vif.wipe_done, req_vif.wipe_owed));
     ss_check(rsp_vif.wipe_done == rsp_vif.wipe_owed,
              $sformatf("twin B's wipes: %0d done of %0d owed", rsp_vif.wipe_done, rsp_vif.wipe_owed));
+  endtask
+
+  // The role checker reports a bad port itself; this says it was watching (PR #68 review, finding 2).
+  task check_roles();
+    ss_check(req_vif.role_writes > SS_MLKEM_MIN_ROLE_WRITES,
+             $sformatf("the role checker watched the slot writes: %0d cycles", req_vif.role_writes));
+    `uvm_info("ROLE", $sformatf("role checker: %0d cycles with a slot write, twin B's %0d",
+                                req_vif.role_writes, rsp_vif.role_writes), UVM_LOW)
+    if (two_engines)
+      ss_check(rsp_vif.role_writes > SS_MLKEM_MIN_ROLE_WRITES,
+               $sformatf("twin B's role checker watched the slot writes: %0d cycles", rsp_vif.role_writes));
   endtask
 
   // One raw packet; returns the response (null if none came within `wait_cycles`).
@@ -283,6 +300,7 @@ class ss_mlkem_ni_test extends ss_mlkem_base_test;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
+    two_engines = 1'b1;
   endfunction
 
   virtual task run_jobs(output int unsigned n);

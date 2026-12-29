@@ -602,6 +602,38 @@ dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golde
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=4", "+drop_wipe"]
 
+# The role check must fail when its checker sees nothing (PR #68 review, finding 2): +drop_role holds
+# ss_mlkem_role_check in reset, so its count of slot writes stays 0 while every KAT check passes.
+[job."neg-mlkem-uvm-norole"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "30m"
+trace    = false
+expect     = "fail"
+expect_log = "the role checker watched the slot writes: 0 cycles"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_smoke_test", "+drop_role"]
+
+# The same for twin B's checker alone, in the lockstep bench.
+[job."neg-mlkem-ni-norole"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "30m"
+trace    = false
+expect     = "fail"
+expect_log = "twin B's role checker watched the slot writes: 0 cycles"
+top      = "ss_mlkem_ni_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_ni_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_ni_test", "+ni_keys=2", "+drop_role"]
 
 # The ROMs' RD_LAT guard (PR #68 review, finding 6): RD_LAT 5 must stop elaboration with the ROMs'
 # $error. A run whose log shows "the guard did not stop elaboration" instead means the simulator
