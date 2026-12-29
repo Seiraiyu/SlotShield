@@ -17,7 +17,7 @@ Every job is also checked against the exact cycle formula, and `neg-keccak-leak`
 - `keccak-uvm-mlkem-keygen`, `-encaps`, `-decaps`: every Keccak call the golden model makes on each of the 127 NIST ML-KEM-768 cases (2,261 calls), with the golden result checked against NIST in the same run;
 - `keccak-uvm-rand`: 400 random jobs with input gaps, output back-pressure and aborts.
 
-In every job, each call shape took exactly one latency, which equals the cycle formula. `neg-keccak-uvm-flip` and `-nocheck` prove the env can fail. **`neg-keccak-uvm-leak` is blocked on RyuSimAlt #909**: RyuSim can't compile the leak wrapper top. Until #909 is fixed, the proof that the constant-latency check catches a leak on this core is 2.B's plain `neg-keccak-leak` (sim 23280 on 2.4.1, and sim 25596 on 2.4.2: red, 69 latency errors). The evidence is in `ci/README.md`, "ss 2.C results (Keccak core KAT-green, UVM)". Other blocks may now instantiate these modules.
+In every job, each call shape took exactly one latency, which equals the cycle formula. `neg-keccak-uvm-flip` and `-nocheck` prove the env can fail. **The constant-latency check catches a leak on this core**, in both benches: `neg-keccak-uvm-leak` (UVM, sim 29435 on 2.4.3: red, "2 different latencies", 141 and 142 cycles) and 2.B's plain `neg-keccak-leak` (sim 25596 on 2.4.2: red, 69 latency errors). The UVM one ran for the first time on 2.4.3, which fixed RyuSimAlt #909. The evidence is in `ci/README.md`, "ss 2.C results (Keccak core KAT-green, UVM)" and "ss 2W.B results". Other blocks may now instantiate these modules.
 
 | File | What it is |
 |------|------------|

@@ -38,7 +38,9 @@ case $1 in
               when=before; [ -f "$STUB/ci_started" ] && when=after
               if grep -qx "$when" "$STUB/list_fail" 2>/dev/null; then echo "suya: stub outage" >&2; exit 7; fi
               if [ -f "$STUB/ci_started" ] && [ -f "$STUB/list_after.json" ]; then cat "$STUB/list_after.json"; else cat "$STUB/list.json"; fi ;;
-      report) n=$(cat "$STUB/report_n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB/report_n"
+      report) # $STUB/report_fail: the numbers of the report calls that fail, and the exit code (7: Subaya is down)
+              n=$(cat "$STUB/report_n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB/report_n"
+              if frc=$(grep "^$n " "$STUB/report_fail" 2>/dev/null); then echo "suya: stub outage" >&2; exit "${frc#* }"; fi
               if [ -f "$STUB/report.$n.json" ]; then cp "$STUB/report.$n.json" "$STUB/report.last"; fi
               cat "$STUB/report.last" ;;
       fetch)  out= kind=; while [ $# -gt 0 ]; do case $1 in --out) out=$2 ;; --kind) kind=$2 ;; esac; shift; done
@@ -95,7 +97,7 @@ unset SUBAYA_IDEMPOTENCY_KEY 2>/dev/null || true
 fails=0
 
 # stub state helpers
-reset_stub() { rm -rf "$STUB"; mkdir -p "$STUB"; echo '{"data":[]}' > "$STUB/list.json"; }
+reset_stub() { CI_LIBERO_WAIT=4; rm -rf "$STUB"; mkdir -p "$STUB"; echo '{"data":[]}' > "$STUB/list.json"; }
 suite() { # suite <job> <conclusion> <build id>
   printf '{"item":{"id":"s1","finished":true,"checks":[{"job_name":"%s","lane":"x","status":"completed","conclusion":"%s","run_id":"%s"}]}}\n' "$1" "$2" "$3" > "$STUB/suite.json"
 }
@@ -147,18 +149,102 @@ expect "the wait cap exits 3 with the build id" 3 "ci/run --follow 907"         
 reset_stub; report 1 running none '[]'; report 2 running none '[]'; report 3 succeeded met '["out/top.job"]'
 expect "--follow waits, then judges"      0 "build 908 succeeded, pass"          -- --follow 908
 
-# The record names the commit the build was submitted at, not the follower's HEAD.
-# 908 above had no submit record of its own (the last one is 907's): commit null.
-if [ "$(jq -r '.commit' "$T/repo/ci/out/t-gen/result.json")" != null ]; then
-  echo "FAIL --follow without its submit record must record commit null"; fails=$((fails + 1))
-else echo "ok   --follow without its submit record records commit null"; fi
+# --follow passes only a build it can tie to a commit: the one Subaya records (recipe.commit), which
+# must also be the one ci/run submitted, when a submit record says (PR #78 review, note 1).
+commit_is() { # commit_is <name> <commit or null>: what the last result.json records
+  got=$(jq -r '.commit' "$T/repo/ci/out/t-gen/result.json")
+  if [ "$got" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1: recorded $got, want $2"; fails=$((fails + 1)); fi
+}
+# 908 above had no submit record of its own (the last one is 907's).
+commit_is "--follow without a submit record takes Subaya's recorded commit" "$(git -C "$T/repo" rev-parse HEAD)"
+alone="at $(git -C "$T/repo" rev-parse HEAD), from Subaya alone: no submit record here"
+if grep -qF "$alone" "$T/out.txt" && jq -r .detail "$T/repo/ci/out/t-gen/result.json" | grep -qF "$alone"; then echo "ok   and says so, in its line and in result.json"
+else echo "FAIL a pass with no submit record doesn't say so"; fails=$((fails + 1)); fi
+reset_stub; AT=null; report 1 succeeded met '["out/top.job"]'
+expect "--follow of a build with no recorded commit is no pass" 1 "commit unverified: Subaya records none for build 921" -- --follow 921
+commit_is "and it records commit null" null
+reset_stub; AT='"00000000000000000000000000000000000000aa"'; report 1 succeeded met '["out/top.job"]'
+expect "--follow of a commit we don't have is no pass" 1 "commit 00000000000000000000000000000000000000aa isn't in this checkout" -- --follow 922
+unset AT
 reset_stub; echo 30 > "$STUB/ci_sleep"; echo '{}' > "$STUB/suite.json"
 echo '{"data":[{"id":"911","status":"running"}]}' > "$STUB/list_after.json"
 report 1 running none '[]'
 expect "exit 3 at commit A"               3 "ci/run --follow 911"                -- t-gen
 A=$(git -C "$T/repo" rev-parse HEAD)
 git -C "$T/repo" -c user.name=test -c user.email=test@invalid commit -q --allow-empty -m "test: B, checked out while 911 builds"
+# A refusal must not erase the commit it rests on (PR #80 review, finding 1): every case below follows
+# 911 again with nothing restored by hand, and none may pass until Subaya records A.
+mismatch="but ci/run submitted it at $A" none="commit unverified: Subaya records none for build 911 (ci/run submitted it at $A)"
+for n in 1 2; do
+  reset_stub; report 1 succeeded met '["out/top.job"]'   # Subaya records B, but we submitted A
+  expect "--follow of a build recorded at another commit is no pass, ask $n" 1 "$mismatch" -- --follow 911
+done
+for n in 1 2; do
+  reset_stub; AT=null; report 1 succeeded met '["out/top.job"]'; unset AT
+  expect "our submit record alone is no pass, ask $n" 1 "$none" -- --follow 911
+done
 reset_stub; report 1 succeeded met '["out/top.job"]'
+expect "another commit after none is no pass" 1 "$mismatch" -- --follow 911
+# Running the job again empties ci/out/t-gen, and here it is refused: 911's record must outlive that.
+git -C "$T/repo" push -q origin HEAD:refs/heads/test   # else the refusal is about B not being pushed
+reset_stub; echo '{"data":[{"id":"911","status":"running"}]}' > "$STUB/list.json"
+expect "the job run again while 911 builds is refused" 2 "follow it with ci/run --follow 911" -- t-gen
+reset_stub; report 1 succeeded met '["out/top.job"]'
+expect "and 911 at another commit is still no pass" 1 "$mismatch" -- --follow 911
+
+# A build submitted before ci/out/.builds existed has only its exit-3 result.json. The first --follow
+# must keep that commit too, before its refusal rewrites the file.
+rm -rf "$T/repo/ci/out/.builds"; mkdir -p "$T/repo/ci/out/t-gen"
+jq -n --arg c "$A" '{run_id: "923", verdict: "running", commit: $c}' > "$T/repo/ci/out/t-gen/result.json"
+for n in 1 2; do
+  reset_stub; report 1 succeeded met '["out/top.job"]'
+  expect "a build from before .builds keeps its commit, ask $n" 1 "$mismatch" -- --follow 923
+done
+jq -n --arg c "$A" '{run_id: "911", verdict: "running", commit: $c}' > "$T/repo/ci/out/t-gen/result.json"
+
+# A damaged submit record is not "no record": it must refuse, and leave result.json alone.
+kept=$(sha256sum "$T/repo/ci/out/t-gen/result.json"); mkdir -p "$T/repo/ci/out/.builds"
+for bad in '{"run_id": "911", "job": "t-g' '{"run_id": "911", "job": "t-gen"}' ''; do
+  printf '%s' "$bad" > "$T/repo/ci/out/.builds/911.json"
+  reset_stub; report 1 succeeded met '["out/top.job"]'
+  expect "a damaged submit record refuses: '$bad'" 2 "submit record ci/out/.builds/911.json is unreadable" -- --follow 911
+done
+if [ "$(sha256sum "$T/repo/ci/out/t-gen/result.json")" = "$kept" ]; then echo "ok   and result.json is left alone"
+else echo "FAIL a damaged submit record rewrote result.json"; fails=$((fails + 1)); fi
+rm "$T/repo/ci/out/.builds/911.json"
+
+# When the record can't be written, no part of it may be left as the record.
+mkdir -p "$T/badjq"; cat > "$T/badjq/jq" <<EOF
+#!/bin/sh
+case "\$*" in *'{run_id: \$id, job: \$job, commit: \$commit}'*) printf '{"run_id": '; exit 5 ;; esac
+exec $(command -v jq) "\$@"
+EOF
+chmod +x "$T/badjq/jq"
+git -C "$T/repo" push -q origin HEAD:refs/heads/test
+reset_stub; echo 30 > "$STUB/ci_sleep"; echo '{}' > "$STUB/suite.json"
+echo '{"data":[{"id":"924","status":"running"}]}' > "$STUB/list_after.json"; report 1 running none '[]'
+oldpath=$PATH; PATH="$T/badjq:$PATH"
+expect "a submit record that can't be written is said so" 3 "couldn't write the submit record of build 924" -- t-gen
+PATH=$oldpath
+if [ -z "$(find "$T/repo/ci/out/.builds" -name '924*')" ]; then echo "ok   and no part of it is left"
+else echo "FAIL a failed write left $(ls "$T/repo/ci/out/.builds")"; fails=$((fails + 1)); fi
+jq -n --arg c "$A" '{run_id: "911", verdict: "running", commit: $c}' > "$T/repo/ci/out/t-gen/result.json"
+
+# A read of Subaya that fails says nothing about the build (finding 2). The report calls of one
+# --follow: 1 the build, 2 its status, 3 its commit, 4 the judge's.
+result_sum() { sha256sum "$T/repo/ci/out/t-gen/result.json"; }
+kept=$(result_sum)
+for n in 1 3; do
+  reset_stub; AT="\"$A\""; report 1 succeeded met '["out/top.job"]'; unset AT; echo "$n 7" > "$STUB/report_fail"
+  expect "a failed read (report call $n) is unknown, not a verdict" 1 "couldn't read build 911 from Subaya (suya exit 7)" -- --follow 911
+  if [ "$(result_sum)" = "$kept" ]; then echo "ok   and it leaves result.json alone (call $n)"
+  else echo "FAIL a failed read (call $n) rewrote result.json"; fails=$((fails + 1)); fi
+done
+reset_stub; AT="\"$A\""; report 1 succeeded met '["out/top.job"]'; unset AT; echo "4 7" > "$STUB/report_fail"
+expect "a failed read in the judge is unknown" 1 "couldn't read build 911 from Subaya (suya exit 7)" -- --follow 911
+reset_stub; echo "1 4" > "$STUB/report_fail"
+expect "a build Subaya doesn't have is said so" 2 "no build 911 on Subaya" -- --follow 911
+reset_stub; AT="\"$A\""; report 1 succeeded met '["out/top.job"]'; unset AT
 expect "--follow from commit B"           0 "build 911 succeeded, pass"          -- --follow 911
 got=$(jq -r '.commit' "$T/repo/ci/out/t-gen/result.json")
 if [ "$got" = "$A" ]; then echo "ok   --follow records the submitted commit A, not HEAD B"
@@ -230,7 +316,9 @@ unknown() { # unknown <name>: result.json says unknown, and the command printed 
      && grep -qF -- ": SUBAYA_IDEMPOTENCY_KEY=$(sent_key) ci/run t-gen" "$T/out.txt"; then echo "ok   $1"
   else echo "FAIL $1"; sed 's/^/     | /' "$T/out.txt"; fails=$((fails + 1)); fi
 }
-submit_rcs() { reset_stub; printf '%s\n' "$@" > "$STUB/submit_rcs"; }
+# Nothing sleeps in these cases, so a longer wait cap costs no time. At 4 s a loaded machine could reach
+# the cap between two submits, and ci/run then stops submitting.
+submit_rcs() { reset_stub; CI_LIBERO_WAIT=30; printf '%s\n' "$@" > "$STUB/submit_rcs"; }
 
 submit_rcs 16; cp "$T/flow.log" "$STUB/log.txt"; suite t-gen success 916; report 1 succeeded met '["out/top.job"]'
 expect "exit 16, then the build: judged"     0 "timing met"                      -- t-gen
