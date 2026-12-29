@@ -12,30 +12,36 @@ fails=0
 A=0123456789abcdef0123456789abcdef01234567
 mkdir -p "$T/bin" "$T/run"
 
+# The driver's probe line, as on the kit: insmod (drv-load) and the rescan bind the card at once and
+# drv-bind probes it again, so a load prints two. After a VFIO run vfio-pci still has the card, and
+# insmod's line is missing. The lines go to probes.txt; "journal" shows the first <n> of them when
+# there is a file quiet holding <n>: a log that stops being readable.
 cat > "$T/bin/helper" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$FAKE/calls"
+probed() { cat "$FAKE/probe-line" >> "$FAKE/probes.txt"; }
 case $1 in
-  drv-load) [ ! -e "$FAKE/fail-load" ] || exit 1; echo "loaded $2" ;;
+  drv-load) [ ! -e "$FAKE/fail-load" ] || exit 1; [ -e "$FAKE/vfio" ] || probed; echo "loaded $2" ;;
   drv-unload) # a line in unload-<n> joins the kernel log at the n-th unload
     rm -f "$FAKE/bound"
     n=$(grep -c '^drv-unload' "$FAKE/calls")
     if [ -e "$FAKE/unload-$n" ]; then cat "$FAKE/unload-$n" >> "$FAKE/kernel.txt"; fi
     echo unloaded ;;
-  drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; : > "$FAKE/bound"; echo "bdf=0000:85:00.0 driver=slotshield" ;;
+  drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; : > "$FAKE/bound"; rm -f "$FAKE/vfio"; probed; echo "bdf=0000:85:00.0 driver=slotshield" ;;
   lnk)
     if [ -e "$FAKE/bound" ] || [ -e "$FAKE/bm-stuck" ]; then cat "$FAKE/lspci.txt"
     else sed 's/BusMaster+/BusMaster-/' "$FAKE/lspci.txt"; fi ;;
   remove) # as unload-<n>: a line in at-remove joins the kernel log now
     if [ -e "$FAKE/at-remove" ]; then cat "$FAKE/at-remove" >> "$FAKE/kernel.txt"; fi
     echo "removed 0000:85:00.0" ;;
-  rescan) echo rescanned ;;
+  rescan) probed; echo rescanned ;;
   *) exit 1 ;;
 esac
 EOF
 cat > "$T/bin/journal" <<'EOF'
 #!/bin/sh
 cat "$FAKE/kernel.txt"
+if [ -e "$FAKE/quiet" ]; then head -n "$(cat "$FAKE/quiet")" "$FAKE/probes.txt"; else cat "$FAKE/probes.txt"; fi
 EOF
 cat > "$T/bin/tool" <<'EOF'
 #!/bin/sh
@@ -69,6 +75,7 @@ EOF
 cat > "$T/bin/loopback" <<'EOF'
 #!/bin/sh
 echo "loopback $*" >> "$FAKE/calls"
+: > "$FAKE/vfio"
 echo "SSBENCH_RESULT mode=$1 result=pass"
 EOF
 chmod +x "$T/bin/helper" "$T/bin/journal" "$T/bin/tool" "$T/bin/makeko" "$T/bin/loopback"
@@ -82,6 +89,8 @@ run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every comman
   rm -rf "$T/run/out"
   : > "$T/calls"
   : > "$T/tool-calls"
+  : > "$T/probes.txt"
+  rm -f "$T/vfio"
   RC=0
   (cd "$T/run" && FAKE=$T SSDRV_SUDO= SSDRV_HELPER="$T/bin/helper" SSDRV_JOURNAL="$T/bin/journal" \
     SSDRV_MAKEKO="$T/bin/makeko" SSDRV_KO="$T/slotshield.ko" SSDRV_BUILDLIB=true \
@@ -112,7 +121,8 @@ check() { # check <name> <got> <want>
 }
 
 probe='2026-12-28T10:00:00-0500 bc2 kernel: slotshield 0000:85:00.0: slotshield0: SSPC v3, loopback image, 256 slots, interrupt mode'
-echo "$probe" > "$T/kernel.txt"
+echo "$probe" > "$T/probe-line"
+: > "$T/kernel.txt"
 : > "$T/make.txt"
 echo 1 > "$T/busy-rc"
 lspci_file 5GT/s x4
@@ -134,7 +144,7 @@ expect "build: a modpost warning fails it" 1 "detail=module_warnings"
 
 # info: load, bind, the link, the tool's view; always unloaded at the end
 run info "$A"
-expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off"
+expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=2 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off"
 check "info: unload, load, bind, lnk, then unload and lnk at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload lnk "
 check "info: drv-load gets the commit and no words" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
 run info "$A" poll
@@ -169,31 +179,32 @@ rm "$T/fail-load"
 echo '2026-12-28T10:00:01-0500 bc2 kernel: BUG: kernel NULL pointer dereference, address: 0000000000000008' >> "$T/kernel.txt"
 run info "$A"
 expect "info: a BUG in the kernel log fails it" 1 "detail=kernel_log" "kernel_bad=1"
-echo "$probe" > "$T/kernel.txt"
+: > "$T/kernel.txt"
 echo '2026-12-28T10:00:01-0500 bc2 kernel: DMAR: [DMA Write NO_PASID] Request device [85:00.0] fault addr 0x10000000 [fault reason 0x05] PTE Write access is not set' >> "$T/kernel.txt"
 run info "$A"
 expect "info: a DMAR fault fails it" 1 "detail=dmar" "dmar=1"
+echo 0 > "$T/quiet"
 : > "$T/kernel.txt"
 run info "$A"
+rm "$T/quiet"
 expect "info: no probe line in the kernel log (an unreadable journal) fails it" 1 "detail=no_probe_line" "probe=0"
 run build "$A"
 expect "build: needs no probe line" 0 "result=pass" "probe=0"
 echo '2026-12-28T10:00:00-0500 bc2 kernel: slotshield 0000:85:00.0: BAR0 ID read ffffffffffffffff; function reset: 0; reread: 5353504300000003' > "$T/kernel.txt"
-echo "$probe" >> "$T/kernel.txt"
 echo '2026-12-28T10:00:02-0500 bc2 kernel: slotshield 0000:85:00.0: BAR0 ID read ffffffffffffffff; function reset: -25; not read again' >> "$T/kernel.txt"
 run info "$A"
-expect "info: probe's ID resets are counted, done and refused" 0 "result=pass" "probe=1 id_reset=1 id_reset_fail=1"
-echo "$probe" > "$T/kernel.txt"
+expect "info: probe's ID resets are counted, done and refused" 0 "result=pass" "probe=2 id_reset=1 id_reset_fail=1"
+: > "$T/kernel.txt"
 
 # a WARN: older kernels say "WARNING: CPU", 7.0 "WARNING: file:line at func, CPU#n", or without the file
 for w in 'WARNING: CPU: 3 PID: 1 at mm/slub.c:1 kfree+0x1/0x2' \
   'WARNING: mm/slub.c:6700 at free_large_kmalloc+0x5a/0x80, CPU#3: insmod/4242' \
   'WARNING: at free_large_kmalloc+0x5a/0x80, CPU#3: insmod/4242'; do
-  { echo "$probe"; echo "2026-12-28T10:00:01-0500 bc2 kernel: $w"; } > "$T/kernel.txt"
+  echo "2026-12-28T10:00:01-0500 bc2 kernel: $w" > "$T/kernel.txt"
   run info "$A"
   expect "info: '$w' fails it" 1 "detail=kernel_log" "kernel_bad=1"
 done
-echo "$probe" > "$T/kernel.txt"
+: > "$T/kernel.txt"
 
 # the IOMMU must translate for the card before the driver may load (plan 6.D Task 20)
 run info "$A"
@@ -230,7 +241,7 @@ lost() { # lost <what> <the unload it comes at> <loads allowed> <mode> [words]
   echo "$K $line" > "$T/unload-$at"
   run "$1" "$A" ${2:+"$2"}
   rm "$T/unload-$at"
-  echo "$probe" > "$T/kernel.txt"
+  : > "$T/kernel.txt"
   expect "$1: $what fails it" 1 "detail=card_lost" "card_lost=1"
   check "$1: $what: no load after it" "$(grep -c '^drv-load' "$T/calls")" "$loads"
 }
@@ -251,13 +262,26 @@ run reload "$A"
 rm "$T/at-remove"
 expect "reload: a reset that failed at the remove fails it" 1 "detail=card_lost"
 check "reload: a reset that failed at the remove: no rescan, no rebind" "$(grep -c '^rescan\|^drv-bind' "$T/calls")" 1
-echo "$probe" > "$T/kernel.txt"
-# the journal can't be read: nothing would show a lost card, so no second load
 : > "$T/kernel.txt"
-run modes "$A"
-expect "modes: no probe line before the second load fails it" 1 "detail=no_probe_line"
-check "modes: no second load without the first's probe line" "$(grep -c '^drv-load' "$T/calls")" 1
-echo "$probe" > "$T/kernel.txt"
+# a journal that can't be read, or stops being readable: nothing would show a lost card, so every bind
+# must add a probe line before the card is used again (rev-6d, second round)
+quiet() { # quiet <probe lines the journal shows> <loads allowed> <mode>
+  echo "$1" > "$T/quiet"
+  run "$3" "$A"
+  rm "$T/quiet"
+  expect "$3: a journal that stops after $1 probe lines fails it" 1 "detail=no_probe_line" "probe=$1"
+  check "$3: a journal that stops after $1 probe lines: the loads" "$(grep -c '^drv-load' "$T/calls")" "$2"
+}
+quiet 0 1 modes
+quiet 2 2 modes # the second load is the last: caught at the end of the run
+quiet 0 1 handback
+check "handback: no VFIO sweep without the load's probe line" "$(grep -c '^loopback' "$T/calls")" 0
+quiet 2 2 handback
+quiet 2 1 reload # stops at the rescan
+quiet 4 2 reload # at the first cycle
+quiet 10 5 reload
+quiet 22 11 reload # at the last cycle
+: > "$T/kernel.txt"
 
 # run-driver.sh knows a lost card by the driver's wording, so the driver must still say each of these
 for p in $(sed -n "s/^LOST='.*the card (\(.*\))'$/\1/p" "$D/run-driver.sh" | tr ' |' '_ '); do
@@ -288,7 +312,7 @@ check "recover: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;recov
 
 # reload: removed under a running loop, rescanned, rebound, 10 cycles, then a loop
 run reload "$A"
-expect "reload: removed under load, rebound, 10 cycles, a loop" 0 "result=pass" "busy=1" "cycles=10" "loop=0"
+expect "reload: removed under load, rebound, 10 cycles, a loop" 0 "result=pass" "busy=1" "cycles=10" "loop=0" "probe=24"
 check "reload: 11 loads" "$(grep -c '^drv-load' "$T/calls")" 11
 check "reload: remove, then rescan" "$(grep -E '^(remove|rescan)' "$T/calls" | tr '\n' ' ')" "remove rescan "
 echo 0 > "$T/busy-rc"
@@ -298,12 +322,12 @@ echo 1 > "$T/busy-rc"
 
 # modes: interrupt mode, then poll mode
 run modes "$A"
-expect "modes: interrupt then poll" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0"
+expect "modes: interrupt then poll" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0" "probe=4"
 check "modes: drv-load without, then with poll" "$(grep '^drv-load' "$T/calls" | tr '\n' ';')" "drv-load $A;drv-load $A poll;"
 
 # handback: the driver, then VFIO, then the driver again
 run handback "$A"
-expect "handback: driver, VFIO sweep, driver" 0 "result=pass" "before=0" "vfio=0" "after=0"
+expect "handback: driver, VFIO sweep, driver" 0 "result=pass" "before=0" "vfio=0" "after=0" "probe=3"
 check "handback: the order of calls" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" \
   "drv-unload drv-load drv-bind lnk drv-unload lnk loopback drv-unload drv-load drv-bind lnk drv-unload lnk "
 
