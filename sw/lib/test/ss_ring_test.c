@@ -3,8 +3,8 @@
 /* ss-ring-test: the ring core (sw/driver/ss_ring.c) against the card fake (plan 6.A Task 11). The ID
    check and its one reset on all ones (plan 6.C Task 20), the image probe, loopback stress at several
    ring sizes (16-bit index rollover at log2 1), a full ring, bad lengths, the engine hook, deadlines,
-   the debug hold (plan 6.C), a reset with jobs in flight (plan 6.D), ring errors (a foreign tag, an H2C halt), truncation, wiping, and
-   shutdown. Prints each failed check and RING_RESULT checks=<n> errors=<m>; exits 1 on any failure. */
+   the debug hold (plan 6.C), a reset with jobs in flight (plan 6.D), ring errors (a foreign tag, an H2C halt), truncation, wiping,
+   shutdown, and a card whose reset never finishes (plan 6.D). Prints each failed check and RING_RESULT checks=<n> errors=<m>; exits 1 on any failure. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -428,6 +428,34 @@ static void t_shutdown(void) {
   T(ss_ring_reserve(&f.ring) == NULL && ss_ring_reap(&f.ring) == -ENODEV, "a dead ring takes nothing");
   T(ss_fake_submit(&f, j, 1) == -ENODEV && ss_fake_reap(&f, c, 1) == -ENODEV, "SUBMIT and REAP say ENODEV");
   T(wiped(&f), "shutdown wiped every buffer");
+  T(f.dma_offs == 1, "and ended the card's DMA");
+  ss_fake_free(&f);
+}
+
+/* Plan 6.D Task 20: a card whose soft reset never finishes. It can write until its DMA is off, so that
+   has to come before the wipe: here its last answer lands just before. */
+static void t_stuck(void) {
+  static uint8_t in[2][64], out[2][64];
+  struct ss_job j[2] = {job(1, in[0], 64, out[0], 64), job(2, in[1], 64, out[1], 64)};
+  struct ss_cpl c[4];
+  struct ss_fake f;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  fill(in[0], 64);
+  fill(in[1], 64);
+  f.card.stall = 1;
+  T(ss_fake_submit(&f, j, 2) == 2, "stuck: 2 jobs go in");
+  f.card.stuck = 1;
+  f.late = 1;
+  T(ss_ring_dbg_reset(&f.ring) == -ETIMEDOUT && f.ring.dead, "stuck: the reset times out, the ring is dead");
+  ss_ring_shutdown(&f.ring, -ENODEV); /* as the driver does at once (ss_mark_dead) */
+  T(f.dma_offs == 1, "stuck: the card's DMA was ended, once");
+  T(wiped(&f), "stuck: every buffer is zero, the card's last write included");
+  T(ss_fake_reap(&f, c, 4) == 2 && c[0].err == EIO && c[1].err == EIO && c[0].user_tag != c[1].user_tag,
+    "stuck: each job came back once, with an error");
+  T(ss_fake_reap(&f, c, 4) == -ENODEV, "stuck: and nothing after that");
   ss_fake_free(&f);
 }
 
@@ -494,6 +522,7 @@ int main(void) {
   t_dbg_reset();
   t_ring_errors();
   t_shutdown();
+  t_stuck();
   t_irq();
   printf("RING_RESULT checks=%u errors=%u\n", checks, fails);
   return fails || checks == 0;

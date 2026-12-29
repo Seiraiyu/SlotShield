@@ -74,6 +74,15 @@ static void f_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u
   if (f_push(f, c)) abort(); /* out of memory in a test */
 }
 
+/* The driver turns bus mastering off and flushes. Until then a stuck card can still write. */
+static void f_dma_off(void *ctx) {
+  struct ss_fake *f = ctx;
+  if (f->late) memset(f->buf[1][0], 0xA5, 64);
+  f->late = 0;
+  f->card.en = 0;
+  f->dma_offs++;
+}
+
 int ss_fake_init(struct ss_fake *f, int engine, unsigned log2, uint64_t timeout_ns) {
   size_t n = (size_t)1 << log2, dpage = (n * 32 + 4095) & ~(size_t)4095, arena, off;
   int ch, rc;
@@ -102,7 +111,7 @@ int ss_fake_init(struct ss_fake *f, int engine, unsigned log2, uint64_t timeout_
     f->mem.buf[ch] = f->buf[ch];
     f->mem.buf_bus[ch] = f->bus[ch];
   }
-  f->plat = (struct ss_ring_plat){f, f_rd, f_wr, f_now, f_delay, f_done};
+  f->plat = (struct ss_ring_plat){f, f_rd, f_wr, f_now, f_delay, f_done, f_dma_off};
   rc = ss_ring_init(&f->ring, &f->plat, &f->mem, f->jobs, log2, timeout_ns);
   if (rc) return rc;
   rc = ss_ring_probe_image(&f->ring);

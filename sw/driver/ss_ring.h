@@ -53,6 +53,11 @@ struct ss_ring_plat {
 	 * as done() returns. done() must not call back into the core.
 	 */
 	void (*done)(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len);
+	/*
+	 * Ends the card's DMA for good, whatever state it is in: when it returns, nothing the card
+	 * sent can still reach memory. May sleep. ss_ring_shutdown() calls it before it wipes.
+	 */
+	void (*dma_off)(void *ctx);
 };
 
 /* [0] H2C, [1] C2H. desc: 2^log2 descriptors of 32 bytes, 4 KiB aligned; buf: 2^log2 buffers of

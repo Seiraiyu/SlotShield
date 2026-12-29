@@ -17,9 +17,11 @@ cat > "$T/bin/helper" <<'EOF'
 echo "$*" >> "$FAKE/calls"
 case $1 in
   drv-load) [ ! -e "$FAKE/fail-load" ] || exit 1; echo "loaded $2" ;;
-  drv-unload) echo unloaded ;;
-  drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; echo "bdf=0000:85:00.0 driver=slotshield" ;;
-  lnk) cat "$FAKE/lspci.txt" ;;
+  drv-unload) rm -f "$FAKE/bound"; echo unloaded ;;
+  drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; : > "$FAKE/bound"; echo "bdf=0000:85:00.0 driver=slotshield" ;;
+  lnk)
+    if [ -e "$FAKE/bound" ] || [ -e "$FAKE/bm-stuck" ]; then cat "$FAKE/lspci.txt"
+    else sed 's/BusMaster+/BusMaster-/' "$FAKE/lspci.txt"; fi ;;
   remove) echo "removed 0000:85:00.0" ;;
   rescan) echo rescanned ;;
   *) exit 1 ;;
@@ -65,8 +67,9 @@ echo "SSBENCH_RESULT mode=$1 result=pass"
 EOF
 chmod +x "$T/bin/helper" "$T/bin/journal" "$T/bin/tool" "$T/bin/makeko" "$T/bin/loopback"
 
-lspci_file() { # <speed> <width>
+lspci_file() { # <speed> <width> [RlxdOrd+]
   printf '85:00.0 Encryption controller [1080]: Device [11aa:1556]\n' > "$T/lspci.txt"
+  printf '\tControl: I/O- Mem+ BusMaster+ SpecCycle-\n\t\t\t%s ExtTag+ PhantFunc- AuxPwr- NoSnoop+\n' "${3:-RlxdOrd-}" >> "$T/lspci.txt"
   printf '\t\tLnkSta:\tSpeed %s, Width %s\n' "$1" "$2" >> "$T/lspci.txt"
 }
 run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every command replaced
@@ -119,8 +122,8 @@ expect "build: a modpost warning fails it" 1 "detail=module_warnings"
 
 # info: load, bind, the link, the tool's view; always unloaded at the end
 run info "$A"
-expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1 id_reset=0 id_reset_fail=0 card_reset_lines=0"
-check "info: unload, load, bind, lnk, then unload at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload "
+expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1 id_reset=0 id_reset_fail=0 card_reset_lines=0 busmaster=off"
+check "info: unload, load, bind, lnk, then unload and lnk at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload lnk "
 check "info: drv-load gets the commit and no words" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
 run info "$A" poll
 expect "info poll: poll mode" 0 "result=pass"
@@ -128,16 +131,23 @@ check "info poll: drv-load gets poll" "$(grep '^drv-load' "$T/calls")" "drv-load
 : > "$T/wrong-mode"
 run info "$A"
 expect "info: the wrong driver mode fails it" 1 "detail=info_fields"
-check "info: unloaded even on a failure" "$(tail -n 1 "$T/calls")" "drv-unload"
+check "info: unloaded even on a failure" "$(tail -n 2 "$T/calls" | tr '\n' ' ')" "drv-unload lnk "
 rm "$T/wrong-mode"
 lspci_file 2.5GT/s x4
 run info "$A"
 expect "info: a Gen1 link fails it" 1 "detail=link" "speed=2.5GT/s"
+lspci_file 5GT/s x4 RlxdOrd+
+run info "$A"
+expect "info: relaxed ordering left on fails it" 1 "detail=relaxed_ordering"
 lspci_file 5GT/s x4
+: > "$T/bm-stuck"
+run info "$A"
+expect "info: bus mastering still on after the unload fails it" 1 "detail=busmaster" "busmaster=on"
+rm "$T/bm-stuck"
 : > "$T/fail-bind"
 run info "$A"
 expect "info: a failed bind fails it" 1 "detail=drv_bind"
-check "info: unloaded after the failed bind" "$(tail -n 1 "$T/calls")" "drv-unload"
+check "info: unloaded after the failed bind" "$(tail -n 2 "$T/calls" | tr '\n' ' ')" "drv-unload lnk "
 rm "$T/fail-bind"
 : > "$T/fail-load"
 run info "$A"
@@ -203,7 +213,7 @@ check "modes: drv-load without, then with poll" "$(grep '^drv-load' "$T/calls" |
 run handback "$A"
 expect "handback: driver, VFIO sweep, driver" 0 "result=pass" "before=0" "vfio=0" "after=0"
 check "handback: the order of calls" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" \
-  "drv-unload drv-load drv-bind lnk drv-unload loopback drv-unload drv-load drv-bind lnk drv-unload "
+  "drv-unload drv-load drv-bind lnk drv-unload lnk loopback drv-unload drv-load drv-bind lnk drv-unload lnk "
 
 # the engine image's modes (plan 6.D): each needs the engine, and the loopback modes refuse it
 : > "$T/engine"

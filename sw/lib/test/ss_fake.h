@@ -26,6 +26,8 @@ struct ss_fake {
   uint64_t *bus[2];
   struct ss_cpl *q; /* finished, not yet reaped: q[qh..qt) */
   size_t qh, qt, qcap;
+  int late;          /* knob (plan 6.D): a stuck card writes one last answer just before its DMA ends */
+  unsigned dma_offs; /* how often the core ended the card's DMA */
   int image; /* what ss_ring_probe_image found */
 };
 
