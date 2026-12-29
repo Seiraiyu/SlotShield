@@ -3,7 +3,7 @@
 // ssMlkemPkg: the ML-KEM-768 engine's job format, buffer layout, micro-op encoding and cycle-model
 // constants (design 1738, "Job format" and "The program"; plan ss 5.A). One source for the RTL
 // (plan 5.B), the program generator rtl/mlkem/tools/mlkem_prog.py and the host header it writes,
-// sw/bench/ssmlkem_job.h. Everything here is public. A word is 64 bits, byte j at bits [8j+7:8j];
+// sw/include/ssmlkem_job.h. Everything here is public. A word is 64 bits, byte j at bits [8j+7:8j];
 // every address below is a word address.
 `default_nettype none
 package ssMlkemPkg;
@@ -124,12 +124,12 @@ package ssMlkemPkg;
 
   // One micro-op. Field use by kind (a, b, d are operands: a space and an address):
   //   POLY    op = poly_op_e; a = f, b = g, d = result (BMACC: d += f o g); tail0 = d of COMP, DECOMP
-  //   CBD     a = 32-byte seed; tail0 = nonce N (tail_len 1); d = slot
-  //   SAMPLE  a = rho; tail0, tail1 = the two index bytes (tail_len 2); d = slot
+  //   CBD     a = 32-byte seed (n = 4); tail0 = nonce N (tail_len 1); d = slot
+  //   SAMPLE  a = rho (n = 4); tail0, tail1 = the two index bytes (tail_len 2); d = slot
   //   HASH    op = ssKeccakPkg::mode_e; absorbs n words at a, then the tail bytes; d = output,
   //           b_addr = output words
   //   ENCODE  op = d (1, 4, 10, 12); a = slot; d = 4*op words
-  //   DECODE  op = d; a = 4*op words; d = slot; a d = 12 modulus failure sets flag (FL_NONE: ignored)
+  //   DECODE  op = d; a = 4*op words; d = slot; at d = 12 a modulus failure sets flag (FL_NONE: ignored)
   //   CMP     flag |= (n words at a != n words at b)
   //   SELECT  d = flag ? b : a, n words, by mask arithmetic
   //   MASK    d = flag ? 0 : d, n words, by mask arithmetic
@@ -152,8 +152,18 @@ package ssMlkemPkg;
   } uop_t;
   localparam int unsigned UOP_BITS = 70;
 
-  // ---- Cycle model. PROVISIONAL until plan 5.B builds the units these name (plan 5.A dec. 5) ----
-  localparam int unsigned LAT_SEQ     = 2;    // sequencer: start, then done to the next fetch
-  localparam int unsigned LAT_CODEC_C = 8;    // ENCODE, DECODE: 128 poly words plus this
-  localparam int unsigned LAT_MOVE_C  = 4;    // CMP, SELECT, MASK, COPY: n words plus this
+  // ---- Cycle model (plan 5.B Task 2: pinned from the RTL; every engine job checks it exactly) ----
+  // A micro-op takes LAT_SEQ (the sequencer's FETCH and START) plus its unit's cycles from start to
+  // done. SAMPLE's unit time depends on rho only and is simulated in C (ss_mlkem_prog_exec.c).
+  // POLY micro-ops take ss 3's unit formulas at ENG_RD_LAT (the generator's unit_cycles): NTT 526,
+  // BM 145, ELEM 137.
+  localparam int unsigned LAT_SEQ    = 2;    // sequencer: FETCH, START
+  localparam int unsigned LAT_HASH_C = 4;    // SsMlkemHashIo: start to the Keccak command (FIFO fill)
+  // ENG_RD_LAT: poly read data at a unit, ssPolyPkg::RD_LAT + SsMlkemPolyFile's address and data registers
+  localparam int unsigned ENG_RD_LAT = 4;
+  localparam int unsigned LAT_ENC_C  = 6;    // ENCODE: 128 poly words plus this (SsMlkemCodecCtrl)
+  localparam int unsigned LAT_DEC_C  = 5;    // DECODE: 128 poly words plus this
+  localparam int unsigned LAT_MOVE_C = 4;    // CMP, SELECT, MASK, COPY: n words plus this (SsMlkemCmp)
+  localparam int unsigned LAT_E2E_C  = 6;    // last request beat to last response beat: J + W + this
 endpackage
+`default_nettype wire

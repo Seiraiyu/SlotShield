@@ -914,6 +914,206 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=trace", "+chains=8"]
 
+# ss 5.B Task 18: ss 3's units at the engine's read latency 3 (one extra read register, XLAT = 1).
+[job."poly-ntt-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_ntt_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_ntt_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=ntt", "+first=0", "+count=629"]
+
+[job."poly-intt-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_ntt_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_ntt_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=intt", "+first=0", "+count=629"]
+
+[job."poly-ntt-roundtrip-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_ntt_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_ntt_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=roundtrip"]
+
+[job."poly-basemul-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_basemul_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_basemul_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mul"]
+
+[job."poly-basemul-acc-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_basemul_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_basemul_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=acc"]
+
+[job."poly-elem-add-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=add"]
+
+[job."poly-elem-sub-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=sub"]
+
+[job."poly-compress-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=compress"]
+
+[job."poly-decompress-lat3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat3_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat3_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=decompress"]
+
+# ss 5.B Task 20 contingency E: ss 3's units at the engine's read latency 4 (two extra read registers, XLAT = 2).
+[job."poly-ntt-lat4"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_ntt_lat4_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_lat4_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_ntt_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=ntt", "+first=0", "+count=629"]
+
+[job."poly-intt-lat4"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_ntt_lat4_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_lat4_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_ntt_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=intt", "+first=0", "+count=629"]
+
+[job."poly-ntt-roundtrip-lat4"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_ntt_lat4_tb"
+tb       = "verif/poly/tb/ss_poly_ntt_lat4_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_ntt_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=roundtrip"]
+
+[job."poly-basemul-lat4"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_basemul_lat4_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_lat4_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_basemul_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mul"]
+
+[job."poly-basemul-acc-lat4"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_basemul_lat4_tb"
+tb       = "verif/poly/tb/ss_poly_basemul_lat4_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_basemul_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=acc"]
+
+[job."poly-elem-add-lat4"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat4_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat4_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=add"]
+
+[job."poly-elem-sub-lat4"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat4_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat4_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=sub"]
+
+[job."poly-compress-lat4"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat4_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat4_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=compress"]
+
+[job."poly-decompress-lat4"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_poly_elem_lat4_tb"
+tb       = "verif/poly/tb/ss_poly_elem_lat4_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "verif/poly/tb/ss_poly_elem_tb.sv", "rtl/poly"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=decompress"]
+
 [job."libero-smoke"]
 lane    = "libero"
 sets    = ["manual"]
@@ -1169,6 +1369,15 @@ app     = "poly-synth"
 path    = "fpga/poly-synth"
 sources = ["rtl/poly"]
 
+# The engine alone at 5.0 ns for area and Fmax (design 1738, "Libero"): App mlkem-synth.
+[job."libero-mlkem-synth"]
+lane    = "libero"
+sets    = ["manual"]
+timeout = "2h"
+app     = "mlkem-synth"
+path    = "fpga/mlkem-synth"
+sources = ["rtl/mlkem", "rtl/poly", "rtl/keccak"]
+
 # svlint over our RTL: rtl/, every App's fpga/<app>/rtl/ and top level (they ship in the
 # bitstream; SlotShield #21), plus the smoke DUT as a canary (design 1597 "svlint config",
 # design 1622). Proven red, then green, in env 5. A required check: after changing the pr set, run ci/protect.
@@ -1220,6 +1429,180 @@ sets    = ["nightly"]
 timeout = "10m"
 command = "sh ci/host/mlkem-prog.sh"
 
+# The engine's UVM KAT env (verif/mlkem/uvm). mlkem-smoke is the block's smoke, in pr (plan 5.B Task
+# 12). trace = false keeps it short: traced it took 317 s (sim 29448). CI_TRACE=on gives a waveform.
+[job."mlkem-smoke"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "30m"
+trace    = false
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_smoke_test"]
+
+# Whole jobs through SsMlkemTop without UVM, against the golden model, with the slot port checker:
+# the quick check of the assembled engine, added after sim 28866. The UVM KAT runs stay the gate.
+[job."mlkem-top"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_mlkem_top_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_top_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_role_check.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=jobs"]
+
+# ss 5.B: the ML-KEM-768 engine (design 1738; plan 5.B). Unit benches for the two new units with
+# data paths (nightly: debug aids, the engine UVM is the gate).
+[job."mlkem-codec-encode"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_mlkem_codec_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_codec_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemCodec.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=encode"]
+
+[job."mlkem-codec-decode"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_mlkem_codec_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_codec_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemCodec.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=decode"]
+
+[job."mlkem-codec-mod12"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_mlkem_codec_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_codec_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/poly/tb/ss_poly_tb_pkg.sv", "rtl/poly", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemCodec.sv"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mod12"]
+
+[job."mlkem-cmp"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_mlkem_cmp_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_cmp_tb.sv"
+sources  = ["verif/common", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv", "rtl/mlkem/SsMlkemCmp.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=all"]
+
+# Every NIST ML-KEM-768 case, ek/dk check sets included, dealt round-robin over the shards
+# (+kat_shards/+kat_shard, as ss 3.C did); the shard count is set by the measured runs.
+# trace = false on every long engine job: a traced shard's memory grew to 9 GiB and its node evicted it
+# (sim 29459, RyuSim #916). mlkem-top keeps its waveform.
+[job."mlkem-uvm-nist-s0"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20", "+kat_shards=4", "+kat_shard=0"]
+
+[job."mlkem-uvm-nist-s1"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20", "+kat_shards=4", "+kat_shard=1"]
+
+[job."mlkem-uvm-nist-s2"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20", "+kat_shards=4", "+kat_shard=2"]
+
+[job."mlkem-uvm-nist-s3"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vectors/mlkem768_keygen.hex:/src/verif/kat/vectors/mlkem768_encaps.hex:/src/verif/kat/vectors/mlkem768_decaps.hex:/src/verif/kat/vectors/mlkem768_ekcheck.hex:/src/verif/kat/vectors/mlkem768_dkcheck.hex", "+kat_cases=25:50:52:20:20", "+kat_shards=4", "+kat_shard=3"]
+
+[job."mlkem-uvm-rand"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=8"]
+
+[job."mlkem-uvm-errors"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_errors_test"]
+
+[job."mlkem-uvm-ni"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_mlkem_ni_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_ni_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_ni_test", "+ni_keys=2"]
+
+# The coding standard's constant-time greps over rtl/mlkem/: three empty, the fourth D1 and D2 only.
+[job."mlkem-ct-greps"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "10m"
+command = "sh ci/host/mlkem-ct-greps.sh"
 # ss 6.A (design 1765, "Testing"; plan 6.A Task 20): sw/lib's -Werror build, the ring core's tests on
 # the card fake, every NIST ML-KEM-768 case through libslotshield on the fake engine and
 # slotshield-tool --fake in every mode, plus one red. pr: sw's block smoke under lean CI, as

@@ -4,9 +4,10 @@
 #
 # ci/host/mlkem-prog.sh: the mlkem-prog check (design 1738, "Program-level KAT"; plan ss 5.A).
 # Runs on Subaya's host lane, with no simulator and no hardware:
-#   1. rtl/mlkem/tools/mlkem_prog.py --check: the program passes its static checks, and the three
-#      files it generates equal a fresh run;
-#   2. the golden model and the interpreter build (our files with -Wall -Wextra -Werror);
+#   1. rtl/mlkem/tools/mlkem_prog.py --selftest: the static checks refuse five bad programs; then
+#      --check: the program passes those checks, and the three files it generates equal a fresh run;
+#   2. the golden model and the interpreter build (our files with -Wall -Wextra -Werror, and no -I:
+#      their includes are relative, as the DPI build in ss 5.B's jobs needs);
 #   3. ss-mlkem-prog-test: every NIST ML-KEM-768 case, 1000 random chains (seed 1), the framing
 #      errors and the cycle model.
 # --corrupt runs step 3 with one micro-op corrupted (job neg-mlkem-prog), which must fail.
@@ -33,6 +34,10 @@ if [ -z "$CC" ]; then
 fi
 echo "compiler: $CC: $("$CC" --version 2>&1 | head -n 1)"
 echo "python: $(python3 --version 2>&1)"
+if ! python3 "$GEN" --selftest; then
+  out fail "mlkem_prog.py --selftest: a static check accepted a bad program"
+  exit 1
+fi
 if ! python3 "$GEN" --check; then
   out fail "mlkem_prog.py --check: the program or a generated file"
   exit 1

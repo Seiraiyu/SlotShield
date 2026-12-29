@@ -296,3 +296,21 @@ void ss_golden_ptrace_bytes(int i, svBitVecVal *b) {
   if (n) memcpy(buf, r->bytes, n);
   to_sv(b, buf, SS_XOF_MAX);
 }
+
+/* ss 5 (plan 5.B Task 5): ByteEncode_d and ByteDecode_d (FIPS 203 Algorithms 5 and 6) for the codec
+ * bench. b is always 384 bytes; ByteEncode_d fills the first 32*d and zeroes the rest. */
+void ss_golden_byte_encode(const svBitVecVal *f, int d, svBitVecVal *b) {
+  ss_poly p;
+  uint8_t out[384] = {0};
+  poly_from_sv(&p, f);
+  ss_mlkem_byte_encode(out, &p, (unsigned)d);
+  to_sv(b, out, sizeof out);
+}
+
+void ss_golden_byte_decode(const svBitVecVal *b, int d, svBitVecVal *f) {
+  ss_poly p;
+  uint8_t in[384];
+  from_sv(in, b, sizeof in);
+  ss_mlkem_byte_decode(&p, in, (unsigned)d);
+  poly_to_sv(f, &p);
+}
