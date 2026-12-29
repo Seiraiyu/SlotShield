@@ -158,6 +158,8 @@ static int ss_ring_lost(struct ss_ring *r, int rc)
  * read's completion first. So wait SS_RING_DRAIN_US more for it to send what it holds, then read
  * once more, which pushes writes already on the link into memory. The guide gives no bound for
  * that, so the wait makes a later write very unlikely, not impossible (plan 6.D Task 20, point 4).
+ * It helps a recovery, before the wipe, and the unload, before bus mastering ends. It doesn't help
+ * the load: bus mastering is still off there, so PF_PCIE should send nothing while we wait.
  * A card that doesn't come back is marked dead but may still write to memory; its owner then calls
  * ss_ring_shutdown(), which ends its DMA and wipes, or, if ss_ring_init() failed, ends the DMA and
  * frees.
