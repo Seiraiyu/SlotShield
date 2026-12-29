@@ -9,6 +9,7 @@
 # overrides it for one run, and ci/run refuses what Subaya refuses (catalogue.ts:169).
 # Also every lane's submit outcome (ss 2W.B): suya exit 16 (unknown: the run may exist) is re-run
 # with ci/run's own idempotency key, a bounded number of times; exit 7 (refused) is not re-run.
+# Also a log that can't be downloaded, or comes empty or cut off: asked for again, then reported.
 set -eu
 ROOT=$(git rev-parse --show-toplevel)
 T=$(mktemp -d "${TMPDIR:-/tmp}/sim-test.XXXXXX")
@@ -40,6 +41,30 @@ files   = ["verif/smoke/SsSmokeCounter.sv"]
 [job."t-host"]
 lane    = "host"
 sets    = ["manual"]
+timeout = "15m"
+command = "true"
+
+[job."t-neg"]
+lane       = "sim"
+sets       = ["manual"]
+timeout    = "15m"
+top        = "ss_smoke_tb"
+tb         = "verif/smoke/tb/ss_smoke_tb.sv"
+sources    = ["verif/common", "verif/smoke/SsSmokeCounter.sv"]
+include    = ["verif/common"]
+plusargs   = ["+test=count"]
+expect     = "fail"
+expect_log = "the planted error"
+
+[job."t-set-a"]
+lane    = "host"
+sets    = ["t-set"]
+timeout = "15m"
+command = "true"
+
+[job."t-set-b"]
+lane    = "host"
+sets    = ["t-set"]
 timeout = "15m"
 command = "true"
 
@@ -83,15 +108,29 @@ case "$1 ${2:-}" in "sim run"|"host run"|"lint --job")
     *)  echo "suya: stub error (request r1)" >&2; exit "$rc" ;;
   esac ;;
 esac
+# get_log <file> <the whole log>: a log download. The next line of $STUB/log_rcs says how it goes: an exit
+# code (suya writes no file), "empty", "cut" (only the first 20 bytes arrive) or, when there is none, all of it.
+get_log() {
+  how=$(sed -n 1p "$STUB/log_rcs" 2>/dev/null); sed -i 1d "$STUB/log_rcs" 2>/dev/null
+  case ${how:-ok} in
+    ok)    printf '%s\n' "$2" > "$1" ;;
+    empty) : > "$1" ;;
+    cut)   printf '%.20s' "$2" > "$1" ;;
+    *)     echo "suya: stub: no log today" >&2; exit "$how" ;;
+  esac
+}
 case $1 in
   version) echo "suya STUBVER (stub)" ;;
   auth)    echo '{"item":{}}' ;;
   sim)
     case $2 in
       run)    echo '{"item":{"id":"77"}}' ;;
-      report) printf '{"item":{"id":"77","status":"succeeded","tool_version":"%s","ran_digest":"sha256:stub","result":{"passed":1,"failed":0,"errored":0,"testcases":[]}}}\n' "$PIN" ;;
+      report) if [ -f "$STUB/report.json" ]; then cat "$STUB/report.json"; exit; fi
+              printf '{"item":{"id":"77","status":"succeeded","tool_version":"%s","ran_digest":"sha256:stub","log_tail":"RyuSim\\nTB_RESULT tb=ss_smoke_tb test=count seed=1 checks=3 errors=0\\n","result":{"passed":1,"failed":0,"errored":0,"testcases":[]}}}\n' "$PIN" ;;
       fetch)  out= kind=; while [ $# -gt 0 ]; do case $1 in --out) out=$2 ;; --kind) kind=$2 ;; esac; shift; done
-              if [ "$kind" = log ]; then echo "TB_RESULT tb=ss_smoke_tb test=count seed=1 checks=3 errors=0" > "$out"
+              if [ "$kind" = log ]; then
+                if [ -f "$STUB/log.txt" ]; then get_log "$out" "$(cat "$STUB/log.txt")"
+                else get_log "$out" "TB_RESULT tb=ss_smoke_tb test=count seed=1 checks=3 errors=0"; fi
               else echo "stub wave" > "$out"; fi ;;
       cancel) ;;
       *) echo "stub suya: unexpected call: $*" >&2; exit 9 ;;
@@ -99,7 +138,7 @@ case $1 in
   host)
     case $2 in
       run)   echo '{"item":{"id":"77"}}' ;;
-      fetch) while [ $# -gt 0 ]; do case $1 in -o) echo "REPO_CHECK name=t-host result=pass" > "$2" ;; esac; shift; done ;;
+      fetch) while [ $# -gt 0 ]; do case $1 in -o) get_log "$2" "$(cat "$STUB/log.txt" 2>/dev/null || echo "REPO_CHECK name=t-host result=pass")" ;; esac; shift; done ;;
     esac ;;
   lint)    echo "lint run 77 submitted (1 file)" ;;
   *) echo "stub suya: unexpected call: $*" >&2; exit 9 ;;
@@ -108,7 +147,7 @@ EOF
 sed -i "s/STUBVER/$(cat "$ROOT/ci/suya.version")/" "$T/bin/suya"
 chmod +x "$T/bin/suya"
 
-export SUYA="$T/bin/suya" SUBAYA_PROJECT=360 CI_SUBMIT_RETRY_WAIT=0
+export SUYA="$T/bin/suya" SUBAYA_PROJECT=360 CI_SUBMIT_RETRY_WAIT=0 CI_LOG_RETRY_WAIT=0
 unset CI_TRACE CI_SEED SUBAYA_IDEMPOTENCY_KEY 2>/dev/null || true
 fails=0
 
@@ -281,6 +320,100 @@ export SUBAYA_IDEMPOTENCY_KEY=key-abc123
 expect "--set refuses one key for many jobs"     2 "one key names one submit" -- --set manual
 unset SUBAYA_IDEMPOTENCY_KEY
 not_called "--set with a key: nothing submitted" "sim run"
+
+# ── the log download: asked for again, then reported, and never cited unseen ──
+# A judge that needs the log says "unknown", not pass or fail; a verdict the report gives alone stands.
+# Exit 4 is "judged as far as possible, but there is no log"; a job that failed keeps exit 1.
+logs() { reset_stub; printf '%s\n' "$@" > "$STUB/log_rcs"; } # logs <how>...: one per download
+fetches() { # fetches <name> <n>: how often the log was asked for
+  n=$(grep -c 'fetch 77 --kind log' "$STUB/calls" || true)
+  if [ "$n" -eq "$2" ]; then pass "$1"; else flunk "$1: $n log download(s), want $2"; fi
+}
+no_file() { if [ -e "$T/repo/ci/out/$2" ]; then flunk "$1: ci/out/$2 exists"; else pass "$1"; fi; }
+sim_report() { # sim_report <status> <passed> <failed> <the log's last line>
+  jq -n --arg s "$1" --arg v "$PIN" --argjson p "$2" --argjson f "$3" --arg t "first
+$4
+" '{item: {id: "77", status: $s, tool_version: $v, log_tail: $t,
+       result: {passed: $p, failed: $f, errored: 0, testcases: []}}}' > "$STUB/report.json"
+}
+host_report() { # host_report <status> <exit code>
+  jq -n --arg s "$1" --argjson c "$2" '{item: {id: "77", status: $s, result: {exit_code: $c}}}' > "$STUB/report.json"
+}
+lint_report() { # lint_report <status> <exit code>
+  jq -n --arg s "$1" --argjson c "$2" --arg v "$(sed -n 's/^SVLINT_PIN=//p' "$ROOT/ci/run")" \
+    '{item: {id: "77", status: $s, tool: "svlint", tool_version: $v, result: {exit_code: $c}}}' > "$STUB/report.json"
+}
+
+logs 7 7
+expect "log: two failed downloads, then it comes: passes" 0 "sim run 77 succeeded, pass" -- t-sim
+fetches   "log: asked for three times"           3
+result_is "log: a hash and no log_error"         t-sim '(.log_sha256 | length) == 64 and .log_error == null'
+
+logs 7 7 7 7 7
+expect "log: never comes: exit 4, not a pass"    4 "sim run 77 succeeded, unknown" -- t-sim
+fetches   "log: stops at 4 tries"                4
+prints    "log: names the run and the reason"    "NO LOG for sim run 77 after 4 tries (suya exit 7: suya: stub: no log today)"
+prints    "log: says how to get it"              "suya sim fetch 77 --kind log --out"
+prints    "log: the last line says so"           "t-sim: NO LOG, verdict unknown"
+result_is "log: recorded in result.json"         t-sim '.verdict == "unknown" and .log_sha256 == null and (.log_error | contains("suya exit 7")) and .run_id == "77"'
+
+logs empty empty empty empty
+expect "log: empty every time: exit 4"           4 "the log is empty" -- t-sim
+result_is "log: empty: no hash"                  t-sim '.log_sha256 == null and (.log_error | contains("empty"))'
+
+logs cut
+expect "log: cut off once, then whole: passes"   0 "sim run 77 succeeded, pass" -- t-sim
+fetches   "log: cut off once: asked twice"       2
+logs cut cut cut cut
+expect "log: cut off every time: exit 4"         4 "the log is cut off" -- t-sim
+result_is "log: cut off: no hash to cite"        t-sim '.log_sha256 == null and (.log_error | contains("cut off"))'
+no_file   "log: cut off: not left as log.txt"    t-sim/log.txt
+
+logs 7 7 7 7; sim_report failed 0 1 bye
+expect "log: Subaya says failed: the verdict stands, exit 1" 1 "sim run 77 failed, fail: status=failed" -- t-sim
+prints    "log: failed: the last line has both"  "t-sim: FAIL, NO LOG"
+result_is "log: failed: recorded"                t-sim '.verdict == "fail" and (.log_error | length) > 0'
+
+logs 7 7 7 7; sim_report failed 0 1 bye
+expect "log: an expected failure, but its text can't be looked for: exit 4" 4 "can't look for 'the planted error'" -- t-neg
+logs 7 7 7 7; sim_report failed 0 1 bye
+jq '.item.result.testcases = [{name: "t", status: "failed", message: "the planted error"}]' "$STUB/report.json" > "$STUB/r" && mv "$STUB/r" "$STUB/report.json"
+expect "log: an expected failure seen in the report: exit 4, no pass" 4 "failed as expected ('the planted error')" -- t-neg
+prints    "log: expected failure: verdict stands" "t-neg: NO LOG, verdict fail"
+reset_stub; sim_report failed 0 1 "the planted error"; echo "the planted error" > "$STUB/log.txt"
+expect "log: an expected failure with its log passes" 0 "t-neg: PASS" -- t-neg
+
+logs 7 7 7 7; host_report succeeded 0
+expect "log: host: no pass without its REPO_CHECK line: exit 4" 4 "host run 77 succeeded, unknown" -- t-host
+prints    "log: host: says how to get it"        "suya host fetch 77 --kind log -o"
+logs 7 7 7 7; host_report failed 1
+expect "log: host: a failed run stays failed"    1 "t-host: FAIL, NO LOG" -- t-host
+reset_stub; host_report succeeded 0
+expect "log: host: with its log it passes"       0 "host run 77 succeeded, pass" -- t-host
+
+logs 7 7 7 7; lint_report succeeded 0
+expect "log: lint: exit 4"                       4 "lint run 77 succeeded, unknown" -- t-lint
+prints    "log: lint: doesn't blame svlint"      "NO LOG for lint run 77"
+logs 7 7 7 7; lint_report failed 1
+expect "log: lint: a failed run stays failed"    1 "t-lint: FAIL, NO LOG" -- t-lint
+
+reset_stub; host_report succeeded 0; echo "REPO_CHECK name=t-set-a result=pass
+REPO_CHECK name=t-set-b result=pass" > "$STUB/log.txt"
+expect "--set: every log there: passes"          0 "2 job(s) passed" -- --set t-set
+echo 7 > "$STUB/log_rcs"; for i in 1 2 3; do echo 7 >> "$STUB/log_rcs"; done
+expect "--set: one job without a log: exit 4"    4 "1 of 2 job(s) have no log" -- --set t-set
+result_is "--set: the next job's record is clean" t-set-b '.verdict == "pass" and .log_error == null'
+
+for j in t-sim t-neg; do # a run that never ended is a failure, expected or not
+  logs 7 7 7 7; sim_report running 0 0 "still going"
+  CI_WAIT=0; export CI_WAIT
+  expect "log: $j timed out, no log: exit 1"     1 "$j: FAIL, NO LOG" -- $j
+  unset CI_WAIT
+done
+
+rcs 7
+expect "log: a refused submit has no log to miss" 1 "Subaya refused the submit" -- t-sim
+result_is "log: refused: log_error null"         t-sim '.log_error == null'
 
 if [ "$fails" -ne 0 ]; then echo "sim_test: $fails case(s) failed"; exit 1; fi
 echo "sim_test: all cases passed"

@@ -17,7 +17,8 @@ Seiraiyu/fpga-llm's `ci/README.md`.
 `ci/run` uploads from **HEAD** and refuses uncommitted changes to tracked
 files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 `.subaya/config.toml` is machine-local. Exit status: 0 pass, 1 a job failed,
-2 refused before anything ran, 3 a Libero build is still running (follow it).
+2 refused before anything ran, 3 a Libero build is still running (follow it),
+4 the run ended but its log couldn't be downloaded (see "When a log doesn't download").
 
 ## Files
 
@@ -30,7 +31,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
 | `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
-| `ci/lib/sim_test.sh` | you | tests ci/run's sim-lane `trace` key and what it does with suya's submit exit codes, against a stub suya (`sh ci/lib/sim_test.sh`) |
+| `ci/lib/sim_test.sh` | you | tests ci/run's sim-lane `trace` key and what it does with suya's submit exit codes and with a log that doesn't download, against a stub suya (`sh ci/lib/sim_test.sh`) |
 | `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
 | `ci/host/secrets.sh`, `gitleaks-fetch.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256 in `gitleaks-fetch.sh` (shared with `public-audit`); default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
@@ -288,6 +289,33 @@ here". If Subaya can't be read,
 **Never re-run it without the key**: that can start a second run, and a second
 Libero build on the one seat. The same goes for a `suya` command you typed
 yourself, such as `suya hw run`: if it exits 16, add `--idempotency-key <key>`.
+
+### When a log doesn't download
+
+We cite a run by its log's sha256, so `ci/run` never passes over a missing log
+in silence (`neg-poly-uvm-flip`, sim 30122, once ended that way). It asks for the
+log up to 4 times, 5 seconds apart. If there is still none, it prints one `NO LOG`
+line with the run id, the reason and the `suya` command that fetches the log by hand, and
+`result.json` has the reason in `log_error` and a null `log_sha256`.
+
+An empty log counts as missing, and so does one that is **cut off**: Subaya's run
+report holds the end of the log, and its last line must be in the file. What did arrive
+stays as `log.partial`, without a hash. If a report holds no log text, `ci/run` can't
+tell and takes the file as whole.
+
+| What is known without the log | `verdict` | Exit |
+|---|---|---|
+| The report says the run failed or timed out | `fail` stands | 1, and the last line says `FAIL, NO LOG` |
+| A Libero build passes on its report, and has no committed flow to compare | `pass` stands | 4 |
+| The report looks good, but the check needs the log: `TB_RESULT`, assertions and the UVM summary, `REPO_CHECK`, svlint's output, a committed Libero flow | `unknown` | 4 |
+| A job with `expect = "fail"` failed | `fail` stands | 4, whether or not the report shows the expected text |
+
+Why it isn't simply a pass or a fail: Subaya's report doesn't cover our own checks (a
+UVM test can report errors and still succeed there), so calling it a pass would claim more
+than we know, and calling it a fail would blame the design for a lost download. Exit 4 stops
+a script, or a person reading only the last line, from taking the run as evidence. `--set`
+counts these jobs and exits 4 if nothing failed. Fetch the log by hand before citing the
+run; if the verdict was `unknown`, run the job again.
 
 ## Sim logs: where the evidence lives
 
@@ -2646,7 +2674,7 @@ Design 1748, plan 2W.B (doc 1784). This stage moves SlotShield from RyuSim 2.4.2
 - **#900** (an unset register reads 0, not x, in the default build): a register read before its first write could pass unseen. So we also ran our benches in RyuSim's reference mode (`--all-four-state`), where such a register is x, and they stay green. For ss 5's engine that is a quarter of the NIST cases of each operation, on the RTL of 40ba6df: keygen sim 30163 (`checks=95 errors=0`, `83a1f2ab5002bcf56f77f2d8a2c7276b105546f48b494280a1be4b54a781f007`), encaps sim 30149 (`checks=173 errors=0`, `71e90036eea24b68b26b673c6aba61cbc93a19b2e869d2aa01ce0e22bd4cd5a0`) and decaps sim 30160 (`checks=134 errors=0`, `55f7479a3a4e64c4a0a9665dfccff51690673a403d2faf670aa2951cdd82ee08`).
 - **#967, #986, #993, #1013:** no code of ours has the shape. **#1010** needs `--threads`, which we never pass.
 
-**Known gap in `ci/run`.** It ignores a failed log download: `neg-poly-uvm-flip` (sim 30122) was judged from Subaya's report, right, but had no `log.txt` and a null `log_sha256`, with no message. Its log was fetched by hand for the table. If `result.json` has a null `log_sha256`, run `suya sim fetch <id> --kind log --out <file>` before citing the run.
+`neg-poly-uvm-flip` (sim 30122) ended with no log and no message from `ci/run`; its log was fetched by hand for the table. `ci/run` now reports that ("When a log doesn't download").
 
 **Commits.** The roadmap merge squashes the branch, so the cited commits are tagged: `evidence/ss-2wb-gate` (17a0a4f, every run in the tables, and sim 28863) and `evidence/ss-2wb-final` (the branch's head at the PR; later heads get `-2`, `-3`). After 17a0a4f the branch's own changes are only this file, `rtl/keccak/README.md`, `ci/run --follow` and its stub tests, none of which changes what a sim job runs. It then merges `main` at 83ace6d, and the PR's checks cover that head.
 
