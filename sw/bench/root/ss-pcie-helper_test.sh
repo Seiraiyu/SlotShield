@@ -151,7 +151,7 @@ modules:
 	elif grep -q linger $(M)/Kbuild; then \
 	  sh -c 'n=0; while [ $$n -lt 500 ]; do for f in /tmp/ss-drv.*/src/sw/driver; do [ -d "$$f" ] && : > "$$f/tampered"; done; n=$$((n + 1)); sleep 0.01; done' ss-linger-marker > /dev/null 2>&1 & \
 	  echo $$! >> "$(LINGER_PIDS)"; exit 1; \
-	elif grep -q slow $(M)/Kbuild; then echo $$$$ >> "$(LINGER_PIDS)"; exec sleep 30; \
+	elif grep -q slow $(M)/Kbuild; then sleep 12; echo $$$$ >> "$(LINGER_PIDS)"; exec sleep 30; \
 	else sleep 0.2; if [ -e $(M)/tampered ]; then echo tampered; else echo "built [$(SS_DEBUG)]"; fi > $(M)/slotshield.ko; \
 	  chmod 0777 $(M); chmod 0666 $(M)/slotshield.ko; fi
 EOF
