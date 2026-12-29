@@ -5,6 +5,8 @@
 // a farm port where the core is). i_clr is SsDmaTop's o_clr, a one-cycle soft reset: it resets the
 // engine and the core through one register (a clean, synchronously released reset), the job in
 // progress is dropped without a completion, and the engine wipes every memory before its next job.
+// The engine's two stream controls leave through SsMlkemClrGate, because the DMA samples them at the end
+// of the one cycle the reset is low (PR #84 review, finding 1; README "The soft reset and the DMA").
 `default_nettype none
 module SsMlkemTop (
   input  var logic        i_clk,
@@ -20,6 +22,7 @@ module SsMlkemTop (
   output var logic        o_tlast
 );
   logic               rst_e_n_q;    // the engine's reset: i_rst_n, or one cycle after i_clr
+  logic               eng_tready, eng_tvalid;
   logic               cmd_valid, cmd_ready, in_valid, in_ready, in_last, out_valid, out_ready, stop;
   ssKeccakPkg::mode_e cmd_mode;
   logic [63:0]        in_data_sec, out_data_sec;
@@ -35,12 +38,18 @@ module SsMlkemTop (
 
   SsMlkemEngine u_eng (
     .i_clk(i_clk), .i_rst_n(rst_e_n_q),
-    .i_tvalid(i_tvalid), .o_tready(o_tready), .i_tdata_sec(i_tdata_sec), .i_tlast(i_tlast),
-    .o_tvalid(o_tvalid), .i_tready(i_tready), .o_tdata_sec(o_tdata_sec), .o_tlast(o_tlast),
+    .i_tvalid(i_tvalid), .o_tready(eng_tready), .i_tdata_sec(i_tdata_sec), .i_tlast(i_tlast),
+    .o_tvalid(eng_tvalid), .i_tready(i_tready), .o_tdata_sec(o_tdata_sec), .o_tlast(o_tlast),
     .o_k_cmd_valid(cmd_valid), .i_k_cmd_ready(cmd_ready), .o_k_cmd_mode(cmd_mode),
     .o_k_in_valid(in_valid), .i_k_in_ready(in_ready), .o_k_in_data_sec(in_data_sec), .o_k_in_last(in_last),
     .o_k_in_bytes(in_bytes), .i_k_out_valid(out_valid), .o_k_out_ready(out_ready),
     .i_k_out_data_sec(out_data_sec), .o_k_stop(stop)
+  );
+
+  SsMlkemClrGate u_gate (
+    .i_run(rst_e_n_q),
+    .i_eng_tready(eng_tready), .o_tready(o_tready),
+    .i_eng_tvalid(eng_tvalid), .o_tvalid(o_tvalid)
   );
 
   SsKeccakCore u_keccak (

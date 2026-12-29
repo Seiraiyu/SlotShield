@@ -39,6 +39,9 @@ struct ssdma_fake {
      a channel halts (the first of the two); an MSI is a rising edge of |(IRQ_PEND & IRQ_EN), counted
      in msi; irq_wait returns how many came since its last call. A clear wins over a set, as in
      SsDmaRegs, though the fake never has the two at once. */
+  int stale;   /* knob: a soft reset leaves the answers waiting for C2H in the FIFO (PR #84, finding 1) */
+  int hang;    /* knob: a soft reset with an answer waiting never finishes: CTRL[8] reads 1 for good */
+  int hung;    /* hang has struck */
   int version;      /* 2 or 3 (ssdma_fake_init: 3) */
   uint64_t irq_en, irq_pend;
   int irq_line;     /* |(IRQ_PEND & IRQ_EN) after the last change */

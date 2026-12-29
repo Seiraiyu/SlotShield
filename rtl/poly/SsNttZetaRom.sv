@@ -168,7 +168,9 @@ module SsNttZetaRom #(
       end
       assign o_zeta = z3_q;
     end else if (RD_LAT == 4) begin: l_lat4
-      logic [11:0] z2_q, z3_q, z4_q;
+      // Registers, not the uSRAM shift register Synplify infers from four stages: that RAM reads and
+      // writes without a conflict check (FX107), which nothing here can show to be safe.
+      (* syn_srlstyle = "registers" *) logic [11:0] z2_q, z3_q, z4_q;
       always_ff @(posedge i_clk) begin
         z2_q <= z_q;
         z3_q <= z2_q;

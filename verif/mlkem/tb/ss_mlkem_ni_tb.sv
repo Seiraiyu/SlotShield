@@ -48,7 +48,10 @@ module ss_mlkem_ni_tb;
     .o_wipes(wipes_b), .o_owed(owed_b)
   );
 
-  // The polynomial slots' port contract (sim 28866), on both twins.
+  // The polynomial slots' port contract (sim 28866), on both twins: A's count to req_if, B's to rsp_if.
+  // +drop_role (neg-mlkem-ni-norole) holds B's checker in reset, so the test must fail on B alone.
+  bit drop_role = 1'b0;
+  initial drop_role = $test$plusargs("drop_role");
   int unsigned role_writes_a, role_writes_b;
   ss_mlkem_role_check u_role_a (
     .clk(clk), .rst_n(u_a.u_top.rst_e_n_q), .kind(u_a.u_top.u_eng.uop.kind), .op(u_a.u_top.u_eng.uop.op),
@@ -64,7 +67,7 @@ module ss_mlkem_ni_tb;
     .o_writes(role_writes_a)
   );
   ss_mlkem_role_check u_role_b (
-    .clk(clk), .rst_n(u_b.u_top.rst_e_n_q), .kind(u_b.u_top.u_eng.uop.kind), .op(u_b.u_top.u_eng.uop.op),
+    .clk(clk), .rst_n(u_b.u_top.rst_e_n_q && !drop_role), .kind(u_b.u_top.u_eng.uop.kind), .op(u_b.u_top.u_eng.uop.op),
     .sel_f(u_b.u_top.u_eng.u_pf.i_sel_f), .sel_g(u_b.u_top.u_eng.u_pf.i_sel_g), .sel_d(u_b.u_top.u_eng.u_pf.i_sel_d),
     .f_ra_a(u_b.u_top.u_eng.u_pf.i_f_rd_addr_a), .f_ra_b(u_b.u_top.u_eng.u_pf.i_f_rd_addr_b),
     .g_ra_a(u_b.u_top.u_eng.u_pf.i_g_rd_addr_a),
@@ -83,6 +86,8 @@ module ss_mlkem_ni_tb;
     rsp_if.wipe_done = wipes_b;
     rsp_if.wipe_owed = owed_b;
   end
+  always @(role_writes_a) req_if.role_writes = role_writes_a;
+  always @(role_writes_b) rsp_if.role_writes = role_writes_b;
 
   initial begin
     req_if.ni_cycles = 0;
