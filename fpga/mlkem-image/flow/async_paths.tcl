@@ -14,9 +14,12 @@
 #                     Q: if it doesn't, the option did nothing, and an empty list above proves nothing
 #     usram_write     the uSRAMs' write clocks to anything: does SmartTime time a word read right after
 #                     it was written?
-#     lq_read, hio_read, seed_read, slot_read, fr_read, c2h_read, h2c_read
-#                     read pointers through each combinationally read uSRAM, to see how much of the cycle
-#                     is left after its R_DATA pins
+#     seed_read, slot_read
+#                     read addresses through the uSRAMs, to see how much of the cycle is left after R_DATA
+#     lq_read, hio_read, fr_read
+#                     read pointers through the queues that are flops
+#     c2h_read, h2c_read
+#                     read clocks of the DMA FIFOs' LSRAMs to anything
 # A command that fails is written down as FAILED and the rest still run. A command can also crash SmartTime:
 # build 1040 lost everything to "report -type constraints_coverage -analysis max -format text", a segmentation
 # fault. So each command is logged before it runs, and async.tcl starts this script again after a crash: it
@@ -61,8 +64,8 @@ set groups {
   seed_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_words/u_seeds/*R_DATA*:D}
   slot_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_pf/*R_DATA*:D}
   fr_read       {u_user/u_mlkem/u_eng/u_frame/f_rd_q*:CLK} {u_dma/*:*}
-  c2h_read      {u_dma/u_c2h/u_infifo/rd_ptr*:CLK} {u_dma/u_c2h/u_infifo/mem*R_DATA*:D}
-  h2c_read      {u_dma/u_h2c/u_rdbuf/rd_ptr*:CLK}  {u_dma/u_h2c/u_rdbuf/mem_last*R_DATA*:D}
+  c2h_read      {u_dma/u_c2h/u_infifo/mem_*:*_CLK} {*}
+  h2c_read      {u_dma/u_h2c/u_rdbuf/mem_*:*_CLK}  {*}
 }
 foreach {name from to} $groups { setup "set $name" "create_set -name {$name} -source {$from} -sink {$to}" }
 foreach {corner how} {slow_lv_lt max slow_lv_ht max fast_hv_lt min} {

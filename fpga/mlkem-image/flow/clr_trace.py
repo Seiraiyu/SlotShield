@@ -14,6 +14,9 @@ of them: from the Q of every flop cleared by rst_e_n_q, through the logic, to th
   2. Inside the engine: the registers without a reset, and the RAM pins, that can be reached. Printed, not
      judged: read it against the README's list.
 
+It also fails if a uSRAM is left anywhere but in the seed file and the polynomial slots: nothing else may rely
+on reading one a cycle after a write (README, "Reading a word just written").
+
 It is built to err towards reporting too much:
 
   - A net counts as fixed only through a cell whose function is written down here from Microchip's simulation
@@ -29,7 +32,8 @@ import collections
 import re
 import sys
 
-PAYLOAD = re.compile(r'^u_dma/u_c2h/u_infifo/(byp_(sec|last)_q\S* D|mem_(sec|last)\S* (W_DATA|D))$')
+PAYLOAD = re.compile(r'^u_dma/u_c2h/u_infifo/(byp_(sec|last)_q\S* D|mem_(sec|last)\S* [AB]_DIN)$')
+USRAM = re.compile(r'^u_user/u_mlkem/u_eng/(u_words/u_seeds|u_pf)/')    # where a uSRAM may be
 GATES = ('u_user/u_mlkem/u_gate/tvalid_g', 'u_user/u_mlkem/u_gate/tready_g')
 OUT = {'ARI1_CC': ('S', 'Y', 'FCO', 'P', 'Y3', 'Y3A'), 'INV_BA': ('Y',), 'CFG4_IP_ABCD': ('Y', 'IPB', 'IPC', 'IPD'),
        'SLE_IP_EN': ('IPEN',), 'CC_CONFIG': ('CO', 'CC'), 'FCEND_BUFF_CC': ('CO',), 'GB': ('Y',), 'RGB': ('Y',),
@@ -201,6 +205,11 @@ def show(title, pins):
 for g in GATES:
     if g not in cells or init[g] != 8 or not re.search('rst_e_n_q', cells[g][1]['B'][0]):
         fail(f'{g} is not an AND with rst_e_n_q in this netlist')
+rams = [n for n, (t, _) in cells.items() if t == 'RAM64x12_IP']
+if any(not USRAM.match(n) for n in rams):
+    fail(f'uSRAMs outside the seed file and the slots: {[n for n in rams if not USRAM.match(n)]}')
+lsrams = sum(t == 'RAM1K20_IP' for t, _ in cells.values())
+print(f'{len(rams)} uSRAMs, all in the seed file and the slots; {lsrams} LSRAMs')
 flops = [n for n, (t, _) in cells.items() if t == 'SLE']
 if any(value(cells[n][1]['LAT'][0]) != 0 for n in flops):
     fail('a flop is used as a latch')
