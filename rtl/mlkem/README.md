@@ -2,7 +2,7 @@
 
 ss 5's ML-KEM-768 engine (design 1738): our own SystemVerilog, written from FIPS 203 (August 2024). No third-party RTL.
 
-**Status: plan 5.B, the engine, KAT-green in UVM on RyuSim 2.4.3-88c1df4.** All 167 NIST ML-KEM-768 cases pass through `SsMlkemTop`, and the constant-time greps show only D1 and D2. It measures 175.2 MHz against a 5.0 ns constraint (Libero build 1018), so 200 MHz isn't met. Results and run ids: `ci/README.md`, "ss 5.B results". Plan 5.C puts the engine behind ss 4's DMA and builds the image; 5.D runs it on the kit.
+**Status: plan 5.B, the engine, KAT-green in UVM on RyuSim 2.4.3-88c1df4.** All 167 NIST ML-KEM-768 cases pass through `SsMlkemTop`, and the constant-time greps show only D1 and D2. It measures 175.2 MHz against a 5.0 ns constraint (Libero build 1018), so 200 MHz isn't met. Results and run ids: `ci/README.md`, "ss 5.B results". Plan 5.C put the engine behind ss 4's DMA: every NIST case passes through the rings in simulation, and the image (`fpga/mlkem-image`, build 1035) meets timing at 100 MHz (`ci/README.md`, "ss 5.C results"). Plan 5.D runs it on the kit.
 
 **The role contract:** `SsMlkemPolyFile` ORs every role that selects a slot, so a role the running micro-op doesn't use must drive zero on its address and data, not only on its write enable. Breaking this once corrupted ciphertexts (`ci/README.md`, "The role fault"). When you add a unit or a micro-op, mask its role ports by the micro-op's kind; `ss_mlkem_role_check` fails every engine bench otherwise.
 

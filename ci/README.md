@@ -2444,7 +2444,7 @@ route: 10 iterations in 932 and 7 in 939, duplicating different register-block a
 data (`Design_Initialization_Data_Report`) is identical. Build 939 is evidence only and was not
 programmed: the kit's loopback image stays 932.
 
-### Tasks 6-10: the engine behind the DMA in simulation
+### Tasks 6-10 and 12: the engine behind the DMA in simulation
 
 The system bench (`verif/mlkem/sys/`, described in `verif/mlkem/README.md`) puts `fpga/mlkem-image/SsPcieUser.sv`, the file the bitstream is built from, behind the real `SsDmaTop`. Jobs go in and answers come out through host memory. All sims ran RyuSim 2.4.3-88c1df4.
 
@@ -2477,10 +2477,38 @@ The system bench (`verif/mlkem/sys/`, described in `verif/mlkem/README.md`) puts
 | 10 | `disclosure-check` | 30240 | 650c598 | `0f1349b2c8d58b2644b82b355de7eac908e26fc6629396b1d49272f2799f0268` | pass |
 | 10 | `mlkem-ct-greps` | 30241 | 650c598 | `f2cbf4badf3799207d6648535b488db16d172bddccf98ab161d3d233300494f1` | pass |
 | 10 | `bench-build` | 30242 | 650c598 | `807eba194ed3400cbe133bc9360c0fb65113a0afd36b5be083191310878f732f` | pass |
+| 12 | `mlkem-sys-smoke` | 30675 | 13566c7 | `fda302cb774bcb5f68ad9ffa5e6f2dd7214d7258ea69edaca7f7bf7b755d9bc0` | pass, `checks=14407 errors=0`, untraced: 133 s of simulation and 0.4 GiB, against 500 s and 4.4 GiB traced |
+| 12 | `neg-mlkem-sys-corrupt` | 30674 | 13566c7 | `c5c6e8cde09fa46b73e73d3f7cf7823ba6f8fb9e0ddaed6b0e069c889e8396a1` | fails as it must, untraced: `KAT_WIRE` again |
+| 12 | `mlkem-ct-greps` | 30673 | 13566c7 | `a01ad37393cea33c8df75b4ff7846330b75d28060f3b286f9d83751bd4808c91` | pass: only D1 and D2, with the engine image's `SsPcieUser.sv` included |
+| 12 | `disclosure-check` | 30672 | 13566c7 | `5cc1cb6e00b06e34c5101cb0bd174d1f499e79196d34cc16e818e8ec203e5a71` | pass |
 
 **Every NIST case passes through the rings**: the four shards check all 167. Each operation took one latency across all of them, the same as in the engine's own bench: keygen 7,359 cycles, encaps 9,841, decaps 14,557, ekcheck 413, dkcheck 394 (without SampleNTT's public cycles). A warm shard takes 7 to 7.6 min, so four stay inside the 8-minute rule; s0's run was longer because it compiled cold.
 
 Task 6 moved code that existing benches use, so its reruns show that nothing changed for them. It also closes PR #68's review finding 2: every engine test now requires that the role checker watched more than 10,000 cycles with a slot write, and the two `norole` negatives show that check fail.
+
+### Task 11: the engine image, `mlkem-image`
+
+`fpga/pcie`'s shell with one ML-KEM-768 engine behind the DMA, both on the 100 MHz AXI clock. **Timing is met.** Two builds, both Libero 2026.1:
+
+| Build | Commit | What it is for | Verdict | Log sha256 | `.job` sha256 |
+|---|---|---|---|---|---|
+| 1032 | b0344f1 | generates the flow, committed as `fpga/mlkem-image/flow/build.tcl`. Don't program it | met, worst slack 2.455 ns | `d8bb9ac7224b9641ae7e1bc8361d7a52b8201875ea09a4369d1a98e412c0aa25` | `7f26c7b0f947c12972899cebb8600f99476805c84038cf8f85b3ed6dfce2dc47` |
+| **1035** | 13566c7 | **the image plan 5.D programs**: built with its flow committed, and the flow didn't drift | met, worst slack 2.455 ns | `d5395be350d4aab68d308e5e2e39a6c539fd12666fbd5a7638d09123dad52fc6` | `fa8ef61d6f6318562f00297ab6859f63005fdbf73c70c38aa32cd62e87a5d8ba` |
+
+The two builds' timing reports, pin reports and utilisation are identical; only the `.job` hashes differ. What 5.D and 6.D take from build 1035:
+
+| Figure | Value |
+|---|---|
+| Worst setup slack `clk_axi_100m` / `clk_tl_80m` / `clk_tl_125m` | 2.455 / 10.814 / 6.779 ns |
+| Worst hold slack, same clocks | 0.042 / 0.071 / 0.071 ns |
+| Setup and hold checks, constrained / unconstrained | 16,723 / 0 each |
+| SDC errors (synthesis, placer, timing), combinational loops, violating paths | none |
+| 4LUT, DFF, Math, LSRAM, uSRAM | 26,902 (9.0%), 9,802 (3.3%), 46 (5.0%), 6 (0.6%), 78 (2.8%) |
+| BAR0 ID | `0x5353504300000003` (SSPC v3) **expected**, from `rtl/dma/ssDmaPkg.sv` and read in the system bench. No card has shown it yet: 5.D reads it on the kit |
+
+**The size adds up.** The engine alone (build 1018) is 24,079 4LUTs and 67 uSRAMs, and the loopback shell (build 939) is 3,759 and 11. The image has 26,902 4LUTs in build 1032, a little less than the sum, and exactly 78 uSRAMs. Its 6 LSRAMs are the engine's 4 and the DMA's 2, because the loopback FIFO's 8 are gone.
+
+**For ss 7:** the worst `clk_axi_100m` paths run from the Keccak client's FIFO read pointer (`u_hio/f_rd_q`) to the Keccak state (`u_perm/o_state_sec`): 7.28 ns, a minimum period of 7.41 ns. It is the path class that limited the engine alone in build 1018. Libero's report lists five paths per clock, not the ten plan 1785 asked for. At 100 MHz a DECAPS takes 166 to 167 µs by the cycle model, above the portal's 150 µs; ss 7's faster engine clock carries that claim (design 1738). This build makes no speed claim.
 
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 
