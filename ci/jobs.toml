@@ -1503,10 +1503,13 @@ plusargs = ["+test=all"]
 
 # Every NIST ML-KEM-768 case, ek/dk check sets included, dealt round-robin over the shards
 # (+kat_shards/+kat_shard, as ss 3.C did); the shard count is set by the measured runs.
+# trace = false on every long engine job: a traced shard's memory grew to 9 GiB and its node evicted it
+# (sim 29459, RyuSim #916). mlkem-smoke and mlkem-top keep their waveforms.
 [job."mlkem-uvm-nist-s0"]
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "60m"
+trace    = false
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
@@ -1519,6 +1522,7 @@ plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vec
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "60m"
+trace    = false
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
@@ -1531,6 +1535,7 @@ plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vec
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "60m"
+trace    = false
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
@@ -1543,6 +1548,7 @@ plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vec
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "60m"
+trace    = false
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
@@ -1555,6 +1561,7 @@ plusargs = ["+UVM_TESTNAME=ss_mlkem_nist_test", "+kat_vectors=/src/verif/kat/vec
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "60m"
+trace    = false
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
@@ -1567,6 +1574,7 @@ plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=8"]
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "60m"
+trace    = false
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
@@ -1579,6 +1587,7 @@ plusargs = ["+UVM_TESTNAME=ss_mlkem_errors_test"]
 lane     = "sim"
 sets     = ["nightly"]
 timeout  = "60m"
+trace    = false
 top      = "ss_mlkem_ni_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_ni_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
