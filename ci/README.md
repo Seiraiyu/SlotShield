@@ -278,7 +278,11 @@ when its own record names one. A build with no recorded commit, another commit,
 or a commit this checkout doesn't have ends in "commit unverified" or "isn't in
 this checkout" and exits 1, whatever its timing says. The submitted commit is in
 `ci/out/.builds/<id>.json`, which is written once: no refusal, verdict or rerun of
-the job changes it, so asking again gives the same answer. If Subaya can't be read,
+the job changes it, so asking again gives the same answer. If that file is damaged,
+`--follow` refuses (exit 2). If there is none (another worktree, or `ci/run` was
+killed before it wrote one), only Subaya's commit is checked, and the output line and
+`result.json`'s detail say so: "at <commit>, from Subaya alone: no submit record
+here". If Subaya can't be read,
 `--follow` says the outcome is unknown and exits 1; ask again.
 
 **Never re-run it without the key**: that can start a second run, and a second
