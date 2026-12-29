@@ -146,10 +146,13 @@ if ! strings "$DRV/slotshield.ko" | grep -q 'SS_IOC_DBG_HOLD and SS_IOC_DBG_RESE
   out fail "the debug build does not carry the debug ioctls"
   exit 1
 fi
-if [ "$(nm "$DRV/slotshield.ko" | grep -c 'ss_ioctl_dbg_\(hold\|reset\)')" -ne 2 ]; then
+nm "$DRV/slotshield.ko" > "$W/debug.nm" || { out error "nm failed"; exit 1; }
+if ! grep -q ' ss_ioctl_dbg_hold' "$W/debug.nm" || ! grep -q ' ss_ioctl_dbg_reset' "$W/debug.nm"; then
+  grep 'ss_ioctl' "$W/debug.nm"
   out fail "the debug build does not have both debug ioctl handlers as symbols"
   exit 1
 fi
+grep 'ss_ioctl_dbg_' "$W/debug.nm"
 echo "debug build (SS_DEBUG=y): clean, with the debug ioctls"
 make -C "$DRV" KDIR="$K" clean >/dev/null 2>&1
 
