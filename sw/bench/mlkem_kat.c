@@ -47,7 +47,7 @@ static void check(struct kat_run *r, const struct kat_job *j, int ok, const char
 int kat_setup(struct kat_run *r) {
   r->id = r->d.rd(r->d.ctx, SSDMA_OFF_R_ID);
   if (ssdma_id_version(r->id) != 3) {
-    kat_note(r, "BAR0 ID is not SSPC v3 (0x5353504300000003): not mlkem-image");
+    kat_note(r, "BAR0 ID is not SSPC v3 (0x5353504300000003), which mlkem-image and the v3 loopback both read: a wrong or older image");
     return -1;
   }
   if (ssdma_reset(&r->d, 100)) {
@@ -266,6 +266,49 @@ int kat_red(struct kat_run *r, uint64_t seed) {
   j[2].what = "red: bad magic";
   j[3].what = "red: good keygen after";
   rc = kat_batch(r, j, 4);
+  free(j);
+  return rc;
+}
+
+/* A soft reset with jobs in the card (PR #84 review, finding 1), then a good batch in the same rings.
+   room 0..449: words of C2H buffer for a keygen's 450-word answer. Fewer than 386 leave the answer
+   stuck behind the card's 64-beat FIFO, beat 64 + room offered, so the reset drops it on its way out.
+   room -1: the reset comes wait_us into a decaps instead. */
+static int reset_once(struct kat_run *r, struct kat_job *j, int room, unsigned wait_us) {
+  uint8_t *src = r->d.arena + SRC_OFF;
+  const struct kat_job *x = &j[room < 0 ? 2 : 0];
+  uint64_t end;
+  char m[160];
+  memcpy(src, x->req, x->req_len);
+  if (room > 0) {
+    ssdma_post(&r->d, &r->c, r->d.arena_iova + DST_OFF, (uint32_t)room * 8u, 0);
+    ssdma_doorbell(&r->d, &r->c);
+  }
+  ssdma_post(&r->d, &r->h, r->d.arena_iova + SRC_OFF, (uint32_t)x->req_len, SSDMA_FLAG_EOP);
+  ssdma_doorbell(&r->d, &r->h);
+  end = ssdma_now_ns() + (uint64_t)wait_us * 1000u;
+  while (ssdma_now_ns() < end) {
+  }
+  r->resets++;
+  if (kat_setup(r)) {
+    /* The card can't recover from this without being programmed again: say so, and stop. */
+    snprintf(m, sizeof m, "after a reset with room %d, %u us: the card did not come back; do not retry", room, wait_us);
+    kat_note(r, m);
+    return -1;
+  }
+  return kat_batch(r, j, 4);
+}
+
+int kat_resets(struct kat_run *r, unsigned long n, uint64_t seed) {
+  static const int rooms[] = { 0, 1, 136, 384, 385 }; /* beats 64, 65, 200, 448, 449 (the last) */
+  struct kat_job *j = calloc(4, sizeof *j);
+  uint64_t s = seed * 0x9e3779b97f4a7c15ull | 1u;
+  int rc = j ? 0 : -1;
+  for (unsigned long i = 0; i < n && rc == 0 && r->errors == 0; i++) {
+    chain(r, j, i, &s);
+    for (unsigned k = 0; k < 5 && rc == 0; k++) rc = reset_once(r, j, rooms[k], 200); /* a keygen takes 69 us */
+    for (unsigned k = 0; k < 3 && rc == 0; k++) rc = reset_once(r, j, -1, (unsigned)(xs(&s) % 160u)); /* a decaps, 145 */
+  }
   free(j);
   return rc;
 }

@@ -36,7 +36,7 @@ struct kat_run {
   uint64_t id;             /* BAR0 ID as read */
   uint32_t tag;
   uint32_t fixed[6];       /* job_cycles - sample_cycles by op; 0 = not seen yet */
-  uint64_t cases, checks, errors;
+  uint64_t cases, checks, errors, resets;
   char first[256];
 };
 
@@ -47,5 +47,6 @@ int kat_batch(struct kat_run *r, struct kat_job *j, unsigned n); /* 0 when every
 int kat_nist(struct kat_run *r, const char *dir);
 int kat_chains(struct kat_run *r, unsigned long n, uint64_t seed);
 int kat_red(struct kat_run *r, uint64_t seed);
+int kat_resets(struct kat_run *r, unsigned long n, uint64_t seed); /* n rounds of 8 soft resets mid-job */
 
 #endif

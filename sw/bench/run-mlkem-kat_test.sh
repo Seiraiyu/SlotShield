@@ -70,6 +70,8 @@ else
   echo "FAIL all: no SSMLKEM_RESULT ... errors=0 in out/ssmlkem-all.txt"
   fails=$((fails + 1))
 fi
+run engine resets 2
+expect "resets: soft resets with a job in the card" 0 "loop_resets=0"
 run loopback nist
 expect "nist on a loopback image fails" 1 "detail=ssmlkem-kat"
 run v2 enum

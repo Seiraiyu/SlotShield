@@ -155,6 +155,79 @@ class ss_mlkem_sys_smoke_test extends ss_mlkem_sys_base_test;
   endtask
 endclass
 
+// mlkem-sys-reset (PR #84 review, finding 1): a soft reset through CTRL while a keygen's answer is on its
+// way out. With C2H buffers for only its first words the answer stops behind the full 64-beat FIFO, so
+// the reset lands with a chosen beat offered: an early one, a middle one, the one before the last and the
+// last. Once more with room for the whole answer, so the reset is asked for while beats move. After
+// each, the next job must be right in host memory. No delays here: this shows the logic of a reset at
+// these beats, not that the engine's clear is in time (ss_mlkem_clr_tb and the timing report).
+class ss_mlkem_sys_reset_test extends ss_mlkem_sys_base_test;
+  `uvm_component_utils(ss_mlkem_sys_reset_test)
+  virtual ss_mlkem_axis_if rsp_vif;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    if (!uvm_config_db#(virtual ss_mlkem_axis_if)::get(this, "", "rsp_vif", rsp_vif))
+      `uvm_fatal("NOVIF", "ss_mlkem_sys_reset_test: no 'rsp_vif'")
+  endfunction
+
+  // room: bytes of C2H buffer for the answer; beat: the beat that must be stuck, or -1 for moving beats.
+  task reset_at(int unsigned room, int beat);
+    ss_mlkem_raw_seq   good = ss_mlkem_raw_seq::type_id::create("good");
+    ss_dma_reg_block   rm   = env.host.rm;
+    bit [63:0]         w[$];
+    longint unsigned   a;
+    int                n = 0, still = 0;
+    int unsigned       done;
+    env.drv.wait_idle();
+    env.drv.hold();
+    good_packet(SS_KAT_KEYGEN, 32'hDEAD_0000 + room, w);
+    env.host.post_job(w, 1, 1'b0);
+    if (room != 0) begin
+      a = env.host.alloc(1'b1, room);
+      env.host.put_desc(1'b1, env.host.c_tail, a, room, 1'b0);
+      env.sb.post_c2h(a, room);
+      env.host.c_tail++;
+      env.host.wr(rm.c2h.tail, env.host.c_tail & 16'hFFFF);
+    end
+    env.host.wr(rm.h2c.tail, env.host.h_tail & 16'hFFFF);
+    for (int c = 0; c < 40_000 && still < 40 && !(beat < 0 && n >= 8); c++) begin
+      env.host.cycles(1);
+      if (rsp_vif.fire) n++;
+      still = rsp_vif.stall ? still + 1 : 0;
+    end
+    if (beat < 0) ss_check(n >= 8, "the answer was moving when the reset was asked for");
+    else ss_check(still == 40 && n == beat, $sformatf("beat %0d of the answer is stuck (expected %0d)", n, beat));
+    ss_check(beat != ssMlkemPkg::RSP_WORDS_KEYGEN - 1 || rsp_vif.tlast, "the stuck beat is the last");
+    env.host.init(4, 4);
+    env.sb.jobs_restart();
+    env.cyc.reqs.delete();             // the dropped keygen never answers
+    env.drv.go();
+    done = env.sb.n_done;
+    good_packet(SS_KAT_DECAPS, 32'h600D_0000 + room, w);
+    good.words = w;
+    good.start(env.sqr);
+    env.drv.wait_idle();
+    ss_check(env.sb.n_done == done + 1 && env.sb.last_status == ssMlkemPkg::ST_OK,
+             $sformatf("a good decaps after a reset at beat %0d", beat));
+  endtask
+
+  virtual task body();
+    ss_mlkem_smoke_seq seq = ss_mlkem_smoke_seq::type_id::create("seq");
+    reset_at(0, 64);
+    reset_at(8 * 136, 200);
+    reset_at(8 * 384, 448);
+    reset_at(8 * 385, 449);
+    reset_at(4096, -1);
+    seq.start(env.sqr);
+    drain(seq.n_sent);
+  endtask
+endclass
+
 // mlkem-sys-nist-s<k>: the NIST cases of +kat_vectors, shard k of +kat_shards.
 class ss_mlkem_sys_nist_test extends ss_mlkem_sys_base_test;
   `uvm_component_utils(ss_mlkem_sys_nist_test)

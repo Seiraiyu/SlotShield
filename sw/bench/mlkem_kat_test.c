@@ -71,6 +71,18 @@ int main(int argc, char **argv) {
   T(kat_nist(&r, "/nonexistent") == -1, "red: missing vectors fail");
   ssdma_fake_free(&f);
 
+  if (open_fake(&r, &f, ss_mlkem_prog_job)) return 2;
+  T(kat_setup(&r) == 0 && kat_resets(&r, 3, 1) == 0 && r.errors == 0 && r.resets == 24 && r.cases == 96,
+    "3 rounds of mid-job resets pass on a good card");
+  f.stale = 1;
+  T(kat_resets(&r, 1, 2) == 0 && r.errors > 0, "red: an answer left over from before the reset is caught");
+  ssdma_fake_free(&f);
+  if (open_fake(&r, &f, ss_mlkem_prog_job)) return 2;
+  T(kat_setup(&r) == 0, "a fresh card");
+  f.hang = 1;
+  T(kat_resets(&r, 1, 3) == -1 && r.errors > 0 && r.resets == 1, "red: a reset that never finishes stops the run at once");
+  ssdma_fake_free(&f);
+
   if (open_fake(&r, &f, NULL)) return 2;
   T(kat_setup(&r) == 0 && kat_red(&r, 7) == 0 && r.errors > 0, "red: a loopback card fails");
   ssdma_fake_free(&f);
