@@ -2542,6 +2542,8 @@ The last commit that changes RTL is **f6b2fba**; later ones change scripts, benc
 
 **`mlkem-ram-next` stays in the nightly set**, because it is green: the engine does read words of the seed file and the slots one cycle after writing them, but no answer uses that data in these 42 NIST cases.
 
+**Neither `mlkem-ram-collide` nor `mlkem-ram-next` has a red run.** They test the claim that no answer uses such a read, and it held the first time, so there was never a failure to show. A green run alone would then look the same if the corruption did nothing. The evidence that it acts is in the logs: each memory prints a `RAM_HIT` line with its hit counts, and those are counted by the same signal that corrupts the word (`hit` and `next` in `verif/mlkem/ram/`). The `next` count also rises without the switch, so `mlkem-ram-next` needs one more thing: its log shows `+ram_next=1` on the simulator's command line. What this doesn't show is that the bench would notice a wrong answer; `neg-mlkem-uvm-flip`, on the same bench, shows that (run 29512).
+
 | Build | Job | Commit | What it is for | Verdict | Log sha256 |
 |---|---|---|---|---|---|
 | 1040 | `mlkem-image-async` | 05dc048 | first try | **failed**: the image met timing, then SmartTime crashed (segmentation fault) in the extra report `constraints_coverage` as text. The flow no longer asks for it | `b0bd9164f10bbd96786db29dfdea4626413253ce69233587003a62e32eef1071` |
@@ -2568,7 +2570,15 @@ How to read build 1041's artifact: its log's summary line for the worst corner i
 ASYNC_LINES paths_slow_lv_ht.rpt c2h_read:lines=1285,ALn=0,W_CLK=0,R_DATA=451 seed_read:lines=2895,ALn=0,W_CLK=0,R_DATA=2061 fr_read:lines=2847,ALn=0,W_CLK=11,R_DATA=69 slot_read:lines=2855,ALn=0,W_CLK=0,R_DATA=2061 hio_read:lines=3415,ALn=0,W_CLK=0,R_DATA=10 reset_to_dma:lines=3063,ALn=10,W_CLK=11,R_DATA=87 h2c_read:lines=851,ALn=0,W_CLK=0,R_DATA=73 async_control:lines=3535,ALn=10,W_CLK=0,R_DATA=114 lq_read:lines=3367,ALn=0,W_CLK=0,R_DATA=10 usram_write:lines=2451,ALn=0,W_CLK=77,R_DATA=573 engine_to_dma:lines=3063,ALn=10,W_CLK=0,R_DATA=39
 ```
 
-The netlist trace on 1041's `SsPcieTop_ba.v` (`python3 fpga/mlkem-image/flow/clr_trace.py <file>`, about 20 s) ends with `CLR_TRACE pass: 72 pins outside, all payload (2423 cleared flops)`.
+The netlist trace on 1041's `SsPcieTop_ba.v` (`python3 fpga/mlkem-image/flow/clr_trace.py <file>`, about 20 s) ends with `CLR_TRACE pass: 72 pins outside, all payload (2423 cleared flops)`. Three edited copies of that netlist must fail, and do:
+
+| Edit | Result |
+|---|---|
+| `tvalid_g`'s table `4'h8` → `4'hA`: the gate ignores `rst_e_n_q` | `u_gate/tvalid_g is not an AND with rst_e_n_q in this netlist` |
+| `push_0_RNIUEQQA`'s table `20'h48800` → `20'h4AA00`: `o_tlast` isn't ANDed with `o_tvalid` | `not payload`: three bits of the count `lq_n` |
+| the same, and the cell's type `ARI1_CC` → `ZZZ_CC` | `push_0_RNIUEQQA is a ZZZ_CC with a table this script can read`. The script as of e91a42a passed this one |
+
+The script also follows paths through multipliers now. It used to stop at them, but some of ours have no register between inputs and output. That adds 529 flops to the list inside the engine (2,087 in all without a reset), every one in the pipelines of `SsModMul` and `SsPolyElem`, which `rtl/mlkem/README.md` already names. Outside the engine nothing changes.
 
 **Still open:** the uSRAM's write-clock-to-read-data figure from Microchip's datasheet (`rtl/mlkem/README.md`, the table of time left). Libero has no such delay.
 

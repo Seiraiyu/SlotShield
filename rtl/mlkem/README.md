@@ -64,9 +64,9 @@ The four-state simulations support this: there those registers start as X, and t
 
 **The edge that opens the gate again.** The late change is at input A at 13.865 ns. The next clock edge reaches the flops at about 16.9 ns and only then does input B rise, so A has been still for about 3 ns. Releasing a reset pin doesn't change Q, and the engine's outputs stay idle until a job arrives.
 
-**`o_tdata_sec` and `o_tlast` leave the engine without a gate**, so it is *not* true that nothing cleared reaches the DMA except through `SsMlkemClrGate`. `o_tlast` even feeds the logic in front of `SsDmaC2h`'s control: the length queue's write enable and count, and `in_cnt_q`. What is true, and what `clr_trace.py` checks: **with both gate outputs at 0, only payload pins can still be reached**, 72 of them: the write data and bypass registers of C2H's input FIFO, which takes nothing in that cycle because no beat is offered. The script fails on a netlist whose gate ignores `rst_e_n_q`, and on one where `o_tlast` isn't ANDed with `o_tvalid` (both tried by editing build 1041's netlist). A first version left three bits of the count `lq_n` open, because it didn't evaluate carry cells. By hand: `o_tlast` is ANDed there with `push_0_RNIUEQQA`, whose table (`20'h48800`) is `o_tready && o_tvalid` in Microchip's model of the cell. The script now evaluates that cell itself.
+**`o_tdata_sec` and `o_tlast` leave the engine without a gate**, so it is *not* true that nothing cleared reaches the DMA except through `SsMlkemClrGate`. `o_tlast` even feeds the logic in front of `SsDmaC2h`'s control: the length queue's write enable and count, and `in_cnt_q`. What is true, and what `clr_trace.py` checks: **with both gate outputs at 0, only payload pins can still be reached**, 72 of them: the write data and bypass registers of C2H's input FIFO, which takes nothing in that cycle because no beat is offered. The script fails on a netlist whose gate ignores `rst_e_n_q`, on one where `o_tlast` isn't ANDed with `o_tvalid`, and on one where that same cell has a type the script doesn't know (all three tried by editing build 1041's netlist). The third is there because the script once evaluated any cell with a table, known or not, and passed it. A first version left three bits of the count `lq_n` open, because it didn't evaluate carry cells. By hand: `o_tlast` is ANDed there with `push_0_RNIUEQQA`, whose table (`20'h48800`) is `o_tready && o_tvalid` in Microchip's model of the cell. The script now evaluates that cell itself.
 
-**The whole-card reset** (`axi_rst_n`) causes the report's worst paths, −8.272 ns. They need two cycles and get them: `rst_sync` is two flops, so the reset stays low for at least two cycles (20 ns) even if the PLL's lock drops for one, and the longest listed path is 17.994 ns at that corner. The list stops at 1,000 paths, worst first. Its release is timed in the normal report: all 3,770 recovery checks are constrained and met, worst slack 4.125 ns.
+**The whole-card reset** (`axi_rst_n`) causes the report's worst paths: −9.177 ns, a path of 18.881 ns, at the worst corner (slow_lv_ht). They need two cycles and get them: `rst_sync` is two flops, so the reset stays low for at least two cycles (20 ns) even if the PLL's lock drops for one. That leaves 0.82 ns. The list stops at 1,000 paths, worst first. Its release is timed in the normal report: all 3,770 recovery checks are constrained and met, worst slack 4.125 ns.
 
 ## Reading a word just written
 
@@ -92,18 +92,28 @@ Synplify warns (FX107) that the inferred RAMs have no read-during-write check. T
 
 **Libero doesn't time that path.** `mlkem-image-async` asked for paths from the uSRAMs' write clocks (`usram_write`) and got none, only clock-tree paths. The reason is in Libero's own simulation model of the block (`RAM64x12_IP`): it has delays to the read data from the read address and the block enable, and none from the write clock. So the figure has to come from Microchip's datasheet, and is compared by hand with the time left after it.
 
-Time left for write clock → read data, at the slower corner (build 1041, slow_lv_ht): 10 ns, less the routed logic after the read data and the clock skew. It is worked out from the ten worst paths listed per memory, so treat it as good to about 0.1 ns.
+Time left for write clock → read data, at the slower corner (build 1041, slow_lv_ht): 10 ns, less the routed logic after the read data and the clock skew. Two figures:
 
-| uSRAM | Reads a word one cycle after its write? | Time left | Datasheet figure | Verdict |
-|---|---|---|---|---|
-| `SsMlkemHashIo` `f_last`, `f_bytes`, `f_data_sec` | yes | 3.1 ns | **pending** | open |
-| `SsDmaC2h` `lq_mem` | yes | 4.5 ns | **pending** | open |
-| `SsMlkemFrame` `f_data_sec` | yes | 8.4 ns (two paths only) | **pending** | open |
-| C2H input FIFO, data and last | yes: `fresh_q`'s bypass covers only a read on the write's own edge | 9.5 ns | **pending** | open |
-| H2C data buffer, `last` | yes, the same | 9.5 ns | **pending** | open |
-| seed file, polynomial slots | yes, but no answer uses it (`mlkem-ram-next`, run 31020) | 9.5 ns | **pending** | open |
+- **Listed paths:** worked out from the ten worst paths the report writes out per memory, good to about 0.1 ns *for those paths*. They don't cover every RAM block: all ten of `SsMlkemHashIo`'s go through the block with `f_last` and `f_bytes`, none through `f_data_sec`, and all ten of `lq_mem`'s go through one of its two blocks.
+- **Floor:** holds for every path of the memory, listed or not. An unlisted path from the read pointer has at least the group's worst slack. It also spends at least 1.12 ns before the read data (each part is the smallest the report shows): 0.19 ns out of the pointer's flop, 0.129 ns in the buffer and fixed wire in front of every read address pin, and 0.80 ns through the block. None of that is spent after a write, so it is time left too. Routing before the address is counted as zero, and 0.3 ns is taken off for skew (the 76 write clocks arrive at 7.033 to 7.107 ns, the read pointers' clocks at 6.816 ns or later). So the floor is the worst slack + 1.12 − 0.3, rounded down.
 
-A memory passes when the datasheet's figure is below its time left. The delay from read *address* to read data (about 0.8 ns here) is a different thing and doesn't stand in for it.
+| uSRAM | Reads a word one cycle after its write? | Time left, listed paths | Group's worst slack | Floor, every path | Datasheet figure | Verdict |
+|---|---|---|---|---|---|---|
+| `SsMlkemHashIo` `f_last`, `f_bytes`, `f_data_sec` | yes | 3.1 ns (`f_last`, `f_bytes` only) | 1.613 ns | **2.4 ns** | **pending** | open |
+| `SsDmaC2h` `lq_mem` | yes | 4.5 ns (one block of two) | 3.053 ns | 3.8 ns | **pending** | open |
+| `SsMlkemFrame` `f_data_sec` | yes | 8.4 ns (two paths only) | 6.601 ns | 7.4 ns | **pending** | open |
+| C2H input FIFO, data and last | yes: `fresh_q`'s bypass covers only a read on the write's own edge | 9.5 ns | 6.027 ns | 6.8 ns | **pending** | open |
+| H2C data buffer, `last` | yes, the same | 9.5 ns | 6.658 ns | 7.4 ns | **pending** | open |
+| seed file | yes, but no answer uses it (`mlkem-ram-next`, run 31020) | 9.5 ns | 4.584 ns | 5.4 ns | **pending** | open |
+| polynomial slots | the same | 9.5 ns | 5.519 ns | 6.3 ns | **pending** | open |
+
+How to use the datasheet's figure:
+
+- **Below 2.4 ns:** it is below every floor, so every row passes.
+- **2.4 to 3.1 ns:** `SsMlkemHashIo`'s `f_data_sec` is open until its own paths are listed and its time left is known. The other rows are read against their floors.
+- **Above 3.1 ns:** `f_last` and `f_bytes` fail. Stop: that needs a change to the design.
+
+The delay from read *address* to read data (about 0.8 ns here) is a different thing and doesn't stand in for it.
 
 **Constant time:** every controller's inputs are public (CT1); the only declassification points are D1 and D2 (`docs/coding-standard.md`); `ci/run mlkem-ct-greps` checks the greps.
 

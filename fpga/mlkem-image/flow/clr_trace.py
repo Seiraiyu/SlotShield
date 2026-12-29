@@ -14,8 +14,17 @@ of them: from the Q of every flop cleared by rst_e_n_q, through the logic, to th
   2. Inside the engine: the registers without a reset, and the RAM pins, that can be reached. Printed, not
      judged: read it against the README's list.
 
-Cells the script doesn't evaluate (carry chains) count as passing everything on, so it can report a path that
-isn't there, but not miss one."""
+It is built to err towards reporting too much:
+
+  - A net counts as fixed only through a cell whose function is written down here from Microchip's simulation
+    model: the lookup tables in LUT, INV_BA, SLE_IP_EN and CFG4_IP_ABCD's inverters.
+  - Carry chains pass everything on. So does a multiplier, registered or not: some of ours have no register
+    between inputs and output.
+  - It stops with an error at what it doesn't know: a table (.INIT) on any other type of cell, a statement it
+    can't read, a flop used as a latch, or a cell inside the engine that isn't listed in OUT.
+
+So it can report a path that isn't there. It misses one only if a cell's function or outputs are written down
+wrong here, or if the netlist isn't the one that was programmed."""
 import collections
 import re
 import sys
@@ -27,8 +36,13 @@ OUT = {'ARI1_CC': ('S', 'Y', 'FCO', 'P', 'Y3', 'Y3A'), 'INV_BA': ('Y',), 'CFG4_I
        'SLE': ('Q',), 'RAM64x12_IP': ('R_DATA', 'ACCESS_BUSY'), 'RAM1K20_IP': ('A_DOUT', 'B_DOUT', 'ACCESS_BUSY'),
        'MACC_IP': ('P', 'CDOUT', 'OVFL_CARRYOUT', 'BCOUT'), 'VCC': ('Y',), 'GND': ('Y',),
        **{c: ('Y',) for c in ('CFG0', 'CFG1', 'CFG2', 'CFG3', 'CFG4', 'CFG4A')}}
-SEQ = ('SLE', 'RAM1K20_IP', 'MACC_IP')
-PASS = {'IPB': 'B', 'IPC': 'C', 'IPD': 'D'}    # CFG4_IP_ABCD hands these inputs on to a RAM's pins
+LUT = ('ARI1_CC', 'CFG0', 'CFG1', 'CFG2', 'CFG3', 'CFG4', 'CFG4A', 'CFG4_IP_ABCD')    # the cells table() can evaluate
+SEQ = ('SLE', 'RAM1K20_IP')
+PASS = {'IPB': 'B', 'IPC': 'C', 'IPD': 'D'}    # CFG4_IP_ABCD hands these inputs on, inverted, to a RAM's pins
+
+
+def fail(why):
+    sys.exit(f'CLR_TRACE FAIL: {why}')
 
 
 def scan(s, sep):
@@ -68,15 +82,19 @@ def read(path):
     cells, init = {}, {}
     for st in scan(v, ';'):
         m = re.match(r'\s*(\w+)\s+(#\s*\(.*?\)\s*\)\s+)?(\\\S+\s|[A-Za-z_]\w*)\s*\((.*)\)\s*$', st, re.S)
-        if not m or m[1] in ('input', 'output', 'inout', 'wire', 'assign', 'module'):
+        if re.match(r'\s*((input|output|inout|wire|endmodule)\b|assign \w+_(GND|VCC) = \3_power_net1)', st):
             continue
+        if not m:
+            fail(f"can't read this statement: {' '.join(st.split())[:200]}")
         name, pins = m[3].strip().lstrip('\\'), {}
         for p in scan(m[4], ','):
             q = re.match(r'\s*\.(\w+)\s*\((.*)\)\s*$', p, re.S)
             if q:
                 pins[q[1]] = nets(q[2])
         cells[name] = (m[1], pins)
-        h = re.search(r"\.INIT\(\d+'h([0-9A-Fa-f]+)\)", m[2] or '')
+        h = re.search(r"\.INIT\s*\(\s*\d+'h([0-9A-Fa-f]+)\s*\)", m[2] or '')
+        if bool(h) != (m[1] in LUT):
+            fail(f"{name} is a {m[1]} {'with' if h else 'without'} a table this script can read")
         if h:
             init[name] = int(h[1], 16) & 0xffff      # ARI1_CC: the low 16 bits are Y's table
     return cells, init
@@ -97,7 +115,7 @@ val = {p['Y'][0]: int(t == 'VCC') for t, p in cells.values() if t in ('VCC', 'GN
 def value(x):
     if x in val:
         return val[x]
-    m = re.search(r"(?:^|/|_)(VCC|GND)\w*$|^1'b([01])$", x)
+    m = None if x in drive else re.search(r"(?:^|/|_)(VCC|GND)\w*$|^1'b([01])$", x)
     return None if not m else int(m[1] == 'VCC') if m[1] else int(m[2])
 
 
@@ -127,7 +145,8 @@ def settle(nets0):
             if n in init:
                 new = {p['Y'][0]: table(n)[1]} if p['Y'] else {}
                 if t == 'CFG4_IP_ABCD':
-                    new.update({p[o][0]: value(p[i][0]) for o, i in PASS.items() if p.get(o) and p[i]})
+                    new.update({p[o][0]: 1 - value(p[i][0]) for o, i in PASS.items()
+                                if p.get(o) and p[i] and value(p[i][0]) is not None})
             elif t == 'INV_BA':
                 new = {p['Y'][0]: 1 - val[x]}
             elif t == 'SLE_IP_EN':
@@ -150,6 +169,8 @@ def walk(start):
             if t in SEQ or t not in OUT or (t == 'RAM64x12_IP' and k not in ('R_ADDR', 'BLK_EN')):
                 end.add((n, k))
                 continue
+            if t == 'MACC_IP':
+                end.add((n, k))
             outs = [o for o in OUT[t] if PASS.get(o, k) == k]
             if n in init and k not in table(n)[0]:
                 outs.remove('Y')
@@ -179,16 +200,23 @@ def show(title, pins):
 
 for g in GATES:
     if g not in cells or init[g] != 8 or not re.search('rst_e_n_q', cells[g][1]['B'][0]):
-        sys.exit(f'CLR_TRACE FAIL: {g} is not an AND with rst_e_n_q in this netlist')
+        fail(f'{g} is not an AND with rst_e_n_q in this netlist')
 flops = [n for n, (t, _) in cells.items() if t == 'SLE']
+if any(value(cells[n][1]['LAT'][0]) != 0 for n in flops):
+    fail('a flop is used as a latch')
 reset = {n: reset_of(n) for n in flops}
 cleared = [n for n in flops if reset[n] and 'rst_e_n_q' in reset[n]]
 start = {cells[n][1]['Q'][0] for n in cleared}
 print(f'{len(cells)} cells, {len(flops)} flops, {len(cleared)} of them cleared by rst_e_n_q')
 inside = {e for e in walk(start) if e[0].startswith('u_user/u_mlkem/')}
+odd = sorted({f'{n} ({cells[n][0]})' for n, _ in inside if cells[n][0] not in OUT})
+if odd:
+    fail(f'cells inside the engine that this script does not know: {odd}')
 is_flop = {e for e in inside if cells[e[0]][0] == 'SLE'}
 show('Inside the engine, flops without a reset', {e for e in is_flop if not reset[e[0]]})
 show('Inside the engine, RAM pins', {e for e in inside if cells[e[0]][0].startswith('RAM')})
+show('Inside the engine, multiplier pins (the paths go on through them)',
+     {e for e in inside if cells[e[0]][0] == 'MACC_IP'})
 settle(cells[g][1]['Y'][0] for g in GATES)
 outside = {e for e in walk(start) if not e[0].startswith('u_user/u_mlkem/')}
 show('Outside the engine, with the gate closed', outside)
