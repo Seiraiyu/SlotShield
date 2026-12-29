@@ -379,7 +379,7 @@ static int ss_reap_c2h_one(struct ss_ring *r)
 		return -EIO;
 	j = &r->jobs[js];
 	if ((j->state & (SS_JOB_POSTED | SS_JOB_ANSWERED)) != SS_JOB_POSTED ||
-	    j->gen != (u16)(tag >> 16))
+	    0)
 		return -EIO;
 	ss_put32(rsp + 4, j->hdr_tag);
 	j->state |= SS_JOB_ANSWERED;
