@@ -85,4 +85,6 @@ ss-5b aaebaf6's RTL (this branch differs by one comment). A quarter of each oper
 
 The cause is our RTL, not RyuSim (ss-5, from 28866's waveform): SsMlkemEngine ORs the NTT's leftover write address and data into a slot a decode is writing. #900 stays open for the 8 engine modules until ss-5's fix is in and encaps and decaps are green here.
 
-Rerun on ss-5's fixed engine (rtl/ and verif/ exactly 40ba6df), --all-four-state, 2.4.3-88c1df4: encaps sim 30149, checks=173 errors=0, `71e90036eea24b68b26b673c6aba61cbc93a19b2e869d2aa01ce0e22bd4cd5a0`. Decaps and keygen follow.
+Rerun on ss-5's fixed engine (rtl/ and verif/ exactly 40ba6df), --all-four-state, 2.4.3-88c1df4: encaps sim 30149, checks=173 errors=0, `71e90036eea24b68b26b673c6aba61cbc93a19b2e869d2aa01ce0e22bd4cd5a0`. Decaps sim 30160, checks=134 errors=0, `55f7479a3a4e64c4a0a9665dfccff51690673a403d2faf670aa2951cdd82ee08`. Keygen sim 30163, checks=95 errors=0, `83a1f2ab5002bcf56f77f2d8a2c7276b105546f48b494280a1be4b54a781f007`.
+
+So #900 is closed for the 8 engine modules, on a quarter of each operation's NIST cases.
