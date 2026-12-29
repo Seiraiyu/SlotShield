@@ -17,7 +17,8 @@
 #                             #1080): CI_CLAIM_WAIT=3600 CI_WAIT=60m. CI_WAIT still caps the
 #                             whole wait, so a claim wait longer than CI_WAIT has no effect.
 # Shape from Seiraiyu/fpga-llm's ci/run.
-# Exit: 0 pass, 1 a job failed, 2 refused, 3 a Libero build is still running (follow it).
+# Exit: 0 pass, 1 a job failed, 2 refused, 3 a Libero build is still running (follow it),
+#       4 the run ended but its log couldn't be downloaded: don't cite it ("logs" below).
 #
 # Lanes: sim (RyuSim on runner-home1), host (Subaya's hosted host lane),
 # lint (svlint on Subaya's hosted pool), libero and libero-cmd (Libero SoC on
@@ -204,6 +205,52 @@ stage() { # stage <dir> <repo-path>...: copy repo paths from HEAD into <dir>, re
   rm -f "$tarf"
 }
 
+# ── logs ──────────────────────────────────────────────────────────────────────
+# A cited run is cited by its log's sha256 (CLAUDE.md, "Verification gate"), so a missing log is never
+# silent: fetch_log asks again, then says so and sets LOG_ERR, which result.json keeps as log_error.
+# A verdict Subaya's report gives alone stands. One that needs the log (a TB_RESULT or REPO_CHECK
+# line, svlint's output, the Libero flow) is "unknown" without it. Neither can end in exit 0.
+LOG_TRIES=4                             # downloads in all, the first included
+LOG_WAIT=${CI_LOG_RETRY_WAIT:-5}        # seconds between them (the tests set 0)
+LOG_ERR=                                # why this job's run has no log; empty when it has one, or there is no run
+
+fetch_log() { # fetch_log <job> <sim|lint|host|build> <run id>: $OUT/log.txt, or none and LOG_ERR
+  case $2 in
+    host)  set -- "$1" "$2" "$3" host fetch "$3" --kind log -o ;;
+    build) set -- "$1" "$2" "$3" build fetch "$3" --kind log --out ;;
+    *)     set -- "$1" "$2" "$3" sim fetch "$3" --kind log --out ;;
+  esac
+  ljob=$1 lkind=$2 lid=$3; shift 3
+  ltry=1; rm -f "$OUT/log.txt" "$OUT/log.partial"
+  while :; do
+    LOG_ERR= lrc=0
+    "$SUYA" "$@" "$OUT/log.partial" >/dev/null 2> "$OUT/log.err" || lrc=$?
+    if [ "$lrc" -ne 0 ]; then LOG_ERR="suya exit $lrc: $(head -n 1 "$OUT/log.err")"
+    elif [ ! -s "$OUT/log.partial" ]; then LOG_ERR="the log is empty"
+    elif ! log_whole "$OUT/log.partial"; then LOG_ERR="the log is cut off: the last line in Subaya's report isn't in it"
+    else mv "$OUT/log.partial" "$OUT/log.txt"; rm -f "$OUT/log.err"; return 0; fi
+    [ "$ltry" -lt "$LOG_TRIES" ] || break
+    ltry=$((ltry + 1)); sleep "$LOG_WAIT"
+  done
+  say "$ljob: NO LOG for $lkind run $lid after $LOG_TRIES tries ($LOG_ERR). Don't cite this run without it. Fetch it by hand, then take its sha256: suya $* <file>"
+}
+
+log_whole() { # log_whole <file>: it has the last line of the report's log_tail (no log_tail: can't tell, so yes)
+  jq -r '.item.log_tail // empty' "$OUT/report.json" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 1 > "$OUT/log.last" || true
+  lw=0
+  if [ -s "$OUT/log.last" ]; then grep -qF -f "$OUT/log.last" "$1" || lw=1; fi
+  rm -f "$OUT/log.last"
+  return "$lw"
+}
+
+judged() { # the lane's return code for $verdict: 0 pass, 1 fail, 4 no log and no failure
+  case $verdict in
+    pass) [ -z "$LOG_ERR" ] || return 4 ;;
+    unknown) return 4 ;;
+    *) return 1 ;;
+  esac
+}
+
 write_result() { # write_result job lane run-id status verdict detail
   jq -e . "$OUT/report.json" >/dev/null 2>&1 || echo '{}' > "$OUT/report.json"
   logsha=""; if [ -s "$OUT/log.txt" ]; then logsha=$(sha256 "$OUT/log.txt"); fi
@@ -211,7 +258,7 @@ write_result() { # write_result job lane run-id status verdict detail
         --arg verdict "$5" --arg detail "$6" \
         --arg commit "$COMMIT" --arg pin "$(if [ "$2" = sim ]; then ryusim_pin; fi)" \
         --arg trace "${TRACE:-}" \
-        --arg logsha "$logsha" --slurpfile report "$OUT/report.json" \
+        --arg logsha "$logsha" --arg logerr "$LOG_ERR" --slurpfile report "$OUT/report.json" \
     '{job: $job, lane: $lane, run_id: $id, status: $status, verdict: $verdict,
       detail: $detail, commit: (if $commit == "" then null else $commit end), ryusim_pin: (if $pin == "" then null else $pin end),
       trace: (if $trace == "" then null else ($trace == "true") end),
@@ -219,6 +266,7 @@ write_result() { # write_result job lane run-id status verdict detail
       ran_digest: ($report[0].item.ran_digest // null),
       toolchain: ($report[0].item.toolchain // null),
       log_sha256: (if $logsha == "" then null else $logsha end),
+      log_error: (if $logerr == "" then null else $logerr end),
       result: ($report[0].item.result // null)}' > "$OUT/result.json"
 }
 
@@ -307,7 +355,7 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   if ! poll "$id"; then
     "$SUYA" sim cancel "$id" >/dev/null 2>&1 || true
     RUN_ID=
-    "$SUYA" sim fetch "$id" --kind log --out "$OUT/log.txt" >/dev/null 2>&1 || true
+    fetch_log "$job" sim "$id"
     write_result "$job" sim "$id" timeout fail "$POLL_WHY; sim run $id cancelled"
     say "$job: $POLL_WHY; sim run $id cancelled"
     return 1
@@ -315,7 +363,7 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   RUN_ID=
 
   status=$(jq -r '.item.status' "$OUT/report.json")
-  "$SUYA" sim fetch "$id" --kind log  --out "$OUT/log.txt"  >/dev/null 2>&1 || true
+  fetch_log "$job" sim "$id"
   if [ "$TRACE" = true ]; then "$SUYA" sim fetch "$id" --kind wave --out "$OUT/wave.fst" >/dev/null 2>&1 || true; fi
   tbline=$(grep -m 1 '^TB_RESULT ' "$OUT/log.txt" 2>/dev/null || true)
   passed=$(jq -r '.item.result.passed // 0' "$OUT/report.json")
@@ -331,6 +379,8 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
     detail="status=$status passed=$passed failed+errored=$bad: $(jq -r '[.item.result.testcases[]? | select(.status != "passed") | "\(.name): \(.message // "")"] | join("; ")' "$OUT/report.json")${tbline:+ | $tbline}"
   elif ! version_ok "$reported" "$pin"; then
     verdict=fail detail="ryusim version mismatch: the run reports '$reported', .suya/toolchain.lock pins '$pin' (subaya-platform #1028)"
+  elif [ -n "$LOG_ERR" ]; then
+    verdict=unknown detail="Subaya's report says passed=$passed, but without the log ci/run can't check TB_RESULT, assertions or the UVM summary"
   elif grep -q "ERROR: Assertion '" "$OUT/log.txt" 2>/dev/null; then
     verdict=fail detail="ERROR: Assertion: a concurrent assertion failed without an action block (log.txt); write 'else \$error(...)'"
   elif grep -Eq '^UVM_(ERROR|FATAL) *: *[1-9]' "$OUT/log.txt" 2>/dev/null; then
@@ -342,7 +392,7 @@ run_sim() { # a lane = "sim" job: RyuSim on runner-home1
   fi
   write_result "$job" sim "$id" "$status" "$verdict" "$detail"
   say "$job: sim run $id $status, $verdict: $detail"
-  [ "$verdict" = pass ]
+  judged
 }
 
 run_host() { # a lane = "host" job: a committed command on Subaya's hosted host lane (design 1597)
@@ -373,7 +423,7 @@ run_host() { # a lane = "host" job: a committed command on Subaya's hosted host 
   if ! poll "$id"; then
     "$SUYA" sim cancel "$id" >/dev/null 2>&1 || true
     RUN_ID=
-    "$SUYA" host fetch "$id" --kind log -o "$OUT/log.txt" >/dev/null 2>&1 || true
+    fetch_log "$job" host "$id"
     write_result "$job" host "$id" timeout fail "$POLL_WHY; host run $id cancelled"
     say "$job: $POLL_WHY; host run $id cancelled"
     return 1
@@ -382,7 +432,7 @@ run_host() { # a lane = "host" job: a committed command on Subaya's hosted host 
 
   status=$(jq -r '.item.status' "$OUT/report.json")
   code=$(jq -r '.item.result.exit_code // empty' "$OUT/report.json")
-  "$SUYA" host fetch "$id" --kind log -o "$OUT/log.txt" >/dev/null 2>&1 || true
+  fetch_log "$job" host "$id"
   # A job with artifact_glob returns files (suya host run --help: a leading out/ selects /out):
   # unpack them into ci/out/<job>/artifacts/ next to log.txt (design 1711, public-audit).
   if job_get "$job" artifact_glob >/dev/null 2>&1; then
@@ -394,6 +444,8 @@ run_host() { # a lane = "host" job: a committed command on Subaya's hosted host 
   verdict=pass detail=$check
   if [ "$status" != succeeded ] || [ "$code" != 0 ]; then
     verdict=fail detail="status=$status exit=${code:-none}${check:+ | $check}"
+  elif [ -n "$LOG_ERR" ]; then
+    verdict=unknown detail="the command exited 0, but without the log ci/run can't check its REPO_CHECK line"
   elif [ -z "$check" ]; then
     verdict=fail detail="no REPO_CHECK line for $job: a host check must end by printing 'REPO_CHECK name=$job result=...'"
   elif ! printf '%s\n' "$check" | grep -q ' result=pass$'; then
@@ -401,7 +453,7 @@ run_host() { # a lane = "host" job: a committed command on Subaya's hosted host 
   fi
   write_result "$job" host "$id" "$status" "$verdict" "$detail"
   say "$job: host run $id $status, $verdict: $detail"
-  [ "$verdict" = pass ]
+  judged
 }
 
 run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (design 1622)
@@ -424,14 +476,14 @@ run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (de
   if ! poll "$id"; then
     "$SUYA" sim cancel "$id" >/dev/null 2>&1 || true
     RUN_ID=
-    "$SUYA" sim fetch "$id" --kind log --out "$OUT/log.txt" >/dev/null 2>&1 || true
+    fetch_log "$job" lint "$id"
     write_result "$job" lint "$id" timeout fail "$POLL_WHY; lint run $id cancelled"
     say "$job: $POLL_WHY; lint run $id cancelled"
     return 1
   fi
   RUN_ID=
 
-  "$SUYA" sim fetch "$id" --kind log --out "$OUT/log.txt" >/dev/null 2>&1 || true
+  fetch_log "$job" lint "$id"
   rstatus=$(jq -r '.item.status // "unknown"' "$OUT/report.json")
   code=$(jq -r '.item.result.exit_code // empty' "$OUT/report.json")
   tool=$(jq -r '.item.tool // empty' "$OUT/report.json")
@@ -440,7 +492,11 @@ run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (de
 
   # Backstops first: a result only counts if svlint really ran, with our config and pin, on files.
   verdict=fail
-  if ! grep -qF -- "svlint --oneline -c '$config'" "$OUT/log.txt" 2>/dev/null; then
+  if [ -n "$LOG_ERR" ] && [ "$rstatus" = succeeded ] && [ "$code" = 0 ]; then
+    status=$rstatus verdict=unknown detail="the run exited 0, but without the log ci/run can't check that svlint ran with our config, or count violations"
+  elif [ -n "$LOG_ERR" ]; then
+    status=$rstatus detail="the run ended $rstatus (exit ${code:-none}); without the log ci/run can't say why"
+  elif ! grep -qF -- "svlint --oneline -c '$config'" "$OUT/log.txt" 2>/dev/null; then
     status=error
     detail="svlint did not run with -c '$config' (run $rstatus, exit ${code:-none}): $(jq -r '.item.result.error // empty' "$OUT/report.json") $(grep -m 1 -v '^\[byo-shim\]' "$OUT/log.txt" 2>/dev/null)"
   elif [ "$tool" != svlint ] || [ "$ver" != "$SVLINT_PIN" ]; then
@@ -458,7 +514,7 @@ run_lint() { # a lane = "lint" job: svlint on Subaya through suya lint --job (de
   fi
   write_result "$job" lint "$id" "$status" "$verdict" "$detail"
   say "$job: lint run $id $rstatus, $verdict: $detail"
-  [ "$verdict" = pass ]
+  judged
 }
 
 # ── Libero lanes (env 2, design 1537) ─────────────────────────────────────────
@@ -536,7 +592,7 @@ libero_judge() { # libero_judge <job> <lane> <build id> [<check conclusion>]: fe
     unread "$id"; return 1
   fi
   status=$(jq -r '.item.status' "$OUT/report.json")
-  "$SUYA" build fetch "$id" --kind log     --out "$OUT/log.txt"         >/dev/null 2>&1 || true
+  fetch_log "$job" build "$id"
   "$SUYA" build fetch "$id" --kind reports --out "$OUT/reports.tar.gz"  >/dev/null 2>&1 || true
   timing=$(jq -r '.item.result.summary.timing // "none"' "$OUT/report.json")
   slack=$(jq -r '.item.result.summary.worst_slack_ns // "n/a"' "$OUT/report.json")
@@ -560,6 +616,8 @@ libero_judge() { # libero_judge <job> <lane> <build id> [<check conclusion>]: fe
     fpath=$(job_get "$job" path)/flow/build.tcl
     if [ -z "${COMMIT:-}" ]; then
       detail="$detail; $fpath not checked (the build's commit is unknown)"
+    elif git -C "$ROOT" cat-file -e "$COMMIT:$fpath" 2>/dev/null && [ -n "$LOG_ERR" ]; then
+      verdict=unknown detail="without the log ci/run can't check $fpath against the flow Subaya generated: $detail"
     elif git -C "$ROOT" cat-file -e "$COMMIT:$fpath" 2>/dev/null; then
       frc=0
       sh "$ROOT/ci/flow" check "$job" --log "$OUT/log.txt" --at "$COMMIT" > "$OUT/flow.diff" 2>&1 || frc=$?
@@ -581,7 +639,7 @@ libero_judge() { # libero_judge <job> <lane> <build id> [<check conclusion>]: fe
   fi
   write_result "$job" "$lane" "$id" "$status" "$verdict" "$detail"
   say "$job: build $id $status, $verdict: $detail"
-  [ "$verdict" = pass ]
+  judged
 }
 
 run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya CI
@@ -725,6 +783,7 @@ run_job() {
   CLAIM_MAX=$(seconds "${CI_CLAIM_WAIT:-300}")
   case $CLAIM_MAX in ''|*[!0-9]*) die "CI_CLAIM_WAIT='$CI_CLAIM_WAIT' is not a duration (e.g. 300, 300s, 60m, 1h)" ;; esac
   TRACE=   # run_sim sets it; every other lane records trace: null
+  LOG_ERR= verdict=
   rc=0
   # The lane seam: one arm per lane, each a run_<lane> function.
   case $lane in
@@ -742,7 +801,10 @@ run_job() {
     # Only a job that ran and failed (rc 1) counts; a refusal (rc 2) proves nothing.
     if [ "$rc" -eq 1 ] && grep -qF -- "$pat" "$OUT/log.txt" "$OUT/result.json" 2>/dev/null; then
       say "$job: failed as expected ('$pat')"
-      rc=0
+      rc=0; [ -z "$LOG_ERR" ] || rc=4
+    elif [ -n "$LOG_ERR" ] && { [ "$verdict" = fail ] || [ "$verdict" = unknown ]; }; then # not a timeout
+      say "$job: without the log ci/run can't look for '$pat', the failure it expects"
+      rc=4
     else
       say "$job: expected a failure matching '$pat', got exit $rc"
       [ "$rc" -eq 2 ] || rc=1
@@ -752,7 +814,8 @@ run_job() {
   case $rc in
     0) say "$job: PASS ($OUT)" ;;
     3) say "$job: STILL RUNNING ($OUT/result.json)" ;;
-    *) say "$job: FAIL ($OUT/result.json)" ;;
+    4) say "$job: NO LOG, verdict $verdict: the evidence is incomplete ($OUT/result.json)" ;;
+    *) say "$job: FAIL${LOG_ERR:+, NO LOG} ($OUT/result.json)" ;;
   esac
   return "$rc"
 }
@@ -769,16 +832,18 @@ main() {
       [ $# -eq 2 ] || die "usage: ci/run --set <set>"
       [ -z "${SUBAYA_IDEMPOTENCY_KEY:-}" ] || die "SUBAYA_IDEMPOTENCY_KEY is set: one key names one submit, so use it with ci/run <job>, not --set"
       preflight
-      fails=0 n=0 running=0
+      fails=0 n=0 running=0 nolog=0
       for j in $(jobs_all); do
         if job_get "$j" sets | grep -qxF -- "$2"; then
           n=$((n + 1)); r=0; run_job "$j" || r=$?
-          case $r in 0) ;; 3) running=$((running + 1)) ;; *) fails=$((fails + 1)) ;; esac
+          case $r in 0) ;; 3) running=$((running + 1)) ;; 4) nolog=$((nolog + 1)) ;; *) fails=$((fails + 1)) ;; esac
         fi
       done
       [ "$n" -gt 0 ] || die "no job is in set '$2'"
+      if [ "$nolog" -ne 0 ]; then say "$nolog of $n job(s) have no log, so no complete evidence: see NO LOG above"; fi
       if [ "$fails" -ne 0 ]; then say "$fails of $n job(s) failed in set '$2'"; exit 1; fi
       if [ "$running" -ne 0 ]; then say "set '$2': $running Libero build(s) still running; follow with ci/run --follow <id>"; exit 3; fi
+      [ "$nolog" -eq 0 ] || exit 4
       say "set '$2': $n job(s) passed" ;;
     --follow)
       [ $# -eq 2 ] || die "usage: ci/run --follow <build id>"
