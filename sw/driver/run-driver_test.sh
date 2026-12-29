@@ -259,6 +259,12 @@ expect "modes: no probe line before the second load fails it" 1 "detail=no_probe
 check "modes: no second load without the first's probe line" "$(grep -c '^drv-load' "$T/calls")" 1
 echo "$probe" > "$T/kernel.txt"
 
+# run-driver.sh knows a lost card by the driver's wording, so the driver must still say each of these
+for p in $(sed -n "s/^LOST='.*the card (\(.*\))'$/\1/p" "$D/run-driver.sh" | tr ' |' '_ '); do
+  p="the card $(echo "$p" | tr _ ' ')"
+  check "the driver prints '$p'" "$(cat "$D"/ss_cdev.c "$D"/ss_pci.c | grep -q "\"$p" && echo yes)" yes
+done
+
 # loop and procs
 run loop "$A"
 expect "loop: 10 GiB" 0 "result=pass" "loop=0"
