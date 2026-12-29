@@ -641,6 +641,7 @@ plusargs = ["+UVM_TESTNAME=ss_mlkem_ni_test", "+ni_keys=2", "+drop_role"]
 lane     = "sim"
 sets     = ["manual"]
 timeout  = "60m"
+trace    = false
 expect     = "fail"
 expect_log = "KAT_WIRE"
 top      = "ss_mlkem_sys_tb"
