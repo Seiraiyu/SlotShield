@@ -44,6 +44,7 @@ case $1 in
               if [ -f "$STUB/report.$n.json" ]; then cp "$STUB/report.$n.json" "$STUB/report.last"; fi
               cat "$STUB/report.last" ;;
       fetch)  out= kind=; while [ $# -gt 0 ]; do case $1 in --out) out=$2 ;; --kind) kind=$2 ;; esac; shift; done
+              if [ "$kind" = log ] && [ -f "$STUB/log_fail" ]; then echo "suya: stub: no log today" >&2; exit 7; fi
               if [ "$kind" = log ] && [ -f "$STUB/log.txt" ]; then cp "$STUB/log.txt" "$out"; else echo "stub artifact" > "$out"; fi ;;
     esac ;;
   *) echo "stub suya: unexpected call: $*" >&2; exit 9 ;;
@@ -92,7 +93,7 @@ git init -q --bare "$T/origin.git"
 git -C "$T/repo" remote add origin "$T/origin.git"
 git -C "$T/repo" push -q origin HEAD:refs/heads/test
 
-export SUYA="$T/bin/suya" SUBAYA_PROJECT=360 CI_LIBERO_POLL=1 CI_LIBERO_WAIT=4 CI_SUBMIT_RETRY_WAIT=0
+export SUYA="$T/bin/suya" SUBAYA_PROJECT=360 CI_LIBERO_POLL=1 CI_LIBERO_WAIT=4 CI_SUBMIT_RETRY_WAIT=0 CI_LOG_RETRY_WAIT=0
 unset SUBAYA_IDEMPOTENCY_KEY 2>/dev/null || true
 fails=0
 
@@ -118,6 +119,13 @@ expect() {
 
 reset_stub; suite t-gen success 901; report 1 succeeded met '["out/top.job"]'
 expect "timing met passes"                0 "timing met, worst slack 1.5 ns"     -- t-gen
+
+# No log: the report alone gives the verdict, so it stands, but the evidence is incomplete (exit 4)
+reset_stub; suite t-gen success 901; report 1 succeeded met '["out/top.job"]'; touch "$STUB/log_fail"
+expect "no log: a pass stands, with exit 4" 4 "t-gen: NO LOG, verdict pass"      -- t-gen
+expect "no log: says how to get it"       4 "suya build fetch 901 --kind log --out" -- t-gen
+reset_stub; suite t-gen success 903; report 1 succeeded failed '["out/top.job"]'; touch "$STUB/log_fail"
+expect "no log: a fail stays exit 1"      1 "t-gen: FAIL, NO LOG"                -- t-gen
 
 reset_stub; suite t-gen failure 902; report 1 succeeded unknown '["out/top.job"]'
 expect "timing unknown fails"             1 "only 'met' passes"                  -- t-gen
@@ -292,6 +300,8 @@ git -C "$T/repo" push -q -f origin HEAD:refs/heads/test
 
 reset_stub; cp "$T/flow.log" "$STUB/log.txt"; suite t-gen success 913; report 1 succeeded met '["out/top.job"]'
 expect "a committed flow that matches passes" 0 "fpga/t-gen/flow/build.tcl matches"  -- t-gen
+reset_stub; suite t-gen success 913; report 1 succeeded met '["out/top.job"]'; touch "$STUB/log_fail"
+expect "a committed flow, but no log to check it: unknown" 4 "without the log ci/run can't check fpga/t-gen/flow/build.tcl" -- t-gen
 
 reset_stub; sed 's#{./top.sv}#{./top2.sv}#' "$T/flow.log" > "$STUB/log.txt"; suite t-gen success 914; report 1 succeeded met '["out/top.job"]'
 expect "a drifted flow fails"                1 "run ci/flow write t-gen"            -- t-gen
