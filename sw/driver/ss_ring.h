@@ -20,6 +20,7 @@
 #define SS_RING_BUF_BYTES 4096u	/* a bounce buffer; every request and response fits */
 #define SS_RING_MIN_JOB 8u
 #define SS_RING_RESET_US 100000u	/* the longest a soft reset may take */
+#define SS_RING_DRAIN_US 1000u	/* after a soft reset: PF_PCIE sends what it still holds */
 #define SS_RING_PROBE_US 100000u	/* the longest the image probe waits */
 
 /* What ss_ring_probe_image() found: the same numbers as SS_IMAGE_* in uapi/slotshield.h */
@@ -168,8 +169,10 @@ int ss_ring_probe_image(struct ss_ring *r);
 
 /* Stops the card (soft reset), ends its DMA (dma_off), fails every job in flight with err, wipes
  * every buffer, and marks the ring dead. After it, the memory may be freed. May sleep.
+ * Returns 0 if the soft reset finished, now or before. Otherwise -ETIMEDOUT (it never did) or
+ * -ENODEV (the card read all ones): the card must be reprogrammed before the next load.
  */
-void ss_ring_shutdown(struct ss_ring *r, int err);
+int ss_ring_shutdown(struct ss_ring *r, int err);
 
 /*
  * Interrupts (register map v3, plan 6.B). irq_enable clears IRQ_PEND and writes IRQ_EN = mask

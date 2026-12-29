@@ -29,6 +29,7 @@ struct ss_fake {
   int late;          /* knob (plan 6.D): a stuck card writes one last answer just before its DMA ends */
   unsigned dma_offs; /* how often the core ended the card's DMA */
   uint8_t *held;     /* knob (plan 6.D): where a card stuck since an earlier load writes once DMA is on */
+  int straggler;     /* knob (plan 6.D): the next reset finishes with an answer still inside PF_PCIE */
   unsigned resets;   /* soft resets asked for */
   unsigned dma_ons;  /* how often the card's DMA was turned on */
   int on_quiet;      /* and the last time, a soft reset had finished and both channels were off */

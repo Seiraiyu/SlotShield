@@ -18,6 +18,14 @@ struct fake_job { /* the driver's struct ssc, in miniature */
   uint32_t out_len;
 };
 
+/* An answer the soft reset left inside PF_PCIE reaches memory, with its status, in C2H slot 0 */
+static void f_land(struct ss_fake *f) {
+  uint32_t st = (uint32_t)SSDMA_ST_DONE | (uint32_t)SSDMA_ST_EOP | 64u;
+  memset(f->buf[1][0], 0xA5, 64);
+  memcpy(f->mem.desc[1] + 0x10, &st, sizeof st);
+  f->straggler = 0;
+}
+
 static uint64_t f_rd(void *ctx, u32 off) {
   struct ss_fake *f = ctx;
   return f->dev.rd(f->dev.ctx, off);
@@ -25,8 +33,13 @@ static uint64_t f_rd(void *ctx, u32 off) {
 
 static void f_wr(void *ctx, u32 off, u64 v) {
   struct ss_fake *f = ctx;
-  if (off == SSDMA_OFF_R_CTRL && (v & 0x100u)) f->resets++;
+  if (off == SSDMA_OFF_R_CTRL && (v & 0x100u)) {
+    f->resets++;
+    if (f->straggler) f->straggler = 2;
+  }
   f->dev.wr(f->dev.ctx, off, v);
+  /* nobody waited for it: it lands once the rings are set up again */
+  if (off == SSDMA_OFF_R_CTRL && !(v & 0x100u) && f->straggler == 2) f_land(f);
 }
 
 static u64 f_now(void *ctx) {
@@ -37,9 +50,10 @@ static u64 f_now(void *ctx) {
 }
 
 static void f_delay(void *ctx, unsigned int us) {
+  struct ss_fake *f = ctx;
   struct timespec t = {0, (long)us * 1000};
-  (void)ctx;
   nanosleep(&t, NULL);
+  if (f->straggler == 2 && us >= SS_RING_DRAIN_US) f_land(f);
 }
 
 static int f_push(struct ss_fake *f, struct ss_cpl c) {

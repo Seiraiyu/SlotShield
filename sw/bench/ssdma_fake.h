@@ -34,6 +34,7 @@ struct ssdma_fake {
   size_t (*engine)(const uint8_t *req, size_t n, uint8_t *rsp); /* hook: answer each packet as the
                                                                   ML-KEM engine does (ss_mlkem_prog_job) */
   int stuck;   /* knob (plan 6.D): a soft reset never finishes, CTRL[8] reads 1 for good */
+  int ones;    /* knob (plan 6.D): CTRL and IRQ_PEND read all ones, as when the link is down */
   int resetting; /* a stuck reset was asked for */
   int halt;    /* knob: the next H2C descriptor halts the channel with ERR_DATA */
   int tagflip; /* knob: flip the tag's top bit in the next C2H packet (a generation never issued) */

@@ -505,7 +505,7 @@ int ss_ring_probe_image(struct ss_ring *r)
 	return r->probe_kind;
 }
 
-void ss_ring_shutdown(struct ss_ring *r, int err)
+int ss_ring_shutdown(struct ss_ring *r, int err)
 {
 	u64 end, ctrl;
 
@@ -525,6 +525,7 @@ void ss_ring_shutdown(struct ss_ring *r, int err)
 	ss_fail_all(r, err);
 	ss_wipe_all(r);
 	r->dead = 1;
+	return 0;
 }
 
 void ss_ring_dbg_hold(struct ss_ring *r)

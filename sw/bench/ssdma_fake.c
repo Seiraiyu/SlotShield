@@ -193,11 +193,11 @@ static uint64_t fk_rd(void *ctx, uint32_t off) {
   case SSDMA_OFF_R_ID: return 0x5353504300000000ull | (uint64_t)f->version;
   case SSDMA_OFF_R_SCRATCH: return f->scratch;
   case SSDMA_OFF_R_LINK: return f->link;
-  case SSDMA_OFF_R_CTRL: return f->en | (f->resetting ? 0x100u : 0u);
+  case SSDMA_OFF_R_CTRL: return f->ones ? ~0ull : f->en | (f->resetting ? 0x100u : 0u);
   case SSDMA_OFF_R_STATUS: return (uint64_t)f->halted[0] << 8 | (uint64_t)f->halted[1] << 9;
   case SSDMA_OFF_R_CYCLES: return f->cycles;
   case SSDMA_OFF_R_IRQ_EN: return f->version >= 3 ? f->irq_en : 0;
-  case SSDMA_OFF_R_IRQ_PEND: return f->version >= 3 ? f->irq_pend : 0;
+  case SSDMA_OFF_R_IRQ_PEND: return f->ones ? ~0ull : f->version >= 3 ? f->irq_pend : 0;
   default: break;
   }
   if ((ch = fk_chan(off)) < 0) return 0;
