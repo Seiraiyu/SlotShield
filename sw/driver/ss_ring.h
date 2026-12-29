@@ -58,6 +58,12 @@ struct ss_ring_plat {
 	 * sent can still reach memory. May sleep. ss_ring_shutdown() calls it before it wipes.
 	 */
 	void (*dma_off)(void *ctx);
+	/*
+	 * Lets the card do DMA. ss_ring_init() calls it once, when the soft reset has finished and
+	 * before it enables the channels. The caller must not allow DMA earlier: a card an earlier
+	 * load left stuck may still hold a write to that load's memory, which is long freed.
+	 */
+	void (*dma_on)(void *ctx);
 };
 
 /* [0] H2C, [1] C2H. desc: 2^log2 descriptors of 32 bytes, 4 KiB aligned; buf: 2^log2 buffers of

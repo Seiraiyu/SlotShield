@@ -28,9 +28,17 @@ struct ss_fake {
   size_t qh, qt, qcap;
   int late;          /* knob (plan 6.D): a stuck card writes one last answer just before its DMA ends */
   unsigned dma_offs; /* how often the core ended the card's DMA */
+  uint8_t *held;     /* knob (plan 6.D): where a card stuck since an earlier load writes once DMA is on */
+  unsigned resets;   /* soft resets asked for */
+  unsigned dma_ons;  /* how often the card's DMA was turned on */
+  int on_quiet;      /* and the last time, a soft reset had finished and both channels were off */
   int image; /* what ss_ring_probe_image found */
 };
 
+/* ss_fake_init is setup (the card and its memory, as probe does first), then start (the ring core). A
+   test of a card that was already stuck turns its knobs in between. */
+int ss_fake_setup(struct ss_fake *f, int engine, unsigned log2);
+int ss_fake_start(struct ss_fake *f, unsigned log2, uint64_t timeout_ns);
 int ss_fake_init(struct ss_fake *f, int engine, unsigned log2, uint64_t timeout_ns);
 void ss_fake_free(struct ss_fake *f);
 /* The driver's SUBMIT: accepted (0..n), or -EINVAL/-ENODEV if the first job can't go */

@@ -459,6 +459,31 @@ static void t_stuck(void) {
   ss_fake_free(&f);
 }
 
+/* Plan 6.D Task 20: the next load. The card is still stuck from an earlier load and holds a write to
+   memory that load has freed. It must not get to send it: the reset never finishes, so its DMA must
+   never be turned on. */
+static void t_stuck_load(void) {
+  static uint8_t old[64];
+  struct ss_fake f;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  T(f.dma_ons == 1 && f.on_quiet, "load: DMA goes on once, after the reset and before the channels");
+  ss_fake_free(&f);
+  memset(old, 0, sizeof old);
+  if (ss_fake_setup(&f, 0, 3)) {
+    T(0, "the fake sets up");
+    return;
+  }
+  f.card.stuck = 1;
+  f.held = old;
+  T(ss_fake_start(&f, 3, SEC) == -ETIMEDOUT && f.ring.dead, "stuck load: the reset times out, the load fails");
+  T(f.dma_ons == 0, "stuck load: the card's DMA was never turned on");
+  T(memcmp(old, (uint8_t[64]){0}, 64) == 0, "stuck load: the earlier load's memory is untouched");
+  ss_fake_free(&f);
+}
+
 /* plan 6.B Task 13: IRQ_EN, the NAPI-style handler (reap, clear IRQ_PEND, read back, reap) and the
    halt rule, on the v3 fake. f.card.msi counts the MSIs the card would send. */
 static void t_irq(void) {
@@ -523,6 +548,7 @@ int main(void) {
   t_ring_errors();
   t_shutdown();
   t_stuck();
+  t_stuck_load();
   t_irq();
   printf("RING_RESULT checks=%u errors=%u\n", checks, fails);
   return fails || checks == 0;

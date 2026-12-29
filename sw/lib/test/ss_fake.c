@@ -25,6 +25,7 @@ static uint64_t f_rd(void *ctx, u32 off) {
 
 static void f_wr(void *ctx, u32 off, u64 v) {
   struct ss_fake *f = ctx;
+  if (off == SSDMA_OFF_R_CTRL && (v & 0x100u)) f->resets++;
   f->dev.wr(f->dev.ctx, off, v);
 }
 
@@ -83,9 +84,18 @@ static void f_dma_off(void *ctx) {
   f->dma_offs++;
 }
 
-int ss_fake_init(struct ss_fake *f, int engine, unsigned log2, uint64_t timeout_ns) {
+/* The driver turns bus mastering on. What a stuck card still held goes out at once. */
+static void f_dma_on(void *ctx) {
+  struct ss_fake *f = ctx;
+  if (f->held) memset(f->held, 0xA5, 64);
+  f->held = NULL;
+  f->on_quiet = f->resets > 0 && !(f->dev.rd(f->dev.ctx, SSDMA_OFF_R_CTRL) & 0x103u);
+  f->dma_ons++;
+}
+
+int ss_fake_setup(struct ss_fake *f, int engine, unsigned log2) {
   size_t n = (size_t)1 << log2, dpage = (n * 32 + 4095) & ~(size_t)4095, arena, off;
-  int ch, rc;
+  int ch;
   memset(f, 0, sizeof *f);
   if (log2 < 1 || log2 > 12) return -EINVAL;
   arena = 2 * dpage + 2 * n * SS_RING_BUF_BYTES;
@@ -111,13 +121,24 @@ int ss_fake_init(struct ss_fake *f, int engine, unsigned log2, uint64_t timeout_
     f->mem.buf[ch] = f->buf[ch];
     f->mem.buf_bus[ch] = f->bus[ch];
   }
-  f->plat = (struct ss_ring_plat){f, f_rd, f_wr, f_now, f_delay, f_done, f_dma_off};
+  f->plat = (struct ss_ring_plat){f, f_rd, f_wr, f_now, f_delay, f_done, f_dma_off, f_dma_on};
+  return 0;
+}
+
+int ss_fake_start(struct ss_fake *f, unsigned log2, uint64_t timeout_ns) {
+  int rc;
+  f_dma_on(f); /* as ss_probe() does today: before the soft reset */
   rc = ss_ring_init(&f->ring, &f->plat, &f->mem, f->jobs, log2, timeout_ns);
   if (rc) return rc;
   rc = ss_ring_probe_image(&f->ring);
   if (rc < 0) return rc;
   f->image = rc;
   return 0;
+}
+
+int ss_fake_init(struct ss_fake *f, int engine, unsigned log2, uint64_t timeout_ns) {
+  int rc = ss_fake_setup(f, engine, log2);
+  return rc ? rc : ss_fake_start(f, log2, timeout_ns);
 }
 
 void ss_fake_free(struct ss_fake *f) {
