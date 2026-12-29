@@ -519,9 +519,9 @@ void ss_ring_shutdown(struct ss_ring *r, int err)
 		}
 	}
 	/* a card that never finished its reset can still write: end that before the wipe */
-	r->p->dma_off(r->p->ctx);
 	ss_fail_all(r, err);
 	ss_wipe_all(r);
+	r->p->dma_off(r->p->ctx);
 	r->dead = 1;
 }
 
