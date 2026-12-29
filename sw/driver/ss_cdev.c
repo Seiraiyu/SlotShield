@@ -17,6 +17,7 @@
 #include <linux/uaccess.h>
 
 #include "ss_drv.h"
+#include "ssdma_regs.h"
 #include "uapi/slotshield.h"
 
 static unsigned int poll_us = 5;
