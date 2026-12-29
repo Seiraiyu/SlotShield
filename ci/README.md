@@ -2488,7 +2488,7 @@ Task 6 moved code that existing benches use, so its reruns show that nothing cha
 
 ### Task 11: the engine image, `mlkem-image`
 
-`fpga/pcie`'s shell with one ML-KEM-768 engine behind the DMA, both on the 100 MHz AXI clock. **Timing is met.** Two builds, both Libero 2026.1, **both superseded by build 1042** (next section):
+`fpga/pcie`'s shell with one ML-KEM-768 engine behind the DMA, both on the 100 MHz AXI clock. **Timing is met.** Two builds, both Libero 2026.1, **both superseded by build 1050** (next section):
 
 | Build | Commit | What it is for | Verdict | Log sha256 | `.job` sha256 |
 |---|---|---|---|---|---|
@@ -2514,7 +2514,7 @@ The two builds' timing reports, pin reports and utilisation are identical; only 
 
 The review found that a soft reset could leave the DMA waiting for ever (finding 1): the engine's `o_tvalid` fell through a reset pin, a path Libero doesn't time. `SsMlkemClrGate` fixes it. `rtl/mlkem/README.md`, "The soft reset and the DMA" explains the fault, the fix and what the evidence below shows; "Reading a word just written" covers the RAM question the same review raised.
 
-The last commit that changes RTL is **f6b2fba**; later ones change scripts, benches and text. All sims are on RyuSim 2.4.3-88c1df4.
+**The runs that count for the merge are at fa2bea0**, the last commit that changes RTL (attributes only); they are in "Queues out of uSRAM" below. The table here is the evidence of how the fix was made. f6b2fba was the last commit that changed logic. All sims are on RyuSim 2.4.3-88c1df4.
 
 | Job | Run | Commit | Log sha256 | Result |
 |---|---|---|---|---|
@@ -2548,21 +2548,9 @@ The last commit that changes RTL is **f6b2fba**; later ones change scripts, benc
 |---|---|---|---|---|---|
 | 1040 | `mlkem-image-async` | 05dc048 | first try | **failed**: the image met timing, then SmartTime crashed (segmentation fault) in the extra report `constraints_coverage` as text. The flow no longer asks for it | `b0bd9164f10bbd96786db29dfdea4626413253ce69233587003a62e32eef1071` |
 | 1041 | `mlkem-image-async` | 369d57b | timing through reset pins, and the netlist after place and route | pass; no SmartTime command failed | `32a041fbf052d0fb67c78b3c1771a79b347d91a85f7e80b8c6c7ecb7287e1c1c` |
-| **1042** | `mlkem-image` | 369d57b | **the image plan 5.D programs**, once PR #84 is merged | timing **met**, worst slack 1.613 ns; the flow matches `build.tcl` | `e5b24d4762d19e2e908f470ca619233ae7a5fbe5c87dfd37cce485744702f873` |
+| 1042 | `mlkem-image` | 369d57b | **superseded by build 1050, never program it**: its queues are uSRAMs, and nothing says how soon a word just written can be read from one | timing met, worst slack 1.613 ns; the flow matches `build.tcl` | `e5b24d4762d19e2e908f470ca619233ae7a5fbe5c87dfd37cce485744702f873` |
 
 **Build 1041's report describes build 1042's image.** The two have the same fabric digest (`fce79654bb69e39fee08e8128977ede37498432dd2aa546339927d3397350e8d`) and entire bitstream digest (`a3c3b1e43e1e146de9131f67d5f76e93e42ca297ae24262bced916b2e4fac4b6`), and their setup, hold and violation reports don't differ in any line but the date.
-
-What 5.D and 6.D take from build 1042, in place of the 1035 figures above:
-
-| Figure | Value |
-|---|---|
-| `.job` sha256 | `8e4a7088a544e753a28d59fbfd792f587ac784b3dae3a99371cdc12b5391f79b` |
-| Worst setup slack `clk_axi_100m` / `clk_tl_80m` / `clk_tl_125m` | 1.613 / 11.326 / 7.291 ns |
-| Worst hold slack, same clocks | 0.069 / 0.072 / 0.072 ns |
-| Setup and hold checks, constrained / unconstrained | 16,766 / 0 each, 3,770 of them recovery and removal checks |
-| 4LUT, DFF, Math, LSRAM, uSRAM | 26,829 (9.0%), 9,872 (3.3%), 46 (5.0%), 6 (0.6%), 76 (2.7%) |
-
-The worst slack fell from 2.455 ns to 1.613 ns. The path is of the same class as before (`u_hio/f_rd_q` to the Keccak state), and the change adds nothing to it, so placement is the likely reason; one build of each doesn't prove it. The two uSRAMs fewer fit the ROM delay stages, which are flops now.
 
 How to read build 1041's artifact: its log's summary line for the worst corner is below, one entry per group of paths. `async_control` has paths in at a reset pin (`ALn`), so the option worked. `usram_write` is **not** evidence: none of its paths starts at a write clock.
 
@@ -2570,17 +2558,76 @@ How to read build 1041's artifact: its log's summary line for the worst corner i
 ASYNC_LINES paths_slow_lv_ht.rpt c2h_read:lines=1285,ALn=0,W_CLK=0,R_DATA=451 seed_read:lines=2895,ALn=0,W_CLK=0,R_DATA=2061 fr_read:lines=2847,ALn=0,W_CLK=11,R_DATA=69 slot_read:lines=2855,ALn=0,W_CLK=0,R_DATA=2061 hio_read:lines=3415,ALn=0,W_CLK=0,R_DATA=10 reset_to_dma:lines=3063,ALn=10,W_CLK=11,R_DATA=87 h2c_read:lines=851,ALn=0,W_CLK=0,R_DATA=73 async_control:lines=3535,ALn=10,W_CLK=0,R_DATA=114 lq_read:lines=3367,ALn=0,W_CLK=0,R_DATA=10 usram_write:lines=2451,ALn=0,W_CLK=77,R_DATA=573 engine_to_dma:lines=3063,ALn=10,W_CLK=0,R_DATA=39
 ```
 
-The netlist trace on 1041's `SsPcieTop_ba.v` (`python3 fpga/mlkem-image/flow/clr_trace.py <file>`, about 20 s) ends with `CLR_TRACE pass: 72 pins outside, all payload (2423 cleared flops)`. Three edited copies of that netlist must fail, and do:
+#### Queues out of uSRAM (fa2bea0)
 
-| Edit | Result |
+A queue's word is read one cycle after it is written. In a uSRAM that depends on a time that neither Libero, its documentation nor Microchip's datasheet gives. So every queue is now flops or LSRAM, by synthesis attributes: `rtl/mlkem/README.md`, "Reading a word just written" has the reasoning. `SsDmaFifo` is shared, so the loopback image's next build has its attributes too.
+
+An attribute can't change what a simulation does, and the counts below equal those of the earlier runs. All are at fa2bea0, the commit the builds were made from, on RyuSim 2.4.3-88c1df4: every engine and system job of PR #84's fix, and all of the DMA's own jobs.
+
+| Job | Run | Log sha256 | Result |
+|---|---|---|---|
+| `neg-mlkem-clr-nogate` | 31885 | `917b894b4784a5f014c8f717efafcb0674353b54ff24c744118d3b36d00ba24f` | fails as it must: without the gate the status word is `a0000e18` instead of `a0000e10` |
+| `mlkem-clr` | 31886 | `2f27435a19a9a7a771780e41f61a6a61da42ba7635dd39b34491565ecb760384` | pass, `checks=372 errors=0` |
+| `lint-sv` | 31887 | `23eed6300fd99eacd466f78982d290d828fe1f7bc2560d4bac8c1cc8f3c604b0` | pass |
+| `mlkem-sys-reset` | 31888 | `e1c8c58b110dfeb7428baea5ae21226a73e862c390f2b66b790335867d01267d` | pass, `checks=9701 errors=0` |
+| `mlkem-sys-smoke` | 31889 | `4f87e804bced1122d57a0ece4b931371e80096b6ffbd24c0d29bb9b48a19a41f` | pass, `checks=14407 errors=0` |
+| `bench-build` | 31890 | `cb8605d8a769405d7b0a5024948b3e0ca57a6312960ca9ddb09657ac73196042` | pass |
+| `reuse-lint` | 31891 | `e368488fa1c4fef4342908bb8b1d4a57fb30c7518cd1cdd06befe422d3772ecf` | pass |
+| `mlkem-ct-greps` | 31892 | `91862407398e18793372c6ae6f9aa26b0241503756f4ffb17be36971ae4892b1` | pass |
+| `dma-plain-fifo` | 31893 | `48c31d8cf3fe2bb24e805a82ff354397364ca14e82ffdd0d70a95e54106a5b57` | pass, `checks=176340 errors=0` |
+| `mlkem-top` | 31894 | `214dcda3980bf7f796f5d75bd7910e7c6247885fcbf3bf3c35583855699a55e5` | pass, `checks=34 errors=0` |
+| `mlkem-smoke` | 31910 | `342f40baac3fcf1539f16459105d8b964ef3d99b0541e952ff3a1846c856a859` | pass, `checks=89 errors=0` |
+| `mlkem-uvm-ni` | 31912 | `632fa607b1440d915415bf45875247d3998f148b7cad011363320ff9f6ca1a08` | pass, `checks=59 errors=0` |
+| `mlkem-sys-nist-s0` | 31913 | `2d8a729a2f625d557f8d64fbdb83a810cf4a3b936baba836194bcb609efd2990` | pass, `checks=33504 errors=0` |
+| `mlkem-sys-nist-s1` | 31914 | `0569dea58520b7a1327108ed6fd7b8700b81e761e02479c4d0db814d9d124365` | pass, `checks=32385 errors=0` |
+| `mlkem-sys-nist-s2` | 31915 | `e073796da856c604914ca2e303dd5cc94eab5cc750b199e3076bdf3851e6fdb9` | pass, `checks=32385 errors=0` |
+| `mlkem-sys-nist-s3` | 31916 | `6a0358b207b0df765a40881b2ecf629370491853178f48ce0edfc5358ba0e259` | pass, `checks=31606 errors=0` |
+| `dma-smoke` | 31918 | `3810dfa589e99321258dc26c9acb811e4b8c7dc4dbeaa521d331f6430e8e6e7c` | pass, `checks=10693 errors=0` |
+| `dma-sg-random` | 31919 | `bb849fd68b7958e34bbcea85b1cbd8d5460bae85bf0573d5b872ba039eba30b5` | pass, `checks=415867 errors=0` |
+| `dma-ring-wrap` | 31920 | `2fe08f615a16333853b0ebe7400b713126b59b24993fa0fd2aaf7adec6d9ab38` | pass, `checks=26835 errors=0` |
+| `dma-backpressure` | 31921 | `0774d5223c67df79a735160d6cdfd7fbaed32f9a192324f9a7ca0c7153bab0ce` | pass, `checks=11048 errors=0` |
+| `dma-errors` | 31922 | `d281bb514ce518b03de1b0b448ea77182d9db68a67929f263b11dbb2915a5967` | pass, `checks=15255 errors=0` |
+| `dma-noninterference` | 31923 | `183d238deb342d85d77a88f751249ab9e3df2f8d433d0f0851f943f97668d405` | pass, `checks=40003 errors=0` |
+| `dma-irq` | 31924 | `8119ff07e4885326c5cfa585bbe4ab7c367e63a920fc776b48d5b47d013d7068` | pass, `checks=64376 errors=0` |
+| `dma-regs` | 31925 | `3fcf503beb16adc670c4239b86f215119907e4a3cc0fa7658ebda41478a6b672` | pass, `checks=290 errors=0` |
+| `dma-plain-smoke` | 31926 | `4dfd61641ec685a3b0c3ec8814dbfff635f62d830fb99dafa63e13d5d4a26ebf` | pass, `checks=4138 errors=0` |
+| `dma-plain-sg` | 31927 | `95e3c463512964afe4b7c42a748e5b88342168b4d79fe3aae61934fc32949b85` | pass, `checks=160138 errors=0` |
+| `dma-plain-wrap` | 31928 | `98e80faf4a9254b71dfd467097aa7e7ab26655bb368ce30593842d08f2368a54` | pass, `checks=10767 errors=0` |
+| `dma-plain-backpressure` | 31929 | `77c791e78fd81ee2e3277babd2787e159968999dadf20e13052a2f4b9244b6e5` | pass, `checks=4299 errors=0` |
+| `dma-plain-errors` | 31930 | `45bd8611ce697607c230ae9d242081a2be8356b25fadf0546fa56e7bb7e15f27` | pass, `checks=6550 errors=0` |
+| `dma-plain-reset` | 31931 | `097bfd23483c8e648dea1fb3211448ca7bb59781996379a122046e229346e6a3` | pass, `checks=38297 errors=0` |
+| `dma-plain-rollover` | 31932 | `f2a5b62dc1d59735316f7e93b623453327714adb75709850450285d673766bb8` | pass, `checks=659834 errors=0` |
+| `dma-plain-regs` | 31933 | `4e6a1bb4acf26084b6bea91eab831eafd631ccdfdcc55b070a1e1ae0c2b2fd68` | pass, `checks=233 errors=0` |
+
+| Build | Job | What it is for | Verdict | Log sha256 |
+|---|---|---|---|---|
+| 1049 | `mlkem-image-async` | timing through reset pins, and the netlist after place and route | pass; no SmartTime command failed | `134c6b93c6ee897d7da3c1c891e2b31c0635df701bef72cc542139de74b73679` |
+| **1050** | `mlkem-image` | **the image plan 5.D programs**, once PR #84 is merged | timing **met**, worst slack 2.209 ns; the flow matches `build.tcl` | `152ea85f27bebcb0486e5d0189bc1227a588a19cd405874f0016a64a717fb0df` |
+
+**Build 1049's report describes build 1050's image.** The two have the same fabric digest (`a58721b6bb01dcf2c0a299fdefc923b5ba6a47883be476b97d48a40f67094ce3`) and entire bitstream digest (`7b2815058a12f537f8519f59bf09ca6f05707702d4d7ec837f0961881376bf9a`), and their setup, hold and violation reports don't differ in any line but the date.
+
+What 5.D and 6.D take from build 1050, in place of the 1035 figures above:
+
+| Figure | Build 1050 | Build 1042, for comparison |
+|---|---|---|
+| `.job` sha256 | `3c59da3d92a12f539de67d4dc860160ce2f94ce442ef8e0cab730f6e107736c6` | never program it |
+| Worst setup slack `clk_axi_100m` / `clk_tl_80m` / `clk_tl_125m` | 2.209 / 10.835 / 6.800 ns | 1.613 / 10.812 / 6.777 ns |
+| Worst hold slack, same clocks | 0.069 / 0.078 / 0.078 ns | 0.069 / 0.072 / 0.072 ns |
+| Setup and hold checks, constrained / unconstrained | 19,368 / 0 each, 3,774 of them recovery and removal checks | 16,766 / 0 each |
+| 4LUT, DFF, Math, LSRAM, uSRAM | 27,619 (9.2%), 11,171 (3.7%), 46 (5.0%), 10 (1.1%), 52 (1.9%) | 26,829, 9,872, 46, 6, 76 |
+
+The change costs 1,299 flops, 790 4LUTs and 4 LSRAMs, and frees 24 uSRAMs. The worst path is still from `u_hio/f_rd_q` to the Keccak state, and it got 0.6 ns faster. One build of each can't separate the change from placement.
+
+**The netlist trace** on 1049's `SsPcieTop_ba.v` (`python3 fpga/mlkem-image/flow/clr_trace.py <file>`, under 30 s) prints `52 uSRAMs, all in the seed file and the slots; 10 LSRAMs` and ends with `CLR_TRACE pass: 70 pins outside, all payload (2427 cleared flops)`. It must fail on these, and does:
+
+| Netlist | Result |
 |---|---|
-| `tvalid_g`'s table `4'h8` → `4'hA`: the gate ignores `rst_e_n_q` | `u_gate/tvalid_g is not an AND with rst_e_n_q in this netlist` |
-| `push_0_RNIUEQQA`'s table `20'h48800` → `20'h4AA00`: `o_tlast` isn't ANDed with `o_tvalid` | `not payload`: three bits of the count `lq_n` |
-| the same, and the cell's type `ARI1_CC` → `ZZZ_CC` | `push_0_RNIUEQQA is a ZZZ_CC with a table this script can read`. The script as of e91a42a passed this one |
+| 1041's, from before this change | `uSRAMs outside the seed file and the slots`: the 24 that had to go |
+| 1049's with `tvalid_g`'s table `4'h8` → `4'hA`: the gate ignores `rst_e_n_q` | `u_gate/tvalid_g is not an AND with rst_e_n_q in this netlist` |
+| 1049's with `lq_mem_awe1_0_a2_2`'s table `16'h4000` → `16'h4400`: a write enable of the length queue ignores `o_tvalid` | `not payload`: enables of `lq_mem`'s flops |
+| the same, and the cell's type `CFG4` → `ZZZ4` | `lq_mem_awe1_0_a2_2 is a ZZZ4 with a table this script can read`. The script as of e91a42a evaluated cells of unknown types |
 
-The script also follows paths through multipliers now. It used to stop at them, but some of ours have no register between inputs and output. That adds 529 flops to the list inside the engine (2,087 in all without a reset), every one in the pipelines of `SsModMul` and `SsPolyElem`, which `rtl/mlkem/README.md` already names. Outside the engine nothing changes.
-
-**Still open:** the uSRAM's write-clock-to-read-data figure from Microchip's datasheet (`rtl/mlkem/README.md`, the table of time left). Libero has no such delay.
+The script follows paths through multipliers, since some of ours have no register between inputs and output. What it lists inside the engine is all named in `rtl/mlkem/README.md`, "The soft reset and the DMA".
 
 ### What the simulations don't cover
 

@@ -7,7 +7,7 @@ ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the
 | File | What it is |
 |------|------------|
 | `ssDmaPkg.sv` | the shared numbers: descriptor layout, status bits, error codes, register word indices, AXI IDs, the burst-size rule and the descriptor check |
-| `SsDmaFifo.sv` | a show-ahead FIFO of 64-bit beats plus TLAST, inferred LSRAM; used for H2C's read buffer, C2H's write buffer and the loopback |
+| `SsDmaFifo.sv` | a show-ahead FIFO of 64-bit beats plus TLAST, always LSRAM (an attribute; `rtl/mlkem/README.md`, "Reading a word just written"); used for H2C's read buffer, C2H's write buffer and the loopback |
 | `SsDmaRegs.sv` | the BAR0 register block, an AXI4 slave behind PF_PCIE's AXI master; replaced env 2.B's `SsPcieAxiResp` in plan 4.B |
 | `SsDmaH2c.sv` | host-to-card channel: fetch descriptor, check it, read its buffer in credit-limited bursts, stream it out, write status back |
 | `SsDmaC2h.sv` | card-to-host channel: fetch descriptor, check it, fill its buffer from the stream in write bursts sized from whole packets, write status back |
