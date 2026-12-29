@@ -30,7 +30,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `.suya/toolchain.lock` | Subaya, ci/run | RyuSim pinned exactly; ci/run fails a run that reports another version |
 | `ci/lib/toml.sh` | ci/run | the TOML-subset reader (`sh ci/lib/toml_test.sh` tests it) |
 | `ci/lib/libero_test.sh` | you | tests ci/run's Libero lanes against a stub suya (`sh ci/lib/libero_test.sh`) |
-| `ci/lib/sim_test.sh` | you | tests ci/run's sim-lane `trace` key against a stub suya (`sh ci/lib/sim_test.sh`) |
+| `ci/lib/sim_test.sh` | you | tests ci/run's sim-lane `trace` key and what it does with suya's submit exit codes, against a stub suya (`sh ci/lib/sim_test.sh`) |
 | `ci/host/reuse.sh`, `reuse.in`, `reuse.lock` | the `reuse-lint` job | `reuse` 6.3.0, hash-locked; `sh ci/host/reuse.sh --lock` on the host lane regenerates the lock |
 | `ci/host/secrets.sh`, `gitleaks-fetch.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256 in `gitleaks-fetch.sh` (shared with `public-audit`); default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
@@ -38,8 +38,8 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/mlkem-prog.sh` | the `mlkem-prog` job and, with `--corrupt`, `neg-mlkem-prog` (ss 5.A) | `rtl/mlkem/tools/mlkem_prog.py --check` (the program's static checks; the three generated files fresh), then the C interpreter over every NIST ML-KEM-768 case (and the golden model against NIST), 1,000 random chains, the framing errors and the cycle model. No simulator, no hardware |
 | `ci/host/mlkem-ct-greps.sh` | the `mlkem-ct-greps` job (ss 5.B) | `docs/coding-standard.md`'s four constant-time greps over `rtl/mlkem/`: the first three must print nothing, the fourth only the engine's declassification points D1 and D2. No simulator |
 | `ci/host/sw-build.sh` | the `sw-build` job (ss 6.A) | `sw/lib`'s `-Wall -Wextra -Werror` build, `ss-ring-test` (the driver's ring core on the card fake), `ss-lib-test` (every NIST ML-KEM-768 case, 300 chains and a batch through libslotshield on the fake engine) and `slotshield-tool --fake` in every mode, plus one red. No kernel, no hardware |
-| `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
-| `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md` |
+| `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then the debug build (`SS_DEBUG=y`, plan 6.C) the same way, then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
+| `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md`. **No full run yet on the suya 0.48.0 pin**: the org secrets were revoked on 2026-12-26 (`docs/public/audit.md`), so only the pin's checksum and each `suya` call were checked (PR #76). ss 10 runs it when they are next minted |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
 | `ci/protect` | run by hand | generates the `main` ruleset from the `pr` set, and the `tags` ruleset (`v*`, `evidence/*`: no deletion, no update), both with no bypass actors; `--check` reports drift |
@@ -67,7 +67,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 
 | Lane | Where | Notes |
 |---|---|---|
-| `sim` | RyuSim 2.4.2-9b1369c on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; RyuSim runs on `runner-home1` are capped at 8 h (since 2026-12-15; ss-4's `dma-plain-rollover` sim 19262 ran 1,811 s). A job's `ci/jobs.toml` `timeout` applies only to runs Subaya CI submits (PR and nightly checks), not to `ci/run` submissions; every run writes an FST trace (#1021) unless the job sets `trace = false` (see "Adding a sim job") |
+| `sim` | RyuSim 2.4.3-88c1df4 on `runner-home1` | only the job's listed files are uploaded; the shim compiles every `.sv`/`.v` under `/src` with `--top-only`; include dirs become `/src/...` paths; RyuSim runs on `runner-home1` are capped at 8 h (since 2026-12-15; ss-4's `dma-plain-rollover` sim 19262 ran 1,811 s). A job's `ci/jobs.toml` `timeout` applies only to runs Subaya CI submits (PR and nightly checks), not to `ci/run` submissions; every run writes an FST trace (#1021) unless the job sets `trace = false` (see "Adding a sim job") |
 | `host` | Subaya's hosted host lane (`subaya/host`: Python 3.11, uv, curl; public HTTPS; at most 2 h) | tracked files are uploaded as on disk, with no `.git`; a `ci/jobs.toml` job runs through `suya host run --job`, exactly as its PR check does; a `ci/jobs.negative.toml` job is sent with flags; a job with `artifact_glob` has its artifacts unpacked into `ci/out/<job>/artifacts/`. Passes only on status `succeeded`, exit 0 and `REPO_CHECK name=<job> result=pass`. Runs queue 1–4 min before starting, so the claim check waits the whole timeout |
 | `lint` | svlint 0.9.3-cd4e620 on Subaya's hosted pool, through `suya lint --job` | runs `svlint --oneline -c <config> <files>`; `--oneline` prints hints, not rule names. `ci/run` passes only with exit 0, no `Fail` lines, svlint run with the job's config, the pinned version (`SVLINT_PIN` in `ci/run`), and at least one file linted. A config error is `status: error`, never violations |
 | `libero`, `libero-cmd` | Libero SoC 2026.1 on `cox-fpga-1` | see "Libero lanes" below |
@@ -226,12 +226,52 @@ has the timing, worst slack, clock and the `.job`'s sha256), `report.json`,
 (`libero-cmd`). Subaya labels the bitstream `firmware.elf` (subaya-platform
 #898): it is the `.job`.
 
+**Cite only builds whose commit Subaya records** (`suya build report <id> --json`,
+`.item.recipe.commit`), above all in the final submission (ss 10). Before
+subaya-platform #1133, CI builds recorded none: no build up to 853 has one, and
+every cited build from 858 on does. For 11 passing builds cited below, the only record of the
+commit is therefore ours: 789, 790, 793, 796, 807, 818, 823, 827, 838, 850 and
+853. The other 13 cited passing builds record the commit we cite (checked in
+PR #76's review, 2026-12-28).
+
 ## When Subaya or RyuSim gets in the way
 
 The work blocks. Search the open issues (subaya-platform for Subaya, RyuSimAlt
 for RyuSim), file what is new with the exact command, run id and output (and the
 IEEE 1800-2017 clause, for RyuSim), link it from the PR, tell the coxswain, and
 switch to other work. Never route around it.
+
+### When a submit gets no answer
+
+`ci/run` makes an idempotency key for every submit (suya 0.48.0 on;
+subaya-platform #1157). Subaya answers a repeated key with the run it already
+made, so asking again with the same key can't start a second one. `suya`'s exit
+code says what became of the submit:
+
+| `suya` ends with | sim, host, lint | `libero`, `libero-cmd` |
+|---|---|---|
+| 16: sent, no answer | asked again with the same key | the same |
+| 7: the server's own error, or 6: never sent | refused, exit 1, no retry | asked again with the same key |
+| killed by a signal (above 128), our stop at the wait cap included | unknown, no retry | unknown, unless our build shows in Subaya's list |
+| another error | refused, exit 1 | unknown, unless our build shows in Subaya's list |
+
+The Libero lanes differ because `suya ci run` submits **and** then polls: an
+error there can come after Subaya took the submit. Only a finished suite is a
+definite answer. Without one, `ci/run` takes a build from Subaya's list as its own
+only if it is newer than the submit **and** Subaya records our commit for it
+(`recipe.commit`).
+
+`ci/run` submits at most 3 times. If the outcome is still unknown, it exits 1,
+`result.json` has `status: "unknown"`, and it prints `suya`'s reason and the
+command that asks again: `SUBAYA_IDEMPOTENCY_KEY=<key> ci/run <job>`, with
+`CI_SEED` and `CI_TRACE` if they were set. Run it at the same commit, on the
+same branch and within 24 hours. If it refuses because a Libero build is in
+flight, check the App it names: if it's this job's, the build was made, so
+follow it with `ci/run --follow <id>`; if not, ask again when that one has ended.
+
+**Never re-run it without the key**: that can start a second run, and a second
+Libero build on the one seat. The same goes for a `suya` command you typed
+yourself, such as `suya hw run`: if it exits 16, add `--idempotency-key <key>`.
 
 ## Sim logs: where the evidence lives
 
@@ -2113,7 +2153,7 @@ through `ci/run`, seed 1. Commits are on `cox/ss-6b`. The mutation commits are t
 | `sw-build` (Task 14) | 26049 | 2cbb3ad | `649b0d844be299bdc8572f26bdd1b8fa244a5064ffc19c3316e77134664df4b4` | pass |
 | `drv-build` (Task 15) | 26050 | e7d633b | `e696b019d92dfc05d995cf323b2ff64e93e0bc3fc3be3db9a9fa16db96d7e3eb` | fail: the same label |
 | `drv-build` (Tasks 14, 15) | 26054 | 5b60ed8 | `80619ee4c8901c670779227dba411c62463ed4b3131099f9c5490b36d137e341` | pass: `W=1 -Werror`, `checkpatch.pl --strict` clean, the modpost filter's self-test passed, and only the 10 `undefined!` lines (no `Module.symvers`) |
-| mutation drv: a section mismatch only modpost sees | 26057 | bbd97ae | `496e0c5a5fe1595376a50f4a2b414d32f919e51474bba936dc7014c8c06cf2d4` | fail as required: "modpost warned about more than unresolved symbols". An earlier try (26052 at 0bf829d) failed on the `err_ida` label instead, so it didn't test the filter |
+| mutation drv: a section mismatch only modpost sees | 26057 | bbd97ae | `496e0c5a5fe1595376a50f4a2b414d32f919e51474bba936dc7014c8c06cf2d4` | fail as required: "modpost warned about more than unresolved symbols". An earlier try failed on Task 14's unused `err_ida` label instead, so it tested nothing; its scratch commit was not kept |
 | PROGRAM build 932 with a `remove` pre-script, then `enum` (Task 16) | hw 335 | a5414c4 | see [hw-335-338](../docs/hw/runs/hw-335-338.md) | pass: 5 GT/s x4, ID SSPC v3, `irq_bridge=1 irq_apb_err=0 irq_apb_tmo=0` |
 | `irq` (Task 16) | hw 336 | a5414c4 | see [hw-335-338](../docs/hw/runs/hw-335-338.md) | pass: `msi_bursts=1000 msi=2002 halt_msi=1 errors=0`, wake-up p50 13.1 µs, p99 14.7 µs |
 | `all 2` (Task 16) | hw 337 | a5414c4 | see [hw-335-338](../docs/hw/runs/hw-335-338.md) | pass: 404.3 MB/s, 119,436 pkt/s, latency p50 9.9 µs, p99 10.1 µs (912: 404.0, 119,582, 9.9, 10.4) |
@@ -2141,6 +2181,109 @@ public repo, and the branch was deleted.
 
 What isn't proven here: the driver's interrupt mode on bc2 (only built and unit-tested on the
 fake: 6.C), and ML-KEM on the card with interrupts (6.D, and `mlkem-sys-*` above).
+
+## ss 6.C results
+
+Plan ss 6.C (design 1765, plan document 1777): the driver on the kit. It covers the ring core's
+debug hold and `slotshield-tool recover` (Tasks 2–5), the root helper's `drv-load`, `drv-unload`
+and `drv-bind` with their test (Tasks 6–7), the bench script `sw/driver/run-driver.sh` with its
+bootstrap and test (Tasks 9–10), the prep PR #74 (merged as ac08569) and David's window (Task 13),
+then the bench runs (Tasks 11, 14–20). Host checks run on Subaya's host lane through `ci/run`.
+Commits are on `cox/ss-6c` (through PR #74) and `cox/ss-6c-2`. Each mutation commit was pushed to a
+scratch branch, tagged `evidence/ss-6c-mut-<x>` so the cited run stays reachable, and the branch
+deleted; a suffix (`-2`, `-3`) is the same mutation re-run after a later change, since evidence
+tags never move.
+
+| Check | Run | Commit | Log sha256 | Result |
+|-------|-----|--------|------------|--------|
+| `sw-build` (Task 2, red) | 26133 | 6b2da69 | `5127bcaf572573562753a60491124728b167ae00b2d412f21d035d1456da21cc` | fail, as expected (red): the ring core has no debug hold yet |
+| `drv-build` (Task 3) | 26137 | b820ca5 | `0bb47f5a071fee85d02d6e6715398b1310d1ed3dda88868fdecbf8c6fc14e5e4` | fail: checkpatch, a comment in `ss_ring.h` over 100 columns; fixed in 01c42e6 |
+| `sw-build` (Task 3) | 26138 | b820ca5 | `77047b89dfb022538076e570422e9defcad05deeee8517ff24f399f60c8e6236` | pass |
+| `drv-build` (Task 3) | 26153 | 01c42e6 | `146652f4ab3dc33f4ab07c9e37113b28f7ed5ff54dd96fef24fc92e865aef272` | pass |
+| `sw-build` (Task 4) | 26157 | 2791789 | `f88d5f593c6d6034cf5019d023ff572f4db39c982b087ddb46fb1d3831dba374` | pass |
+| `drv-build` (Task 4) | 26158 | 2791789 | `ece35cae5053e70778cdf85c33e918d82119269e0b151dcbc9ca3566f1351ece` | pass |
+| `sw-build` (Task 5, red) | 26174 | 39a5dc1 | `7ead3e2b22c52140a307c2dd8225af753813c6ab58611019d69b159d966e4d23` | fail, as expected (red) |
+| `sw-build` (Task 5) | 26175 | 7d49669 | `f8b6e2b3354f3224c419866bc2cb7048578cb6a2a6b9b4dac907c501f0038ca8` | fail: the plan's `recover` submitted all 512 jobs at once and SUBMIT refused it (EINVAL); fixed in a09dd09 (at most `SS_MAX_BATCH` per call) |
+| `sw-build` (Task 5) | 26176 | a09dd09 | `4b60eae76ecff3dcd8db7affc1c1e3d10bf39aee9350717836497ef133af263b` | pass |
+| mutation `hold`: the ring core ignores the debug hold (`evidence/ss-6c-mut-hold`) | 26177 | 8855e98 | `7a48780141f775a171679a8ec96233b9864f3ab9a6827bba38fc695485e0c476` | fail, as required |
+| `bench-build` (Task 6, red) | 26178 | 88033a7 | `ef5d4f2e01d72bb9bdf90459e970ba4259503900f8e2e901655183dacb4c87da` | fail, as expected (red) |
+| `bench-build` (Task 7) | 26179 | 5d468c9 | `6d193399e84d8f952beba076a9ba389fcef2d6c12841717e51d65f5ce79070b9` | pass |
+| mutation `reach`: drv-load fetches every ref and skips the branch check (`evidence/ss-6c-mut-reach`) | 26180 | c0888a7 | `123a957cb4c714a0c642ad2502a05ba83a41fbac5909d235b9a93985444cb3dd` | fail, as required |
+| mutation `link`: drv-load skips the regular-file and symlink check (`evidence/ss-6c-mut-link`) | 26181 | 718b807 | `3052d1b58fef750bbf0769249fcdd7f4db6ab71da459dc58c20898a8d206c6b1` | fail, as required |
+| `reuse-lint` (Task 8) | 26182 | 4de06c3 | `7546183561640a9ca32e25bedbf6ffe1755060a56b2652bb595eea505eccfcf1` | pass |
+| `sw-build` (Task 9, red) | 26183 | 3175b29 | `af57e88cab46fbaedc4d9fa3afbb79ec353df67b08d349f6072bf1729ee9686d` | fail, as expected (red) |
+| `sw-build` (Task 10) | 26184 | 736e2ba | `c9e1cc6b095890b6b60631f97fc500cfd281cac097926db21e5c0c31db34f2e3` | pass |
+| `reuse-lint` (Task 10) | 26185 | 736e2ba | `362f1de5ed5934a714b4d532d7876e25b6ac28d206f6dedbd353da8f89dbcfab` | pass |
+| mutation `trap`: run-driver.sh without its unload trap (`evidence/ss-6c-mut-trap`) | 26186 | 4fd990f | `6e592ce4d9ddc2fb118d8553dcf083828f7cf0da3e189ea5bc7392bc71b21de0` | fail, as required |
+| `bench-build` (PR #74 review 1) | 26201 | c2181a4 | `e1eb10404ffe8d8db5f1a4a5ff3a86a3243222dcc61397e37952a782b72986ba` | fail: the helper test's fakes needed procps, which the host lane doesn't have; fixed in ee465f5 (they track the lingering process by a pid file) |
+| `sw-build` (PR #74 review 1) | 26202 | c2181a4 | `971873da4c10ff55e917cad2da9416c95741a085614fbc76a56ed21009a83957` | pass |
+| `bench-build` (PR #74 review 1) | 26217 | ee465f5 | `4fb6ee62adc96d9a6a83dfec90c191c6922393ff94c1d144c478144796113550` | pass |
+| mutation `owner`: drv-load skips the check that ss-build wrote the module (`evidence/ss-6c-mut-owner`) | 26232 | 26a4079 | `c1cb5c6ce8104646ad46751817905142052e8a3979efc41cb2adfb59efc3809d` | fail, as required |
+| mutation `link-2`: drv-load skips the regular-file and symlink check (`evidence/ss-6c-mut-link-2`) | 26233 | 51397b7 | `cf6d1cd06f76370ac049af6d8c0ae08a0adb2dce6896daa236dd6e2ffacc4e3e` | fail, as required |
+| mutation `reach-2`: drv-load fetches every ref and skips the branch check (`evidence/ss-6c-mut-reach-2`) | 26234 | d7ba7c6 | `af2da17104ccb8446b669e53d90c005b2e282e225337727e52eee0b6e1a47732` | fail, as required |
+| mutation `trap-2`: run-driver.sh without its unload trap (`evidence/ss-6c-mut-trap-2`) | 26235 | d257636 | `e28931308568e98c9127811efd78cf6ce47a6ecf24068620e3203e554275611b` | fail, as required |
+| mutation `probe`: run-driver.sh passes without the probe line (`evidence/ss-6c-mut-probe`) | 26237 | 25d0d73 | `60275844074d235f7c5833dcd348419d254abbe609b43607042988ce87b14c17` | fail, as required |
+| mutation `hold-2`: the ring core ignores the debug hold (`evidence/ss-6c-mut-hold-2`) | 26238 | de34f74 | `06864a5accd526115b872f963eb81fd8643c9ae1571b18700ac088dc83c8c14a` | fail, as required |
+| mutation `reap`: the helper drops its reap before the build and in its exit trap (`evidence/ss-6c-mut-reap`) | 26241 | 34b19e3 | `9d0bcefcb719f8009c5849f19991e645ca91f60cacb5dd7caa937d417f2e4c21` | fail, as required |
+| `bench-build` (PR #74 review 2) | 26244 | 5f9395e | `b795abfa1d04baa3eea049ea28452ddca1ca95a2ae95f337c52638e0e4aa8270` | pass |
+| mutation `reap-2`: the helper drops its reap before the build and in its exit trap (`evidence/ss-6c-mut-reap-2`) | 26260 | 28dfba3 | `713116593cf7941764d78f357e7d78dd7514e3685a069ee5a0b9d1a0fdf3415d` | fail, as required |
+| mutation `reaponce`: reap kills once and does not confirm (`evidence/ss-6c-mut-reaponce`) | 26262 | f1d27c3 | `5b9eef68266e187e2631d9b340bf9718fddf99a121653c081283bfbdeabdf6b1` | fail, as required |
+| mutation `pgrep`: reap takes any pgrep status as "none left" (`evidence/ss-6c-mut-pgrep`) | 26263 | 88e8dc8 | `f4bc350c6e637a7f8c2ab9ffbfb055ff9f06147cfced517c39c51640df1b0423` | fail, as required |
+| mutation `sigtrap`: no HUP/INT/TERM trap during the build (`evidence/ss-6c-mut-sigtrap`) | 26264 | 29efe2c | `72c531d6fc2ea5eb22f7ae1ac99132f89e282ef623cb8a78ac51f12b03933a98` | fail, as required |
+| mutation `chown`: the tree becomes root's only after the checks (`evidence/ss-6c-mut-chown`) | 26265 | f773a65 | `1e4db61dc2392371a037a9b0cdb1093de71f154def8e771ca7368a691de48d95` | fail, as required |
+| mutation `chmod`: no chmod -R go-w on the tree (`evidence/ss-6c-mut-chmod`) | 26266 | 13ae28b | `944ff57aa59e85cbdcb1bbca771bf699549e4535162e7fd3d52b45d372ec737e` | fail, as required |
+| mutation `owner-2`: drv-load skips the check that ss-build wrote the module (`evidence/ss-6c-mut-owner-2`) | 26267 | bec0f5e | `47009c19ae0ea1b6a71ad071f4ac5d784218e4046beeca687b5813039a664d28` | fail, as required |
+| mutation `link-3`: drv-load skips the regular-file and symlink check (`evidence/ss-6c-mut-link-3`) | 26283 | 00b2a8f | `9f75607823e88fe017cbf819b1719748e5fa661f9f3cbdad79b9c5270f7c79ea` | fail, as required |
+| mutation `reach-3`: drv-load fetches every ref and skips the branch check (`evidence/ss-6c-mut-reach-3`) | 26286 | e8ef57d | `95b88e9f9a5ca7b8d37fec3460420732d12e5e813d4505a8d0b7361ed71c2ca0` | fail, as required |
+| `bench-build` (PR #74 review 3) | 26292 | a9a5009 | `ed7187e499052ec543a6829815195bfe03a4dc8cf13fdb87091e04a8f219c3e2` | pass |
+| mutation `fgmake`: make in the foreground (a signal during it is not handled) (`evidence/ss-6c-mut-fgmake`) | 26307 | e63f057 | `712724e86a19106c2376526b08f4e840be2bb337b84305a95f01a8517f930266` | **pass (survived)**: a false negative of the test's fake, fixed in 2fe629b and re-run as `fgmake-2` |
+| mutation `sigtrap-2`: no HUP/INT/TERM trap during the build (`evidence/ss-6c-mut-sigtrap-2`) | 26309 | 7ab2d2f | `77c61c9fda8c1b3865f0d36485e75b4bbe3632d012f4671d5538cc9854eb77b6` | fail, as required |
+| `bench-build` (PR #74 review 3, nits) | 26311 | 2fe629b | `594d8e79da5778d99fab997e5607ab267f159b7775a80f1094097af4f40ef7d7` | pass |
+| mutation `fgmake-2`: make in the foreground (a signal during it is not handled) (`evidence/ss-6c-mut-fgmake-2`) | 26326 | 4799ec0 | `e32a150b056860ab17fd8f8f29480581f30445b4dcc58bfe8ab1a60fa15e97e2` | fail, as required |
+| mutation `sigtrap-3`: no HUP/INT/TERM trap during the build (`evidence/ss-6c-mut-sigtrap-3`) | 26327 | 4294e43 | `4b4a920a9ee0a6d23c66b0d179c238ad9596e27565acdb8f4b90d4489593d90c` | fail, as required |
+| mutation `reaponce-2`: reap kills once and does not confirm (`evidence/ss-6c-mut-reaponce-2`) | 26328 | 1383607 | `9d67cf72caff6e6c595d69e0cf8134d6c32002379ff0022ef7a4dc13add788be` | fail, as required |
+| mutation `reap-3`: the helper drops its reap before the build and in its exit trap (`evidence/ss-6c-mut-reap-3`) | 26330 | 4a1f9d8 | `9635a400ce91df02b7e574680f7c52be221a07d26235b791640a458b7a2778e6` | fail, as required |
+| `sw-build` (Task 20, probe's reset) | 26365 | e64f52c | `187486c5dd0cfb9afd79eea2ab58fa76dcda7e84bf0d62bfcd6129ae0950b68e` | pass |
+| `drv-build` (Task 20, probe's reset) | 26366 | e64f52c | `84482d0f6961b86aebbbbc925d28e051c1abe66fdd2a63a270dc744836045b0b` | pass |
+| mutation `idreset`: the ID check skips its reset (`evidence/ss-6c-mut-idreset`) | 26367 | 6cc4811 | `2d1bf6baec0e0bbdaa6da8f493fe574d0cdab7384f6e8395433989b70b6f1729` | fail, as required |
+| mutation `idgate`: the ID check resets whatever the first read (`evidence/ss-6c-mut-idgate`) | 26386 | 5144828 | `9b5f988fd5b73ef7e97a8d7da7e13ff53d580f9b8611ab5c69b0f5f85f977e62` | fail, as required |
+| mutation `idrc`: the ID check ignores the reset's return (`evidence/ss-6c-mut-idrc`) | 26388 | c138dbd | `4467641b6a7451044ba33edceba9339e012e3e1d55bdd994e37a3fbb628bfce9` | fail, as required |
+| mutation `idreread`: the ID check does not read again after the reset (`evidence/ss-6c-mut-idreread`) | 26390 | f73d79c | `ea70ac4d4c98bc1bcf74ad098f28dab1ffbb766c67bfb8669df0e6f51ff78c05` | fail, as required |
+| `sw-build` (Task 20, `fresh()` reverted) | 26368 | f13b39d | `7150ef2b365ed921d9c0fdf75c7c3d70284f5a0fce0982e81f4df371f8911f66` | pass |
+| `sw-build` (Task 20, `id_reset` in the verdict) | 26369 | 20dbeaf | `0a2594b104734d747a908254cc39baa72e72a3a11dc51873236a2ef8374401d2` | pass |
+
+The bench runs (Subaya hardware runs on bc2, build 932, nobody at the bench) are recorded with
+every capture's sha256 in `docs/hw/runs/hw-339-356.md`:
+
+| Bench run | Mode | Commit | Result |
+|-----------|------|--------|--------|
+| 339 | build (Task 11) | 736e2ba | pass: built against bc2's 7.0.0-48-generic, every symbol resolved |
+| 344, 345 | info, interrupts and poll (Task 14) | f4f3052 | pass, `drvmode=2` and `drvmode=1` |
+| 346 | loop (Task 15) | f4f3052 | pass: 10 GiB, 197.6 MB/s, `errors=0` |
+| 347 | procs (Task 16) | f4f3052 | pass: 8 processes, 28.5–28.8 MB/s each |
+| 348 | recover, debug build (Task 17) | f4f3052 | pass: 256 ok, 256 timed out, 1 reset, then clean |
+| 349 | reload (Task 18) | f4f3052 | pass: ENODEV under removal, 10 cycles, then clean |
+| 350 | modes (Task 19) | f4f3052 | pass: 106,337 jobs/s p50 18.0 µs (interrupts); 103,434 jobs/s p50 19.7 µs (poll) |
+| 351 | handback (Task 20) | f4f3052 | **fail** `detail=drv_bind`: BAR0 read all ones after vfio-pci's release |
+| 352, 353 | diagnostics: read-only state, then `run-loopback.sh enum` | f4f3052 | pass: config space intact; vfio's bus reset on open cures it |
+| 354 | handback with a remove and rescan | 917f60c | **fail** `detail=drv_bind`: a rescan doesn't cure it |
+| 355 | handback, probe resets an all-ones card once | 20dbeaf | pass, `id_reset=2 id_reset_fail=0` |
+| 356 | info, release build (Task 14 again) | 20dbeaf | pass, `id_reset=0` |
+
+**What the mutations say.** Every mutation fails the check written for it, except one false
+negative: `fgmake` (run 26307) passed. The test's fake kill-all read its pid file 0.3 s after it
+was called, so the pre-build reap's delayed kill also killed the slow build that started after it,
+and the SIGTERM-during-the-build case never ran. 2fe629b made the fake read the pids when called, as
+`kill -1` does, and `fgmake-2` (run 26326) then failed as required.
+
+**Friction found.** Subaya: `suya hw run --script-source repo` runs the script at the build's
+commit, so a bench script newer than the image can't run against it; `fetch-run.sh` works around
+that by passing the script text (subaya-platform #1200, commented). Host-lane runs record only the
+source hash, not the commit (subaya-platform #1215, filed). One submit (the first `reap` mutation)
+got a 502 and was retried as 26241 after the run list showed no run at that commit.
+
+What isn't proven here: ML-KEM through the driver on the card (6.D), and the root cause of the
+all-ones BAR0 after vfio-pci's release (a finding for ss 9, `docs/hw/runs/hw-339-356.md`).
 
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 
@@ -2353,7 +2496,7 @@ Negatives (red as designed: `ci/run` matched each job's `expect_log`) and `uvm-b
 | subaya-platform #1105 | the generated Libero flow imported every `constraints/*.pdc` as I/O, which refuses `set_location` (PDCPF-302, build 817). Fixed: `*.fp.pdc` is imported with `-fp_pdc` (accepted on builds 828/837) |
 | subaya-platform #1119 | a transient Synplify licence-checkout failure on `cox-fpga-1` (build 830, also ss 2's 829); cleared by David |
 | subaya-platform #1127 | a Libero CI check stays `queued` after its build finishes, so `suya ci run` never returns (builds 837, 840, 843). `ci/run` recovers the result with `--follow`; PR #32 makes it find the build itself |
-| subaya-platform #1133 | Libero builds submitted through `suya ci run --ref` carry a null commit (builds 837 to 853); `ci/run` records the commit |
+| subaya-platform #1133 | fixed (cited builds from 858 on record their commit). Before it, every build submitted through `suya ci run --ref` has a null commit (all we cite up to 853), and only `ci/run`'s `result.json` names it: see "Libero lanes" |
 | subaya-platform #1044 | closed: FlashPro bench support. Subaya programs `splash-a` (PROGRAM + VERIFY, IDCODE checked) and captures its UART (runs 189, 190) |
 | subaya-platform #1082 | `--uart-send` only on boards the owner allows; `splash-a` is listen-only. So 2.C has no nonce echo and no LED2-LED8 check; they become a follow-up run once it ships (David, Q2375) |
 | subaya-platform #1114 | the UART capture has no port-open time or per-line timestamps, so the second banner can't be placed at VERIFY's end (H1 stays inference). It also holds the board's output from the run's start, before PROGRAM, so a `--uart-fail` can match the previous image (run 294). Commented with the evidence |

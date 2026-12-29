@@ -7,10 +7,13 @@
 //   ENCODE, DECODE -> SsMlkemCodec   CMP, SELECT, MASK, COPY -> SsMlkemCmp   RESPOND -> SsMlkemFrame
 // One unit runs at a time (design 1738, "Why one unit at a time"), so each memory role (poly F, G, D;
 // words A, B, D) is driven by the running unit and zero otherwise: public signals by select, data by
-// masks. SsMlkemPolyFile adds two registers on the poly side (each slot's read address, and the read
-// data after the role OR), so the poly units run at ENG_RD_LAT = ssPolyPkg::RD_LAT + 2 = 4 (plan 5.B
-// Tasks 19 and 20); the word roles add none. Its Keccak client port is SsKeccakCore's interface;
-// SsMlkemTop ties one core to it.
+// masks. That is a contract, not tidiness: SsMlkemPolyFile ORs the roles that select a slot, and role F
+// selects by the low bits of a's address even when a is a buffer (DECODE), so a unit's leftover
+// address or data on an idle role corrupts another role's write (sim 28866; ss_mlkem_role_check).
+// SsMlkemPolyFile adds two registers on the poly side (each slot's read address, and the read data
+// after the role OR), so the poly units run at ENG_RD_LAT = ssPolyPkg::RD_LAT + 2 = 4 (plan 5.B Tasks
+// 19 and 20); the word roles add none. Its Keccak client port is SsKeccakCore's interface; SsMlkemTop
+// ties one core to it.
 `default_nettype none
 module SsMlkemEngine (
   input  var logic                i_clk,
@@ -46,7 +49,7 @@ module SsMlkemEngine (
   logic [7:0]  op;
   logic [31:0] job_cycles;
   logic [23:0] sample_cycles;
-  logic        is_ntt, is_bm, is_el, is_hio, is_cod, is_mov, is_rsp, is_dec;
+  logic        is_ntt, is_bm, is_el, is_hio, is_cod, is_mov, is_rsp, is_dec, is_enc, is_smp;
   elem_op_e    el_op;
 
   // ---- unit ports ----
@@ -77,8 +80,9 @@ module SsMlkemEngine (
   // ---- memory roles ----
   logic [23:0] pf_rd_a_sec, pf_rd_b_sec, pg_rd_a_sec, pd_rd_a_sec, pd_rd_b_sec;
   logic [6:0]  pf_ra, pf_rb, pg_ra, pd_ra, pd_rb, pd_wa_a;
-  logic        pd_we_a, pd_we_b, pw_en;
-  logic [23:0] pd_wd_a_sec;
+  logic [6:0]  px_wa_a, px_wa_b;               // the NTT's write ports, zero unless it is running
+  logic        pf_we, pd_we_a, pd_we_b, pw_en;
+  logic [23:0] pd_wd_a_sec, px_wd_a_sec, px_wd_b_sec;
   space_e      wa_sp, wb_sp, wd_sp;
   logic [8:0]  wa_addr, wb_addr, wd_addr;
   logic        wd_en;
@@ -89,8 +93,10 @@ module SsMlkemEngine (
     is_bm  = (uop.kind == U_POLY) && ((uop.op == 4'(P_BM)) || (uop.op == 4'(P_BMACC)));
     is_el  = (uop.kind == U_POLY) && (uop.op >= 4'(P_ADD)) && (uop.op <= 4'(P_DECOMP));
     is_hio = (uop.kind == U_CBD) || (uop.kind == U_SAMPLE) || (uop.kind == U_HASH);
+    is_smp = (uop.kind == U_CBD) || (uop.kind == U_SAMPLE);    // the HashIo micro-ops that write a slot
     is_cod = (uop.kind == U_ENCODE) || (uop.kind == U_DECODE);
     is_dec = (uop.kind == U_DECODE);
+    is_enc = (uop.kind == U_ENCODE);
     is_mov = (uop.kind == U_CMP) || (uop.kind == U_SELECT) || (uop.kind == U_MASK) || (uop.kind == U_COPY);
     is_rsp = (uop.kind == U_RESPOND);
     case (uop.op)
@@ -117,19 +123,27 @@ module SsMlkemEngine (
     endcase
     done = nt_done || bm_done || el_done || hi_done || cd_done || mv_done || fr_done;
 
-    // Poly roles: F = slot a, G = slot b, D = slot d.
-    pf_ra       = (nt_ra & {7{is_ntt}}) | (bm_ra & {7{is_bm}}) | (el_ra & {7{is_el}}) | (cd_pra & {7{is_cod}});
+    // Poly roles: F = slot a, G = slot b, D = slot d. Each term is masked by the micro-ops that use
+    // that role, not by "the unit is running": HashIo runs HASH and the codec runs ENCODE without
+    // writing a slot, and their write address and data are left over then (sim 29096). One exception:
+    // COMP and DECOMP drive G with F's own address, which an OR on F's slot leaves unchanged.
+    pf_ra       = (nt_ra & {7{is_ntt}}) | (bm_ra & {7{is_bm}}) | (el_ra & {7{is_el}}) | (cd_pra & {7{is_enc}});
     pf_rb       = nt_rb & {7{is_ntt}};
     pg_ra       = (bm_ra & {7{is_bm}}) | (el_ra & {7{is_el}});
     pd_ra       = (nt_ra & {7{is_ntt}}) | (bm_ra & {7{is_bm}});
     pd_rb       = nt_rb & {7{is_ntt}};
-    pd_we_a     = (nt_ywe && is_ntt) || (bm_we && is_bm) || (el_we && is_el) || (hi_pwe && is_hio)
-                || (cd_pwe && is_cod);
+    pf_we       = nt_xwe && is_ntt;
+    px_wa_a     = nt_wa & {7{is_ntt}};
+    px_wa_b     = nt_wb & {7{is_ntt}};
+    px_wd_a_sec = nt_wd_a_sec & {24{is_ntt}};
+    px_wd_b_sec = nt_wd_b_sec & {24{is_ntt}};
+    pd_we_a     = (nt_ywe && is_ntt) || (bm_we && is_bm) || (el_we && is_el) || (hi_pwe && is_smp)
+                || (cd_pwe && is_dec);
     pd_we_b     = nt_ywe && is_ntt;
-    pd_wa_a     = (nt_wa & {7{is_ntt}}) | (bm_wa & {7{is_bm}}) | (el_wa & {7{is_el}}) | (hi_pwa & {7{is_hio}})
-                | (cd_pwa & {7{is_cod}});
-    pd_wd_a_sec = (nt_wd_a_sec & {24{is_ntt}}) | (bm_wd_sec & {24{is_bm}}) | (el_wd_sec & {24{is_el}})
-                | (hi_pwd_sec & {24{is_hio}}) | (cd_pwd_sec & {24{is_cod}});
+    pd_wa_a     = px_wa_a | (bm_wa & {7{is_bm}}) | (el_wa & {7{is_el}}) | (hi_pwa & {7{is_smp}})
+                | (cd_pwa & {7{is_dec}});
+    pd_wd_a_sec = px_wd_a_sec | (bm_wd_sec & {24{is_bm}}) | (el_wd_sec & {24{is_el}})
+                | (hi_pwd_sec & {24{is_smp}}) | (cd_pwd_sec & {24{is_dec}});
     pw_en       = wipe_en && (wipe_addr < 9'(N_WORD));
 
     // Word roles: A and D by the running unit, B for CMP and SELECT only.
@@ -188,12 +202,12 @@ module SsMlkemEngine (
     .i_clk(i_clk), .i_sel_f(uop.a_addr[3:0]), .i_sel_g(uop.b_addr[3:0]), .i_sel_d(uop.d_addr[3:0]),
     .i_wipe_en(pw_en), .i_wipe_addr(wipe_addr[6:0]),
     .i_f_rd_addr_a(pf_ra), .i_f_rd_addr_b(pf_rb), .o_f_rd_data_a_sec(pf_rd_a_sec), .o_f_rd_data_b_sec(pf_rd_b_sec),
-    .i_f_wr_en(nt_xwe && is_ntt), .i_f_wr_addr_a(nt_wa), .i_f_wr_addr_b(nt_wb),
-    .i_f_wr_data_a_sec(nt_wd_a_sec), .i_f_wr_data_b_sec(nt_wd_b_sec),
+    .i_f_wr_en(pf_we), .i_f_wr_addr_a(px_wa_a), .i_f_wr_addr_b(px_wa_b),
+    .i_f_wr_data_a_sec(px_wd_a_sec), .i_f_wr_data_b_sec(px_wd_b_sec),
     .i_g_rd_addr_a(pg_ra), .o_g_rd_data_a_sec(pg_rd_a_sec),
     .i_d_rd_addr_a(pd_ra), .i_d_rd_addr_b(pd_rb), .o_d_rd_data_a_sec(pd_rd_a_sec), .o_d_rd_data_b_sec(pd_rd_b_sec),
-    .i_d_wr_en_a(pd_we_a), .i_d_wr_en_b(pd_we_b), .i_d_wr_addr_a(pd_wa_a), .i_d_wr_addr_b(nt_wb),
-    .i_d_wr_data_a_sec(pd_wd_a_sec), .i_d_wr_data_b_sec(nt_wd_b_sec)
+    .i_d_wr_en_a(pd_we_a), .i_d_wr_en_b(pd_we_b), .i_d_wr_addr_a(pd_wa_a), .i_d_wr_addr_b(px_wa_b),
+    .i_d_wr_data_a_sec(pd_wd_a_sec), .i_d_wr_data_b_sec(px_wd_b_sec)
   );
 
   // ss 3's units at the PolyFile's read latency ENG_RD_LAT: bank X of the NTT is slot a (role F),

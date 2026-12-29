@@ -5,3 +5,5 @@
 obj-m := slotshield.o
 slotshield-y := ss_pci.o ss_cdev.o ss_ring.o
 ccflags-y := -I$(src)/../include -Werror
+# make SS_DEBUG=y: the debug build, with plan 6.C's SS_IOC_DBG_HOLD (only drv-load's "debug" asks for it)
+ccflags-$(SS_DEBUG) += -DSS_DEBUG

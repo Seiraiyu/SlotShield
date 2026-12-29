@@ -47,6 +47,36 @@ module ss_mlkem_ni_tb;
     .job_begin(u_b.u_top.u_eng.u_seq.o_job_begin), .wipe_req(u_b.u_top.u_eng.u_seq.i_wipe_req),
     .o_wipes(wipes_b), .o_owed(owed_b)
   );
+
+  // The polynomial slots' port contract (sim 28866), on both twins.
+  int unsigned role_writes_a, role_writes_b;
+  ss_mlkem_role_check u_role_a (
+    .clk(clk), .rst_n(u_a.u_top.rst_e_n_q), .kind(u_a.u_top.u_eng.uop.kind), .op(u_a.u_top.u_eng.uop.op),
+    .sel_f(u_a.u_top.u_eng.u_pf.i_sel_f), .sel_g(u_a.u_top.u_eng.u_pf.i_sel_g), .sel_d(u_a.u_top.u_eng.u_pf.i_sel_d),
+    .f_ra_a(u_a.u_top.u_eng.u_pf.i_f_rd_addr_a), .f_ra_b(u_a.u_top.u_eng.u_pf.i_f_rd_addr_b),
+    .g_ra_a(u_a.u_top.u_eng.u_pf.i_g_rd_addr_a),
+    .d_ra_a(u_a.u_top.u_eng.u_pf.i_d_rd_addr_a), .d_ra_b(u_a.u_top.u_eng.u_pf.i_d_rd_addr_b),
+    .f_we(u_a.u_top.u_eng.u_pf.i_f_wr_en), .d_we_a(u_a.u_top.u_eng.u_pf.i_d_wr_en_a), .d_we_b(u_a.u_top.u_eng.u_pf.i_d_wr_en_b),
+    .f_wr_a({u_a.u_top.u_eng.u_pf.i_f_wr_addr_a, u_a.u_top.u_eng.u_pf.i_f_wr_data_a_sec}),
+    .f_wr_b({u_a.u_top.u_eng.u_pf.i_f_wr_addr_b, u_a.u_top.u_eng.u_pf.i_f_wr_data_b_sec}),
+    .d_wr_a({u_a.u_top.u_eng.u_pf.i_d_wr_addr_a, u_a.u_top.u_eng.u_pf.i_d_wr_data_a_sec}),
+    .d_wr_b({u_a.u_top.u_eng.u_pf.i_d_wr_addr_b, u_a.u_top.u_eng.u_pf.i_d_wr_data_b_sec}),
+    .o_writes(role_writes_a)
+  );
+  ss_mlkem_role_check u_role_b (
+    .clk(clk), .rst_n(u_b.u_top.rst_e_n_q), .kind(u_b.u_top.u_eng.uop.kind), .op(u_b.u_top.u_eng.uop.op),
+    .sel_f(u_b.u_top.u_eng.u_pf.i_sel_f), .sel_g(u_b.u_top.u_eng.u_pf.i_sel_g), .sel_d(u_b.u_top.u_eng.u_pf.i_sel_d),
+    .f_ra_a(u_b.u_top.u_eng.u_pf.i_f_rd_addr_a), .f_ra_b(u_b.u_top.u_eng.u_pf.i_f_rd_addr_b),
+    .g_ra_a(u_b.u_top.u_eng.u_pf.i_g_rd_addr_a),
+    .d_ra_a(u_b.u_top.u_eng.u_pf.i_d_rd_addr_a), .d_ra_b(u_b.u_top.u_eng.u_pf.i_d_rd_addr_b),
+    .f_we(u_b.u_top.u_eng.u_pf.i_f_wr_en), .d_we_a(u_b.u_top.u_eng.u_pf.i_d_wr_en_a), .d_we_b(u_b.u_top.u_eng.u_pf.i_d_wr_en_b),
+    .f_wr_a({u_b.u_top.u_eng.u_pf.i_f_wr_addr_a, u_b.u_top.u_eng.u_pf.i_f_wr_data_a_sec}),
+    .f_wr_b({u_b.u_top.u_eng.u_pf.i_f_wr_addr_b, u_b.u_top.u_eng.u_pf.i_f_wr_data_b_sec}),
+    .d_wr_a({u_b.u_top.u_eng.u_pf.i_d_wr_addr_a, u_b.u_top.u_eng.u_pf.i_d_wr_data_a_sec}),
+    .d_wr_b({u_b.u_top.u_eng.u_pf.i_d_wr_addr_b, u_b.u_top.u_eng.u_pf.i_d_wr_data_b_sec}),
+    .o_writes(role_writes_b)
+  );
+
   always @(wipes_a or owed_a or wipes_b or owed_b) begin
     req_if.wipe_done = wipes_a;
     req_if.wipe_owed = owed_a;

@@ -75,6 +75,22 @@ int ss_ring_id_version(u64 id)
 	return (int)v;
 }
 
+int ss_ring_id_check(u64 (*rd)(void *ctx, u32 off), int (*reset)(void *ctx), void *ctx,
+		     struct ss_id_check *c)
+{
+	memset(c, 0, sizeof(*c));
+	c->first = rd(ctx, SSDMA_OFF_R_ID);
+	c->second = c->first;
+	if (c->first == ~0ull) {
+		c->reset_tried = 1;
+		c->reset_rc = reset(ctx);
+		if (c->reset_rc)
+			return -1;
+		c->second = rd(ctx, SSDMA_OFF_R_ID);
+	}
+	return ss_ring_id_version(c->second);
+}
+
 /* Hands a finished job to its owner, or to ss_ring_probe_image() when the ring itself sent it */
 static void ss_deliver(struct ss_ring *r, struct ss_ring_job *j, int err,
 		       const u8 *rsp, u32 len)
@@ -173,6 +189,7 @@ static int ss_ring_start(struct ss_ring *r)
 	if (r->irq_mask)	/* the soft reset cleared IRQ_EN and IRQ_PEND */
 		ss_wr(r, SSDMA_OFF_R_IRQ_EN, r->irq_mask);
 	ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_EN);
+	r->hold = 0;
 	ss_wr(r, SS_C2H_TAIL, r->c_tail);
 	return 0;
 }
@@ -351,7 +368,7 @@ int ss_ring_reap(struct ss_ring *r)
 			break;
 		got++;
 	}
-	if (got) {
+	if (got && !r->hold) {
 		/* the reposted C2H descriptors are in memory before the doorbell */
 		ss_wmb();
 		ss_wr(r, SS_C2H_TAIL, r->c_tail);
@@ -462,4 +479,9 @@ void ss_ring_shutdown(struct ss_ring *r, int err)
 	ss_fail_all(r, err);
 	ss_wipe_all(r);
 	r->dead = 1;
+}
+
+void ss_ring_dbg_hold(struct ss_ring *r)
+{
+	r->hold = 1;
 }

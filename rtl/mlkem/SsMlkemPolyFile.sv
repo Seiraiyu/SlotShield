@@ -8,8 +8,11 @@
 //   D  slot d: the result (NTT/INTT's second bank, basemul's accumulator and result, elem, CBD,
 //      SampleNTT and DECODE's output)
 // Each role has both read ports and both write ports of its slot. The engine drives a role's signals
-// from the running unit and zero otherwise, and the program generator guarantees the roles of one
-// micro-op name different slots, so each slot's ports are the OR of the roles that select it.
+// from the running unit and zero otherwise, and the program generator guarantees the slots that one
+// micro-op names are different, so each slot's ports are the OR of the roles that select it.
+// A role's select is the low four bits of its operand's address even when that operand is a buffer
+// or a seed, so an idle role can select the slot being written; it must then drive zero. The bench's
+// ss_mlkem_role_check checks this on every port, every cycle.
 // Write addresses, enables and write data are combinational. Each slot's read addresses are registered
 // after the role OR (Libero build 929: kind decode, role mux and slot OR in front of the RAM failed
 // 5.0 ns), and the read data is registered once after the OR (build 902), so units see read data

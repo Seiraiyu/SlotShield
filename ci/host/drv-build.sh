@@ -7,6 +7,7 @@
 #   1. fetches the kernel pinned in sw/driver/KERNEL and checks its sha256;
 #   2. x86_64_defconfig and modules_prepare;
 #   3. builds sw/driver (slotshield.ko) with W=1 and -Werror: any compiler warning or error fails;
+#      then the same with SS_DEBUG=y (plan 6.C), which must be as clean and carry the debug hold;
 #   4. checkpatch.pl --strict over sw/driver's .c and .h: any ERROR, WARNING or CHECK fails.
 # modpost can't resolve symbols without a full vmlinux (only modules_prepare runs), so
 # KBUILD_MODPOST_WARN=1 turns those into warnings; plan 6.C's build on bc2 does that check. Every
@@ -121,6 +122,24 @@ if [ ! -f "$DRV/slotshield.ko" ]; then
 fi
 modinfo_line=$(strings "$DRV/slotshield.ko" | grep -E '^(license|description)=' | tr '\n' ' ')
 echo "slotshield.ko: $(wc -c < "$DRV/slotshield.ko") bytes; $modinfo_line"
+if strings "$DRV/slotshield.ko" | grep -q 'SS_IOC_DBG_HOLD is available'; then
+  out fail "the release build carries the debug hold"
+  exit 1
+fi
+make -C "$DRV" KDIR="$K" clean >/dev/null 2>&1
+
+# The debug build (plan 6.C: SS_IOC_DBG_HOLD for the recovery test) must build as cleanly
+if ! make -C "$DRV" KDIR="$K" W=1 KBUILD_MODPOST_WARN=1 SS_DEBUG=y > "$W/debug.log" 2>&1 \
+   || grep -Eq ' (warning|error):' "$W/debug.log" || [ -n "$(modpost_bad "$W/debug.log")" ]; then
+  cat "$W/debug.log"
+  out fail "the debug build (SS_DEBUG=y) does not build cleanly"
+  exit 1
+fi
+if ! strings "$DRV/slotshield.ko" | grep -q 'SS_IOC_DBG_HOLD is available'; then
+  out fail "the debug build does not carry the debug hold"
+  exit 1
+fi
+echo "debug build (SS_DEBUG=y): clean, with the hold"
 make -C "$DRV" KDIR="$K" clean >/dev/null 2>&1
 
 # checkpatch: the kernel's own style checker, from the same tree

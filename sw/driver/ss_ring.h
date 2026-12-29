@@ -89,11 +89,28 @@ struct ss_ring {
 	u32 irq_mask;			/* IRQ_EN while interrupts are on (v3), else 0 */
 	int dead;			/* no MMIO from now on */
 	int probe_kind;			/* ss_ring_probe_image()'s answer, -1 while waiting */
+	int hold;			/* debug hold: no C2H TAIL writes until the next reset */
 	struct ss_ring_stats st;
 };
 
 /* 2 or 3 for a SlotShield BAR0 ID ("SSPC" and a version we know), -1 for anything else */
 int ss_ring_id_version(u64 id);
+
+/* What ss_ring_id_check() read and did, for the caller's log */
+struct ss_id_check {
+	u64 first;		/* the first read of the ID */
+	u64 second;		/* the read after the reset; first when there was no reset */
+	int reset_tried;	/* 1 when the first read was all ones */
+	int reset_rc;		/* reset()'s return when tried */
+};
+
+/*
+ * Reads BAR0's ID through rd(ctx, SSDMA_OFF_R_ID). Only when that reads all ones (bench run 351:
+ * the endpoint's MMIO after vfio-pci released it) does it call reset(ctx), once, and on 0 read the
+ * ID again. Returns ss_ring_id_version() of the last read, or -1 when reset() failed.
+ */
+int ss_ring_id_check(u64 (*rd)(void *ctx, u32 off), int (*reset)(void *ctx), void *ctx,
+		     struct ss_id_check *c);
 
 /* Checks the ID, soft-resets the card, sets up both rings and enables both channels. */
 int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
@@ -153,5 +170,13 @@ void ss_ring_shutdown(struct ss_ring *r, int err);
  */
 int ss_ring_irq_enable(struct ss_ring *r, u32 mask);
 int ss_ring_irq(struct ss_ring *r);
+
+/*
+ * The recovery test's wedged card (plan 6.C; reached only through debug builds' SS_IOC_DBG_HOLD).
+ * From now until the next reset, finished C2H buffers are reposted in memory but the card isn't
+ * told (no C2H TAIL write), so it runs out of them, jobs pass their deadline and the ring recovers
+ * as it does from a wedged card. The reset clears the hold.
+ */
+void ss_ring_dbg_hold(struct ss_ring *r);
 
 #endif
