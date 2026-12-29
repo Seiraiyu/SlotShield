@@ -316,7 +316,9 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		 d->ring.version, ss_image_name(d->image), d->ring.n,
 		 d->irq ? "interrupt" : "poll");
 #ifdef SS_DEBUG
-	dev_info(&pdev->dev, "%s: debug build: SS_IOC_DBG_HOLD and SS_IOC_DBG_RESET are available\n", d->name);
+	dev_info(&pdev->dev,
+		 "%s: debug build: SS_IOC_DBG_HOLD and SS_IOC_DBG_RESET are available\n",
+		 d->name);
 #endif
 	return 0;
 
