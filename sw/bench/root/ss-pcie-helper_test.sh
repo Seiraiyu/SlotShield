@@ -147,7 +147,7 @@ modules:
 	@if grep -q evil $(M)/Kbuild; then ln -s /etc/hostname $(M)/slotshield.ko; \
 	elif grep -q parent $(M)/Kbuild; then echo built > $(M)/slotshield.ko; mv $(M) $(M).real; ln -s $(M).real $(M); \
 	elif grep -q linger $(M)/Kbuild; then \
-	  sh -c 'echo $$$$ >> "$(LINGER_PIDS)"; n=0; while [ $$n -lt 500 ]; do for f in /tmp/ss-drv.*/src/sw/driver; do [ -d "$$f" ] && : > "$$f/tampered"; done; n=$$((n + 1)); sleep 0.01; done' ss-linger-marker > /dev/null 2>&1 & \
+	  sh -c 'sleep 1; echo $$$$ >> "$(LINGER_PIDS)"; n=0; while [ $$n -lt 500 ]; do for f in /tmp/ss-drv.*/src/sw/driver; do [ -d "$$f" ] && : > "$$f/tampered"; done; n=$$((n + 1)); sleep 0.01; done' ss-linger-marker > /dev/null 2>&1 & \
 	  exit 1; \
 	elif grep -q slow $(M)/Kbuild; then echo $$$$ >> "$(LINGER_PIDS)"; exec sleep 30; \
 	else sleep 0.2; if [ -e $(M)/tampered ]; then echo tampered; else echo "built [$(SS_DEBUG)]"; fi > $(M)/slotshield.ko; \
