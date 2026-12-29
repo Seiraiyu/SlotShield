@@ -71,11 +71,11 @@ static void ss_delay(void *ctx, unsigned int us)
 
 /*
  * Ends the card's DMA (plan 6.D Task 20). Clearing the bus-master bit stops new requests, but
- * pci_clear_master() doesn't read back, and a config write's completion may overtake writes the
- * card sent before it. pci_wait_for_pending_transaction() starts with a config read, whose
- * completion may not (relaxed and ID-based ordering are off, ss_strict_order()), and then waits for the card's
- * outstanding reads. After it the buffers can be wiped or freed. Sleeps, up to 0.7 s if the card is
- * gone.
+ * pci_clear_master() doesn't read back, and a config write's completion may overtake writes
+ * the card sent before it. pci_wait_for_pending_transaction() starts with a config read,
+ * whose completion may not (relaxed and ID-based ordering are off, ss_strict_order()), and
+ * then waits for the card's outstanding reads. After it the buffers can be wiped or freed.
+ * Sleeps, up to 0.7 s if the card is gone.
  */
 static void ss_dma_off(void *ctx)
 {

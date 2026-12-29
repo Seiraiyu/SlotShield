@@ -27,7 +27,8 @@ MODULE_PARM_DESC(poll_us,
 
 /*
  * Under d->lock: the card stops, its DMA ends, every job in flight fails ENODEV, every waiter
- * wakes. It sleeps, so call it only from process context (the thread, the MSI's thread, an ioctl, remove).
+ * wakes. It sleeps, so call it only from process context (the thread, the MSI's thread, an
+ * ioctl, remove).
  */
 void ss_mark_dead(struct ssd *d)
 {
