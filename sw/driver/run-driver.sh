@@ -75,6 +75,8 @@ PROBE=0
 BUSMASTER=none
 IOMMU=
 LOADS=0
+BOUND=     # set by a bind (a load, reload's rescan) until the kernel log has shown its probe line
+PROBE_AT=0 # PROBE before that bind
 mkdir -p "$OUT"
 
 add() { FIELDS="$FIELDS $*"; }
@@ -115,8 +117,14 @@ card_ok() { # before the card is used again: the kernel log must not say it was 
   sleep "$JWAIT"
   kernel
   if [ "$CARDLOST" -gt 0 ]; then fin fail card_lost; fi
-  # a log we can't read shows no lost card either
-  if [ "$LOADS" -gt 0 ] && [ "$PROBE" -eq 0 ]; then fin fail no_probe_line; fi
+  if ! probed; then fin fail no_probe_line; fi
+  BOUND=
+  PROBE_AT=$PROBE
+}
+
+probed() { # the last bind added its probe line. A log that can't be read shows no lost card either.
+           # Growth, not a count: a healthy load adds two (insmod, then drv-bind), or one after VFIO
+  [ -z "$BOUND" ] || [ "$PROBE" -gt "$PROBE_AT" ]
 }
 
 iommu() { # the card's IOMMU group must translate. type is the group's default domain, so it says
@@ -149,7 +157,7 @@ fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
   if [ "$v" = pass ] && [ "$CARDLOST" -gt 0 ]; then v=fail why=card_lost; fi
   if [ "$v" = pass ] && [ "$BAD" -gt 0 ]; then v=fail why=kernel_log; fi
   if [ "$v" = pass ] && [ "$DMAR" -gt 0 ]; then v=fail why=dmar; fi
-  if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$PROBE" -eq 0 ]; then v=fail why=no_probe_line; fi
+  if [ "$v" = pass ] && [ "$MODE" != build ] && { [ "$PROBE" -eq 0 ] || ! probed; }; then v=fail why=no_probe_line; fi
   if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$BUSMASTER" != off ]; then v=fail why=busmaster; fi
   # a soft reset nobody asked for fails the run; ereset must have logged its own
   case $MODE in
@@ -212,6 +220,7 @@ load() { # drv-load from $SHA with $OPTS, then drv-bind
   $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1 || true
   card_ok
   iommu
+  BOUND=1
   # shellcheck disable=SC2086
   if ! $SUDO "$H" drv-load "$SHA" $OPTS >> "$OUT/load.txt" 2>&1; then
     cat "$OUT/load.txt"
@@ -266,7 +275,8 @@ reload() {
   add "busy=$brc"
   if [ "$brc" -eq 0 ]; then fin fail busy_loop_finished; fi
   if [ "$brc" -eq 124 ]; then fin fail busy_loop_hung; fi
-  card_ok # the rescan binds the driver again
+  card_ok
+  BOUND=1 # the rescan binds the driver again
   $SUDO "$H" rescan >> "$OUT/reload.txt" 2>&1 || fin fail rescan
   i=0
   until $SUDO "$H" lnk > /dev/null 2>&1; do
