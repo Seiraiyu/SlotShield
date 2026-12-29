@@ -103,3 +103,9 @@ slug = "mlkem-synth"
 path = "fpga/mlkem-synth"
 device = "splash"
 top = "SsMlkemSynthTop"
+
+[[apps]]
+name = "mlkem-image"
+slug = "mlkem-image"
+path = "fpga/mlkem-image"
+device = "splash"
