@@ -18,6 +18,8 @@ ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the
 **Register map and descriptor format:** the numbers live in `ssDmaPkg.sv`, and design 1670 ("Register map", "Descriptor and ring format") explains them. In short:
 - BAR0 holds ID (`SSPC` v3), SCRATCH, LINK, CTRL (enables, soft reset), STATUS, CYCLES, IRQ_EN (0x038) and IRQ_PEND (0x040, write 1 to clear), plus one block per channel at 0x100 (H2C) and 0x200 (C2H): ring BASE, LOG2, TAIL, HEAD, BYTES, BUSY and ERR.
 - A descriptor error halts its channel and clears that channel's CTRL enable; only the soft reset (CTRL[8]) recovers. The soft reset waits until neither channel has anything on the AXI port (no request, burst, W beat or response owed), then clears.
+- **Known weakness, for ss 7's design:** C2H can't leave a data burst (`S_DW`) without data. It starts a burst only for beats its FIFO holds, so in a correct design it always has them. But if a fault ever broke that count, C2H would never go quiet, the soft reset would wait for it for ever, and only programming the card again would recover it. A bounded wait or a forced clear needs an answer for the AXI burst left open, so ss 5 records it and doesn't change it (PR #84 review, finding 1).
+- The soft reset empties the two FIFOs by their counts. Their RAMs keep the last words that passed through, requests and answers included, until later traffic overwrites them.
 - Rings live in host memory: 32-byte descriptors with the status written back in place. The host polls them, or since v3 waits for an interrupt (below).
 
 **Interrupts (v3, ss 6.B):**

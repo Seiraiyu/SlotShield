@@ -12,6 +12,7 @@ ss 5's ML-KEM-768 engine (design 1738): our own SystemVerilog, written from FIPS
 | `ssMlkemProgPkg.sv` | **Generated.** The program ROM |
 | `tools/mlkem_prog.py` | The program's one source, its checks (`--check`, `--selftest`) and the three generated files |
 | `SsMlkemTop.sv` | The engine as ss 4's user logic: `SsDmaLoop`'s ports, one `SsMlkemEngine` and its `SsKeccakCore`; the soft reset |
+| `SsMlkemClrGate.sv` | Holds the engine's `o_tvalid` and `o_tready` low while its reset is low (below) |
 | `SsMlkemEngine.sv` | The units and memories, wired by role: the running micro-op's unit drives each role, every other unit is masked off |
 | `SsMlkemSeq.sv` | The sequencer: no data inputs; FETCH, START, WAIT per micro-op; the wipe; `job_cycles` and `sample_cycles` |
 | `SsMlkemFrame.sv` | Job framing in (D1, errors) and the response stream out |
@@ -20,6 +21,45 @@ ss 5's ML-KEM-768 engine (design 1738): our own SystemVerilog, written from FIPS
 | `SsMlkemHashIo.sv` | The Keccak client: HASH, CBD, SAMPLE (D2) |
 | `SsMlkemCodec.sv`, `SsMlkemCodecCtrl.sv` | ByteEncode_d and ByteDecode_d, d = 1, 4, 10, 12, with the 7.2 modulus flag |
 | `SsMlkemCmp.sv` | CMP, SELECT, MASK, COPY and the ek, dk and reject flags |
+
+## The soft reset and the DMA
+
+**The fault this prevents** (PR #84 review, finding 1). The DMA's soft reset, `o_clr`, is high in one cycle, N. At the end of N the DMA clears synchronously, and `rst_e_n_q` falls, which clears the engine through its flops' asynchronous reset pins. `rst_e_n_q` is low for **exactly one cycle**, N+1. In that cycle the DMA is already running again and samples `o_tvalid`. The engine's `o_tvalid` is `f_cnt_q != 0`, so it fell only through a path that goes in at the counter's reset pin and out at its output. Libero's timing reports end paths at reset pins, so nothing checked that this one arrives in time. If it were late, the DMA would take a beat of the dropped answer. That beat becomes the first word of the next answer. Worse, two DMA flops could disagree about it, and `SsDmaC2h` could wait for ever for data that isn't there. A soft reset waits for C2H to go quiet, so it would never finish either, and only programming the card again would help.
+
+**The fix:** `SsMlkemClrGate` ANDs both stream controls with `rst_e_n_q` itself. The path from that flop to the DMA is an ordinary register-to-register path, timed on every build. No cycle count changes, and both inputs are public. By logic alone the gate is redundant, so its attributes stop synthesis from removing it, and the netlist after place and route is checked for it.
+
+**Every register cleared by a reset made in logic, and who samples it.** The design has three such resets:
+
+| Reset | Falls when | What leaves its domain | Why it's safe |
+|---|---|---|---|
+| `rst_e_n_q` (`SsMlkemTop`) | a soft reset, for one cycle | `o_tvalid`, `o_tready` | gated, as above |
+| | | `o_tdata_sec`, `o_tlast` | C2H uses them only with `tvalid` |
+| | | nothing else | the engine's interrupt, status and wipe request don't exist outside it: the completion interrupt is the DMA's own, from the status write |
+| `axi_rst_n` (`SsPcieTop`) | the device's initialisation-done drops or the PLL loses lock; never on a soft reset | the DMA's and `SsPcieIrq`'s outputs to PF_PCIE | the AXI clock itself is gone or not ready then, and PF_PCIE is told so (`AXI_CLK_STABLE`). The card is starting up again |
+| `trst_n` (`SsPcieIrq`) | with `axi_rst_n` | `o_interrupt`, and `ack_q` into a two-flop synchroniser | the same; and `ack_q` crosses clocks through a synchroniser anyway |
+
+**Inside the engine, a late clear can still reach whatever samples at the end of N+1 and isn't in reset.** That is two kinds of thing:
+
+- **Memory write enables** (IBUF, OBUF, the seed file, the ten polynomial slots, the two small FIFOs). One wrong word could be written. After a reset the sequencer starts in its wipe state and zeroes every word of IBUF, OBUF, the seed file and the slots before it reports idle, so no job can read it. The two FIFOs aren't wiped, but their counts reset to 0 and a word is always written before it is read.
+- **Registers without a reset**: read data and addresses in `SsMlkemBuf`, `SsMlkemPolyFile` and `SsPolyBank2`; the pipelines of `SsModMul`, `SsNttBf`, `SsPolyBasemul`, `SsPolyElem`, `SsPolyCbd` and `SsPolyDelay`; the ROM outputs; `SsMlkemCodec`'s accumulator, `SsMlkemCmp`'s data, `SsMlkemHashIo`'s write data. All of them carry data. Every valid, enable, count and state is in a flop with the reset, so whatever these hold is not used until a new job has overwritten it.
+
+**What shows it:** `mlkem-clr` runs the real frame, gate and C2H with the engine's reset deliberately late, and `neg-mlkem-clr-nogate` fails without the gate. An ordinary simulation has no delays and can't show the fault: `mlkem-sys-reset` only shows that a reset during an answer is right in logic. The delay itself is a timing question, answered by `mlkem-image-async`'s report.
+
+## Memories with no read-during-write check
+
+Synplify warns (FX107) that the inferred RAMs don't define what a read returns when the same address is written on the same edge. Simulation returns the old word; the block may return anything. So no result may depend on such a read. The reason, RAM by RAM:
+
+| RAM | Why no used read meets a write |
+|---|---|
+| `SsDmaFifo` data and last (four: 128 and 64 deep) | the one case where it happens, a push into an empty FIFO, is bypassed (`fresh_q`) |
+| `SsDmaC2h` `lq_mem` | the read and write addresses are equal only when the queue is empty (the output isn't used) or full (no push) |
+| `SsMlkemFrame` `f_data_sec`; `SsMlkemHashIo` `f_data_sec`, `f_last` | the same |
+| IBUF | written only while a job arrives or in the wipe; no unit runs then |
+| OBUF, seed file | a micro-op that reads and writes the same memory writes each word a fixed number of cycles after reading it, when the read address has moved on; the response is sent while no unit runs |
+| `SsPolyBank2`'s two halves | the NTT reads one bank and writes the other, and each layer drains before the next. The other units write a different slot from the ones they read: `mlkem_prog.py` refuses a program that doesn't |
+| the zeta and gamma ROMs' delay stages | no longer RAM: Synplify had made a shift register of them, whose addressing isn't ours to check, so they are kept as flops (`syn_srlstyle`) |
+
+**What shows it for the engine's memories:** `mlkem-ram-collide` replaces them with copies that return the complement of the word when the addresses meet (`verif/mlkem/ram/`), and runs 42 NIST cases. A result that used such a read would be wrong. When the addresses meet doesn't depend on secrets, so other cases add only different sampling and stalls.
 
 **Constant time:** every controller's inputs are public (CT1); the only declassification points are D1 and D2 (`docs/coding-standard.md`); `ci/run mlkem-ct-greps` checks the greps.
 

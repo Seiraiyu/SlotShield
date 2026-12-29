@@ -13,6 +13,8 @@ Verification of ss 5's ML-KEM-768 engine (design 1738).
 | `tb/ss_mlkem_ni_tb.sv` | Lockstep non-interference: two engines, same public inputs, different secrets; every handshake must match on every cycle |
 | `tb/ss_mlkem_codec_tb.sv` | The codec unit bench against the golden ByteEncode_d and ByteDecode_d (plus every 12-bit value for the modulus flag) |
 | `tb/ss_mlkem_cmp_tb.sv` | The compare unit bench: every micro-op and the three check flags, including every single-bit difference |
+| `tb/ss_mlkem_clr_tb.sv` | A soft reset during an answer with the engine's clear arriving late: the real frame, `SsMlkemClrGate` and `SsDmaC2h`, no UVM |
+| `ram/` | Copies of `SsPolyRam` and `SsMlkemBuf` that corrupt a read of the address being written (`mlkem-ram-collide`) |
 | `tb/ss_mlkem_wipe_check.sv` | Checks that the end-of-job wipe visits every address of every memory |
 | `tb/ss_mlkem_top_tb.sv` | Whole jobs through `SsMlkemTop` without UVM, against the golden model: keygen, encaps, decaps and tampered decaps, two rounds. The quick check of the assembled engine; it doesn't depend on RyuSim's UVM support |
 | `tb/ss_mlkem_role_check.sv` | `SsMlkemPolyFile`'s port contract, on every port, every cycle: a role that the micro-op doesn't use drives zero, and no slot is written while two roles drive it. Bound in every engine bench, and every test requires its count of watched slot writes to pass a floor, so a blind checker fails. Added after sim 28866 (`ci/README.md`, "The role fault") |
@@ -24,7 +26,7 @@ Run, each with `ci/run <job>` (nothing here is compiled or run outside Subaya):
 - unit benches: `mlkem-codec-encode`, `mlkem-codec-decode`, `mlkem-codec-mod12`, `mlkem-cmp`;
 - the engine without UVM: `mlkem-top`;
 - the engine in UVM: `mlkem-smoke` (the block's smoke), `mlkem-uvm-nist-s0` to `-s3` (every NIST ML-KEM-768 case, in shards), `mlkem-uvm-rand`, `mlkem-uvm-errors`, `mlkem-uvm-ni`;
-- the negatives, which must fail: `neg-mlkem-uvm-leak` (the latency check catches a secret-dependent stall), `neg-mlkem-uvm-flip` (the scoreboard catches a corrupted output), `neg-mlkem-uvm-nowipe` (the wipe checker catches a missing wipe), and `neg-mlkem-uvm-norole` and `neg-mlkem-ni-norole` (the test catches a role checker that has stopped watching; the second blinds only twin B's).
+- the negatives, which must fail: `neg-mlkem-clr-nogate` (without the gate, a late clear gives the next answer a stale beat), `neg-mlkem-uvm-leak` (the latency check catches a secret-dependent stall), `neg-mlkem-uvm-flip` (the scoreboard catches a corrupted output), `neg-mlkem-uvm-nowipe` (the wipe checker catches a missing wipe), and `neg-mlkem-uvm-norole` and `neg-mlkem-ni-norole` (the test catches a role checker that has stopped watching; the second blinds only twin B's).
 
 - the engine behind the DMA: `mlkem-sys-smoke`, `mlkem-sys-nist-s0` to `-s3` (every NIST case through the rings), and `neg-mlkem-sys-corrupt`, which must fail.
 
@@ -44,4 +46,4 @@ A job's path: sequence → `ss_mlkem_sys_driver` → `ss_mlkem_sys_host::post_jo
 | 5.B's cycle check and the latency check, on passive monitors at the engine's ports | a cycle count that differs from the model, or timing that depends on a secret. Cycles when the DMA held the answer back are excluded, so stalls can't hide or fake a leak |
 | the wipe and role checkers, with their counts required | a missing wipe, a loose slot port, or a checker that stopped watching |
 
-`mlkem-sys-smoke` also covers a framing error, the completion interrupt, a request over exactly 3 descriptors, an answer over 8 buffers, and a soft reset in the middle of a decaps followed by seven more KAT jobs. All of it runs under 20% random memory stalls.
+`mlkem-sys-smoke` also covers a framing error, the completion interrupt, a request over exactly 3 descriptors, an answer over 8 buffers, and a soft reset in the middle of a decaps followed by seven more KAT jobs. All of it runs under 20% random memory stalls. `mlkem-sys-reset` does five more soft resets while an answer is on its way out: four with a chosen beat stuck (the last one included), one while beats move.

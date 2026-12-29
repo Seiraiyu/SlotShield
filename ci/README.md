@@ -2510,6 +2510,19 @@ The two builds' timing reports, pin reports and utilisation are identical; only 
 
 **For ss 7:** the worst `clk_axi_100m` paths run from the Keccak client's FIFO read pointer (`u_hio/f_rd_q`) to the Keccak state (`u_perm/o_state_sec`): 7.28 ns, a minimum period of 7.41 ns. It is the path class that limited the engine alone in build 1018. Libero's report lists five paths per clock, not the ten plan 1785 asked for. At 100 MHz a DECAPS takes 166 to 167 µs by the cycle model, above the portal's 150 µs; ss 7's faster engine clock carries that claim (design 1738). This build makes no speed claim.
 
+### What the simulations don't cover
+
+The system bench joins the real `SsDmaTop` and the image's own `SsPcieUser`. Everything outside those two is only built, never simulated:
+
+- **PF_PCIE**, Microchip's PCIe core. ss 4's BAR0 agent and host memory model stand in for it.
+- **`SsPcieTop`'s wiring**: which DMA port goes to which core port, the address and ID widths, the clocks and resets. The bench has its own copy of the DMA-to-engine connections.
+- **`SsPcieIrq` and the MSI.** The bench counts `o_irq` pulses, not interrupts at a host.
+- **The crossing between the 100 MHz AXI clock and the PCIe core's TL clock.** The bench has one clock.
+- **PERST#**, and any reset of the link or the device while jobs run.
+- **Any delay.** A signal that arrives late looks the same as one that arrives in time. That is how PR #84's finding 1 got past every run above; `mlkem-clr` models it for the one path where it mattered.
+
+The loopback image has the same shell and has run on the kit (build 932). For the engine image, plan 5.D is the first test of all of these.
+
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 
 Design 1748, plan 2W.A (doc 1749). This stage moves SlotShield from RyuSim 2.4.1-44e4a2d to **2.4.2-9b1369c**, takes out the one bench workaround David allowed for RyuSimAlt #898, and re-proves every cited job on the new version. Every run below is RyuSim 2.4.2-9b1369c (`ran_digest` `sha256:737a5234b13457e05440f947e78fbfee4fce78076a74686e9f9295108ea792f3`, the catalogue's and the lock's) on runner-home1 through `ci/run`, one job at a time, at **commit 7597292** (`evidence/ss-2w-sweep`). All 140 sim runs report that version and digest, checked from their `result.json` files.

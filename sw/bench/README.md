@@ -14,10 +14,10 @@ The ss 4 loopback bench tool (design 1670, "Host access on bc2"; plan 4.B). It i
 | `build.sh` | builds both with `cc -std=c11 -O2 -Wall -Wextra -Werror` |
 | `run-loopback.sh` | the script a Subaya bench run executes on bc2 (plan 4.C) |
 | `mlkem_kat.{h,c}` | ss 5.C: ML-KEM jobs through ss 4's rings, each answer checked against NIST or the golden model and, word for word, against the engine's program model |
-| `ssmlkem_kat.c` | `ssmlkem-kat`, the on-kit KAT tool: modes `id`, `nist`, `chains`, `red` and `all`, over VFIO or a `--fake` card. It uses ss 4's `ssdma.c`, not ss 6's library, so the two paths stay independent |
+| `ssmlkem_kat.c` | `ssmlkem-kat`, the on-kit KAT tool: modes `id`, `nist`, `chains`, `red`, `resets` and `all`, over VFIO or a `--fake` card. It uses ss 4's `ssdma.c`, not ss 6's library, so the two paths stay independent |
 | `mlkem_kat_test.c`, `build-kat.sh` | its unit tests (`mlkem-kat-test`) and the build of both |
 | `bench-lib.sh` | what every bench script shares: enumerate, bind, link check, kernel log, verdict |
-| `run-mlkem-kat.sh` | the script plan 5.D's bench run executes on bc2: `run-mlkem-kat.sh all 100000 1` runs the NIST cases, 100,000 random chains and the error cases. Any DMAR fault fails it |
+| `run-mlkem-kat.sh` | the script plan 5.D's bench run executes on bc2: `run-mlkem-kat.sh all 100000 1` runs the NIST cases, 100,000 random chains and the error cases. Any DMAR fault fails it. `resets` is asked for by name: eight soft resets a round with a job in the card (five with a keygen's answer stuck at a chosen beat, three at a random moment of a decaps), four good jobs after each. If it fails, don't retry: program the card again |
 | `root/ss-pcie-helper` | the root helper (ss 4's four verbs, and plan 6.C's `drv-load`, `drv-unload` and `drv-bind`) and its test against a fake sysfs, a local repository and a fake kernel tree |
 
 ## Checks
