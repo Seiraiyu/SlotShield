@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SsDmaFifo: a synchronous show-ahead FIFO of 64-bit beats plus a TLAST bit (design 1670,
 // "Components"; plan 4.A). Used three times: H2C's read buffer, C2H's write buffer and the loopback
-// FIFO. DEPTH is a power of two (2^AW). The memories are inferred (LSRAM in Libero) with a registered
+// FIFO. DEPTH is a power of two (2^AW). The memories are inferred as LSRAM with a registered
 // read: the word read is the one at the next read pointer, and a word written into the slot being
 // read in the same cycle comes through a bypass register (fresh_q). o_count is the number of beats
 // held, which H2C uses for read credit and C2H for burst sizing. i_clr empties it (soft reset).
@@ -25,8 +25,12 @@ module SsDmaFifo #(
   output var logic        o_last,
   output var logic [AW:0] o_count
 );
-  logic [63:0]   mem_sec [DEPTH];
-  logic          mem_last [DEPTH];
+  // LSRAM at every depth. Left alone, Synplify makes a uSRAM of a small one, which is read combinationally: a
+  // word written one cycle before then depends on a write-to-read time Microchip doesn't give. An LSRAM's
+  // read starts at the next clock edge (rtl/mlkem/README.md, "Reading a word just written"). The one-bit
+  // memory too, because flops would cost the loopback's FIFO 2,048 of them.
+  (* syn_ramstyle = "lsram" *) logic [63:0] mem_sec [DEPTH];
+  (* syn_ramstyle = "lsram" *) logic        mem_last [DEPTH];
   logic [AW-1:0] wr_ptr;
   logic [AW-1:0] rd_ptr;
   logic [AW-1:0] rd_ptr_d;

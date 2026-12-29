@@ -103,7 +103,9 @@ module SsDmaC2h #(
   logic [63:0]       bytes_q;
   logic [63:0]       busy_q;
   // The packet length queue and the input side's count.
-  logic [23:0]       lq_mem [LQ_DEPTH];
+  // Flops, not uSRAM: a length is read one cycle after it is written, and Microchip gives no
+  // write-to-read time for a uSRAM (rtl/mlkem/README.md, "Reading a word just written").
+  (* syn_ramstyle = "registers" *) logic [23:0] lq_mem [LQ_DEPTH];
   logic [3:0]        lq_wp;
   logic [3:0]        lq_rp;
   logic [4:0]        lq_n;

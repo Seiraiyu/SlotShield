@@ -35,10 +35,13 @@ module ss_mlkem_uvm_tb;
     .o_wipes(wipes), .o_owed(owed)
   );
 
-  // The polynomial slots' port contract (sim 28866).
+  // The polynomial slots' port contract (sim 28866). Its count goes to req_if for the test's end check.
+  // +drop_role (neg-mlkem-uvm-norole): the checker is held in reset and sees nothing, so the test must fail.
+  bit drop_role = 1'b0;
+  initial drop_role = $test$plusargs("drop_role");
   int unsigned role_writes;
   ss_mlkem_role_check u_role (
-    .clk(clk), .rst_n(u_dut.u_top.rst_e_n_q), .kind(u_dut.u_top.u_eng.uop.kind), .op(u_dut.u_top.u_eng.uop.op),
+    .clk(clk), .rst_n(u_dut.u_top.rst_e_n_q && !drop_role), .kind(u_dut.u_top.u_eng.uop.kind), .op(u_dut.u_top.u_eng.uop.op),
     .sel_f(u_dut.u_top.u_eng.u_pf.i_sel_f), .sel_g(u_dut.u_top.u_eng.u_pf.i_sel_g), .sel_d(u_dut.u_top.u_eng.u_pf.i_sel_d),
     .f_ra_a(u_dut.u_top.u_eng.u_pf.i_f_rd_addr_a), .f_ra_b(u_dut.u_top.u_eng.u_pf.i_f_rd_addr_b),
     .g_ra_a(u_dut.u_top.u_eng.u_pf.i_g_rd_addr_a),
@@ -55,6 +58,7 @@ module ss_mlkem_uvm_tb;
     req_if.wipe_done = wipes;
     req_if.wipe_owed = owed;
   end
+  always @(role_writes) req_if.role_writes = role_writes;
 
   // A hard stop past the UVM phase timeout (40M cycles).
   ss_tb_watchdog #(.MAX_CYCLES(50_000_000)) u_wd (.i_clk(clk));

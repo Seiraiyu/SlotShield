@@ -103,8 +103,8 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 
 | Set | What runs it | Jobs |
 |-----|--------------|------|
-| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; 22 s wall), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (129 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
+| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (134 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: none today |
 
@@ -2182,7 +2182,7 @@ Compared with Task 19's model, that is KEYGEN +57, ENCAPS +75 and DECAPS +113 cy
 
 ### The engine's measured Fmax, for ss 7 (Task 20)
 
-Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the last timing attempt the coxswain authorised in 5.B. **The engine closed at 180.2 MHz (−0.548 ns at 5.0 ns), not 200 MHz.** With the role masks added later, **the current figure is 175.2 MHz** (build 1018, below). The coxswain then amended the 5.B gate (design 1738, "Amendment (coxswain, 2026-12-27): the 5.B Libero gate"): the gate is now a build measured and recorded for ss 7, and the 200 MHz target moves to ss 7's engine clock domain.
+Plan 1746 gave Task 20 five steps, each rebuilt at 5.0 ns. Contingency E was the last timing attempt the coxswain authorised in 5.B. **The engine closed at 180.2 MHz (−0.548 ns at 5.0 ns), not 200 MHz.** On that result the coxswain amended the 5.B gate (design 1738, "Amendment (coxswain, 2026-12-27): the 5.B Libero gate"): the gate is now a build measured and recorded for ss 7, and the 200 MHz target moves to ss 7's engine clock domain. The role masks came after the amendment, on 2026-12-28. With them, **the current figure is 175.2 MHz** (build 1018, below).
 
 | Build | Change | Worst slack | Fmax | Worst-path class |
 |------|------|------|------|------|
@@ -2446,6 +2446,248 @@ got a 502 and was retried as 26241 after the run list showed no run at that comm
 
 What isn't proven here: ML-KEM through the driver on the card (6.D), and the root cause of the
 all-ones BAR0 after vfio-pci's release (a finding for ss 9, `docs/hw/runs/hw-339-356.md`).
+
+## ss 5.C results
+
+Plan 1785, the engine behind the DMA. Nothing here has run on a card: plan 5.D programs the kit.
+
+### Tasks 1-5: the KAT tool, its bench script and the shell's seam
+
+None of these needs the engine's RTL, so they ran before 5.B merged.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `bench-build` red (Task 1) | 26555 | dec0878 | `e043d18bd8cb33184772c4771117fcc8bea89e85994d1d41a362cb6deabbe4b5` | fail as planned: no `mlkem_kat.c` |
+| `bench-build` (Task 2) | 26556 | 63b10c5 | `7f87252745bebe9e1b81ee199ff5a3e966138e564a0a0a625395a177e883ed1c` | pass, `MLKEM_KAT_TEST tests=16 failed=0` |
+| `bench-build` red (Task 3) | 26557 | 588804e | `1252e51b4d30f9d6a62575501c31037b06275aac77b7f08bbd59ec4d9376f522` | fail as planned: `ssmlkem-kat` is a stub |
+| `bench-build` (Task 3) | 26558 | 724023d | `5cfa3757d81735b1ba98b65881cb2c4e3fdf4ef4d53ab5892552fa5c9cb62873` | pass: every mode `errors=0` on the fake engine (`nist` 167 cases, 1,630 checks), and a loopback card fails |
+| `bench-build` red (Task 4) | 26559 | 8049ee0 | `0f68906260a0cde2437c1df3c334e91d9965317f9ecb625e12066c70b3e76699` | fail as planned: no `run-mlkem-kat.sh` |
+| `bench-build` (Task 4) | 26560 | 9ba16d4 | `5b1be6302f55d85740cbd32bcca43f2051d55526bfb334e8187f4f01e9ebea1c` | pass in 21.9 s: `run-mlkem-kat_test.sh`, and `run-loopback_test.sh` unchanged |
+| `lint-sv` (Task 5, `SsPcieUser`) | 26561 | a102c9a | `83f8fcd83f2a9397ed0f5804e9ca96970f3a2fd6696cc118070a8e99f3799e26` | pass, 0 violations in 48 files |
+| `pcie-regen` (Task 5) | build 939 | a102c9a | `572ece99b47acbf78d69882ba6742dc3b4d8c4a58cba43d21d4f1da636a86ddc` | timing **met**. `ci/run` judged it fail, as planned, only because the committed flow lacked `SsPcieUser.sv`; after `ci/flow write`, `ci/flow check pcie-regen --build 939` matches. `.job` sha256 `a144ba298ff18b604dcec569582ddcfb48546f92528a85720c699e1b7a550855` |
+| `lint-sv` (Task 5, `pcie-diag` header) | 26562 | 397314f | `54b25eb54ab3435926ebcbc4d89119050d3cfb252cb9a5489f6d2e80ebad60dd` | pass, 0 violations in 48 files |
+| `secret-scan` at f745f53 | 26564 | f745f53 | `a8d70f922ceba7f718e8c1b54fd1d1cf6850d327c34255903b915a1199e338eb` | fail, a false positive: `generic-api-key` read `mlkem_kat.c`'s list of NIST vector file names (`keygen.hex", "...`) as a key and its value. No secret was there |
+| `secret-scan` after 6c6a351 builds the names instead | 26566 | 6c6a351 | `4062a885c7c805c18bb0656e085fbfe1b575b376749aa936ad868ede4d4fe286` | pass, rules unchanged |
+| `bench-build` with that change | 26567 | 6c6a351 | `a50f8c2de3b0fe0f241b6983d7a0a42b1fa1def2a469095ed4d8a06b8a50d3f4` | pass, the same cases and checks as 26560 |
+| `reuse-lint` | 26568 | 6c6a351 | `18c8cb1d925e26ac32306c722ea4648cd7f846c7196b858e1313ee210006fd62` | pass |
+
+The fake engine is ss 5.A's program model, not the RTL: these runs test the tool. No card has run it yet.
+
+**Build 939 against 932.** The seam adds only wires, so the two should match:
+
+| | 932 | 939 |
+|---|---|---|
+| Worst setup slack `clk_axi_100m` / `clk_tl_80m` / `clk_tl_125m` (ns) | 3.475 / 10.802 / 6.767 | 2.816 / 11.220 / 7.185 |
+| Worst hold slack, same clocks (ns) | 0.074 / 0.077 / 0.077 | 0.072 / 0.078 / 0.078 |
+| Setup and hold checks, constrained / unconstrained | 5,333 / 0 each | 5,333 / 0 each |
+| DFF, LSRAM, uSRAM, carry cells | 2,074, 10, 11, 1,301 | the same |
+| 4LUT | 3,874 | 3,759 |
+
+The 115 fewer 4LUTs, more than the plan's "few cells", come from the synthesis mapper. The
+compiler's log differs only by the new `SsPcieUser` module and the order it reads the files in. The
+mapper then holds the same 1,581 registers at every pass, but its timing-driven passes take another
+route: 10 iterations in 932 and 7 in 939, duplicating different register-block and H2C logic. The
+0.66 ns less setup slack is on the same 100 MHz clock and leaves 2.8 ns. PF_PCIE's initialisation
+data (`Design_Initialization_Data_Report`) is identical. Build 939 is evidence only and was not
+programmed: the kit's loopback image stays 932.
+
+### Tasks 6-10 and 12: the engine behind the DMA in simulation
+
+The system bench (`verif/mlkem/sys/`, described in `verif/mlkem/README.md`) puts `fpga/mlkem-image/SsPcieUser.sv`, the file the bitstream is built from, behind the real `SsDmaTop`. Jobs go in and answers come out through host memory. All sims ran RyuSim 2.4.3-88c1df4.
+
+| Task | Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|---|
+| 6 | `mlkem-smoke` | 30217 | b267840 | `08605c4a3a67eb30d118d801677a4b0a74a60066b6d1b4c96875e3cef5b84918` | pass, `checks=89 errors=0`; the role checker watched 45,504 cycles with a slot write |
+| 6 | `neg-mlkem-uvm-norole` | 30219 | b267840 | `83613b5513c39dfc40c28286ad8580995117d424ca8217ed4b32424b59f184c3` | fails as it must, `checks=89 errors=1`: with the role checker blinded, "the role checker watched the slot writes: 0 cycles" is the only error |
+| 6 | `dma-smoke` | 30220 | b267840 | `f8165b36cbfe816b79f0bcce57e0ee0506a4d5a0ba555bba45b96d0a5c272989` | pass, `checks=10693 errors=0` |
+| 6 | `neg-mlkem-ni-norole` | 30221 | b267840 | `9bdd9cdb2b022bc0b40d75328f7e055b4bc6b647350b42737203217cf9e99a30` | fails as it must, `checks=59 errors=1`: the same for twin B's checker alone (twin A's saw 66,432 cycles) |
+| 6 | `mlkem-uvm-ni` | 30309 | b267840 | `e5eaaf8f0c0675dca01d66738da7eb13a9390ade6e24fd4f02f31c8f773ba1a8` | pass, `checks=59 errors=0`; 66,432 on each twin |
+| 6 | `mlkem-uvm-errors` | 30315 | b267840 | `1efe77e160205e00cb8ed7694890fefdf6feeda9c137af3b5da776c75ba66e7c` | pass, `checks=133 errors=0`; 63,598 |
+| 6 | `mlkem-uvm-nist-s0` | 30316 | b267840 | `35c55ec1666f257ef94dd3d518c2f0f8d36e46ceade5ddc9e7bfa71b3e3c9574` | pass, `checks=486 errors=0` |
+| 6 | `dma-sg-random` | 30318 | b267840 | `1f1fd27e3ce89c5d34d83f15bd656ad47ee5991115b0d0cc0a8c52ea1f3e44af` | pass, `checks=415867 errors=0` |
+| 6 | `dma-ring-wrap` | 30387 | b267840 | `6ed7398c02d7588f634497368ffdfaaec0bc2123bfb269c784c702ef0bc59815` | pass, `checks=26835 errors=0` |
+| 6 | `dma-backpressure` | 30487 | b267840 | `7a6cb934e51a50a7d9e9926cdade94189626501551ac2c97f3efb9c6785c53ad` | pass, `checks=11048 errors=0` |
+| 6 | `dma-errors` | 30510 | b267840 | `d0270850bffc5516aebdb47c3053405a7b0e0f905acc4462d9a9b907195a847f` | pass, `checks=15255 errors=0` |
+| 6 | `dma-noninterference` | 30511 | b267840 | `44ce53528698b1d69ca38707e8472f2456a4cf12ecf898b1c54a72b5f9bf7b7f` | pass, `checks=40003 errors=0` |
+| 6 | `dma-irq` | 30513 | b267840 | `3c6fd81e465c8aef5c2087f61ededb4fec793740b1a5770a0b668bc49649a1e1` | pass, `checks=64376 errors=0` |
+| 7 | `mlkem-sys-smoke`, red | 30225 | cd8001c | `27d64109237bd3b292468c96d23c194cabddb2d28f5502f8e006fd7e5b1dca10` | fail as planned: the only error is the unknown module `SsPcieUser` |
+| 7 | `lint-sv` | 30235 | 886f6aa | `d69382043bc4f17075640d7e7753b9ff1276709644b8b612097f8824ec76aca1` | pass, 0 violations in 62 files |
+| 7 | `mlkem-sys-smoke` | 30308 | fd4f133 | `ac59417485bd2253d731eb4e98785ebee974f54a92d9dfb3bb2cfa84ff60b6c0` | pass, `checks=14407 errors=0`; traced; 105,660 watched write cycles; `decaps` and `decaps-tampered` both 14,557 cycles, before and after the soft reset |
+| 8 | `mlkem-sys-nist-s0` | 30517 | 650c598 | `4c23aefe977c49b692a39f673c87b34ed04dc17e39730ec99a75bb0f2de36506` | pass, `checks=33504 errors=0`: 42 of the 167 NIST cases |
+| 8 | `mlkem-sys-nist-s1` | 30518 | 650c598 | `81ca69ad3888bdad5a39b649efe97e10ce904a995261209e950eac86093d26ed` | pass, `checks=32385 errors=0` |
+| 8 | `mlkem-sys-nist-s2` | 30523 | 650c598 | `419fe3c6c602f8c39fdfdefc75b8eec71321e182193f4a021eb11cdd19af9022` | pass, `checks=32385 errors=0` |
+| 8 | `mlkem-sys-nist-s3` | 30552 | 650c598 | `04cb7ba3f82d905261e76ce45911934318d06213af298d8ae6d02b58f91e452e` | pass, `checks=31606 errors=0`: 41 of the 167 |
+| 9 | `neg-mlkem-sys-corrupt` | 30514 | 650c598 | `57d86430bf95f141040ec67b112dd02f6cf68aa33d8f9ec8ee006c4e795c4488` | fails as it must, `checks=14407 errors=892`: one `KAT_WIRE` ("the request on the wire (keygen) is not the one sent") and 891 `DMA_DATA`, the flipped bit and the different answer it led to. Traced |
+| 10 | `bench-build`, red | 30237 | 5dda691 | `344560852c64e7ae677a82ad21e286ede4f592d432df4ceb099bf85e2f00b2f2` | fail as planned: `fpga/mlkem-image/components differs …`, no copies yet |
+| 10 | `lint-sv` | 30238 | 650c598 | `a8999e77d56693644e4b3fb63f6604c6fef4b0c6189a861f719659f04b71ed47` | pass, 0 violations in 62 files |
+| 10 | `reuse-lint` | 30239 | 650c598 | `3b01633bde247077f0eb4e433fe33090de6cfbb0c32b3df9e8c32e9a8458036a` | pass |
+| 10 | `disclosure-check` | 30240 | 650c598 | `0f1349b2c8d58b2644b82b355de7eac908e26fc6629396b1d49272f2799f0268` | pass |
+| 10 | `mlkem-ct-greps` | 30241 | 650c598 | `f2cbf4badf3799207d6648535b488db16d172bddccf98ab161d3d233300494f1` | pass |
+| 10 | `bench-build` | 30242 | 650c598 | `807eba194ed3400cbe133bc9360c0fb65113a0afd36b5be083191310878f732f` | pass |
+| 12 | `mlkem-sys-smoke` | 30675 | 13566c7 | `fda302cb774bcb5f68ad9ffa5e6f2dd7214d7258ea69edaca7f7bf7b755d9bc0` | pass, `checks=14407 errors=0`, untraced: 133 s of simulation and 0.4 GiB, against 500 s and 4.4 GiB traced |
+| 12 | `neg-mlkem-sys-corrupt` | 30674 | 13566c7 | `c5c6e8cde09fa46b73e73d3f7cf7823ba6f8fb9e0ddaed6b0e069c889e8396a1` | fails as it must, untraced: `KAT_WIRE` again |
+| 12 | `mlkem-ct-greps` | 30673 | 13566c7 | `a01ad37393cea33c8df75b4ff7846330b75d28060f3b286f9d83751bd4808c91` | pass: only D1 and D2, with the engine image's `SsPcieUser.sv` included |
+| 12 | `disclosure-check` | 30672 | 13566c7 | `5cc1cb6e00b06e34c5101cb0bd174d1f499e79196d34cc16e818e8ec203e5a71` | pass |
+
+**Every NIST case passes through the rings**: the four shards check all 167. Each operation took one latency across all of them, the same as in the engine's own bench: keygen 7,359 cycles, encaps 9,841, decaps 14,557, ekcheck 413, dkcheck 394 (without SampleNTT's public cycles). A warm shard takes 7 to 7.6 min, so four stay inside the 8-minute rule; s0's run was longer because it compiled cold.
+
+Task 6 moved code that existing benches use, so its reruns show that nothing changed for them. It also closes PR #68's review finding 2: every engine test now requires that the role checker watched more than 10,000 cycles with a slot write, and the two `norole` negatives show that check fail.
+
+### Task 11: the engine image, `mlkem-image`
+
+`fpga/pcie`'s shell with one ML-KEM-768 engine behind the DMA, both on the 100 MHz AXI clock. **Timing is met.** Two builds, both Libero 2026.1, **both superseded by build 1050** (next section):
+
+| Build | Commit | What it is for | Verdict | Log sha256 | `.job` sha256 |
+|---|---|---|---|---|---|
+| 1032 | b0344f1 | generates the flow, committed as `fpga/mlkem-image/flow/build.tcl`. Don't program it | met, worst slack 2.455 ns | `d8bb9ac7224b9641ae7e1bc8361d7a52b8201875ea09a4369d1a98e412c0aa25` | `7f26c7b0f947c12972899cebb8600f99476805c84038cf8f85b3ed6dfce2dc47` |
+| 1035 | 13566c7 | **superseded, never program it**: it has the soft-reset fault PR #84's review found (below). Built with its flow committed, and the flow didn't drift | met, worst slack 2.455 ns | `d5395be350d4aab68d308e5e2e39a6c539fd12666fbd5a7638d09123dad52fc6` | `fa8ef61d6f6318562f00297ab6859f63005fdbf73c70c38aa32cd62e87a5d8ba` |
+
+The two builds' timing reports, pin reports and utilisation are identical; only the `.job` hashes differ. Build 1035's figures, kept for comparison:
+
+| Figure | Value |
+|---|---|
+| Worst setup slack `clk_axi_100m` / `clk_tl_80m` / `clk_tl_125m` | 2.455 / 10.814 / 6.779 ns |
+| Worst hold slack, same clocks | 0.042 / 0.071 / 0.071 ns |
+| Setup and hold checks, constrained / unconstrained | 16,723 / 0 each |
+| SDC errors (synthesis, placer, timing), combinational loops, violating paths | none |
+| 4LUT, DFF, Math, LSRAM, uSRAM | 26,902 (9.0%), 9,802 (3.3%), 46 (5.0%), 6 (0.6%), 78 (2.8%) |
+| BAR0 ID | `0x5353504300000003` (SSPC v3) **expected**, from `rtl/dma/ssDmaPkg.sv` and read in the system bench. No card has shown it yet: 5.D reads it on the kit |
+
+**The size adds up.** The engine alone (build 1018) is 24,079 4LUTs and 67 uSRAMs, and the loopback shell (build 939) is 3,759 and 11. The image has 26,902 4LUTs in build 1032, a little less than the sum, and exactly 78 uSRAMs. Its 6 LSRAMs are the engine's 4 and the DMA's 2, because the loopback FIFO's 8 are gone.
+
+**For ss 7:** the worst `clk_axi_100m` paths run from the Keccak client's FIFO read pointer (`u_hio/f_rd_q`) to the Keccak state (`u_perm/o_state_sec`): 7.28 ns, a minimum period of 7.41 ns. It is the path class that limited the engine alone in build 1018. Libero's report lists five paths per clock, not the ten plan 1785 asked for. At 100 MHz a DECAPS takes 166 to 167 µs by the cycle model, above the portal's 150 µs; ss 7's faster engine clock carries that claim (design 1738). This build makes no speed claim.
+
+### PR #84's review: the soft reset and the DMA
+
+The review found that a soft reset could leave the DMA waiting for ever (finding 1): the engine's `o_tvalid` fell through a reset pin, a path Libero doesn't time. `SsMlkemClrGate` fixes it. `rtl/mlkem/README.md`, "The soft reset and the DMA" explains the fault, the fix and what the evidence below shows; "Reading a word just written" covers the RAM question the same review raised.
+
+**The runs that count for the merge are at fa2bea0**, the last commit that changes RTL (attributes only); they are in "Queues out of uSRAM" below. The table here is the evidence of how the fix was made. f6b2fba was the last commit that changed logic. All sims are on RyuSim 2.4.3-88c1df4.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `neg-mlkem-clr-nogate` | 30823 | bac054a | `1d96fd139effc7d2b02f52dd3b1d6addf5e27deedda16b94e10438c55ead5050` | fails as it must, on the first commit, before the gate was in the RTL: the DMA took 8 bytes of a dropped answer (status word `a0000e18` instead of `a0000e10`) |
+| `mlkem-clr` | 30825 | bac054a | `a24d916db5c25c1916cf6d07ac645913d1ba3fa8567e05d8d3a6b2785fb03c8d` | pass, `checks=372 errors=0` |
+| `mlkem-clr` | 30860 | f6b2fba | `9a0f0ffa313a399448c6ba59b0fc30081493bddcc22bef66f5ea489f4fcb66d6` | pass, `checks=372 errors=0` |
+| `neg-mlkem-clr-nogate` | 30887 | f6b2fba | `6f33ff84b9b26d1aeb05a125fb266e62b009c2861b38479a4616e3c482a0dd83` | fails as it must: without the gate a beat is offered in the cycle after the clear |
+| `mlkem-top` | 30905 | f6b2fba | `ca47d3336e2a431bedcdb4ef679c0c2226423415af347f5594c62942712814f6` | pass, `checks=34 errors=0` |
+| `mlkem-smoke` | 30906 | f6b2fba | `e8afc90eeb5fae9e6ac41ad5fb464f8dd0ecdbaa86d903ffdca77634fa514ff8` | pass, `checks=89 errors=0` |
+| `mlkem-uvm-ni` | 30914 | f6b2fba | `bcc0d5d37cebcb0101efda02d926821f1e782997f7ea3a1a6936f6496323ea49` | pass, `checks=59 errors=0` |
+| `mlkem-sys-smoke` | 30913 | f6b2fba | `99051edd0787101ff33bfb779942398faa55a56c627cec3035604ab4db20775d` | pass, `checks=14407 errors=0` |
+| `neg-mlkem-sys-corrupt` | 30915 | f6b2fba | `15c5edf15b2cd28c52a019fceec331a20bc9a63747a53bfd91a2b11d996fc235` | fails as it must, `errors=892`: one `KAT_WIRE` and 891 `DMA_DATA`, as in run 30514 |
+| `mlkem-sys-nist-s0` | 30968 | f6b2fba | `a4b46ece2694a4b76ea3c7c7f4e88f00a7ab5dc12d419b15e9fcc5e7f1cfb778` | pass, `checks=33504 errors=0` |
+| `mlkem-sys-nist-s1` | 30992 | f6b2fba | `8ad75e45b031da0c0698ce2f0459a48e3a8aed2c83a4bd725ed86d247c09a1fb` | pass, `checks=32385 errors=0` |
+| `mlkem-sys-nist-s2` | 30993 | f6b2fba | `483cd81e10a45cf74e93472fa28abb550118ca3a6121d641bdcd74b37f8909a6` | pass, `checks=32385 errors=0` |
+| `mlkem-sys-nist-s3` | 30996 | f6b2fba | `e77764db8a90ed5a4ad0c8eb99f9e835feb79f9c0b2342b5ceef992675ce34a2` | pass, `checks=31606 errors=0` |
+| `mlkem-sys-reset` | 31035 | 5636c90 | `b140ecd409b666eae9b11980cbb7ba23f722f8ed971595a9f08eb7232d11fe9e` | pass, `checks=9701 errors=0`: a soft reset at each of five points of an answer, and a good decaps after each |
+| `mlkem-ram-collide` | 31033 | 5636c90 | `1a5622405e3ffa93d6ee59176a56892869f949b9a88d8bb8173fb984de47c440` | pass, `checks=486 errors=0`, with every read on the write's own edge corrupted: 43 to 377 such reads per memory |
+| `mlkem-ram-next` | 31020 | 5636c90 | `664e6f822fcfbc46bd111d177720c4d1af728cb6ed9b7a0418ab9a1dc8db9518` | pass, `checks=486 errors=0`, with every read one cycle after a write corrupted. The seed file had 78 and 53 such reads and the slot halves 43 to 498; no answer changed |
+| `lint-sv` | 30920 | 5636c90 | `754dc339e7e218faf8dffba76bf3b724badc51ae214f189d42b8e8c69cff2fd5` | pass |
+| `mlkem-ct-greps` | 30921 | 5636c90 | `47e46ffdb64199a0c0c7220d9d2dd7769fce2f17c79c4bff7110b386a4b9d2ee` | pass |
+| `reuse-lint` | 30922 | 5636c90 | `cd1ddd162ab5b8c3de44ca33addf2a643dd7db82f5417a98a7c16f944f59c892` | pass |
+| `bench-build` | 30923 | 5636c90 | `4159f31fa5143142ee8028dedbd18d60632c7647da3b4779781190b638913230` | pass |
+| `disclosure-check` | 30865 | f6b2fba | `a8ea043f7feefb625da2e9a71e148d67656938dfe3ce654da29b45fe8e319e5c` | pass |
+
+**`mlkem-ram-next` stays in the nightly set**, because it is green: the engine does read words of the seed file and the slots one cycle after writing them, but no answer uses that data in these 42 NIST cases.
+
+**Neither `mlkem-ram-collide` nor `mlkem-ram-next` has a red run.** They test the claim that no answer uses such a read, and it held the first time, so there was never a failure to show. A green run alone would then look the same if the corruption did nothing. The evidence that it acts is in the logs: each memory prints a `RAM_HIT` line with its hit counts, and those are counted by the same signal that corrupts the word (`hit` and `next` in `verif/mlkem/ram/`). The `next` count also rises without the switch, so `mlkem-ram-next` needs one more thing: its log shows `+ram_next=1` on the simulator's command line. What this doesn't show is that the bench would notice a wrong answer; `neg-mlkem-uvm-flip`, on the same bench, shows that (run 29512).
+
+| Build | Job | Commit | What it is for | Verdict | Log sha256 |
+|---|---|---|---|---|---|
+| 1040 | `mlkem-image-async` | 05dc048 | first try | **failed**: the image met timing, then SmartTime crashed (segmentation fault) in the extra report `constraints_coverage` as text. The flow no longer asks for it | `b0bd9164f10bbd96786db29dfdea4626413253ce69233587003a62e32eef1071` |
+| 1041 | `mlkem-image-async` | 369d57b | timing through reset pins, and the netlist after place and route | pass; no SmartTime command failed | `32a041fbf052d0fb67c78b3c1771a79b347d91a85f7e80b8c6c7ecb7287e1c1c` |
+| 1042 | `mlkem-image` | 369d57b | **superseded by build 1050, never program it**: its queues are uSRAMs, and nothing says how soon a word just written can be read from one | timing met, worst slack 1.613 ns; the flow matches `build.tcl` | `e5b24d4762d19e2e908f470ca619233ae7a5fbe5c87dfd37cce485744702f873` |
+
+**Build 1041's report describes build 1042's image.** The two have the same fabric digest (`fce79654bb69e39fee08e8128977ede37498432dd2aa546339927d3397350e8d`) and entire bitstream digest (`a3c3b1e43e1e146de9131f67d5f76e93e42ca297ae24262bced916b2e4fac4b6`), and their setup, hold and violation reports don't differ in any line but the date.
+
+How to read build 1041's artifact: its log's summary line for the worst corner is below, one entry per group of paths. `async_control` has paths in at a reset pin (`ALn`), so the option worked. `usram_write` is **not** evidence: none of its paths starts at a write clock.
+
+```
+ASYNC_LINES paths_slow_lv_ht.rpt c2h_read:lines=1285,ALn=0,W_CLK=0,R_DATA=451 seed_read:lines=2895,ALn=0,W_CLK=0,R_DATA=2061 fr_read:lines=2847,ALn=0,W_CLK=11,R_DATA=69 slot_read:lines=2855,ALn=0,W_CLK=0,R_DATA=2061 hio_read:lines=3415,ALn=0,W_CLK=0,R_DATA=10 reset_to_dma:lines=3063,ALn=10,W_CLK=11,R_DATA=87 h2c_read:lines=851,ALn=0,W_CLK=0,R_DATA=73 async_control:lines=3535,ALn=10,W_CLK=0,R_DATA=114 lq_read:lines=3367,ALn=0,W_CLK=0,R_DATA=10 usram_write:lines=2451,ALn=0,W_CLK=77,R_DATA=573 engine_to_dma:lines=3063,ALn=10,W_CLK=0,R_DATA=39
+```
+
+#### Queues out of uSRAM (fa2bea0)
+
+A queue's word is read one cycle after it is written. In a uSRAM that depends on a time that neither Libero, its documentation nor Microchip's datasheet gives. So every queue is now flops or LSRAM, by synthesis attributes: `rtl/mlkem/README.md`, "Reading a word just written" has the reasoning. `SsDmaFifo` is shared, so the loopback image's next build has its attributes too.
+
+An attribute can't change what a simulation does, and the counts below equal those of the earlier runs. All are at fa2bea0, the commit the builds were made from, on RyuSim 2.4.3-88c1df4: every engine and system job of PR #84's fix, and all of the DMA's own jobs.
+
+| Job | Run | Log sha256 | Result |
+|---|---|---|---|
+| `neg-mlkem-clr-nogate` | 31885 | `917b894b4784a5f014c8f717efafcb0674353b54ff24c744118d3b36d00ba24f` | fails as it must: without the gate the status word is `a0000e18` instead of `a0000e10` |
+| `mlkem-clr` | 31886 | `2f27435a19a9a7a771780e41f61a6a61da42ba7635dd39b34491565ecb760384` | pass, `checks=372 errors=0` |
+| `lint-sv` | 31887 | `23eed6300fd99eacd466f78982d290d828fe1f7bc2560d4bac8c1cc8f3c604b0` | pass |
+| `mlkem-sys-reset` | 31888 | `e1c8c58b110dfeb7428baea5ae21226a73e862c390f2b66b790335867d01267d` | pass, `checks=9701 errors=0` |
+| `mlkem-sys-smoke` | 31889 | `4f87e804bced1122d57a0ece4b931371e80096b6ffbd24c0d29bb9b48a19a41f` | pass, `checks=14407 errors=0` |
+| `bench-build` | 31890 | `cb8605d8a769405d7b0a5024948b3e0ca57a6312960ca9ddb09657ac73196042` | pass |
+| `reuse-lint` | 31891 | `e368488fa1c4fef4342908bb8b1d4a57fb30c7518cd1cdd06befe422d3772ecf` | pass |
+| `mlkem-ct-greps` | 31892 | `91862407398e18793372c6ae6f9aa26b0241503756f4ffb17be36971ae4892b1` | pass |
+| `dma-plain-fifo` | 31893 | `48c31d8cf3fe2bb24e805a82ff354397364ca14e82ffdd0d70a95e54106a5b57` | pass, `checks=176340 errors=0` |
+| `mlkem-top` | 31894 | `214dcda3980bf7f796f5d75bd7910e7c6247885fcbf3bf3c35583855699a55e5` | pass, `checks=34 errors=0` |
+| `mlkem-smoke` | 31910 | `342f40baac3fcf1539f16459105d8b964ef3d99b0541e952ff3a1846c856a859` | pass, `checks=89 errors=0` |
+| `mlkem-uvm-ni` | 31912 | `632fa607b1440d915415bf45875247d3998f148b7cad011363320ff9f6ca1a08` | pass, `checks=59 errors=0` |
+| `mlkem-sys-nist-s0` | 31913 | `2d8a729a2f625d557f8d64fbdb83a810cf4a3b936baba836194bcb609efd2990` | pass, `checks=33504 errors=0` |
+| `mlkem-sys-nist-s1` | 31914 | `0569dea58520b7a1327108ed6fd7b8700b81e761e02479c4d0db814d9d124365` | pass, `checks=32385 errors=0` |
+| `mlkem-sys-nist-s2` | 31915 | `e073796da856c604914ca2e303dd5cc94eab5cc750b199e3076bdf3851e6fdb9` | pass, `checks=32385 errors=0` |
+| `mlkem-sys-nist-s3` | 31916 | `6a0358b207b0df765a40881b2ecf629370491853178f48ce0edfc5358ba0e259` | pass, `checks=31606 errors=0` |
+| `dma-smoke` | 31918 | `3810dfa589e99321258dc26c9acb811e4b8c7dc4dbeaa521d331f6430e8e6e7c` | pass, `checks=10693 errors=0` |
+| `dma-sg-random` | 31919 | `bb849fd68b7958e34bbcea85b1cbd8d5460bae85bf0573d5b872ba039eba30b5` | pass, `checks=415867 errors=0` |
+| `dma-ring-wrap` | 31920 | `2fe08f615a16333853b0ebe7400b713126b59b24993fa0fd2aaf7adec6d9ab38` | pass, `checks=26835 errors=0` |
+| `dma-backpressure` | 31921 | `0774d5223c67df79a735160d6cdfd7fbaed32f9a192324f9a7ca0c7153bab0ce` | pass, `checks=11048 errors=0` |
+| `dma-errors` | 31922 | `d281bb514ce518b03de1b0b448ea77182d9db68a67929f263b11dbb2915a5967` | pass, `checks=15255 errors=0` |
+| `dma-noninterference` | 31923 | `183d238deb342d85d77a88f751249ab9e3df2f8d433d0f0851f943f97668d405` | pass, `checks=40003 errors=0` |
+| `dma-irq` | 31924 | `8119ff07e4885326c5cfa585bbe4ab7c367e63a920fc776b48d5b47d013d7068` | pass, `checks=64376 errors=0` |
+| `dma-regs` | 31925 | `3fcf503beb16adc670c4239b86f215119907e4a3cc0fa7658ebda41478a6b672` | pass, `checks=290 errors=0` |
+| `dma-plain-smoke` | 31926 | `4dfd61641ec685a3b0c3ec8814dbfff635f62d830fb99dafa63e13d5d4a26ebf` | pass, `checks=4138 errors=0` |
+| `dma-plain-sg` | 31927 | `95e3c463512964afe4b7c42a748e5b88342168b4d79fe3aae61934fc32949b85` | pass, `checks=160138 errors=0` |
+| `dma-plain-wrap` | 31928 | `98e80faf4a9254b71dfd467097aa7e7ab26655bb368ce30593842d08f2368a54` | pass, `checks=10767 errors=0` |
+| `dma-plain-backpressure` | 31929 | `77c791e78fd81ee2e3277babd2787e159968999dadf20e13052a2f4b9244b6e5` | pass, `checks=4299 errors=0` |
+| `dma-plain-errors` | 31930 | `45bd8611ce697607c230ae9d242081a2be8356b25fadf0546fa56e7bb7e15f27` | pass, `checks=6550 errors=0` |
+| `dma-plain-reset` | 31931 | `097bfd23483c8e648dea1fb3211448ca7bb59781996379a122046e229346e6a3` | pass, `checks=38297 errors=0` |
+| `dma-plain-rollover` | 31932 | `f2a5b62dc1d59735316f7e93b623453327714adb75709850450285d673766bb8` | pass, `checks=659834 errors=0` |
+| `dma-plain-regs` | 31933 | `4e6a1bb4acf26084b6bea91eab831eafd631ccdfdcc55b070a1e1ae0c2b2fd68` | pass, `checks=233 errors=0` |
+
+| Build | Job | What it is for | Verdict | Log sha256 |
+|---|---|---|---|---|
+| 1049 | `mlkem-image-async` | timing through reset pins, and the netlist after place and route | pass; no SmartTime command failed | `134c6b93c6ee897d7da3c1c891e2b31c0635df701bef72cc542139de74b73679` |
+| **1050** | `mlkem-image` | **the image plan 5.D programs**, once PR #84 is merged | timing **met**, worst slack 2.209 ns; the flow matches `build.tcl` | `152ea85f27bebcb0486e5d0189bc1227a588a19cd405874f0016a64a717fb0df` |
+
+**Build 1049's report describes build 1050's image.** The two have the same fabric digest (`a58721b6bb01dcf2c0a299fdefc923b5ba6a47883be476b97d48a40f67094ce3`) and entire bitstream digest (`7b2815058a12f537f8519f59bf09ca6f05707702d4d7ec837f0961881376bf9a`), and their setup, hold and violation reports don't differ in any line but the date.
+
+What 5.D and 6.D take from build 1050, in place of the 1035 figures above:
+
+| Figure | Build 1050 | Build 1042, for comparison |
+|---|---|---|
+| `.job` sha256 | `3c59da3d92a12f539de67d4dc860160ce2f94ce442ef8e0cab730f6e107736c6` | never program it |
+| Worst setup slack `clk_axi_100m` / `clk_tl_80m` / `clk_tl_125m` | 2.209 / 10.835 / 6.800 ns | 1.613 / 10.812 / 6.777 ns |
+| Worst hold slack, same clocks | 0.069 / 0.078 / 0.078 ns | 0.069 / 0.072 / 0.072 ns |
+| Setup and hold checks, constrained / unconstrained | 19,368 / 0 each, 3,774 of them recovery and removal checks | 16,766 / 0 each |
+| 4LUT, DFF, Math, LSRAM, uSRAM | 27,619 (9.2%), 11,171 (3.7%), 46 (5.0%), 10 (1.1%), 52 (1.9%) | 26,829, 9,872, 46, 6, 76 |
+
+The change costs 1,299 flops, 790 4LUTs and 4 LSRAMs, and frees 24 uSRAMs. The worst path is still from `u_hio/f_rd_q` to the Keccak state, and it got 0.6 ns faster. One build of each can't separate the change from placement.
+
+**The netlist trace** on 1049's `SsPcieTop_ba.v` (`python3 fpga/mlkem-image/flow/clr_trace.py <file>`, under 30 s) prints `52 uSRAMs, all in the seed file and the slots; 10 LSRAMs` and ends with `CLR_TRACE pass: 70 pins outside, all payload (2427 cleared flops)`. It must fail on these, and does:
+
+| Netlist | Result |
+|---|---|
+| 1041's, from before this change | `uSRAMs outside the seed file and the slots`: the 24 that had to go |
+| 1049's with `tvalid_g`'s table `4'h8` → `4'hA`: the gate ignores `rst_e_n_q` | `u_gate/tvalid_g is not an AND with rst_e_n_q in this netlist` |
+| 1049's with `lq_mem_awe1_0_a2_2`'s table `16'h4000` → `16'h4400`: a write enable of the length queue ignores `o_tvalid` | `not payload`: enables of `lq_mem`'s flops |
+| the same, and the cell's type `CFG4` → `ZZZ4` | `lq_mem_awe1_0_a2_2 is a ZZZ4 with a table this script can read`. The script as of e91a42a evaluated cells of unknown types |
+
+The script follows paths through multipliers, since some of ours have no register between inputs and output. What it lists inside the engine is all named in `rtl/mlkem/README.md`, "The soft reset and the DMA".
+
+### What the simulations don't cover
+
+The system bench joins the real `SsDmaTop` and the image's own `SsPcieUser`. Everything outside those two is only built, never simulated:
+
+- **PF_PCIE**, Microchip's PCIe core. ss 4's BAR0 agent and host memory model stand in for it.
+- **`SsPcieTop`'s wiring**: which DMA port goes to which core port, the address and ID widths, the clocks and resets. The bench has its own copy of the DMA-to-engine connections.
+- **`SsPcieIrq` and the MSI.** The bench counts `o_irq` pulses, not interrupts at a host.
+- **The crossing between the 100 MHz AXI clock and the PCIe core's TL clock.** The bench has one clock.
+- **PERST#**, and any reset of the link or the device while jobs run.
+- **Any delay.** A signal that arrives late looks the same as one that arrives in time. That is how PR #84's finding 1 got past every run above; `mlkem-clr` models it for the one path where it mattered.
+
+The loopback image has the same shell and has run on the kit (build 932). For the engine image, plan 5.D is the first test of all of these.
 
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 

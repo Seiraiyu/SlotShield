@@ -78,13 +78,15 @@ module SsMlkemHashIo (
   logic        rd, p1_q, p2_q, t1_q, t2_q, l1_q, l2_q;   // read pipeline: valid, tail, last
   logic        cmd_sent_q, start1_q, done_q;
   logic [63:0] tail_word, push_sec;
-  logic [63:0] f_data_sec [FDEPTH];
-  logic        f_last [FDEPTH];
+  // The queue is flops, not uSRAM: a word is read one cycle after it is written, and Microchip gives no
+  // write-to-read time for a uSRAM (rtl/mlkem/README.md, "Reading a word just written").
+  (* syn_ramstyle = "registers" *) logic [63:0] f_data_sec [FDEPTH];
+  (* syn_ramstyle = "registers" *) logic        f_last [FDEPTH];
   logic [2:0]  f_rd_q, f_wr_q;
   logic [3:0]  f_cnt_q;
   logic        push, pop, f_ne;
   logic [3:0]  push_bytes;
-  logic [3:0]  f_bytes [FDEPTH];
+  (* syn_ramstyle = "registers" *) logic [3:0]  f_bytes [FDEPTH];
   logic        take_out;
   logic [63:0] xof_pub;                 // D2: the squeeze, public only during SAMPLE (rho || j || i)
   logic        cb_busy, cb_done, cb_rdy, cb_we, sn_busy, sn_done, sn_rdy, sn_we;

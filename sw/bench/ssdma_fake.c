@@ -160,6 +160,7 @@ static void fk_run(struct ssdma_fake *f) {
 
 /* Soft reset: power-on state, except RING_BASE and RING_LOG2, which survive it (SsDmaRegs). */
 static void fk_reset(struct ssdma_fake *f) {
+  if (f->hang && f->npkt) f->hung = 1;
   f->en = 0;
   for (int ch = 0; ch < 2; ch++) {
     f->halted[ch] = 0;
@@ -169,10 +170,12 @@ static void fk_reset(struct ssdma_fake *f) {
     f->busy[ch] = 0;
     f->err[ch] = 0;
   }
-  f->rd = 0;
-  f->len = 0;
-  f->npkt = 0;
-  f->open = 0;
+  if (!f->stale) {
+    f->rd = 0;
+    f->len = 0;
+    f->npkt = 0;
+    f->open = 0;
+  }
   f->irq_en = 0;
   f->irq_pend = 0;
   f->irq_line = 0;
@@ -193,7 +196,10 @@ static uint64_t fk_rd(void *ctx, uint32_t off) {
   case SSDMA_OFF_R_ID: return 0x5353504300000000ull | (uint64_t)f->version;
   case SSDMA_OFF_R_SCRATCH: return f->scratch;
   case SSDMA_OFF_R_LINK: return f->link;
-  case SSDMA_OFF_R_CTRL: return f->ones ? ~0ull : f->en | (f->resetting ? 0x100u : 0u);
+  case SSDMA_OFF_R_CTRL:
+    if (f->ones) return ~0ull;
+    if (f->hung) return 0x100u;
+    return f->en | (f->resetting ? 0x100u : 0u);
   case SSDMA_OFF_R_STATUS: return (uint64_t)f->halted[0] << 8 | (uint64_t)f->halted[1] << 9;
   case SSDMA_OFF_R_CYCLES: return f->cycles;
   case SSDMA_OFF_R_IRQ_EN: return f->version >= 3 ? f->irq_en : 0;

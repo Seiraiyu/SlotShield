@@ -20,6 +20,19 @@ class ss_mlkem_nist_seq extends uvm_sequence #(ss_kat_item);
     super.new(name);
   endfunction
 
+  // +kat_vectors=<file>[:<file>...] +kat_cases=<n>[:<n>...] [+kat_shards=<n> +kat_shard=<k>]
+  function void from_plusargs();
+    string v, c;
+    string counts[$];
+    if (!$value$plusargs("kat_vectors=%s", v)) `uvm_fatal("KAT_ARGS", "no +kat_vectors=<file>[:<file>...]")
+    if (!$value$plusargs("kat_cases=%s", c))   `uvm_fatal("KAT_ARGS", "no +kat_cases=<n>[:<n>...]")
+    void'($value$plusargs("kat_shards=%d", shards));
+    void'($value$plusargs("kat_shard=%d", shard));
+    split_list(v, files);
+    split_list(c, counts);
+    foreach (counts[i]) want_cases.push_back(counts[i].atoi());
+  endfunction
+
   virtual task body();
     int unsigned seen = 0;
     if (files.size() == 0 || files.size() != want_cases.size())
@@ -177,3 +190,22 @@ class ss_mlkem_ni_seq extends uvm_sequence #(ss_kat_item);
     end
   endtask
 endclass
+
+// A good job's packet from golden-made inputs (the raw tests' good jobs).
+function automatic void good_packet(ss_kat_op_e op, bit [31:0] tag, ref bit [63:0] w[$]);
+  ss_kat_item it = ss_kat_item::type_id::create("good");
+  ek_t ek;
+  dk_t dk;
+  ct_t ct;
+  k_t  k;
+  it.op = op;
+  it.d  = rand32();
+  it.z  = rand32();
+  it.m  = rand32();
+  ss_golden_mlkem768_keygen(it.d, it.z, ek, dk);
+  ss_golden_mlkem768_encaps(ek, it.m, ct, k);
+  it.ek = ek;
+  it.dk = dk;
+  it.ct = ct;
+  req_packet(it, tag, w);
+endfunction

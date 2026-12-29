@@ -7,17 +7,19 @@ ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the
 | File | What it is |
 |------|------------|
 | `ssDmaPkg.sv` | the shared numbers: descriptor layout, status bits, error codes, register word indices, AXI IDs, the burst-size rule and the descriptor check |
-| `SsDmaFifo.sv` | a show-ahead FIFO of 64-bit beats plus TLAST, inferred LSRAM; used for H2C's read buffer, C2H's write buffer and the loopback |
+| `SsDmaFifo.sv` | a show-ahead FIFO of 64-bit beats plus TLAST, always LSRAM (an attribute; `rtl/mlkem/README.md`, "Reading a word just written"); used for H2C's read buffer, C2H's write buffer and the loopback |
 | `SsDmaRegs.sv` | the BAR0 register block, an AXI4 slave behind PF_PCIE's AXI master; replaced env 2.B's `SsPcieAxiResp` in plan 4.B |
 | `SsDmaH2c.sv` | host-to-card channel: fetch descriptor, check it, read its buffer in credit-limited bursts, stream it out, write status back |
 | `SsDmaC2h.sv` | card-to-host channel: fetch descriptor, check it, fill its buffer from the stream in write bursts sized from whole packets, write status back |
 | `SsDmaAxiMux.sv` | shares PF_PCIE's one AXI slave port between the channels (round-robin; W bursts never interleave; R and B routed by ID) and holds the declassification point |
-| `SsDmaLoop.sv` | ss 4's loopback: the H2C stream into the C2H stream through one 16 KiB FIFO. ss 5's ML-KEM engine takes its place |
+| `SsDmaLoop.sv` | ss 4's loopback: the H2C stream into the C2H stream through one 16 KiB FIFO. `fpga/pcie/SsPcieUser.sv` puts it in the loopback image; the engine image's own `SsPcieUser` (`fpga/mlkem-image/`) puts `SsMlkemTop` there instead |
 | `SsDmaTop.sv` | the top plan 4.B instantiates: BAR0 slave port, DMA master port, the stream pair, and `o_clr` (soft reset) |
 
 **Register map and descriptor format:** the numbers live in `ssDmaPkg.sv`, and design 1670 ("Register map", "Descriptor and ring format") explains them. In short:
 - BAR0 holds ID (`SSPC` v3), SCRATCH, LINK, CTRL (enables, soft reset), STATUS, CYCLES, IRQ_EN (0x038) and IRQ_PEND (0x040, write 1 to clear), plus one block per channel at 0x100 (H2C) and 0x200 (C2H): ring BASE, LOG2, TAIL, HEAD, BYTES, BUSY and ERR.
 - A descriptor error halts its channel and clears that channel's CTRL enable; only the soft reset (CTRL[8]) recovers. The soft reset waits until neither channel has anything on the AXI port (no request, burst, W beat or response owed), then clears.
+- **Known weakness, for ss 7's design:** C2H can't leave a data burst (`S_DW`) without data. It starts a burst only for beats its FIFO holds, so in a correct design it always has them. But if a fault ever broke that count, C2H would never go quiet, the soft reset would wait for it for ever, and only programming the card again would recover it. A bounded wait or a forced clear needs an answer for the AXI burst left open, so ss 5 records it and doesn't change it (PR #84 review, finding 1).
+- The soft reset empties the two FIFOs by their counts. Their RAMs keep the last words that passed through, requests and answers included, until later traffic overwrites them.
 - Rings live in host memory: 32-byte descriptors with the status written back in place. The host polls them, or since v3 waits for an interrupt (below).
 
 **Interrupts (v3, ss 6.B):**

@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
-// SsPcieDiagTop: the pcie-diag image (ss 4.C, plan 1726 Task 9a). It is fpga/pcie/SsPcieTop.sv, the
-// loopback image, with one addition: SsPcieStatus prints PERST#, the TX PLL lock, PCIE_INIT_DONE and
-// the LTSSM state on the kit's console UART (R4), so a bench run can see how far the endpoint gets
-// when the host doesn't enumerate it (bench run 312). The PCIe configuration is the loopback
-// image's: components/ and constraints/ are fpga/pcie's, byte for byte, apart from the UART pin
-// (README.md). Every line below that is not marked "pcie-diag" is SsPcieTop's, unchanged.
+// SsPcieDiagTop: the pcie-diag image, a frozen ss 4.C diagnostic (plan 1726 Task 9a). It is
+// fpga/pcie/SsPcieTop.sv as it was at commit 0a161e3, the loopback image of that time, with one
+// addition: SsPcieStatus prints PERST#, the TX PLL lock, PCIE_INIT_DONE and the LTSSM state on the
+// kit's console UART (R4), so a bench run can see how far the endpoint gets when the host doesn't
+// enumerate it (bench run 312). components/ and constraints/ are that commit's too, apart from the
+// UART pin and PF_DRI_C0 (README.md). fpga/pcie has changed since, and this copy is not kept in step
+// with it. Every line below that is not marked "pcie-diag" is SsPcieTop's as at 0a161e3, except the
+// module's name and SsDmaTop's interrupt ports (i_irq_hw, o_irq), tied off when ss 6.B added them.
 //
 // SsPcieTop's own header follows.
 //

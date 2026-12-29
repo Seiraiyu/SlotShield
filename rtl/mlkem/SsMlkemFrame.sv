@@ -67,8 +67,9 @@ module SsMlkemFrame (
   logic [8:0]  rd_k_q;
   logic        rd, p1_q, p2_q, w0_1_q, w0_2_q, w1_1_q, w1_2_q, l1_q, l2_q;
   logic [63:0] hdr0, word1_sec, push_sec;
-  logic [63:0] f_data_sec [FDEPTH];
-  logic        f_last [FDEPTH];
+  // Flops, not uSRAM, for the reason given in SsMlkemHashIo's queue.
+  (* syn_ramstyle = "registers" *) logic [63:0] f_data_sec [FDEPTH];
+  (* syn_ramstyle = "registers" *) logic        f_last [FDEPTH];
   logic [2:0]  f_rd_q, f_wr_q;
   logic [3:0]  f_cnt_q;
   logic        f_ne, pop, last_out;

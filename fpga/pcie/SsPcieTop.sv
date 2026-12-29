@@ -13,7 +13,7 @@
 // 802-806), so its ports are PCIE_1_*, PCIESS_AXI_1_M_* (BAR0) and PCIESS_AXI_1_S_* (DMA).
 // Data path: BAR0's AXI master -> SsDmaTop's register slave; SsDmaTop's DMA master -> PF_PCIE's AXI
 // slave, whose one address-translation window passes AXI addresses through as host bus addresses;
-// SsDmaTop's H2C stream -> SsDmaLoop's FIFO -> its C2H stream (ss 5 puts the ML-KEM engine there).
+// SsDmaTop's H2C stream -> SsPcieUser -> its C2H stream; each image's App supplies its SsPcieUser (plan 5.C).
 // Everything new runs on the AXI clock, except SsPcieIrq's pulse into PCIE_1_INTERRUPT[0], which
 // is made on the TL clock (ss 6.B). Crossings: the LTSSM debug bus, and SsPcieIrq's handshake.
 // Pins and their sources: constraints/pcie.pdc.
@@ -177,8 +177,8 @@ module SsPcieTop (
   logic [63:0] s_rdata_sec;
   logic [7:0] s_wstrb;
 
-  // The loopback: SsDmaTop's H2C stream through SsDmaLoop's FIFO into its C2H stream. dma_clr is the
-  // soft reset, which empties the FIFO with the channels.
+  // SsPcieUser sits between SsDmaTop's H2C and C2H streams. dma_clr is the soft reset, which empties
+  // it with the channels.
   logic h2c_tvalid;
   logic h2c_tready;
   logic h2c_tlast;
@@ -416,11 +416,9 @@ module SsPcieTop (
     .o_irq(dma_irq)
   );
 
-  // The loopback FIFO: 2048 beats (16 KiB) of LSRAM, TLAST kept with each beat.
-  SsDmaLoop #(
-    .DEPTH(2048),
-    .AW(11)
-  ) u_loop (
+  // What the card does with the streams: this App's SsPcieUser (SsPcieUser.sv here is the loopback;
+  // fpga/mlkem-image has the ML-KEM engine's). dma_clr is the soft reset.
+  SsPcieUser u_user (
     .i_clk(axi_clk),
     .i_rst_n(axi_rst_n),
     .i_clr(dma_clr),

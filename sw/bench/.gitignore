@@ -4,3 +4,6 @@
 ssdma-test
 ssdma-loop
 out/
+mlkem-kat-test
+ssmlkem-kat
+kat-obj/
