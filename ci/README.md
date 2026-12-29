@@ -2488,14 +2488,14 @@ Task 6 moved code that existing benches use, so its reruns show that nothing cha
 
 ### Task 11: the engine image, `mlkem-image`
 
-`fpga/pcie`'s shell with one ML-KEM-768 engine behind the DMA, both on the 100 MHz AXI clock. **Timing is met.** Two builds, both Libero 2026.1:
+`fpga/pcie`'s shell with one ML-KEM-768 engine behind the DMA, both on the 100 MHz AXI clock. **Timing is met.** Two builds, both Libero 2026.1, **both superseded by build 1042** (next section):
 
 | Build | Commit | What it is for | Verdict | Log sha256 | `.job` sha256 |
 |---|---|---|---|---|---|
 | 1032 | b0344f1 | generates the flow, committed as `fpga/mlkem-image/flow/build.tcl`. Don't program it | met, worst slack 2.455 ns | `d8bb9ac7224b9641ae7e1bc8361d7a52b8201875ea09a4369d1a98e412c0aa25` | `7f26c7b0f947c12972899cebb8600f99476805c84038cf8f85b3ed6dfce2dc47` |
-| **1035** | 13566c7 | **the image plan 5.D programs**: built with its flow committed, and the flow didn't drift | met, worst slack 2.455 ns | `d5395be350d4aab68d308e5e2e39a6c539fd12666fbd5a7638d09123dad52fc6` | `fa8ef61d6f6318562f00297ab6859f63005fdbf73c70c38aa32cd62e87a5d8ba` |
+| 1035 | 13566c7 | **superseded, never program it**: it has the soft-reset fault PR #84's review found (below). Built with its flow committed, and the flow didn't drift | met, worst slack 2.455 ns | `d5395be350d4aab68d308e5e2e39a6c539fd12666fbd5a7638d09123dad52fc6` | `fa8ef61d6f6318562f00297ab6859f63005fdbf73c70c38aa32cd62e87a5d8ba` |
 
-The two builds' timing reports, pin reports and utilisation are identical; only the `.job` hashes differ. What 5.D and 6.D take from build 1035:
+The two builds' timing reports, pin reports and utilisation are identical; only the `.job` hashes differ. Build 1035's figures, kept for comparison:
 
 | Figure | Value |
 |---|---|
@@ -2509,6 +2509,68 @@ The two builds' timing reports, pin reports and utilisation are identical; only 
 **The size adds up.** The engine alone (build 1018) is 24,079 4LUTs and 67 uSRAMs, and the loopback shell (build 939) is 3,759 and 11. The image has 26,902 4LUTs in build 1032, a little less than the sum, and exactly 78 uSRAMs. Its 6 LSRAMs are the engine's 4 and the DMA's 2, because the loopback FIFO's 8 are gone.
 
 **For ss 7:** the worst `clk_axi_100m` paths run from the Keccak client's FIFO read pointer (`u_hio/f_rd_q`) to the Keccak state (`u_perm/o_state_sec`): 7.28 ns, a minimum period of 7.41 ns. It is the path class that limited the engine alone in build 1018. Libero's report lists five paths per clock, not the ten plan 1785 asked for. At 100 MHz a DECAPS takes 166 to 167 µs by the cycle model, above the portal's 150 µs; ss 7's faster engine clock carries that claim (design 1738). This build makes no speed claim.
+
+### PR #84's review: the soft reset and the DMA
+
+The review found that a soft reset could leave the DMA waiting for ever (finding 1): the engine's `o_tvalid` fell through a reset pin, a path Libero doesn't time. `SsMlkemClrGate` fixes it. `rtl/mlkem/README.md`, "The soft reset and the DMA" explains the fault, the fix and what the evidence below shows; "Reading a word just written" covers the RAM question the same review raised.
+
+The last commit that changes RTL is **f6b2fba**; later ones change scripts, benches and text. All sims are on RyuSim 2.4.3-88c1df4.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `neg-mlkem-clr-nogate` | 30823 | bac054a | `1d96fd139effc7d2b02f52dd3b1d6addf5e27deedda16b94e10438c55ead5050` | fails as it must, on the first commit, before the gate was in the RTL: the DMA took 8 bytes of a dropped answer (status word `a0000e18` instead of `a0000e10`) |
+| `mlkem-clr` | 30825 | bac054a | `a24d916db5c25c1916cf6d07ac645913d1ba3fa8567e05d8d3a6b2785fb03c8d` | pass, `checks=372 errors=0` |
+| `mlkem-clr` | 30860 | f6b2fba | `9a0f0ffa313a399448c6ba59b0fc30081493bddcc22bef66f5ea489f4fcb66d6` | pass, `checks=372 errors=0` |
+| `neg-mlkem-clr-nogate` | 30887 | f6b2fba | `6f33ff84b9b26d1aeb05a125fb266e62b009c2861b38479a4616e3c482a0dd83` | fails as it must: without the gate a beat is offered in the cycle after the clear |
+| `mlkem-top` | 30905 | f6b2fba | `ca47d3336e2a431bedcdb4ef679c0c2226423415af347f5594c62942712814f6` | pass, `checks=34 errors=0` |
+| `mlkem-smoke` | 30906 | f6b2fba | `e8afc90eeb5fae9e6ac41ad5fb464f8dd0ecdbaa86d903ffdca77634fa514ff8` | pass, `checks=89 errors=0` |
+| `mlkem-uvm-ni` | 30914 | f6b2fba | `bcc0d5d37cebcb0101efda02d926821f1e782997f7ea3a1a6936f6496323ea49` | pass, `checks=59 errors=0` |
+| `mlkem-sys-smoke` | 30913 | f6b2fba | `99051edd0787101ff33bfb779942398faa55a56c627cec3035604ab4db20775d` | pass, `checks=14407 errors=0` |
+| `neg-mlkem-sys-corrupt` | 30915 | f6b2fba | `15c5edf15b2cd28c52a019fceec331a20bc9a63747a53bfd91a2b11d996fc235` | fails as it must, `errors=892`: one `KAT_WIRE` and 891 `DMA_DATA`, as in run 30514 |
+| `mlkem-sys-nist-s0` | 30968 | f6b2fba | `a4b46ece2694a4b76ea3c7c7f4e88f00a7ab5dc12d419b15e9fcc5e7f1cfb778` | pass, `checks=33504 errors=0` |
+| `mlkem-sys-nist-s1` | 30992 | f6b2fba | `8ad75e45b031da0c0698ce2f0459a48e3a8aed2c83a4bd725ed86d247c09a1fb` | pass, `checks=32385 errors=0` |
+| `mlkem-sys-nist-s2` | 30993 | f6b2fba | `483cd81e10a45cf74e93472fa28abb550118ca3a6121d641bdcd74b37f8909a6` | pass, `checks=32385 errors=0` |
+| `mlkem-sys-nist-s3` | 30996 | f6b2fba | `e77764db8a90ed5a4ad0c8eb99f9e835feb79f9c0b2342b5ceef992675ce34a2` | pass, `checks=31606 errors=0` |
+| `mlkem-sys-reset` | 31035 | 5636c90 | `b140ecd409b666eae9b11980cbb7ba23f722f8ed971595a9f08eb7232d11fe9e` | pass, `checks=9701 errors=0`: a soft reset at each of five points of an answer, and a good decaps after each |
+| `mlkem-ram-collide` | 31033 | 5636c90 | `1a5622405e3ffa93d6ee59176a56892869f949b9a88d8bb8173fb984de47c440` | pass, `checks=486 errors=0`, with every read on the write's own edge corrupted: 43 to 377 such reads per memory |
+| `mlkem-ram-next` | 31020 | 5636c90 | `664e6f822fcfbc46bd111d177720c4d1af728cb6ed9b7a0418ab9a1dc8db9518` | pass, `checks=486 errors=0`, with every read one cycle after a write corrupted. The seed file had 78 and 53 such reads and the slot halves 43 to 498; no answer changed |
+| `lint-sv` | 30920 | 5636c90 | `754dc339e7e218faf8dffba76bf3b724badc51ae214f189d42b8e8c69cff2fd5` | pass |
+| `mlkem-ct-greps` | 30921 | 5636c90 | `47e46ffdb64199a0c0c7220d9d2dd7769fce2f17c79c4bff7110b386a4b9d2ee` | pass |
+| `reuse-lint` | 30922 | 5636c90 | `cd1ddd162ab5b8c3de44ca33addf2a643dd7db82f5417a98a7c16f944f59c892` | pass |
+| `bench-build` | 30923 | 5636c90 | `4159f31fa5143142ee8028dedbd18d60632c7647da3b4779781190b638913230` | pass |
+| `disclosure-check` | 30865 | f6b2fba | `a8ea043f7feefb625da2e9a71e148d67656938dfe3ce654da29b45fe8e319e5c` | pass |
+
+**`mlkem-ram-next` stays in the nightly set**, because it is green: the engine does read words of the seed file and the slots one cycle after writing them, but no answer uses that data in these 42 NIST cases.
+
+| Build | Job | Commit | What it is for | Verdict | Log sha256 |
+|---|---|---|---|---|---|
+| 1040 | `mlkem-image-async` | 05dc048 | first try | **failed**: the image met timing, then SmartTime crashed (segmentation fault) in the extra report `constraints_coverage` as text. The flow no longer asks for it | `b0bd9164f10bbd96786db29dfdea4626413253ce69233587003a62e32eef1071` |
+| 1041 | `mlkem-image-async` | 369d57b | timing through reset pins, and the netlist after place and route | pass; no SmartTime command failed | `32a041fbf052d0fb67c78b3c1771a79b347d91a85f7e80b8c6c7ecb7287e1c1c` |
+| **1042** | `mlkem-image` | 369d57b | **the image plan 5.D programs**, once PR #84 is merged | timing **met**, worst slack 1.613 ns; the flow matches `build.tcl` | `e5b24d4762d19e2e908f470ca619233ae7a5fbe5c87dfd37cce485744702f873` |
+
+**Build 1041's report describes build 1042's image.** The two have the same fabric digest (`fce79654bb69e39fee08e8128977ede37498432dd2aa546339927d3397350e8d`) and entire bitstream digest (`a3c3b1e43e1e146de9131f67d5f76e93e42ca297ae24262bced916b2e4fac4b6`), and their setup, hold and violation reports don't differ in any line but the date.
+
+What 5.D and 6.D take from build 1042, in place of the 1035 figures above:
+
+| Figure | Value |
+|---|---|
+| `.job` sha256 | `8e4a7088a544e753a28d59fbfd792f587ac784b3dae3a99371cdc12b5391f79b` |
+| Worst setup slack `clk_axi_100m` / `clk_tl_80m` / `clk_tl_125m` | 1.613 / 11.326 / 7.291 ns |
+| Worst hold slack, same clocks | 0.069 / 0.072 / 0.072 ns |
+| Setup and hold checks, constrained / unconstrained | 16,766 / 0 each, 3,770 of them recovery and removal checks |
+| 4LUT, DFF, Math, LSRAM, uSRAM | 26,829 (9.0%), 9,872 (3.3%), 46 (5.0%), 6 (0.6%), 76 (2.7%) |
+
+The worst slack fell from 2.455 ns to 1.613 ns. The path is of the same class as before (`u_hio/f_rd_q` to the Keccak state), and the change adds nothing to it, so placement is the likely reason; one build of each doesn't prove it. The two uSRAMs fewer fit the ROM delay stages, which are flops now.
+
+How to read build 1041's artifact: its log's summary line for the worst corner is below, one entry per group of paths. `async_control` has paths in at a reset pin (`ALn`), so the option worked. `usram_write` is **not** evidence: none of its paths starts at a write clock.
+
+```
+ASYNC_LINES paths_slow_lv_ht.rpt c2h_read:lines=1285,ALn=0,W_CLK=0,R_DATA=451 seed_read:lines=2895,ALn=0,W_CLK=0,R_DATA=2061 fr_read:lines=2847,ALn=0,W_CLK=11,R_DATA=69 slot_read:lines=2855,ALn=0,W_CLK=0,R_DATA=2061 hio_read:lines=3415,ALn=0,W_CLK=0,R_DATA=10 reset_to_dma:lines=3063,ALn=10,W_CLK=11,R_DATA=87 h2c_read:lines=851,ALn=0,W_CLK=0,R_DATA=73 async_control:lines=3535,ALn=10,W_CLK=0,R_DATA=114 lq_read:lines=3367,ALn=0,W_CLK=0,R_DATA=10 usram_write:lines=2451,ALn=0,W_CLK=77,R_DATA=573 engine_to_dma:lines=3063,ALn=10,W_CLK=0,R_DATA=39
+```
+
+The netlist trace on 1041's `SsPcieTop_ba.v` (`python3 fpga/mlkem-image/flow/clr_trace.py <file>`, about 20 s) ends with `CLR_TRACE pass: 72 pins outside, all payload (2423 cleared flops)`.
+
+**Still open:** the uSRAM's write-clock-to-read-data figure from Microchip's datasheet (`rtl/mlkem/README.md`, the table of time left). Libero has no such delay.
 
 ### What the simulations don't cover
 
