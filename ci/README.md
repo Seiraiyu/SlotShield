@@ -2620,7 +2620,7 @@ Design 1748, plan 2W.B (doc 1784). This stage moves SlotShield from RyuSim 2.4.2
 
 **Version.** The pin is commit b30c340. It reached `main` inside PR #68 (ss 5.B, squashed as 83ace6d), because the engine's UVM benches needed it first, so this stage's PR doesn't show it. Every sim below ran at 17a0a4f with `ran_digest` `sha256:cf7d8f4f9dec6a368e6bac2576978509bf06314807103dd1e03dee19059ec631`, the lock's and the catalogue's.
 
-**The gate ran without ss 5.B's RTL,** which wasn't on this branch at 17a0a4f. 5.B's own runs on 2.4.3 are in "ss 5.B results". 5.B also changed `rtl/poly`, so ss 3's 17 `poly-uvm-*` jobs are run again on `main` at 83ace6d, and their results are recorded on this stage's pull request.
+**The gate ran without ss 5.B's RTL,** which wasn't on this branch at 17a0a4f. 5.B's own runs on 2.4.3 are in "ss 5.B results". 5.B also changed `rtl/poly`, so ss 3's 17 `poly-uvm-*` jobs ran again on `main` at 83ace6d (sims 30304 to 30589, not contiguous): all pass, with the check counts of their gate runs. Ids and log hashes are in a comment on PR #80.
 
 **What the gate covered, and why** (Q2485): the `pr` set and every job whose bench uses what #909 and #910 fixed. All our UVM benches pass virtual interfaces through `uvm_config_db`, so that is every job with a `uvm_dpi` key, negatives included: 68 jobs (61 sims, 6 host, 1 lint). The plain `nightly` jobs come with the first nightly after the merge, and the plain negatives keep their 2.4.2 runs until ss VR.
 
@@ -2650,7 +2650,12 @@ Design 1748, plan 2W.B (doc 1784). This stage moves SlotShield from RyuSim 2.4.2
 
 **Commits.** The roadmap merge squashes the branch, so the cited commits are tagged: `evidence/ss-2wb-gate` (17a0a4f, every run in the tables, and sim 28863) and `evidence/ss-2wb-final` (the branch's head at the PR; later heads get `-2`, `-3`). After 17a0a4f the branch's own changes are only this file, `rtl/keccak/README.md`, `ci/run --follow` and its stub tests, none of which changes what a sim job runs. It then merges `main` at 83ace6d, and the PR's checks cover that head.
 
-The full 2.4.3 sweep is the first 07:00 UTC nightly on main after the merge; its results are added below when it has run.
+**The full 2.4.3 sweep: 147 of 147 pass.** This is the first nightly on `main` after the merge, at 1b143e1 (2026-12-29, settled 08:03 UTC): 137 sims, 9 host jobs and 1 lint, which is every job in the `pr` and `nightly` sets. The 15 `pr` jobs ran on the push (runs 30590 to 30604), the 132 others in the nightly (runs 31055 to 31297, not contiguous). Every sim ran on 2.4.3-88c1df4 at the pinned digest.
+- **106 sims also ran in the last 2.4.2 nightly** (19772d8). All 106 have exactly the same check and error counts.
+- **The other 31 sims are ss 5.B's,** new since then. Each has the check count of its 2.4.3 run in "ss 5.B results".
+- Not covered: the `manual` set, so the plain negatives still rest on their 2.4.2 runs until ss VR.
+
+The run id, count and log sha256 of all 147 are in a second comment on PR #80.
 
 **Runs.** 2026-12-28 23:34 to 2026-12-29 03:06 UTC, in two and then three lanes.
 
