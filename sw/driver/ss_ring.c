@@ -531,5 +531,5 @@ int ss_ring_dbg_reset(struct ss_ring *r)
 {
 	if (r->dead)
 		return -ENODEV;
-	return ss_ring_recover(r, -EIO);
+	return 0;
 }
