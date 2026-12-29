@@ -2,7 +2,7 @@
 
 Read 2026-12-28 and 2026-12-29 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (its SystemVerilog is main's) and the vendored uvm-core 2020.3.1. The measurements are on RyuSim 2.4.2-9b1369c.
 
-111 issues: 64 dropped, 41 not exposed, 3 backdoor probe only, 1 open for the 8 engine modules until 2.4.3, 1 cannot be audited, 1 exposed: stimulus only.
+115 issues: 66 dropped, 43 not exposed, 3 backdoor probe only, 1 open for the 8 engine modules until 2.4.3, 1 cannot be audited, 1 exposed: stimulus only.
 
 | Issue | Verdict | Why |
 |---|---|---|
@@ -12,6 +12,8 @@ Read 2026-12-28 and 2026-12-29 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss
 | #975 A VPI deposit on a variable nobody reads comes back after the design has written it again | backdoor probe only | the probe deposits on o_data; o_data is a flop and the bench reads it; the bug needs a combinational variable nobody reads. 22970 stands |
 | #974 VPI: reading a string variable returns an old value when nothing in the design ran since the write | backdoor probe only | string reads by VPI; the probe reads no string. 22970 stands |
 | #973 VPI: a write to a register in the same time step as its clock edge survives the edge | backdoor probe only | uvm_hdl_* is used only by ss_backdoor_probe_test; it deposits at time 100, a falling clock edge; the DUT uses rising edges. 22970 stands |
+| #1035 Static class member initializers run at first use instead of before time 0, or never | not exposed | nothing goes missing without an error. uvm-core registers types through static initialisers (uvm_registry.svh:660), but the first use of any static member runs all of them, and run_test uses one before it looks the test up. We create by type everywhere; only the test is found by name, and a missing one ends in UVM_FATAL (neg-uvm-bogus-test, 29506). Other initial values in uvm-core are constants or idempotent registrations |
+| #1034 A class at file scope that nothing names is dropped: a UVM test beside the top module is never registered (run | not exposed | every class of ours that UVM creates is in a package; the one outside, the memory model bridge in ss_dma_uvm_tb, is inside its module, which creates it by type |
 | #1027 Default schedule: two blocking writes in one step can show an edge on a net computed from both | not exposed | the only edge net computed from two bench signals is rst_b = rst_n && twin: twin can only fall, at time 0 while rst_n is 0, and rst_n rises later on its own, so there is no value in between |
 | #1023 Hierarchical reference into a generate loop that does not start at 0 reaches the wrong instance, silently | not exposed | every genvar loop of ours starts at 0 and steps by 1 (main, ss-5b, ss-5c, ss-6d, ss-2w-b); uvm-core has no generate loop |
 | #1017 Default schedule: a net of an interface can show an edge at time 0 that no driver made | not exposed | needs a net member in an interface; our four interfaces (and ss-5b's) have only logic members and inputs |
@@ -53,6 +55,8 @@ Read 2026-12-28 and 2026-12-29 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss
 | #903 A child always_comb writing a ref port never reaches the parent (reads x) | not exposed | no ref port |
 | #893 enum next(N)/prev(N) ignore the count; non-member value returned unchanged (cpp route) | not exposed | no enum next() or prev() |
 | #878 Nested-definition keying checks only the immediate instantiating body (a module declared in outer, instantiate | not exposed | no nested module |
+| #1033 --2state: a net fed only through a switch counts as undriven where an assignment passes it on (silent) | dropped | --2state only, and it needs a switch; we use neither |
+| #1031 The two-state and four-state gates pass fixtures whose two legs ran the same build | dropped | RyuSim's own tests and scripts |
 | #1030 --2state: a force on a net does not reach the inout port of the module that drives it | dropped | --2state only, and it needs a force and an inout port; we use none of the three |
 | #1029 --2state: a force on a net resolved by strength does not reach the inout port of a module that drives it (sile | dropped | --2state only, and it needs a force and an inout port; we use none of the three |
 | #1026 A package class calling an interface task through a virtual interface doesn't build unless a module calls the  | dropped | compile-time, so loud |
