@@ -865,7 +865,7 @@ Every job's cycles also go to `ss_kat_latency_check` per call shape (`"<MODE> in
 
 Each cycle count equals the formula `1 + w + [last word full] + 24b + o + 24s`. SampleNTT's output length depends on the public seed ρ, so it splits into two shapes, each constant.
 
-**Leak negative.** The coxswain decided (2026-12-24) to wait for #909, with no bench reshape. Until it ships, 2.B's plain `neg-keccak-leak` (sim 23280 above, on the same RyuSim) is the proof that the constant-latency check catches a data-dependent stall on this core. The ss 1.B latency check itself was proven red by `neg-kat-uvm-leak` ("ss 1.B results"). A follow-up PR adds the UVM leak run once #909 is fixed; plan 2.C Task 9 stays open until then.
+**Leak negative.** The coxswain decided (2026-12-24) to wait for #909, with no bench reshape. Until it ships, 2.B's plain `neg-keccak-leak` (sim 23280 above, on the same RyuSim) is the proof that the constant-latency check catches a data-dependent stall on this core. The ss 1.B latency check itself was proven red by `neg-kat-uvm-leak` ("ss 1.B results"). A follow-up PR adds the UVM leak run once #909 is fixed; plan 2.C Task 9 stays open until then. **Run in ss 2W.B on RyuSim 2.4.3-88c1df4: red as designed, sim 29435** ("ss 2W.B results").
 
 **Findings:** RyuSimAlt #909 (blocks `neg-keccak-uvm-leak`) and #910 (found while reducing #909, not blocking). Both are in the table below. Reproducers ran through `suya sim run`: sims 23373, 23374, 23375 and 23387.
 
@@ -1400,6 +1400,8 @@ The independent review of 6907c30 found a real RTL bug (soft reset vs H2C's stat
 6. **Bench, HEAD/TAIL (53caafe):** the size + 1 allowance applies only while that channel waits for its status B (`S_SB`); otherwise the bound is size again.
 7. **Bench, stream stability across a clear (e66cdd0):** found by `dma-plain-reset`. `o_clr` clears both ends of each stream by design, so the hold rule is exempt only in the clear cycle.
 
+**What #1014 means for `dma-plain-reset` (added in ss 2W.B).** RyuSimAlt #1014 draws a random `repeat` count again before every iteration, so on every RyuSim up to 2.4.3 the random wait before each soft reset is shorter than the bench says. Measured: every one of the 60 resets lands within 60 cycles of the end of the doorbell step, not 0 to 400 (sim 28773). The checks and verdicts of every run cited in this file stand, but "soft resets in random traffic" covers only those first 60 cycles. Rerun the job once a RyuSim with the fix is pinned ("ss 2W.B results").
+
 ### Follow-up: PR #48's three review nits
 
 The bench gained three changes, all in `ss_dma_twin`. `a_clr_empties` checks `clr |=> !h_tvalid && !c_tvalid`, the other half of the stream-stability exemption. `a_clr_quiet` now fails the run at once through `tb_fail` instead of leaving it to the watchdog. The HEAD/TAIL SVAs name `S_SB` instead of `3'd6`/`4'd9`. The red run is on a scratch commit that undoes fff3d68's H2C fix, kept by the tag `evidence/ss-4-nits-red`. The green rows are at f8a0824, kept by `evidence/ss-4-nits`.
@@ -1893,6 +1895,8 @@ and each is explained in its row:
 - 8c: benign by construction;
 - 13a: the fake can't show a posted write.
 
+**What #1014 means for `pcie-irq` (added in ss 2W.B).** RyuSimAlt #1014 draws a random `repeat` count again before every iteration, so on every RyuSim up to 2.4.3 the random gap between interrupts is shorter than the bench says. Measured: gaps go up to 28 cycles, not 60 (sim 28774). The checks and verdicts of every run cited in this file stand, but longer random gaps weren't exercised; the `basic` part covers a fixed gap of 80 cycles. Rerun the job once a RyuSim with the fix is pinned ("ss 2W.B results").
+
 The plan said these scratch commits "never leave your machine". They had to leave it: `ci/run`
 uploads only commits that are the tip of a branch on origin. So each was pushed to a
 `cox/ss-6b-mut-<x>` branch, tagged `evidence/ss-6b-mut-<x>` so the cited runs stay reachable on a
@@ -2199,6 +2203,127 @@ Negatives (red as designed: `ci/run` matched each job's `expect_log`) and `uvm-b
 | `neg-mlkem-prog` | host 24476 (README) | 25639 | red as designed | `93d759665215590a62c2c78f6af0c457a38d98c445602506b0877f236536758b` |
 | `uvm-backdoor-probe` | sim 23645 (README) | 25653 | checks=6 errors=0 | `7d6c7f1d0e980426d0a23c5290be44a20a57dd8419de0e670784e23c87c761cc` |
 
+## ss 2W.B results (RyuSim 2.4.3, the UVM leak negative)
+
+Design 1748, plan 2W.B (doc 1784). This stage moves SlotShield from RyuSim 2.4.2-9b1369c to **2.4.3-88c1df4**, which fixes RyuSimAlt #909, the bug that kept one of our UVM negatives from ever compiling, its neighbour #910, and #920 and #921, which kept ss 5's engine benches from building. It then checks that the new version changes nothing in what we already proved.
+
+**Version.** The pin is commit b30c340. Every sim below ran at 17a0a4f with `ran_digest` `sha256:cf7d8f4f9dec6a368e6bac2576978509bf06314807103dd1e03dee19059ec631`, the lock's and the catalogue's.
+
+**What the gate covered, and why** (Q2485): the `pr` set and every job whose bench uses what #909 and #910 fixed. All our UVM benches pass virtual interfaces through `uvm_config_db`, so that is every job with a `uvm_dpi` key, negatives included: 68 jobs (61 sims, 6 host, 1 lint). The plain `nightly` jobs come with the first nightly after the merge, and the plain negatives keep their 2.4.2 runs until ss VR.
+
+**Baseline.** The jobs in Subaya's nightly are compared with that nightly on `main` at 19772d8 (2026-12-28, 115 checks, all success, every RyuSim sim on 2.4.2-9b1369c). The negatives and `uvm-backdoor-probe` aren't in it, so they are compared with their 2.4.2 run in "ss 2W results".
+
+**Result: 68 of 68 pass, and 2.4.3 causes no difference.** 59 of the 61 sims have exactly the check and error counts of their 2.4.2 run, and all 18 negatives are red as designed. The other two:
+- `neg-dma-uvm-corrupt` has 10693 checks against 10691, with the same 3 errors. The cause is our bench: its 2.4.2 run predates PR #73, which added two checks to `ss_dma_smoke_test`, the test it runs with `+corrupt=1`. `dma-smoke` went from 10691 to 10693 in the same PR, still on 2.4.2 (sim 26060).
+- `neg-keccak-uvm-leak` has no 2.4.2 count, because it never compiled there.
+
+**The UVM leak negative.** `neg-keccak-uvm-leak` puts a deliberately leaky Keccak core (`SsKeccakLeakyWrap`) under the UVM latency check, and the check must catch it. #909 stopped it from compiling, so until now 2.B's plain `neg-keccak-leak` stood in for it. On 2.4.3 it compiles and is **red as designed**: sim 28863 (log sha256 `c028f94af680b30f69b7e9f45808259405e5dcf87a4a4b9ca02e12d711df65b4`) and again in the gate as sim 29435, both `checks=2206 errors=195`, with for example `SHAKE128 in=34B/5w out=63w jobs took 2 different latencies: 141 cycles … 142 cycles`. So the UVM env's constant-latency check is proven able to see a one-cycle leak on this core. This closes plan 1663's Task 9 (work item 24707). The job is back in `manual`.
+
+**RyuSim bugs still open in 2.4.3 that we checked our code against.** Every open RyuSimAlt `bug` was read against our RTL, our benches and the vendored uvm-core. What matters here:
+- **#1014 (silent) weakens two stress tests; it can't give a false pass.** `repeat (expr)` evaluates its count again before every iteration, so a random count is drawn again each time and the wait comes out short. Measured with copies of our benches that print each wait (2.4.2; same check counts as the cited runs):
+
+  | Bench | Wait as written | Measured | Run |
+  |---|---|---|---|
+  | `dma-plain-reset` (`ss_dma_tb.sv:648`) | 0 to 400 cycles, mean 200 | mean 24.9, longest 60 | sim 28773, `fcdb1083d974007c7b5bcf597b74a15b4592dea2f92ab4c06c69bbca6fda6fa3` |
+  | `pcie-irq` (`ss_pcie_irq_tb.sv:227`) | 0 to 60 cycles, mean 30 | mean 8.4, longest 28 | sim 28774, `b1cb1976daa79eb5e644bcda0093ae5f5636a0da189542c545cbb93871f29fab` |
+  | `dma-regs` (`ss_axi_mst_driver.svh:26`) | 0 to 3 cycles, mean 1.5 | mean 1.2, all of 0 to 3 occur | sim 28779, `231a6a386302d3a8f34886cba0135185e8fd18245b92620ab1386ff50b0311e5` |
+
+  We wait for RyuSim's fix instead of changing the benches. **Once a fixed RyuSim is pinned, and before ss VR closes: rerun all three jobs, measure the waits again, and confirm that resets land across 61 to 400 cycles.** Their random sequences will shift, so `dma-plain-reset`'s 38297 checks will change.
+- **#965** (a wait on a register from outside its module affects every instance of that module): still open, and it doesn't reach us. The one place at risk, ss 5's wipe checker, reads right when watched through its output ports (sims 28867, 28910, 28911, 28912 and 28917 on 2.4.3; the issue's own case still fails, 28865).
+- **#900** (an unset register reads 0, not x, in the default build): a register read before its first write could pass unseen. So we also ran our benches in RyuSim's reference mode (`--all-four-state`), where such a register is x, and they stay green. For ss 5's engine that is a quarter of the NIST cases of each operation, on the RTL of 40ba6df: keygen sim 30163 (`checks=95 errors=0`, `83a1f2ab5002bcf56f77f2d8a2c7276b105546f48b494280a1be4b54a781f007`), encaps sim 30149 (`checks=173 errors=0`, `71e90036eea24b68b26b673c6aba61cbc93a19b2e869d2aa01ce0e22bd4cd5a0`) and decaps sim 30160 (`checks=134 errors=0`, `55f7479a3a4e64c4a0a9665dfccff51690673a403d2faf670aa2951cdd82ee08`).
+- **#967, #986, #993, #1013:** no code of ours has the shape. **#1010** needs `--threads`, which we never pass.
+
+**Known gap in `ci/run`.** It ignores a failed log download: `neg-poly-uvm-flip` (sim 30122) was judged from Subaya's report, right, but had no `log.txt` and a null `log_sha256`, with no message. Its log was fetched by hand for the table. If `result.json` has a null `log_sha256`, run `suya sim fetch <id> --kind log --out <file>` before citing the run.
+
+**Commits.** The roadmap merge squashes the branch, so the cited commits are tagged: `evidence/ss-2wb-gate` (17a0a4f, every run in the tables, and sim 28863) and `evidence/ss-2wb-final` (the branch's head at the PR; later heads get `-2`, `-3`). After 17a0a4f the branch changes only this file, `rtl/keccak/README.md`, `ci/run --follow` and its stub tests, none of which changes what a sim job runs.
+
+The full 2.4.3 sweep is the first 07:00 UTC nightly on main after the merge; its results are added below when it has run.
+
+**Runs.** 2026-12-28 23:34 to 2026-12-29 03:06 UTC, in two and then three lanes.
+
+`pr` set (14):
+
+| Job | 2.4.2 (run, result) | 2.4.3 run | Result | Log sha256 |
+|---|---|---|---|---|
+| `plain-smoke` | sim 26541, checks=310 errors=0 | 29432 | checks=310 errors=0 | `db4d6aefdc2d789b1b54342aa46d7a07eaea8e5b1587207c335958c95269cb91` |
+| `uvm-smoke` | sim 26542, checks=64 errors=0 | 29493 | checks=64 errors=0 | `1ddcb7c4d7b2c67bf115a6c257125d2b1ce990672edcaff3f81b9bf5013c2822` |
+| `golden-kat-dkcheck` | sim 26543, checks=23 errors=0 | 29111 | checks=23 errors=0 | `6a2c79c31f43316697d04fc2a3c83e3c3192d4c38142d796842ce38d4dc11068` |
+| `keccak-perm` | sim 26544, checks=810 errors=0 | 29115 | checks=810 errors=0 | `416a28dbefa0d2f30ea1f1df171f48f42aa397cac4e57269a1f898bd6285f9b2` |
+| `poly-rom` | sim 26545, checks=511 errors=0 | 29431 | checks=511 errors=0 | `f197066e1a178397da7177359ea4c45756c5c4c28e6baa21dd73ce332d1110c6` |
+| `bringup-echo` | sim 26546, checks=492 errors=0 | 29102 | checks=492 errors=0 | `11aa1da38703510a52cdea8ec7ea1f2f767611003d8385bc64cdc73acc035eb9` |
+| `lint-sv` | run 26547, success | 29055 | svlint 0.9.3-cd4e620: 0 violations in 47 file(s) | `f337176f55110ad1d6473bf61e31c7bc07234a631c51957763e7ae6dbaebae6d` |
+| `reuse-lint` | run 26548, success | 29058 | REPO_CHECK name=reuse-lint result=pass | `981110e1c7436076629246e287a2cbc199b417085445a7082ad40426392c2d58` |
+| `secret-scan` | run 26549, success | 29092 | REPO_CHECK name=secret-scan result=pass | `0e5dfaa7c1d5f0e18902505fb934aab9896395ce88441181c1c6f36760860383` |
+| `kat-regen` | run 26550, success | 29095 | REPO_CHECK name=kat-regen result=pass | `a5b456c62e8f9d058b1ec9d6bc8dbfc9c74f7c69f8ad8fea1824b8b67cf0a1ae` |
+| `bench-build` | run 26551, success | 29097 | REPO_CHECK name=bench-build result=pass | `f495e5ec981ec2ed93a75ca6ef5d093703fc907c74560b3efb8f8a3043725355` |
+| `sw-build` | run 26552, success | 29098 | REPO_CHECK name=sw-build result=pass | `3c67ccffd79fada3d6dd42742e247750b4eed1e19c65833a92fa8315d93d3894` |
+| `drv-build` | run 26553, success | 29099 | REPO_CHECK name=drv-build result=pass | `59ca129f48834333b461070beeb244c61db99fcda937f5da7504cae3b6af7393` |
+| `dma-smoke` | sim 26554, checks=10693 errors=0 | 29514 | checks=10693 errors=0 | `d0c5aa0fb9e4edc7df0b943a6224f9c4909fea8f78e42e2aeb29e2ebcdc1000d` |
+
+Other UVM jobs (36):
+
+| Job | 2.4.2 (run, result) | 2.4.3 run | Result | Log sha256 |
+|---|---|---|---|---|
+| `kat-uvm-stub-nist` | sim 26577, checks=898 errors=0 | 30120 | checks=898 errors=0 | `55741484f3b3f2248a086a1f2425206d7bb9584b57a77f43319904a84791637e` |
+| `kat-uvm-stub-rand` | sim 26578, checks=655 errors=0 | 30127 | checks=655 errors=0 | `367ec2352eeee0d949f4dd42179ffd8358bb3e1cc833678451013fd11bfa9aaf` |
+| `kat-uvm-lat-unit` | sim 26579, checks=4 errors=0 | 30121 | checks=4 errors=0 | `d3590177f2ecb5433f7ad77ca350456e190936a4552843a86f92f91c68e41b2b` |
+| `uvm-backdoor-probe` | sim 25653, checks=6 errors=0 | 29496 | checks=6 errors=0 | `937dbbc43870303b3cf72108a86ce64453fba9c9ff1ee2875fdcb0b41eee153d` |
+| `poly-uvm-ntt-nist-s0` | sim 26606, checks=2885 errors=0 | 29056 | checks=2885 errors=0 | `c89927ceaddac98902b0d9b1ffb971bcfc0ddbd1eeee999f30ab06bf91444eb5` |
+| `poly-uvm-ntt-nist-s1` | sim 26607, checks=2848 errors=0 | 29109 | checks=2848 errors=0 | `7c52c0a60964ecfdf18856f77d87beb9c84a99c77e7d4918bc050903beb4ef95` |
+| `poly-uvm-intt-nist-s0` | sim 26608, checks=2255 errors=0 | 29112 | checks=2255 errors=0 | `6edbd433faeb0965680523f0beda08cecf3a10d45fdb2cb017b7950ae96257ec` |
+| `poly-uvm-intt-nist-s1` | sim 26609, checks=2254 errors=0 | 29114 | checks=2254 errors=0 | `15f7f4df01d70418466c8793d50718319a64be59a84c8fdd21a5e563fade881f` |
+| `poly-uvm-basemul-nist-s0` | sim 26610, checks=7277 errors=0 | 29430 | checks=7277 errors=0 | `0274b5970b4fd4a04ed9d140cd15136c1613926e135f99c6bb7f60e91905c68c` |
+| `poly-uvm-basemul-nist-s1` | sim 26611, checks=7222 errors=0 | 29434 | checks=7222 errors=0 | `b0dc869e789a2b08973f535ac2654b7ca2a82e6fe5f95878eb9cba06e82e172d` |
+| `poly-uvm-basemul-acc-nist-s0` | sim 26612, checks=4944 errors=0 | 29436 | checks=4944 errors=0 | `a386c9e16b042ade5c76823989d3b87a11ba8c898c02159aed8f07fd9ea594fc` |
+| `poly-uvm-basemul-acc-nist-s1` | sim 26613, checks=4780 errors=0 | 29468 | checks=4780 errors=0 | `267ef14c1d1a2373e274ea7a4ff16161fbaba8b69868c703d4e145e9ae726321` |
+| `poly-uvm-basemul-acc-nist-s2` | sim 26614, checks=4780 errors=0 | 29471 | checks=4780 errors=0 | `96bc8c4eb79699b107868cd93c3ff816f5df6bc5e3f68f340f307556e62e0aaa` |
+| `poly-uvm-elem-add-nist-s0` | sim 26615, checks=6504 errors=0 | 29491 | checks=6504 errors=0 | `7134f739d8be76187c02ab01db2cd4b6e7b23083187d495808082322764beb0f` |
+| `poly-uvm-elem-add-nist-s1` | sim 26616, checks=6310 errors=0 | 29504 | checks=6310 errors=0 | `84dbbe6ea0a04e8b7b9824dcb1476a957b4ae4799857adb084972934370e35fd` |
+| `poly-uvm-elem-add-nist-s2` | sim 26617, checks=6310 errors=0 | 29528 | checks=6310 errors=0 | `d7efb1fd241c88dabfdb7fc6192855c61dd66130a626b1281a89b6962c7f2c97` |
+| `poly-uvm-elem-nist-s0` | sim 26618, checks=4283 errors=0 | 29549 | checks=4283 errors=0 | `3e1ff3ac844ae3bced6b0e9eaac36dfb82b50f3f686e433e74041e909b00f143` |
+| `poly-uvm-elem-nist-s1` | sim 26619, checks=4282 errors=0 | 29573 | checks=4282 errors=0 | `bce87eb81ac4177e0b6e5369954535cd8ee44db8b9a25b6d8c52855104956a87` |
+| `poly-uvm-cbd-nist` | sim 26620, checks=7552 errors=0 | 29969 | checks=7552 errors=0 | `b87a64737bc8fe4087b537d6a2ea7229427732995aa5fa2b03b7780496b04218` |
+| `poly-uvm-sample-ntt-nist` | sim 26621, checks=9850 errors=0 | 29988 | checks=9850 errors=0 | `e179833a7be583d41dec2428ec8145b89334d6e18dbeee270e83c376c7dacd1a` |
+| `poly-uvm-rand` | sim 26622, checks=3532 errors=0 | 30106 | checks=3532 errors=0 | `1346800fab11ee18e0b5e4682b2996a0771bc659df32fa9d965aac8430984f35` |
+| `keccak-uvm-sha3-256` | sim 26663, checks=907 errors=0 | 29457 | checks=907 errors=0 | `326a0ff43abb562993d0a24d99df35e0e5236988e56f5931076f58ad9c5740d0` |
+| `keccak-uvm-sha3-512` | sim 26664, checks=517 errors=0 | 29462 | checks=517 errors=0 | `eca6137165e743005015d146b213cb3dbbb54ed042c611efdf649dad58e36971` |
+| `keccak-uvm-shake128` | sim 26665, checks=3008 errors=0 | 29466 | checks=3008 errors=0 | `2862a72a372dd18d966ea78f5fb59ea9e9f7ce9d1842b5e666aa75b67dbf6fb4` |
+| `keccak-uvm-shake256` | sim 26666, checks=1482 errors=0 | 29467 | checks=1482 errors=0 | `8a95173ab4b29449b6c12e7b0d6533f63acaae75b58ccebe0b4b7ba0a28d5efa` |
+| `keccak-uvm-mlkem-keygen` | sim 26667, checks=2206 errors=0 | 29469 | checks=2206 errors=0 | `29b7fc96d86916992e0cdaa11b5491b8ac8e9c8b4b02495e7ca02306d9b42733` |
+| `keccak-uvm-mlkem-encaps` | sim 26668, checks=4656 errors=0 | 29470 | checks=4656 errors=0 | `e8ae0f7a28086afe39b5c58e52d3913c51a9ddd7f19071f8d49708958cbf46e5` |
+| `keccak-uvm-mlkem-decaps` | sim 26669, checks=4790 errors=0 | 29472 | checks=4790 errors=0 | `8da28da3de755d4db5b8ec956710d414697f6c76d1981809f106a1569dd69ee0` |
+| `keccak-uvm-rand` | sim 26670, checks=1433 errors=0 | 29473 | checks=1433 errors=0 | `de12a7807ccebe2f147faf7473f8600436fcff4d4b2aff49b5f0b9c6dc187519` |
+| `dma-regs` | sim 26671, checks=290 errors=0 | 29517 | checks=290 errors=0 | `29b45dac55da43e8e2b2e63ae7b8aac9cfb2ce879c09a66fa87ac171494a7e06` |
+| `dma-sg-random` | sim 26672, checks=415867 errors=0 | 29519 | checks=415867 errors=0 | `72e001fc6ba72d0ee4d392278d84c3db0e3e0765f678f7607d8a793600e48f20` |
+| `dma-ring-wrap` | sim 26673, checks=26835 errors=0 | 29548 | checks=26835 errors=0 | `300955193a4a19da4aa2112cff084497ccba849b5e070c96731e2098a1b4c44f` |
+| `dma-backpressure` | sim 26674, checks=11048 errors=0 | 29553 | checks=11048 errors=0 | `2380e5c859dadc581e4e9d4c9a30a8899385ef311b42d14fca42dbe01c5e94bc` |
+| `dma-errors` | sim 26675, checks=15255 errors=0 | 29840 | checks=15255 errors=0 | `9ae0f8bd5e843b2249a758cee67773bf397bfe3f9fc882734d18f31c987977f2` |
+| `dma-noninterference` | sim 26676, checks=40003 errors=0 | 29970 | checks=40003 errors=0 | `1447affda62d34f10f03886cc2b80009ff9d5a785afe4ed62140507162912024` |
+| `dma-irq` | sim 26677, checks=64376 errors=0 | 29982 | checks=64376 errors=0 | `1d5bbc138d5f7c9ae6cb447d434cf09f7547559591fa82f0a2ee58edc2a92e14` |
+
+UVM negatives (18):
+
+| Job | 2.4.2 (run, result) | 2.4.3 run | Result | Log sha256 |
+|---|---|---|---|---|
+| `neg-uvm-error` | sim 25601, checks=64 errors=64 | 29499 | checks=64 errors=64, red as designed | `9f3a9da4c6a00705988f2438676adad1724aae08bcb66f10738631e65d06ccb5` |
+| `neg-uvm-fatal` | sim 25602, checks=0 errors=1 | 29500 | checks=0 errors=1, red as designed | `75d9453210f235919d8314d8884774dd04a35d18c7abb7b5c0331711064a6066` |
+| `neg-uvm-hang` | sim 25603, checks=0 errors=1 | 29501 | checks=0 errors=1, red as designed | `1e56bce1831820221d2d9437aa00d869981d897bbe8db3a752f2e1b6e4007add` |
+| `neg-uvm-no-checks` | sim 25604, checks=0 errors=0 | 29502 | checks=0 errors=0, red as designed | `75a866f24cd9a57dc28328a41586c080c14dd6feb499010a4edf58d31b1f38e9` |
+| `neg-kat-uvm-flip` | sim 25605, checks=176 errors=2 | 30119 | checks=176 errors=2, red as designed | `0408a9013c2e267f7a0af0d8fb181d2e3f1be43be67c6f3360ae72bc2b71303c` |
+| `neg-kat-uvm-leak` | sim 25606, checks=176 errors=1 | 29897 | checks=176 errors=1, red as designed | `114061d5380570078e5ed0ee20b0afa7a4e3fe513474a59773e3a7389e82deda` |
+| `neg-kat-uvm-nocheck` | sim 25607, checks=0 errors=0 | 29839 | checks=0 errors=0, red as designed | `4613dc2be4f88cff2a90dcf27323fd9699e5f4d1db6f49b5b4a888556d33196a` |
+| `neg-kat-uvm-proto` | sim 25608, checks=18 errors=1 | 29589 | checks=18 errors=1, red as designed | `00cc3a9f85a0f2b2c67d4086fb64a6902ffd0b3391b2b2de130c595eb2d8d745` |
+| `neg-kat-uvm-lat-unit` | sim 25610, checks=4 errors=1 | 29520 | checks=4 errors=1, red as designed | `ba469af8fcb155a3b3661e626b78ad0b5a69c0e47a6243bfae19fd819e2e7f64` |
+| `neg-keccak-uvm-flip` | sim 25611, checks=907 errors=2 | 29490 | checks=907 errors=2, red as designed | `dac57757645a5c9bddf1daa9b1fdcb18e38d140f864f55994551d839bec64e1f` |
+| `neg-keccak-uvm-leak` | never compiled (#909) | 29435 | checks=2206 errors=195, red as designed | `734730bfcb2d89a6dfe41884008094794907e7b067538f737ce54075843d8962` |
+| `neg-keccak-uvm-nocheck` | sim 25612, checks=0 errors=0 | 29492 | checks=0 errors=0, red as designed | `244d8e07e9fb1fb6e52a09f31f2871cbccc361ddab76a86b0b398b10ab727e26` |
+| `neg-uvm-bogus-test` | sim 25615, checks=0 errors=1 | 29506 | checks=0 errors=1, red as designed | `73adbad10fb997cfd396af4827fea263e5f4af6f95f799ffc85c3cb264b54005` |
+| `neg-uvm-late-error` | sim 25616, checks=64 errors=1 | 29509 | checks=64 errors=1, red as designed | `53ba9ca71b7b8503b5c686760829b4459f8790efa8ff7b997fad228cca5a841b` |
+| `neg-poly-uvm-flip` | sim 25618, checks=928 errors=1 | 30122 | checks=928 errors=1, red as designed | `e768eac04e708a74f5be829a69d487bb3a1e3296ab7e8916be5291dea6b19c0a` |
+| `neg-poly-uvm-leak` | sim 25619, checks=928 errors=2 | 30134 | checks=928 errors=2, red as designed | `7ddb870c64788615a5379062f0b04abf21d138e5a1c55acba6c1927814a25f82` |
+| `neg-dma-uvm-leak` | sim 25624, checks=0 errors=1 | 29989 | checks=0 errors=1, red as designed | `c7185f5e1aeadbca8c5f899c1e847cc8c34f956b5f79b5c7039282f5920d1075` |
+| `neg-dma-uvm-corrupt` | sim 25625, checks=10691 errors=3 | 29992 | checks=10693 errors=3, red as designed | `dd195f3dfd63168fb8214c09901353bd66d545bad7442e4d4116a396ef55aa0a` |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
@@ -2245,8 +2370,9 @@ Negatives (red as designed: `ci/run` matched each job's `expect_log`) and `uvm-b
 | subaya-platform #1091 | Until Subaya platform 2.B, Subaya's manifest write-back pushed `.subaya/project.toml` to `main` as `subaya-connector`, so the `main` ruleset let that app bypass (plan 3.B, Decision 5). Since 2.B (suya v0.40.0, #1091 closed 2026-12-23), `suya app add\|set\|rm` and `suya device …` open or extend one PR from the branch `subaya/project-toml`. That PR goes through the required checks like any other. So `ci/protect` gives ruleset 30237390 no bypass actors: Subaya enables SlotShield but doesn't write to our `main` (David's lanes rule) |
 | subaya-platform #1092 | a host-lane PR check's summary says "sim run <id>"; the ids are shared, so `suya sim report <id>` works (cosmetic) |
 | RyuSimAlt #898 | a compound assignment (`v[f()] ^= …`, `+=`) evaluates its left-hand index twice (IEEE 1800-2017 11.4.1: once); filed from ss 2.A (repro sim 12806). `golden-kat-trace`'s random ciphertext bit flip lands half the time on no change, so its tampered-K check was red (sim 12802). David approved a one-line bench workaround (a local index, commit 8bb5d95; green as sim 13504 and 13545). **Fixed in 2.4.2-9b1369c** and reverted in ss 2W: `golden-kat-trace` is green in its original form as sim 25395, with `TRACE` lines identical to 13545 (2.4.0-8545bd4) and 24219 (2.4.1-44e4a2d) ("ss 2W results") |
-| RyuSimAlt #909 | a virtual interface assigned an interface instance (`v = i`, or `uvm_config_db::set(..., kif)`) fails codegen when the module is not the top: "HierRef outside module scope has no per-instance binding" (IEEE 1800-2017 25.9, 23.3). Reproducer: sim 23375 passes as top, sim 23387 fails under a wrapper. Blocks `neg-keccak-uvm-leak` (sim 23370, a wrapper top with `LEAK=1`). Waiting on the fix, with no bench reshape (coxswain, 2026-12-24) |
-| RyuSimAlt #910 | `pkg::cls::static_fn(ifc_inst)` is emitted as a member call on the interface (`no member named 'hold_pkg_set' in Ifc`, sim 23374; IEEE 1800-2017 8.10, 8.23). Found while reducing #909; doesn't affect our benches, which use `uvm_config_db#(...)::set` |
+| RyuSimAlt #909 | a virtual interface assigned an interface instance (`v = i`, or `uvm_config_db::set(..., kif)`) fails codegen when the module is not the top: "HierRef outside module scope has no per-instance binding" (IEEE 1800-2017 25.9, 23.3). Reproducer: sim 23375 passes as top, sim 23387 fails under a wrapper. Blocks `neg-keccak-uvm-leak` (sim 23370, a wrapper top with `LEAK=1`). Waiting on the fix, with no bench reshape (coxswain, 2026-12-24). **Fixed in 2.4.3-88c1df4**: the leak job compiles and is red as designed (sim 29435) |
+| RyuSimAlt #1014 | open, silent: `repeat (expr)` evaluates its count before every iteration (IEEE 1800-2017 12.7.2), so our three random waits come out short: `dma-plain-reset`, `pcie-irq` and `dma-regs`. No false pass, weaker stress. Waiting on the fix; rerun and measure those three jobs before ss VR closes ("ss 2W.B results") |
+| RyuSimAlt #910 | `pkg::cls::static_fn(ifc_inst)` is emitted as a member call on the interface (`no member named 'hold_pkg_set' in Ifc`, sim 23374; IEEE 1800-2017 8.10, 8.23). Found while reducing #909; doesn't affect our benches, which use `uvm_config_db#(...)::set`. **Fixed in 2.4.3-88c1df4** |
 | RyuSimAlt #913 | an interface function that calls a module function by hierarchical name is refused when a package class reaches it through a virtual interface (IEEE 1800-2017 25.9, 23.6). Sim 23450 is refused; the same call made directly passes in sim 23434. Found by ss 4.A's gate probe; not blocking, because the DMA UVM bench uses a class declared inside the bench module instead (plan 1672, revision 2) |
 | RyuSimAlt #901 | under RyuSim 2.4.0, a testbench `@(posedge clk)` continuation read a register after that edge's nonblocking update (IEEE 1800-2017 4.4.2, 10.4.2), and an unrelated `$display` hid it; every ss 4 BAR0 read came back one word high (sims 19256-19262; reproducer 19269 vs 19264). David chose to wait for the fix, not change the bench. Fixed for us by the 2.4.1-44e4a2d image (`-nba-elision` off, PR #44): ss 4.A.0's runs are green on it. 2.4.2-9b1369c fixes it in RyuSim itself (NBA elision off by default, nothing forced), and every `dma-plain-*` job is green on it ("ss 2W results") |
 | RyuSimAlt #916 | a traced run's memory grows with its length (the FST trace). Answered with Subaya's `trace = false` job key, which `ci/run` passes as `--no-trace`: `dma-plain-rollover` peaked at 77 MB untraced (sim 25460) against 12.6 GB traced on 2.4.1 (sim 24248). That is traced against untraced, not 2.4.1 against 2.4.2 ("ss 2W results") |
