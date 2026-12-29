@@ -1,0 +1,104 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# kit-run_test.sh: kit-run.sh against a fake sysfs, /proc, kernel log and artifact directory (plan 5.D).
+# Every check the guard makes has a case that must fail. Run by ci/host/bench-build.sh; exits 1 on any FAIL.
+set -u
+D=$(cd "$(dirname "$0")" && pwd)
+T=$(mktemp -d "${TMPDIR:-/tmp}/kit-test.XXXXXX") || exit 1
+fails=0
+
+fresh() { # a healthy card behind its root port, a clean kernel log, one .job
+  rm -rf "$T/sys" "$T/proc" "$T/art" "$T/run"
+  PORT=$T/sys/devices/pci0000:80/0000:80:1d.0
+  DEV=$PORT/0000:85:00.0
+  mkdir -p "$DEV" "$T/sys/bus/pci/devices" "$T/sys/module" "$T/proc/1" "$T/art/out" "$T/run"
+  ln -s "$DEV" "$T/sys/bus/pci/devices/0000:85:00.0"
+  echo 0x11aa > "$DEV/vendor"
+  echo 0x1556 > "$DEV/device"
+  echo 0x108000 > "$DEV/class"
+  echo '5.0 GT/s PCIe' > "$DEV/current_link_speed"
+  echo 4 > "$DEV/current_link_width"
+  for p in "$DEV" "$PORT"; do
+    printf 'DLP 0\nTOTAL_ERR_NONFATAL 0\n' > "$p/aer_dev_nonfatal"
+    printf 'DLP 0\nTOTAL_ERR_FATAL 2\n' > "$p/aer_dev_fatal" # an old count: only a rise may fail a run
+  done
+  echo systemd > "$T/proc/1/comm"
+  echo 'kernel: vfio-pci 0000:85:00.0: reset done' > "$T/kernel.txt"
+  printf 'the job\n' > "$T/art/out/SsPcieTop.job"
+}
+cat > "$T/journal" <<'EOS'
+#!/bin/sh
+cat "$FAKE/kernel.txt"
+EOS
+chmod +x "$T/journal"
+
+run() { # run <last line of the script text>: as Subaya runs it, the file's text and then the line
+  RC=0
+  (cd "$T/run" && FAKE=$T KIT_SYS="$T/sys" KIT_PROC="$T/proc" KIT_ART="$T/art" KIT_JOURNAL="${J:-$T/journal}" \
+    sh -c "$(cat "$D/kit-run.sh"; echo "$1")") > "$T/out.txt" 2>&1 || RC=$?
+}
+expect() { # expect <name> <exit status> <text>
+  if [ "$RC" -eq "$2" ] && grep -qF -- "$3" "$T/out.txt"; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: exit $RC (want $2), want: $3"
+    sed 's/^/     | /' "$T/out.txt"
+    fails=$((fails + 1))
+  fi
+}
+
+fresh; run 'kit_run t 20 true'
+expect "a clean run passes" 0 "KIT_RESULT step=t result=pass rc=0"
+fresh; run 'kit_run t 20 sh -c "exit 3"'
+expect "the command's failure fails it" 1 "result=fail rc=3"
+fresh; run 'kit_run t 1 sleep 20'
+expect "the time limit fires, with a verdict" 1 "detail=timeout"
+fresh; mkdir "$T/sys/module/slotshield"; run 'kit_run t 20 touch ran'
+expect "a loaded driver refuses the run" 1 "detail=driver_loaded"
+if [ -e "$T/run/ran" ]; then echo "FAIL the command ran beside the driver"; fails=$((fails + 1)); fi
+fresh; mkdir "$T/proc/7"; echo ssmlkem-kat > "$T/proc/7/comm"; run 'kit_run t 20 touch ran'
+expect "a running bench tool refuses the run" 1 "detail=tool_running"
+fresh; run "kit_run t 20 sh -c 'mkdir $T/proc/8; echo ssdma-loop > $T/proc/8/comm'"
+expect "a tool left behind fails it" 1 "detail=leftover"
+for l in 'watchdog: BUG: soft lockup - CPU#3 stuck for 26s!' \
+         'INFO: task ssmlkem-kat:99 blocked for more than 122 seconds.' \
+         'rcu: INFO: rcu_preempt detected stalls on CPUs/tasks' \
+         'Oops: general protection fault' \
+         'pcieport 0000:80:1d.0: PCIe Bus Error: severity=Uncorrectable (Non-Fatal), type=Transaction Layer' \
+         'pcieport 0000:80:1d.0: DPC: containment event' \
+         'pcieport 0000:80:1d.0: pciehp: Slot(1): Link Down' \
+         'DMAR: [DMA Read NO_PASID] Request device [85:00.0] fault addr 0x15000000'; do
+  fresh; echo "kernel: $l" >> "$T/kernel.txt"; run 'kit_run t 20 true'
+  expect "kernel log: $l" 1 "detail=kernel"
+done
+fresh; echo 'kernel: pcieport 0000:80:1d.0: PCIe Bus Error: severity=Correctable, type=Physical Layer' >> "$T/kernel.txt"
+run 'kit_run t 20 true'
+expect "a correctable error is recorded, not failed" 0 "result=pass"
+fresh; run "kit_run t 20 sh -c 'printf \"TOTAL_ERR_FATAL 3\\n\" > $T/sys/devices/pci0000:80/0000:80:1d.0/aer_dev_fatal'"
+expect "a rise in the port's error count fails it" 1 "detail=aer"
+fresh; J=false; run 'kit_run t 20 true'; J=
+expect "an unreadable kernel log fails it" 1 "detail=no_kernel_log"
+
+H=$(sha256sum "$T/art/out/SsPcieTop.job" | cut -d' ' -f1)
+fresh; run "kit_gate $H && echo went-on"
+expect "the gate passes the right .job" 0 "went-on"
+fresh; echo x >> "$T/art/out/SsPcieTop.job"; run "kit_gate $H && echo went-on"
+expect "the gate refuses another .job" 1 "KIT_GATE result=fail"
+fresh; rm "$T/art/out/SsPcieTop.job"; run "kit_gate $H && echo went-on"
+expect "the gate refuses no .job" 1 "jobs=0"
+fresh; cp "$T/art/out/SsPcieTop.job" "$T/art/b.job"; run "kit_gate $H && echo went-on"
+expect "the gate refuses two .jobs" 1 "jobs=2"
+
+fresh; run kit_preflight
+expect "preflight passes a free card" 0 "KIT_PRE result=pass"
+fresh; rm "$T/sys/bus/pci/devices/0000:85:00.0"; run kit_preflight
+expect "preflight: no card" 1 "detail=no_card"
+fresh; echo '2.5 GT/s PCIe' > "$DEV/current_link_speed"; run kit_preflight
+expect "preflight: a slow link" 1 "detail=link"
+fresh; mkdir "$T/sys/module/slotshield"; run kit_preflight
+expect "preflight: the driver is loaded" 1 "detail=driver_loaded"
+
+rm -rf "$T"
+if [ "$fails" -ne 0 ]; then echo "kit-run_test: $fails case(s) failed"; exit 1; fi
+echo "kit-run_test: every case passed"
