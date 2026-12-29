@@ -15,7 +15,7 @@
 #                     Q: if it doesn't, the option did nothing, and an empty list above proves nothing
 #     usram_write     the uSRAMs' write clocks to anything: does SmartTime time a word read right after
 #                     it was written?
-#     lq_read, hio_read, seed_read, fr_read, c2h_read, h2c_read
+#     lq_read, hio_read, seed_read, slot_read, fr_read, c2h_read, h2c_read
 #                     read pointers through each combinationally read uSRAM, to see how much of the cycle
 #                     is left after its R_DATA pins
 # A command that fails is written down as FAILED and the rest still run. Read the files for it:
@@ -39,12 +39,13 @@ foreach {corner how} {slow_lv_lt max slow_lv_ht max fast_hv_lt min} {
     engine_to_dma {u_user/u_mlkem/*:*}          {u_dma/*:*}
     async_control {u_user/u_mlkem/rst_e_n_q*:*} {u_user/u_mlkem/*:D}
     usram_write   {*RAM64x12_IP:W_CLK}          {*}
-    lq_read       {u_dma/u_c2h/lq_rp*:CLK}      {u_dma/*:D}
+    lq_read       {u_dma/u_c2h/lq_rp*:CLK}      {u_dma/*:*}
     hio_read      {u_user/u_mlkem/u_eng/u_hio/f_rd_q*:CLK}   {u_user/u_mlkem/u_keccak/*:D}
-    seed_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_words/u_seeds/*:D}
+    seed_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_words/u_seeds/*R_DATA*:D}
+    slot_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_pf/*R_DATA*:D}
     fr_read       {u_user/u_mlkem/u_eng/u_frame/f_rd_q*:CLK} {u_dma/*:*}
-    c2h_read      {u_dma/u_c2h/u_infifo/rd_ptr*:CLK} {u_dma/u_c2h/u_infifo/*:D}
-    h2c_read      {u_dma/u_h2c/u_rdbuf/rd_ptr*:CLK}  {u_dma/u_h2c/u_rdbuf/*:D}
+    c2h_read      {u_dma/u_c2h/u_infifo/rd_ptr*:CLK} {u_dma/u_c2h/u_infifo/mem*R_DATA*:D}
+    h2c_read      {u_dma/u_h2c/u_rdbuf/rd_ptr*:CLK}  {u_dma/u_h2c/u_rdbuf/mem_last*R_DATA*:D}
   } {
     puts $f "== $name ($from -> $to)"
     puts $f [try "list $name $corner" "list_paths -analysis $how -format csv -from {$from} -to {$to}"]

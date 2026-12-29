@@ -27,5 +27,5 @@ ls -l "$O"
 tar czf out/async.tar.gz -C out async
 echo "ASYNC_COMMANDS failed=$(grep -c '^FAILED' "$O/async_paths.log" || true)"
 for f in "$O"/paths_*.txt; do
-  echo "ASYNC_LINES $(basename "$f") $(awk '/^== /{g=$2} /ALn/{a[g]++} /W_CLK/{w[g]++} {n[g]++} END{for(g in n) printf "%s:lines=%d,ALn=%d,W_CLK=%d ", g, n[g], a[g], w[g]}' "$f")"
+  echo "ASYNC_LINES $(basename "$f") $(awk '/^== /{g=$2} /ALn/{a[g]++} /W_CLK/{w[g]++} /R_DATA/{r[g]++} {n[g]++} END{for(g in n) printf "%s:lines=%d,ALn=%d,W_CLK=%d,R_DATA=%d ", g, n[g], a[g], w[g], r[g]}' "$f")"
 done
