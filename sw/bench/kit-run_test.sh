@@ -33,7 +33,7 @@ cat "$FAKE/kernel.txt"
 EOS
 chmod +x "$T/journal"
 
-kit() { sh "$D/kit-text.sh"; echo "cat /proc/loadavg; $1"; } # the text a bench run sends (plan 5.D, "The form of a run")
+kit() { sh "$D/kit-text.sh"; echo "grep . /proc/pressure/*; grep MemAv /proc/meminfo; $1"; } # the text a bench run sends (plan 5.D, "The form of a run")
 run() { # run <last line of the script text>: as Subaya runs it, the guard's text and then the line
   RC=0
   (cd "$T/run" && FAKE=$T KIT_SYS="$T/sys" KIT_PROC="$T/proc" KIT_ART="$T/art" KIT_JOURNAL="${J:-$T/journal}" \
@@ -113,6 +113,44 @@ RC=0
 (cd "$T/run" && sh -c "$(sh "$T/missing/kit-text.sh"; echo "kit_gate $H && echo went-on")") > "$T/out.txt" 2>&1 || RC=$?
 expect "a missing guard refuses" 127 "kit_gate"
 if grep -qx went-on "$T/out.txt"; then echo "FAIL a missing guard let the step go on"; fails=$((fails + 1)); fi
+
+# kit-ready.sh: a kit run starts only on a bench host with room to spare
+good() { # a preflight's figures; each case below spoils one
+  cat << 'EOS'
+/proc/pressure/cpu:some avg10=3.05 avg60=20.00 avg300=30.00 total=1
+/proc/pressure/cpu:full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+/proc/pressure/io:some avg10=90.00 avg60=90.00 avg300=90.00 total=1
+/proc/pressure/io:full avg10=30.00 avg60=20.00 avg300=30.00 total=1
+/proc/pressure/memory:some avg10=9.00 avg60=9.00 avg300=9.00 total=1
+/proc/pressure/memory:full avg10=9.00 avg60=1.00 avg300=5.00 total=1
+MemAvailable:    4194304 kB
+KIT_PRE result=pass card=0000:85:00.0
+EOS
+}
+judge() { # judge <name> <exit status> <sed script>
+  RC=0
+  good | sed "$3" | sh "$D/kit-ready.sh" > "$T/out.txt" 2>&1 || RC=$?
+  if [ "$2" -eq 0 ]; then expect "$1" 0 "KIT_READY result=pass"; else expect "$1" 1 "KIT_READY result=fail"; fi
+}
+judge "ready: every figure at its limit" 0 ''
+judge "ready: CPU pressure" 1 '/cpu:some/s/avg60=20.00/avg60=20.01/'
+judge "ready: I/O pressure" 1 '/io:full/s/avg60=20.00/avg60=20.01/'
+judge "ready: memory pressure over 60 s" 1 '/memory:full/s/avg60=1.00/avg60=1.01/'
+judge "ready: memory pressure over 300 s" 1 '/memory:full/s/avg300=5.00/avg300=5.01/'
+judge "ready: too little memory" 1 's/4194304/4194303/'
+judge "ready: a failed preflight" 1 's/result=pass/result=fail/'
+for l in cpu:some io:full memory:full MemAvail KIT_PRE; do
+  judge "ready: no $l line" 1 "/$l/d"
+  judge "ready: two $l lines" 1 "/$l/p"
+done
+judge "ready: an unreadable figure" 1 '/io:full/s/avg60=20.00/avg60=x/'
+judge "ready: a figure cut off" 1 '/memory:full/s/ avg300.*//'
+judge "ready: bc2 as it was in run 508" 1 '/cpu:some/s/avg60=[0-9.]*/avg60=2.91/
+/io:full/s/avg60=[0-9.]*/avg60=88.37/
+/memory:full/s/avg60=[0-9.]* avg300=[0-9.]*/avg60=7.74 avg300=24.02/'
+RC=0
+sh "$D/kit-ready.sh" < /dev/null > "$T/out.txt" 2>&1 || RC=$?
+expect "ready: an empty log" 1 "KIT_READY result=fail"
 
 rm -rf "$T"
 if [ "$fails" -ne 0 ]; then echo "kit-run_test: $fails case(s) failed"; exit 1; fi
