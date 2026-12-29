@@ -134,7 +134,7 @@ expect "build: a modpost warning fails it" 1 "detail=module_warnings"
 
 # info: load, bind, the link, the tool's view; always unloaded at the end
 run info "$A"
-expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1 id_reset=0 id_reset_fail=0 card_reset_lines=0 busmaster=off"
+expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off"
 check "info: unload, load, bind, lnk, then unload and lnk at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload lnk "
 check "info: drv-load gets the commit and no words" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
 run info "$A" poll

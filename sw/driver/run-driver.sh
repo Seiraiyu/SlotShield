@@ -32,7 +32,12 @@
 # read fails the run rather than passing it with nothing seen (PR #74's review). id_reset and
 # id_reset_fail count probe's one reset of a card whose BAR0 ID read all ones (Task 20): done, and
 # refused or failed; they are reported, not judged.
-# While loaded, lspci must show BusMaster+ and RlxdOrd-; after every unload, BusMaster- (busmaster=off).
+# While loaded, lspci must show BusMaster+ and RlxdOrd-; after every unload, BusMaster- (busmaster=off;
+# none when nothing was loaded).
+# Before every load the card's IOMMU group must translate (iommu=DMA or DMA-FQ): it is the backstop
+# for a write the card still holds from an earlier load (plan 6.D Task 20).
+# When the driver says the card was lost (card_lost counts the lines) the run fails, and doesn't load,
+# bind or start VFIO again: reprogram the card first.
 # The last line is SSDRV_RESULT mode=<m> result=pass|fail <fields> [detail=<why>]; exit 0 only on pass.
 # Captures in $SSDRV_OUT (default out/): build.txt, lib.txt, load.txt, lspci.txt, lspci-unloaded.txt, tool-<name>.txt,
 # interrupts.txt, reload.txt, vfio-sweep.txt, kernel.txt. Its test (run-driver_test.sh) replaces the
@@ -56,6 +61,10 @@ NODEPERM=${SSDRV_NODEPERM:-660 slotshield}
 IRQS=${SSDRV_INTERRUPTS:-/proc/interrupts}
 IMG=1 # the image info expects: 1 loopback, 2 engine (SS_IMAGE_*)
 SETTLE=${SSDRV_SETTLE:-2}
+JWAIT=${SSDRV_JWAIT:-1} # seconds for the journal to catch up with the kernel
+SYS=${SSDRV_SYS:-/sys}
+WARN='WARNING: (CPU|at |[^ ]+:[0-9]+ at )' # before 7.0, and 7.0's two forms (__warn, kernel/panic.c)
+LOST='slotshield .*: the card (did not come back|stopped answering|still shows a read pending|did not start|did not answer)'
 T0=$(date '+%Y-%m-%d %H:%M:%S')
 FIELDS=
 LOADED=
@@ -63,7 +72,9 @@ BG=
 BAD=0
 DMAR=0
 PROBE=0
-BUSMASTER=off
+BUSMASTER=none
+IOMMU=
+LOADS=0
 mkdir -p "$OUT"
 
 add() { FIELDS="$FIELDS $*"; }
@@ -79,16 +90,17 @@ unload() { # stop our background tool, then the module: on every way out
     LOADED=
     # the card may not master the bus once its driver is gone (plan 6.D Task 20)
     $SUDO "$H" lnk > "$OUT/lspci-unloaded.txt" 2>&1 || true
-    if ! grep -q 'Control:.*BusMaster-' "$OUT/lspci-unloaded.txt"; then BUSMASTER=on; fi
+    if ! grep -q 'Control:.*BusMaster-' "$OUT/lspci-unloaded.txt"; then BUSMASTER=on
+    elif [ "$BUSMASTER" = none ]; then BUSMASTER=off; fi
   fi
 }
 trap unload EXIT
 
 kernel() { # the run window's kernel lines that matter, and the count of bad ones
   $JOURNAL --since "$T0" 2>&1 |
-    grep -E 'slotshield|DMAR|AER|BUG:|Oops|WARNING: CPU|Call Trace|general protection|Key was rejected|module verification' \
+    grep -E "slotshield|DMAR|AER|BUG:|Oops|$WARN|Call Trace|general protection|Key was rejected|module verification" \
     > "$OUT/kernel.txt" || true
-  BAD=$(grep -cE 'BUG:|Oops|WARNING: CPU|Call Trace|general protection|Key was rejected|module verification' "$OUT/kernel.txt" || true)
+  BAD=$(grep -cE "BUG:|Oops|$WARN|Call Trace|general protection|Key was rejected|module verification" "$OUT/kernel.txt" || true)
   DMAR=$(grep -cE 'DMAR: \[(DMA (Read|Write)|INTR-REMAP)' "$OUT/kernel.txt" || true)
   PROBE=$(grep -cE 'slotshield[0-9]+: SSPC v3,' "$OUT/kernel.txt" || true)
   # probe's one reset when BAR0's ID read all ones (plan 6.C Task 20): done (rc 0), and refused or failed
@@ -96,18 +108,49 @@ kernel() { # the run window's kernel lines that matter, and the count of bad one
   IDRESET_FAIL=$(grep -cE 'function reset: -[0-9]+;' "$OUT/kernel.txt" || true)
   # the driver's own soft resets (rate-limited lines: SS_IOC_INFO has the count)
   CARDRESET=$(grep -c 'card soft-reset:' "$OUT/kernel.txt" || true)
-  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE id_reset=$IDRESET id_reset_fail=$IDRESET_FAIL card_reset_lines=$CARDRESET busmaster=$BUSMASTER"
+  CARDLOST=$(grep -cE "$LOST" "$OUT/kernel.txt" || true)
+}
+
+card_ok() { # before the card is used again: the kernel log must not say it was lost
+  sleep "$JWAIT"
+  kernel
+  if [ "$CARDLOST" -gt 0 ]; then fin fail card_lost; fi
+  # a log we can't read shows no lost card either
+  if [ "$LOADS" -gt 0 ] && [ "$PROBE" -eq 0 ]; then fin fail no_probe_line; fi
+}
+
+iommu() { # the card's IOMMU group must translate. type is the group's default domain, so it says
+          # the same when vfio-pci has the card
+  t=
+  n=0
+  for d in "$SYS"/bus/pci/devices/*; do
+    [ -r "$d/vendor" ] || continue
+    if [ "$(cat "$d/vendor")" = 0x11aa ] && [ "$(cat "$d/device")" = 0x1556 ] &&
+       [ "$(cat "$d/class")" = 0x108000 ]; then
+      n=$((n + 1))
+      t=$(cat "$d/iommu_group/type" 2> /dev/null || true)
+    fi
+  done
+  if [ "$n" -ne 1 ]; then t=; fi
+  if [ "${t:-none}" != "$IOMMU" ]; then
+    IOMMU=${t:-none}
+    add "iommu=$(echo "$IOMMU" | tr ' ' :)"
+  fi
+  case $IOMMU in DMA | DMA-FQ) ;; *) fin fail iommu ;; esac
 }
 
 fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
   v=$1
   why=${2:-}
   unload
+  if [ "$LOADS" -gt 0 ]; then sleep "$JWAIT"; fi
   kernel
+  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE id_reset=$IDRESET id_reset_fail=$IDRESET_FAIL card_reset_lines=$CARDRESET card_lost=$CARDLOST busmaster=$BUSMASTER"
+  if [ "$v" = pass ] && [ "$CARDLOST" -gt 0 ]; then v=fail why=card_lost; fi
   if [ "$v" = pass ] && [ "$BAD" -gt 0 ]; then v=fail why=kernel_log; fi
   if [ "$v" = pass ] && [ "$DMAR" -gt 0 ]; then v=fail why=dmar; fi
   if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$PROBE" -eq 0 ]; then v=fail why=no_probe_line; fi
-  if [ "$v" = pass ] && [ "$BUSMASTER" != off ]; then v=fail why=busmaster; fi
+  if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$BUSMASTER" != off ]; then v=fail why=busmaster; fi
   # a soft reset nobody asked for fails the run; ereset must have logged its own
   case $MODE in
     recover | reload) ;;
@@ -167,12 +210,15 @@ node() { # wait for the device node: group slotshield, mode 0660
 
 load() { # drv-load from $SHA with $OPTS, then drv-bind
   $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1 || true
+  card_ok
+  iommu
   # shellcheck disable=SC2086
   if ! $SUDO "$H" drv-load "$SHA" $OPTS >> "$OUT/load.txt" 2>&1; then
     cat "$OUT/load.txt"
     fin fail drv_load
   fi
   LOADED=1
+  LOADS=$((LOADS + 1))
   if ! $SUDO "$H" drv-bind >> "$OUT/load.txt" 2>&1; then
     cat "$OUT/load.txt"
     fin fail drv_bind
@@ -220,6 +266,7 @@ reload() {
   add "busy=$brc"
   if [ "$brc" -eq 0 ]; then fin fail busy_loop_finished; fi
   if [ "$brc" -eq 124 ]; then fin fail busy_loop_hung; fi
+  card_ok # the rescan binds the driver again
   $SUDO "$H" rescan >> "$OUT/reload.txt" 2>&1 || fin fail rescan
   i=0
   until $SUDO "$H" lnk > /dev/null 2>&1; do
@@ -264,6 +311,7 @@ handback() {
   info
   tool before loop 256 || fin fail loop_before
   unload
+  card_ok
   if ! $LOOPBACK sweep 1 > "$OUT/vfio-sweep.txt" 2>&1; then
     cat "$OUT/vfio-sweep.txt"
     fin fail vfio_sweep
