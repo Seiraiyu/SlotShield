@@ -229,6 +229,11 @@ class ss_dma_scoreboard extends uvm_scoreboard;
     return va[31:0];
   endfunction
 
+  // Each reaped C2H buffer's words, as read from host memory, and whether its status had EOP. Empty
+  // here; ss_mlkem_sys_sb rebuilds the engine's answers from it (plan 5.C).
+  protected virtual function void c2h_buf(const ref bit [63:0] w[$], input bit eop);
+  endfunction
+
   function void reap();
     while (h_done != h_posted) begin
       bit [31:0] st = status_of(1'b0, h_done);
@@ -245,6 +250,7 @@ class ss_dma_scoreboard extends uvm_scoreboard;
       bit [31:0]   st = status_of(1'b1, c_done);
       int unsigned n;
       bit          last = 1'b0;
+      bit [63:0]   bw[$];
       if (!st[31]) break;
       n = st[16:0];
       chk(!st[30], "DMA_STATUS", $sformatf("C2H descriptor %0d has ERR", c_done));
@@ -256,6 +262,7 @@ class ss_dma_scoreboard extends uvm_scoreboard;
           break;
         end
         got = mem.rd64(1'b0, cq_addr[0] + 8 * i);
+        bw.push_back(got);
         chk(got === exp_w[0], "DMA_DATA", $sformatf("C2H descriptor %0d word %0d: got %016h, expected %016h", c_done, i, got, exp_w[0]));
         chk(!last, "DMA_DATA", "a packet ended before the end of its C2H buffer");
         last = exp_last[0];
@@ -264,6 +271,7 @@ class ss_dma_scoreboard extends uvm_scoreboard;
       end
       chk(st[29] == last, "DMA_STATUS", $sformatf("C2H descriptor %0d EOP", c_done));
       if (!last) chk(n == cq_len[0], "DMA_STATUS", "a C2H buffer without EOP is full");
+      c2h_buf(bw, st[29]);
       c_cons += n;
       c_out -= cq_len[0];
       void'(cq_addr.pop_front());

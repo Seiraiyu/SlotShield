@@ -111,25 +111,6 @@ class ss_mlkem_base_test extends ss_base_test;
     if (r != null)
       ss_check(r.status == status, $sformatf("%s: status 'h%02h, expected 'h%02h", what, r.status, status));
   endtask
-
-  // A good job's packet from golden-made inputs (the error tests' good jobs).
-  function void good_packet(ss_kat_op_e op, bit [31:0] tag, ref bit [63:0] w[$]);
-    ss_kat_item it = ss_kat_item::type_id::create("good");
-    ek_t ek;
-    dk_t dk;
-    ct_t ct;
-    k_t  k;
-    it.op = op;
-    it.d  = rand32();
-    it.z  = rand32();
-    it.m  = rand32();
-    ss_golden_mlkem768_keygen(it.d, it.z, ek, dk);
-    ss_golden_mlkem768_encaps(ek, it.m, ct, k);
-    it.ek = ek;
-    it.dk = dk;
-    it.ct = ct;
-    req_packet(it, tag, w);
-  endfunction
 endclass
 
 // mlkem-smoke: seven KAT jobs (every op, a tampered decaps, a failing ekcheck), then one framing
@@ -168,15 +149,7 @@ class ss_mlkem_nist_test extends ss_mlkem_base_test;
 
   virtual task run_jobs(output int unsigned n);
     ss_mlkem_nist_seq seq = ss_mlkem_nist_seq::type_id::create("seq");
-    string v, c;
-    string counts[$];
-    if (!$value$plusargs("kat_vectors=%s", v)) `uvm_fatal("KAT_ARGS", "no +kat_vectors=<file>[:<file>...]")
-    if (!$value$plusargs("kat_cases=%s", c))   `uvm_fatal("KAT_ARGS", "no +kat_cases=<n>[:<n>...]")
-    void'($value$plusargs("kat_shards=%d", seq.shards));
-    void'($value$plusargs("kat_shard=%d", seq.shard));
-    split_list(v, seq.files);
-    split_list(c, counts);
-    foreach (counts[i]) seq.want_cases.push_back(counts[i].atoi());
+    seq.from_plusargs();
     seq.start(env.agent.sqr);
     n = seq.n_sent;
   endtask
