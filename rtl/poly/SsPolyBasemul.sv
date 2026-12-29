@@ -8,9 +8,11 @@
 //   stages 6-10 (f1 g1) gamma
 //   stage 11    c0 = f0 g0 + (f1 g1) gamma, c1 = f0 g1 + f1 g0   (f_addq)
 //   stage 12    + a, masked by the public acc bit          (f_addq)
-// Banks F, G and A are read at the same address. BM_CYCLES (143) for either op and every input.
+// Banks F, G and A are read at the same address. BM_CYCLES (143) at the default RD_LAT for either op and every input.
 `default_nettype none
-module SsPolyBasemul (
+module SsPolyBasemul #(
+  parameter int unsigned RD_LAT = ssPolyPkg::RD_LAT   // address to data at the unit: 2 in ss 3, 4 in the engine
+) (
   input  var logic        i_clk,
   input  var logic        i_rst_n,
   input  var logic        i_start,
@@ -36,7 +38,7 @@ module SsPolyBasemul (
   logic [11:0] c0_sec_q, c1_sec_q;                   // stage 11
   logic [11:0] h0_sec_q, h1_sec_q;                   // stage 12
 
-  SsPolyBasemulCtrl u_ctrl (
+  SsPolyBasemulCtrl #(.RD_LAT(RD_LAT)) u_ctrl (
     .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(i_start), .i_acc(i_acc), .o_busy(o_busy), .o_done(o_done),
     .o_acc(acc), .o_rd_addr(o_rd_addr), .o_wr_en(o_wr_en), .o_wr_addr(o_wr_addr)
   );

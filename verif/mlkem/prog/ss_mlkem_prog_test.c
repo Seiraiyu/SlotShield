@@ -19,7 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "ss_mlkem.h"
+#include "../../golden/ss_mlkem.h"
 #include "ss_mlkem_prog_exec.h"
 
 #define EKB SS_MLKEM768_EK_BYTES
@@ -366,10 +366,16 @@ int main(int argc, char **argv) {
   framing();
   for (int k = 0; k < NKINDS; k++) {
     check(kjobs[k] > 0, "every kind ran", (unsigned long)k);
-    printf("PROG_CYCLES kind=%s jobs=%lu job_cycles=%lu..%lu job_minus_sample=%lu (provisional model)\n", KIND[k],
+    printf("PROG_CYCLES kind=%s jobs=%lu job_cycles=%lu..%lu job_minus_sample=%lu\n", KIND[k],
            kjobs[k], (unsigned long)kmin[k], (unsigned long)kmax[k], (unsigned long)kfixed[k]);
   }
   check(kfixed[DET] == kfixed[DE], "tampered decaps takes as long as decaps", 0);
+  /* The two kinds with no SAMPLE, by hand from ssMlkemPkg's pinned model (plan 5.B Task 2):
+   * ekcheck is 3 DECODE_12s; dkcheck is HASH (SHA3-256 of 1184 bytes, 4 words out: ss 2's formula
+   * gives 1 + 148 + 1 + 24*9 + 4 = 370) then CMP of 4 words. */
+  check(kfixed[EKC] == 3u * (128u + SSMLKEM_LAT_DEC_C + SSMLKEM_LAT_SEQ), "ekcheck cycles are 3 DECODEs (405)", 0);
+  check(kfixed[DKC] == (SSMLKEM_LAT_HASH_C + 370u + SSMLKEM_LAT_SEQ) + (4u + SSMLKEM_LAT_MOVE_C + SSMLKEM_LAT_SEQ),
+        "dkcheck cycles are HASH + CMP (386)", 0);
   check(ss_prog_faults == 0, "no program faults", 0);
   printf("PROG_RESULT cases=%lu checks=%lu errors=%lu\n", cases, checks, errors);
   return (errors != 0 || checks == 0) ? 1 : 0;

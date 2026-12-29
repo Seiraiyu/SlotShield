@@ -22,8 +22,8 @@ PY=/usr/bin/python3
 AUD=$HERE/public_audit.py
 OUT=${AUDIT_OUT:-/out}
 CANARY=51384489f3ae5576a7435bed5b9318dee7b63bed   # env 3's red-proof commit: only on refs/pull/13
-SUYA_V=0.45.0                                      # = ci/suya.version
-SUYA_SHA=611bcc41585a270d11f38f5a32c49a883da42cb2926d17cdb0449c9356a45302
+SUYA_V=0.48.0                                      # = ci/suya.version
+SUYA_SHA=87416d130afd4ee6e11814b3627bf9c1921d1fb5a02dc183df15df1112de39ec
 out() { echo "REPO_CHECK name=public-audit result=$1${2:+ detail=$2}"; }
 # Every exit goes through finish. The artifact is uploaded as is: Subaya masks secrets in logs but
 # doesn't scan artifacts. So before the result line, /out is checked for either token, raw or as

@@ -10,15 +10,18 @@ implements. This script checks it, then writes three files from it:
   verif/mlkem/prog/ss_mlkem_prog.h   the same table for the C interpreter, with the cycle model
   sw/include/ssmlkem_job.h           every ssMlkemPkg constant for the host (job format, layout)
 
-usage: python3 rtl/mlkem/tools/mlkem_prog.py           write the three files
-       python3 rtl/mlkem/tools/mlkem_prog.py --check   change nothing; fail if a file differs
+usage: python3 rtl/mlkem/tools/mlkem_prog.py              write the three files
+       python3 rtl/mlkem/tools/mlkem_prog.py --check      change nothing; fail if a file differs
+       python3 rtl/mlkem/tools/mlkem_prog.py --selftest   the checks must reject five bad programs
 
 The encoding, the layout and the cycle-model constants are read from ssMlkemPkg, ssPolyPkg and
 ssKeccakPkg, so this script owns only the program. Before writing anything it checks that every
 field fits its width, every address is inside its memory, no micro-op reads a word or slot that
 nothing earlier in the same job wrote (NTT and INTT clobber their source slot: ss 3), every program
-ends RESPOND, WIPE, END, and RESPOND finds every payload word of the response written. Standard
-library only. mlkem-prog (ci/host/mlkem-prog.sh) runs it with --check on Subaya.
+ends RESPOND, WIPE, END, and RESPOND finds every payload word of the response written. Two rules
+come from the engine's memories (plan 5.B): nothing writes IBUF (the frame parser owns it), and CMP
+and SELECT never take both operands from IBUF or both from OBUF (each has one read port). Standard
+library only. mlkem-prog (ci/host/mlkem-prog.sh) runs it with --selftest and --check on Subaya.
 """
 import difflib
 import os
@@ -51,6 +54,10 @@ TYPE_END = re.compile(r"^\s*\}\s*([a-z][a-z0-9_]*)\s*;")
 
 def die(msg):
     sys.exit("mlkem_prog: " + msg)
+
+
+class ProgError(Exception):
+    """A program broke a rule of check_prog (main turns it into die; --selftest expects it)."""
 
 
 def number(text, names):
@@ -141,6 +148,9 @@ def load():
     if sum(w for _, w in layout) != c["UOP_BITS"]:
         die(f"{PKG}: uop_t is {sum(w for _, w in layout)} bits, UOP_BITS says {c['UOP_BITS']}")
     job_enums = {k: v for t in ("uop_kind_e", "poly_op_e", "space_e", "flag_e") for k, v in en[t][1].items()}
+    if c["ENG_RD_LAT"] != pc["RD_LAT"] + 2:
+        die(f"{PKG}: ENG_RD_LAT is {c['ENG_RD_LAT']}, but SsMlkemPolyFile's address and data registers "
+            f"make it ssPolyPkg::RD_LAT + 2 = {pc['RD_LAT'] + 2}")
     return c, pc, E, layout, job_enums
 
 
@@ -186,10 +196,10 @@ class Prog:
                  d=slot(d), tail0=dval)
 
     def cbd(self, seed, nonce, dst, note):
-        self.add("U_CBD", note, a=seed, tail=(nonce,), d=slot(dst))
+        self.add("U_CBD", note, a=seed, n=4, tail=(nonce,), d=slot(dst))
 
     def sample(self, rho, b32, b33, dst, note):
-        self.add("U_SAMPLE", note, a=rho, tail=(b32, b33), d=slot(dst))
+        self.add("U_SAMPLE", note, a=rho, n=4, tail=(b32, b33), d=slot(dst))
 
     def hash(self, mode, src, n, dst, out_words, note, tail=()):
         self.add("U_HASH", note, op=self.E["MODE_" + mode], a=src, n=n, tail=tail, d=dst,
@@ -376,6 +386,8 @@ def effects(u, c, poly_name):
     if k in ("U_CBD", "U_SAMPLE"):
         if u["tail_len"] != (1 if k == "U_CBD" else 2):
             raise ValueError("wrong number of tail bytes")
+        if n != 4:
+            raise ValueError("the seed is 4 words (n = 4): SsMlkemHashIo absorbs n words, then the tail")
         return buf(u["a"], 4, c), slt(u["d"], c), set()
     if k == "U_HASH":
         out = u["b"][1]
@@ -404,31 +416,75 @@ def effects(u, c, poly_name):
 
 
 def check_prog(name, uops, c, E):
+    """Raises ProgError naming the first broken rule."""
     poly_name = {v: k[2:] for k, v in E.items() if k.startswith("P_")}
     live = buf(("SP_IBUF", 0), c["REQ_WORDS_" + name], c)
     kinds = [u["kind"] for u in uops]
     if kinds[-3:] != ["U_RESPOND", "U_WIPE", "U_END"] or kinds.count("U_END") != 1 \
             or kinds.count("U_RESPOND") != 1 or kinds.count("U_WIPE") != 1:
-        die(f"{name}: a program must end RESPOND, WIPE, END, and have each once")
+        raise ProgError(f"{name}: a program must end RESPOND, WIPE, END, and have each once")
     for i, u in enumerate(uops):
+        where = f"{name} micro-op {i} ({u['note']})"
         try:
             reads, writes, clobbered = effects(u, c, poly_name)
         except ValueError as e:
-            die(f"{name} micro-op {i} ({u['note']}): {e}")
+            raise ProgError(f"{where}: {e}") from None
+        if any(sp == "SP_IBUF" for sp, _ in writes):
+            raise ProgError(f"{where}: writes IBUF, which only the frame parser writes")
+        if u["kind"] in ("U_CMP", "U_SELECT") and u["a"][0] == u["b"][0] and u["a"][0] in ("SP_IBUF", "SP_OBUF"):
+            raise ProgError(f"{where}: both operands are in {u['a'][0]}, which has one read port")
         missing = reads - live
         if missing:
-            die(f"{name} micro-op {i} ({u['note']}): reads {sorted(missing)[:4]} before anything wrote them")
+            raise ProgError(f"{where}: reads {sorted(missing)[:4]} before anything wrote them")
         live = (live - clobbered) | writes
         if u["kind"] == "U_RESPOND":
             words = c[RSP_WORDS[name]] - c["OB_PAYLOAD"]
             need = buf(ob(c["OB_PAYLOAD"]), words, c) if words > 0 else set()
             if need - live:
-                die(f"{name}: RESPOND sends OBUF words nothing wrote: {sorted(need - live)[:4]}")
+                raise ProgError(f"{name}: RESPOND sends OBUF words nothing wrote: {sorted(need - live)[:4]}")
         if u["kind"] == "U_WIPE":
             live = set()
 
 
-# ---- Cycle model (provisional until plan 5.B: plan 5.A decision 5) ----
+def selftest(c, E):
+    """Each bad program must be refused, for the reason named (5.A review nit 2: the checks are live)."""
+    def tiny(build):
+        p = Prog(E)
+        build(p)
+        return p.finish()
+    seed = sd(c["SD_RHO"])
+    cases = [
+        ("a read of a slot nothing wrote", "before anything wrote them", "EKCHECK",
+         tiny(lambda p: p.poly("ADD", "slot 0 + slot 1, both empty", 0, 2, g=1))),
+        ("NTT clobbers its source, which is then read", "before anything wrote them", "EKCHECK",
+         tiny(lambda p: (p.decode(12, ib(c["IB_EK"]), 0, "decode into slot 0"),
+                         p.poly("NTT", "NTT slot 0 -> slot 1 (clobbers 0)", 0, 1),
+                         p.poly("ADD", "reads the clobbered slot 0", 0, 2, g=1)))),
+        ("a micro-op that writes IBUF", "writes IBUF", "DKCHECK",
+         tiny(lambda p: p.hash("SHA3_256", ib(c["IB_DK_EK"]), 148, ib(c["IB_DK_H"]), 4, "H(ek) into IBUF"))),
+        ("CMP with both operands in IBUF", "one read port", "DKCHECK",
+         tiny(lambda p: p.cmp(ib(c["IB_DK_H"]), ib(c["IB_DK_Z"]), 4, "FL_DK", "h against z, both IBUF"))),
+        ("CBD with no nonce byte", "wrong number of tail bytes", "KEYGEN",
+         tiny(lambda p: p.add("U_CBD", "CBD with no tail", a=seed, d=slot(0)))),
+    ]
+    bad = 0
+    for what, reason, op, uops in cases:
+        try:
+            check_prog(op, uops, c, E)
+            print(f"SELFTEST FAILED {what}: accepted")
+            bad += 1
+        except ProgError as e:
+            if reason in str(e):
+                print(f"SELFTEST ok {what}: {e}")
+            else:
+                print(f"SELFTEST FAILED {what}: refused for another reason: {e}")
+                bad += 1
+    print(f"SELFTEST cases={len(cases)} failed={bad}")
+    if bad:
+        sys.exit(1)
+
+
+# ---- Cycle model (plan 5.B Task 2: pinned from the RTL) ----
 def ceil(a, b):
     return -(-a // b)
 
@@ -442,22 +498,40 @@ def keccak(mode, in_bytes, out_words):
     return 1 + w + (1 if full else 0) + 24 * b + out_words + 24 * s
 
 
+def sample_first_beat(c):
+    """SAMPLE: the unit cycle at which the Keccak core offers its first squeeze beat."""
+    return c["LAT_HASH_C"] + keccak("MODE_SHAKE128", 34, 0)
+
+
+def unit_cycles(name, c, pc):
+    """An ss 3 unit's cycles inside the engine: ssPolyPkg's formulas with the engine's read latency
+    ENG_RD_LAT (SsMlkemPolyFile registers the read address and the read data around an ss 3 bank)."""
+    r = c["ENG_RD_LAT"]
+    if name in ("NTT", "INTT"):
+        return 7 * (pc["N_WORD"] // 2 + r + pc["BF_LAT"]) + 1
+    if name in ("BM", "BMACC"):
+        return pc["N_WORD"] + r + pc["BM_LAT"] + 1
+    return pc["N_WORD"] + r + pc["ELEM_LAT"] + 1
+
+
 def latency(u, c, pc, E):
-    """The micro-op's fixed cycles. SAMPLE adds used/3 + 24*(ceil(used/168) - 1) in C."""
+    """The micro-op's fixed cycles: LAT_SEQ plus its unit's. SAMPLE's unit part is rho-dependent and
+    simulated in C (sample_unit_cycles in ss_mlkem_prog_exec.c), so its table entry is LAT_SEQ."""
     k, seq = u["kind"], c["LAT_SEQ"]
     mode = {v: m for m, v in E.items() if m in RATE}
     if k == "U_POLY":
         name = {v: n[2:] for n, v in E.items() if n.startswith("P_")}[u["op"]]
-        unit = {"NTT": "NTT_CYCLES", "INTT": "NTT_CYCLES", "BM": "BM_CYCLES", "BMACC": "BM_CYCLES"}
-        return pc[unit.get(name, "ELEM_CYCLES")] + seq
+        return unit_cycles(name, c, pc) + seq
     if k == "U_CBD":
-        return keccak("MODE_SHAKE256", 33, 0) + pc["CBD_CYCLES"] + seq
+        return c["LAT_HASH_C"] + keccak("MODE_SHAKE256", 33, 0) + pc["CBD_CYCLES"] + seq
     if k == "U_SAMPLE":
-        return keccak("MODE_SHAKE128", 34, 0) + pc["SNTT_CYCLES_C"] + seq
+        return seq
     if k == "U_HASH":
-        return keccak(mode[u["op"]], 8 * u["n"] + u["tail_len"], u["b"][1]) + seq
-    if k in ("U_ENCODE", "U_DECODE"):
-        return pc["N_WORD"] + c["LAT_CODEC_C"] + seq
+        return c["LAT_HASH_C"] + keccak(mode[u["op"]], 8 * u["n"] + u["tail_len"], u["b"][1]) + seq
+    if k == "U_ENCODE":
+        return pc["N_WORD"] + c["LAT_ENC_C"] + seq
+    if k == "U_DECODE":
+        return pc["N_WORD"] + c["LAT_DEC_C"] + seq
     if k in ("U_CMP", "U_SELECT", "U_MASK", "U_COPY"):
         return u["n"] + c["LAT_MOVE_C"] + seq
     return 0
@@ -509,7 +583,7 @@ def emit_sv(flat, starts, c, layout, E):
         if len(line) > 120:
             die(f"note too long for svlint's 120 columns: {line}")
         out.append(line)
-    out += ["  };", "endpackage", ""]
+    out += ["  };", "endpackage", "`default_nettype wire", ""]
     return "\n".join(out)
 
 
@@ -537,6 +611,7 @@ def emit_prog_h(flat, starts, c, pc, layout, E):
         "} ss_uop;",
         "",
         f"#define SS_PROG_LEN {len(flat)}",
+        f"#define SS_SAMPLE_FIRST_BEAT {sample_first_beat(c)} /* SAMPLE: the core's first squeeze beat */",
     ]
     out += [f"#define SS_PROG_START_{op} {starts[op]}" for op in OPS]
     out += ["", "static const ss_uop ss_prog[SS_PROG_LEN] = {"]
@@ -569,21 +644,27 @@ E_ALL = {}
 
 
 def main(argv):
-    if argv[1:] not in ([], ["--check"]):
-        die("usage: mlkem_prog.py [--check]")
+    if argv[1:] not in ([], ["--check"], ["--selftest"]):
+        die("usage: mlkem_prog.py [--check | --selftest]")
     check = argv[1:] == ["--check"]
     c, pc, E, layout, job_enums = load()
     E_ALL.update(E)
+    if argv[1:] == ["--selftest"]:
+        selftest(c, E)
+        return
     flat, starts = [], {}
     for op in OPS:
         uops = PROGRAMS[op](c, E)
-        check_prog(op, uops, c, E)
+        try:
+            check_prog(op, uops, c, E)
+        except ProgError as e:
+            die(str(e))
         starts[op] = len(flat)
         flat += [(op, u) for u in uops]
         before = uops[:[u["kind"] for u in uops].index("U_RESPOND")]
         fixed = sum(latency(u, c, pc, E) for u in before)
         nsample = sum(u["kind"] == "U_SAMPLE" for u in uops)
-        print(f"{op}: {len(uops)} micro-ops, {fixed} fixed cycles (provisional)"
+        print(f"{op}: {len(uops)} micro-ops, {fixed} fixed cycles"
               + (f" + the rho-dependent part of {nsample} SAMPLEs" if nsample else ""))
     files = {OUT_SV: emit_sv(flat, starts, c, layout, E),
              OUT_PROG_H: emit_prog_h(flat, starts, c, pc, layout, E),

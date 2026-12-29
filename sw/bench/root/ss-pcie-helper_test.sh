@@ -107,11 +107,13 @@ check "and driver_override is not written" \
 # every later build's tree as tampered (PR #74's review). A fake kernel tree "builds" the module (a
 # good build takes 0.2 s, time enough for such a process to strike) and signs it; fake insmod and
 # rmmod keep $T/sys/module/slotshield. The fake kill-all and pgrep stand for $BUILDER's processes
-# by the pids the lingering process writes to $LINGER_PIDS (the host lane has no procps; a zombie
-# counts as gone). The fake kill-all kills 0.3 s later, in the background, so reap's wait-until-none
-# loop is what makes the processes gone (PR #74's second review). The fake chown records its calls
-# (the test isn't root); a good build leaves its directory 0777 and the module 0666, and the fake
-# insmod records the modes root's copy saw. Branch S's make takes 30 s, for the SIGTERM case.
+# by the pids in $LINGER_PIDS (the host lane has no procps; a zombie counts as gone). A make rule
+# records a pid there itself before it ends: if the background process wrote its own, a busy
+# machine could run the helper's reap first, and the fakes would see no process (host run 30194).
+# The fake kill-all kills 0.3 s later, in the background, so reap's wait-until-none loop is what
+# makes the processes gone (PR #74's second review). The fake chown records its calls (the test
+# isn't root); a good build leaves its directory 0777 and the module 0666, and the fake insmod
+# records the modes root's copy saw. Branch S's make takes 30 s, for the SIGTERM case.
 R=$T/repo.git
 W=$T/work
 git init -q --bare "$R"
@@ -147,8 +149,8 @@ modules:
 	@if grep -q evil $(M)/Kbuild; then ln -s /etc/hostname $(M)/slotshield.ko; \
 	elif grep -q parent $(M)/Kbuild; then echo built > $(M)/slotshield.ko; mv $(M) $(M).real; ln -s $(M).real $(M); \
 	elif grep -q linger $(M)/Kbuild; then \
-	  sh -c 'echo $$$$ >> "$(LINGER_PIDS)"; n=0; while [ $$n -lt 500 ]; do for f in /tmp/ss-drv.*/src/sw/driver; do [ -d "$$f" ] && : > "$$f/tampered"; done; n=$$((n + 1)); sleep 0.01; done' ss-linger-marker > /dev/null 2>&1 & \
-	  exit 1; \
+	  sh -c 'n=0; while [ $$n -lt 500 ]; do for f in /tmp/ss-drv.*/src/sw/driver; do [ -d "$$f" ] && : > "$$f/tampered"; done; n=$$((n + 1)); sleep 0.01; done' ss-linger-marker > /dev/null 2>&1 & \
+	  echo $$! >> "$(LINGER_PIDS)"; exit 1; \
 	elif grep -q slow $(M)/Kbuild; then echo $$$$ >> "$(LINGER_PIDS)"; exec sleep 30; \
 	else sleep 0.2; if [ -e $(M)/tampered ]; then echo tampered; else echo "built [$(SS_DEBUG)]"; fi > $(M)/slotshield.ko; \
 	  chmod 0777 $(M); chmod 0666 $(M)/slotshield.ko; fi
@@ -275,6 +277,8 @@ while [ "$(wc -l < "$T/linger.pids")" -le "$n0" ] && [ "$i" -lt 100 ]; do
   i=$((i + 1))
   sleep 0.1
 done
+check "drv-load: the slow make was running when SIGTERM came" \
+  "$([ "$(wc -l < "$T/linger.pids")" -gt "$n0" ] && echo yes || echo no)" yes
 ts=$(date +%s)
 kill -TERM "$hp"
 trc=0

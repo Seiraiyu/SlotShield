@@ -98,18 +98,15 @@ device = "splash"
 top = "SsKeccakMeasureTop"
 
 [[apps]]
-name = "pcie-diag"
-slug = "pcie-diag"
-path = "fpga/pcie-diag"
-device = "splash"
-top = "SsPcieDiagTop"
-
-[apps.build]
-commit_generic = "BUILD_COMMIT"
-
-[[apps]]
 name = "mlkem-synth"
 slug = "mlkem-synth"
 path = "fpga/mlkem-synth"
 device = "splash"
 top = "SsMlkemSynthTop"
+
+[[apps]]
+name = "mlkem-image"
+slug = "mlkem-image"
+path = "fpga/mlkem-image"
+device = "splash"
+top = "SsPcieTop"
