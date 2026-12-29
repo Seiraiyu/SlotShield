@@ -33,7 +33,7 @@ cat "$FAKE/kernel.txt"
 EOS
 chmod +x "$T/journal"
 
-kit() { sh "$D/kit-text.sh"; echo "$1"; } # the text a bench run sends (plan 5.D, "The form of a run")
+kit() { sh "$D/kit-text.sh"; echo "cat /proc/loadavg; $1"; } # the text a bench run sends (plan 5.D, "The form of a run")
 run() { # run <last line of the script text>: as Subaya runs it, the guard's text and then the line
   RC=0
   (cd "$T/run" && FAKE=$T KIT_SYS="$T/sys" KIT_PROC="$T/proc" KIT_ART="$T/art" KIT_JOURNAL="${J:-$T/journal}" \
