@@ -665,3 +665,17 @@ top        = "ss_poly_rom_badlat_tb"
 tb         = "verif/poly/tb/ss_poly_rom_badlat_tb.sv"
 sources    = ["verif/common", "rtl/poly"]
 include    = ["verif/common"]
+
+# PR #84 review, finding 1: the same bench without SsMlkemClrGate, the structure before the fix. A clear
+# that arrives after the clock edge must hand the DMA a beat of the dropped answer.
+[job."neg-mlkem-clr-nogate"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "15m"
+expect     = "fail"
+expect_log = "late 11: no beat is offered in the cycle after the clear"
+top      = "ss_mlkem_clr_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_clr_tb.sv"
+sources  = ["verif/common", "rtl/dma/ssDmaPkg.sv", "rtl/dma/SsDmaFifo.sv", "rtl/dma/SsDmaC2h.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemFrame.sv", "rtl/mlkem/SsMlkemClrGate.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=all", "+nogate=1"]

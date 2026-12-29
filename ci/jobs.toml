@@ -1512,6 +1512,17 @@ sources  = ["verif/common", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemBuf.sv"
 include  = ["verif/common"]
 plusargs = ["+test=all"]
 
+# PR #84 review, finding 1: a soft reset during an answer, with the engine's asynchronous clear late.
+[job."mlkem-clr"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_mlkem_clr_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_clr_tb.sv"
+sources  = ["verif/common", "rtl/dma/ssDmaPkg.sv", "rtl/dma/SsDmaFifo.sv", "rtl/dma/SsDmaC2h.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemFrame.sv", "rtl/mlkem/SsMlkemClrGate.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=all"]
+
 # Every NIST ML-KEM-768 case, ek/dk check sets included, dealt round-robin over the shards
 # (+kat_shards/+kat_shard, as ss 3.C did); the shard count is set by the measured runs.
 # trace = false on every long engine job: a traced shard's memory grew to 9 GiB and its node evicted it
