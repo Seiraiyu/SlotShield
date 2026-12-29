@@ -1,8 +1,8 @@
 # Every open `bug` on Seiraiyu/RyuSimAlt against our code (ss 2W.B; scratch, never merged)
 
-Read 2026-12-28 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (its SystemVerilog is main's) and the vendored uvm-core 2020.3.1. RyuSim 2.4.2-9b1369c.
+Read 2026-12-28 and 2026-12-29 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (its SystemVerilog is main's) and the vendored uvm-core 2020.3.1. The measurements are on RyuSim 2.4.2-9b1369c.
 
-96 issues: 53 dropped, 37 not exposed, 3 backdoor probe only, 1 open for the 8 engine modules until 2.4.3, 1 cannot be audited, 1 exposed: stimulus only.
+111 issues: 64 dropped, 41 not exposed, 3 backdoor probe only, 1 open for the 8 engine modules until 2.4.3, 1 cannot be audited, 1 exposed: stimulus only.
 
 | Issue | Verdict | Why |
 |---|---|---|
@@ -12,6 +12,10 @@ Read 2026-12-28 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (it
 | #975 A VPI deposit on a variable nobody reads comes back after the design has written it again | backdoor probe only | the probe deposits on o_data; o_data is a flop and the bench reads it; the bug needs a combinational variable nobody reads. 22970 stands |
 | #974 VPI: reading a string variable returns an old value when nothing in the design ran since the write | backdoor probe only | string reads by VPI; the probe reads no string. 22970 stands |
 | #973 VPI: a write to a register in the same time step as its clock edge survives the edge | backdoor probe only | uvm_hdl_* is used only by ss_backdoor_probe_test; it deposits at time 100, a falling clock edge; the DUT uses rising edges. 22970 stands |
+| #1027 Default schedule: two blocking writes in one step can show an edge on a net computed from both | not exposed | the only edge net computed from two bench signals is rst_b = rst_n && twin: twin can only fall, at time 0 while rst_n is 0, and rst_n rises later on its own, so there is no value in between |
+| #1023 Hierarchical reference into a generate loop that does not start at 0 reaches the wrong instance, silently | not exposed | every genvar loop of ours starts at 0 and steps by 1 (main, ss-5b, ss-5c, ss-6d, ss-2w-b); uvm-core has no generate loop |
+| #1017 Default schedule: a net of an interface can show an edge at time 0 that no driver made | not exposed | needs a net member in an interface; our four interfaces (and ss-5b's) have only logic members and inputs |
+| #1016 VPI access to an array element after a whole-array assignment from a temporary uses freed memory (write lost,  | not exposed | the only VPI user is ss_backdoor_probe_test: it touches o_data, a packed logic [7:0] flop, and o_valid, one bit; no array. 22970 stands |
 | #1013 A function called with constant arguments can be folded at compile time: its $display output is lost and a $sw | not exposed | ours: 169 non-void functions, 12 with an effect the evaluator could ignore; none is folded: each reads or writes state outside itself, or gets a variable argument, or both. uvm-core: singletons, reports and the name cache use class or static objects. Our shapes measured right (28772): plusarg, $fopen, package counter, singleton, bench-memory read. The result contract (ss_tb_pkg) writes package counters and reports by $error |
 | #1009 Wrong value at time 0: an input on a tran net, beside an instance on a child-driven net with an inout port | not exposed | no tran, inout, supply, pull or undriven-net reader |
 | #1004 An always_ff write to a forced variable wakes its readers and gives a false edge | not exposed | no force, release, assign/deassign statement anywhere |
@@ -49,6 +53,17 @@ Read 2026-12-28 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (it
 | #903 A child always_comb writing a ref port never reaches the parent (reads x) | not exposed | no ref port |
 | #893 enum next(N)/prev(N) ignore the count; non-member value returned unchanged (cpp route) | not exposed | no enum next() or prev() |
 | #878 Nested-definition keying checks only the immediate instantiating body (a module declared in outer, instantiate | not exposed | no nested module |
+| #1030 --2state: a force on a net does not reach the inout port of the module that drives it | dropped | --2state only, and it needs a force and an inout port; we use none of the three |
+| #1029 --2state: a force on a net resolved by strength does not reach the inout port of a module that drives it (sile | dropped | --2state only, and it needs a force and an inout port; we use none of the three |
+| #1026 A package class calling an interface task through a virtual interface doesn't build unless a module calls the  | dropped | compile-time, so loud |
+| #1025 Writing an interface variable through a virtual interface doesn't build in a module with no delays (__ryu_w6_s | dropped | compile-time, so loud |
+| #1024 A queue, associative array or dynamic array of virtual interfaces is refused | dropped | compile-time, so loud |
+| #1022 Clocking drive of a 1-bit output with a bit select (v.cb.req <= w[0]) does not build: no viable conversion fro | dropped | compile-time, so loud |
+| #1021 always @* that reads a parent module's variable by module name does not build: member access into incomplete t | dropped | compile-time, so loud |
+| #1020 Silent: an assign by hierarchical name onto a net with a switch does not cross the switch | dropped | needs a tran or tranif switch; we have none |
+| #1019 --threads: a struct member of an interface reads z when one assign drives its fields and a local net | dropped | --threads only; no run passes it |
+| #1018 --threads: a force on a net of an interface does not wake the blocks that read it | dropped | --threads only; no run passes it |
+| #1015 Silent: a pad module used on a tranif bus and on an ordinary pin does not drive the bus (stays z) | dropped | needs a tran or tranif switch; we have none |
 | #1012 VPI: a plain vpi_put_value on a child's net port does nothing, silently, with --threads | dropped | --threads only; no run passes it |
 | #1011 IEEE 1735: an error message prints a protected net's name; an assign to a child's net by path inside protected | dropped | IEEE 1735 protected text; we have none |
 | #1010 --threads: silent wrong value in a chain of sibling instances that runs against the instance order | dropped | --threads only; no run passes it |

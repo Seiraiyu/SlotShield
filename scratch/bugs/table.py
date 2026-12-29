@@ -53,12 +53,20 @@ g(N,'no enum next() or prev()',893)
 g(N,'no nested module',878)
 g(N,'ours: 169 non-void functions, 12 with an effect the evaluator could ignore; none is folded: each reads or writes state outside itself, or gets a variable argument, or both. uvm-core: singletons, reports and the name cache use class or static objects. Our shapes measured right (28772): plusarg, $fopen, package counter, singleton, bench-memory read. The result contract (ss_tb_pkg) writes package counters and reports by $error',1013)
 g('exposed: stimulus only','three random waits redraw the count each iteration, so they are shorter than written: ss_pcie_irq_tb.sv:227, ss_dma_tb.sv:648, ss_axi_mst_driver.svh:26 (measured: README). No check, KAT vector or expected value depends on them. Every other count (14 parameters, 2 task arguments, 19 in uvm-core) is not changed by its body',1014)
+g(N,'every genvar loop of ours starts at 0 and steps by 1 (main, ss-5b, ss-5c, ss-6d, ss-2w-b); uvm-core has no generate loop',1023)
+g(N,'the only VPI user is ss_backdoor_probe_test: it touches o_data, a packed logic [7:0] flop, and o_valid, one bit; no array. 22970 stands',1016)
+g(N,'needs a net member in an interface; our four interfaces (and ss-5b\'s) have only logic members and inputs',1017)
+g(N,'the only edge net computed from two bench signals is rst_b = rst_n && twin: twin can only fall, at time 0 while rst_n is 0, and rst_n rises later on its own, so there is no value in between',1027)
+g(D,'compile-time, so loud',1021,1022,1024,1025,1026)
+g(D,'--threads only; no run passes it',1018,1019)
+g(D,'--2state only, and it needs a force and an inout port; we use none of the three',1029,1030)
+g(D,'needs a tran or tranif switch; we have none',1015,1020)
 miss=set(B)-set(T); extra=set(T)-set(B); print('missing',sorted(miss),'extra',sorted(extra))
 json.dump({k:v for k,v in T.items()},open('/tmp/auscan/table.json','w'))
 import collections; print(collections.Counter(v[0] for v in T.values()),len(T))
 
 o=['# Every open `bug` on Seiraiyu/RyuSimAlt against our code (ss 2W.B; scratch, never merged)','',
-'Read 2026-12-28 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (its SystemVerilog is main\'s) and the vendored uvm-core 2020.3.1. RyuSim 2.4.2-9b1369c.','']
+'Read 2026-12-28 and 2026-12-29 at main 19772d8, ss-5b 3ff202a, ss-5c 0fe072c, ss-6d ac833ab (its SystemVerilog is main\'s) and the vendored uvm-core 2020.3.1. The measurements are on RyuSim 2.4.2-9b1369c.','']
 C=collections.Counter(v[0] for v in T.values()); o+=[f'{len(T)} issues: '+', '.join(f'{n} {k}' for k,n in C.most_common())+'.','','| Issue | Verdict | Why |','|---|---|---|']
 R=['exposed: stimulus only','cannot be audited','open for the 8 engine modules until 2.4.3','backdoor probe only','not exposed','dropped']
 for k,v in sorted(T.items(),key=lambda x:(R.index(x[1][0]),-x[0])): o.append(f'| #{k} {B[k].replace("|",chr(92)+"|")[:110]} | {v[0]} | {v[1].replace("||",chr(92)+"|"+chr(92)+"|")} |')
