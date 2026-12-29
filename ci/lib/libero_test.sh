@@ -157,6 +157,9 @@ commit_is() { # commit_is <name> <commit or null>: what the last result.json rec
 }
 # 908 above had no submit record of its own (the last one is 907's).
 commit_is "--follow without a submit record takes Subaya's recorded commit" "$(git -C "$T/repo" rev-parse HEAD)"
+alone="at $(git -C "$T/repo" rev-parse HEAD), from Subaya alone: no submit record here"
+if grep -qF "$alone" "$T/out.txt" && jq -r .detail "$T/repo/ci/out/t-gen/result.json" | grep -qF "$alone"; then echo "ok   and says so, in its line and in result.json"
+else echo "FAIL a pass with no submit record doesn't say so"; fails=$((fails + 1)); fi
 reset_stub; AT=null; report 1 succeeded met '["out/top.job"]'
 expect "--follow of a build with no recorded commit is no pass" 1 "commit unverified: Subaya records none for build 921" -- --follow 921
 commit_is "and it records commit null" null
@@ -197,6 +200,34 @@ for n in 1 2; do
   reset_stub; report 1 succeeded met '["out/top.job"]'
   expect "a build from before .builds keeps its commit, ask $n" 1 "$mismatch" -- --follow 923
 done
+jq -n --arg c "$A" '{run_id: "911", verdict: "running", commit: $c}' > "$T/repo/ci/out/t-gen/result.json"
+
+# A damaged submit record is not "no record": it must refuse, and leave result.json alone.
+kept=$(sha256sum "$T/repo/ci/out/t-gen/result.json"); mkdir -p "$T/repo/ci/out/.builds"
+for bad in '{"run_id": "911", "job": "t-g' '{"run_id": "911", "job": "t-gen"}' ''; do
+  printf '%s' "$bad" > "$T/repo/ci/out/.builds/911.json"
+  reset_stub; report 1 succeeded met '["out/top.job"]'
+  expect "a damaged submit record refuses: '$bad'" 2 "submit record ci/out/.builds/911.json is unreadable" -- --follow 911
+done
+if [ "$(sha256sum "$T/repo/ci/out/t-gen/result.json")" = "$kept" ]; then echo "ok   and result.json is left alone"
+else echo "FAIL a damaged submit record rewrote result.json"; fails=$((fails + 1)); fi
+rm "$T/repo/ci/out/.builds/911.json"
+
+# When the record can't be written, no part of it may be left as the record.
+mkdir -p "$T/badjq"; cat > "$T/badjq/jq" <<EOF
+#!/bin/sh
+case "\$*" in *'{run_id: \$id, job: \$job, commit: \$commit}'*) printf '{"run_id": '; exit 5 ;; esac
+exec $(command -v jq) "\$@"
+EOF
+chmod +x "$T/badjq/jq"
+git -C "$T/repo" push -q origin HEAD:refs/heads/test
+reset_stub; echo 30 > "$STUB/ci_sleep"; echo '{}' > "$STUB/suite.json"
+echo '{"data":[{"id":"924","status":"running"}]}' > "$STUB/list_after.json"; report 1 running none '[]'
+oldpath=$PATH; PATH="$T/badjq:$PATH"
+expect "a submit record that can't be written is said so" 3 "couldn't write the submit record of build 924" -- t-gen
+PATH=$oldpath
+if [ -z "$(find "$T/repo/ci/out/.builds" -name '924*')" ]; then echo "ok   and no part of it is left"
+else echo "FAIL a failed write left $(ls "$T/repo/ci/out/.builds")"; fails=$((fails + 1)); fi
 jq -n --arg c "$A" '{run_id: "911", verdict: "running", commit: $c}' > "$T/repo/ci/out/t-gen/result.json"
 
 # A read of Subaya that fails says nothing about the build (finding 2). The report calls of one
