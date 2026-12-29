@@ -244,11 +244,10 @@ int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 		r->dead = 1;
 		return -ENODEV;
 	}
+	r->p->dma_on(r->p->ctx);
 	rc = ss_ring_quiesce(r);
 	if (rc)
 		return rc;
-	/* only now: a card stuck since an earlier load must not finish its write to that memory */
-	r->p->dma_on(r->p->ctx);
 	ss_ring_fill(r);
 	return 0;
 }
