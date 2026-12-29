@@ -9,7 +9,24 @@
 # Run it with flow/async.sh, from fpga/mlkem-image.
 file mkdir $::env(SS_ASYNC_OUT)
 source {./out/build.tcl}
-run_tool -name {VERIFYTIMING} -script {./flow/async_paths.tcl}
-run_tool -name {EXPORTNETLIST}
-run_tool -name {EXPORTSDF}
+# Keep the normal timing reports now: VERIFYTIMING deletes them when it runs again below.
+foreach p {*multi_corner.xml *coverage.xml *has_violations options.txt} {
+  foreach f [glob -nocomplain ./libero_prj/designer/SsPcieTop/$p] { file copy -force $f $::env(SS_ASYNC_OUT) }
+}
+# The netlist first: a crash in the timing step must not cost it.
+# Neither may cost the timing either, so a failure is only printed; async.sh fails without a netlist.
+foreach t {EXPORTNETLIST EXPORTSDF} {
+  if {[catch {run_tool -name $t} r]} { puts "async.tcl: $t: $r" }
+}
+# A SmartTime command may crash (async_paths.tcl): start again after it, without that command.
+proc paths_finished {} {
+  if {![file exists $::env(SS_ASYNC_OUT)/async_paths.log]} { return 0 }
+  set f [open $::env(SS_ASYNC_OUT)/async_paths.log r]
+  set t [read $f]
+  close $f
+  return [regexp -line {^FINISHED$} $t]
+}
+for {set i 1} {$i <= 6 && ![paths_finished]} {incr i} {
+  if {[catch {run_tool -name {VERIFYTIMING} -script {./flow/async_paths.tcl}} r]} { puts "async.tcl: timing session $i: $r" }
+}
 save_project
