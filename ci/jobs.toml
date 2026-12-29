@@ -1429,12 +1429,13 @@ sets    = ["nightly"]
 timeout = "10m"
 command = "sh ci/host/mlkem-prog.sh"
 
-# The engine's UVM KAT env (verif/mlkem/uvm). mlkem-smoke is the block's smoke: in pr if its warm
-# run is 5 minutes or less end to end (plan 5.B Task 12), else nightly and smaller.
+# The engine's UVM KAT env (verif/mlkem/uvm). mlkem-smoke is the block's smoke, in pr (plan 5.B Task
+# 12). trace = false keeps it short: traced it took 317 s (sim 29448). CI_TRACE=on gives a waveform.
 [job."mlkem-smoke"]
 lane     = "sim"
-sets     = ["nightly"]
+sets     = ["pr"]
 timeout  = "30m"
+trace    = false
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
 sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
@@ -1504,7 +1505,7 @@ plusargs = ["+test=all"]
 # Every NIST ML-KEM-768 case, ek/dk check sets included, dealt round-robin over the shards
 # (+kat_shards/+kat_shard, as ss 3.C did); the shard count is set by the measured runs.
 # trace = false on every long engine job: a traced shard's memory grew to 9 GiB and its node evicted it
-# (sim 29459, RyuSim #916). mlkem-smoke and mlkem-top keep their waveforms.
+# (sim 29459, RyuSim #916). mlkem-top keeps its waveform.
 [job."mlkem-uvm-nist-s0"]
 lane     = "sim"
 sets     = ["nightly"]
