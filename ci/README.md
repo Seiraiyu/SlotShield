@@ -276,7 +276,10 @@ follow it with `ci/run --follow <id>`; if not, ask again when that one has ended
 records for it (`recipe.commit`), which must match the commit `ci/run` submitted
 when its own record names one. A build with no recorded commit, another commit,
 or a commit this checkout doesn't have ends in "commit unverified" or "isn't in
-this checkout" and exits 1, whatever its timing says.
+this checkout" and exits 1, whatever its timing says. The submitted commit is in
+`ci/out/.builds/<id>.json`, which is written once: no refusal, verdict or rerun of
+the job changes it, so asking again gives the same answer. If Subaya can't be read,
+`--follow` says the outcome is unknown and exits 1; ask again.
 
 **Never re-run it without the key**: that can start a second run, and a second
 Libero build on the one seat. The same goes for a `suya` command you typed
@@ -2635,7 +2638,7 @@ Design 1748, plan 2W.B (doc 1784). This stage moves SlotShield from RyuSim 2.4.2
   | `dma-regs` (`ss_axi_mst_driver.svh:26`) | 0 to 3 cycles, mean 1.5 | mean 1.2, all of 0 to 3 occur | sim 28779, `231a6a386302d3a8f34886cba0135185e8fd18245b92620ab1386ff50b0311e5` |
 
   We wait for RyuSim's fix instead of changing the benches. **Once a fixed RyuSim is pinned, and before ss VR closes: rerun all three jobs, measure the waits again, and confirm that resets land across 61 to 400 cycles.** Their random sequences will shift, so `dma-plain-reset`'s 38297 checks will change.
-- **#965** (a wait on a register from outside its module affects every instance of that module): still open, and it doesn't reach us. The one place at risk, ss 5's wipe checker, reads right when watched through its output ports (sims 28867, 28910, 28911, 28912 and 28917 on 2.4.3; the issue's own case still fails, 28865).
+- **#965** (when a testbench waits on a register inside a module, `@` or `wait` through its hierarchical name, a flop that reads that register and is clocked by a **derived clock**, one that reaches it through an `assign` or an output port, reads the register's old value instead of its new one, in every instance of the module; and such a wait can miss a register that changes twice in one time slot): still open, and it doesn't reach us. The one place at risk, ss 5's wipe checker, reads right when watched through its output ports (sims 28867, 28910, 28911, 28912 and 28917 on 2.4.3; the issue's own case still fails, 28865).
 - **#900** (an unset register reads 0, not x, in the default build): a register read before its first write could pass unseen. So we also ran our benches in RyuSim's reference mode (`--all-four-state`), where such a register is x, and they stay green. For ss 5's engine that is a quarter of the NIST cases of each operation, on the RTL of 40ba6df: keygen sim 30163 (`checks=95 errors=0`, `83a1f2ab5002bcf56f77f2d8a2c7276b105546f48b494280a1be4b54a781f007`), encaps sim 30149 (`checks=173 errors=0`, `71e90036eea24b68b26b673c6aba61cbc93a19b2e869d2aa01ce0e22bd4cd5a0`) and decaps sim 30160 (`checks=134 errors=0`, `55f7479a3a4e64c4a0a9665dfccff51690673a403d2faf670aa2951cdd82ee08`).
 - **#967, #986, #993, #1013:** no code of ours has the shape. **#1010** needs `--threads`, which we never pass.
 

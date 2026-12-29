@@ -509,10 +509,31 @@ head_pushed() { # HEAD is the tip of some branch on origin: Subaya builds what G
   git -C "$ROOT" ls-remote origin 2>/dev/null | awk '{print $1}' | grep -qx "$(git -C "$ROOT" rev-parse HEAD)"
 }
 
+# The commit ci/run submitted a build at, in ci/out/.builds/<id>.json: written once and never again.
+# result.json can't hold it: every verdict rewrites that file, and running the job again deletes it
+# (PR #80 review, finding 1).
+submitted() { # submitted <id> <job> <commit>: keep the first record of a build
+  mkdir -p "$OUTROOT/.builds"
+  [ -s "$OUTROOT/.builds/$1.json" ] && return 0
+  jq -n --arg id "$1" --arg job "$2" --arg commit "$3" '{run_id: $id, job: $job, commit: $commit}' > "$OUTROOT/.builds/$1.tmp.$$"
+  mv "$OUTROOT/.builds/$1.tmp.$$" "$OUTROOT/.builds/$1.json"
+}
+
+read_build() { # read_build <id> <file>: Subaya's report; RB_RC is suya's exit code (0 only with a report in <file>)
+  RB_RC=0
+  "$SUYA" build report "$1" --json > "$2" 2>/dev/null || RB_RC=$?
+  if [ "$RB_RC" -eq 0 ] && ! jq -e '.item.status' "$2" >/dev/null 2>&1; then RB_RC="0, but no report"; fi
+  [ "$RB_RC" = 0 ]
+}
+unread() { say "couldn't read build $1 from Subaya (suya exit $RB_RC): its outcome is unknown and nothing was judged. Ask again: ci/run --follow $1"; }
+
 libero_judge() { # libero_judge <job> <lane> <build id> [<check conclusion>]: fetch, judge, write result.json
   job=$1 lane=$2 id=$3 concl=${4:-}
-  "$SUYA" build report "$id" --json > "$OUT/report.json" 2>/dev/null || echo '{}' > "$OUT/report.json"
-  status=$(jq -r '.item.status // "unknown"' "$OUT/report.json")
+  if ! read_build "$id" "$OUT/report.json"; then
+    write_result "$job" "$lane" "$id" unknown fail "couldn't read build $id from Subaya (suya exit $RB_RC): not judged"
+    unread "$id"; return 1
+  fi
+  status=$(jq -r '.item.status' "$OUT/report.json")
   "$SUYA" build fetch "$id" --kind log     --out "$OUT/log.txt"         >/dev/null 2>&1 || true
   "$SUYA" build fetch "$id" --kind reports --out "$OUT/reports.tar.gz"  >/dev/null 2>&1 || true
   timing=$(jq -r '.item.result.summary.timing // "none"' "$OUT/report.json")
@@ -608,6 +629,7 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
     no_run "$job" "$lane" "Subaya started no build" "$why"
     return 1
   fi
+  submitted "$id" "$job" "$sha"
   st=$(build_status "$id")
   if ! terminal "$st"; then
     write_result "$job" "$lane" "$id" "$st" running "still running after ${waited}s (subaya-platform #908)"
@@ -619,17 +641,34 @@ run_libero() { # run_libero <job> <lane>: one build on cox-fpga-1 through Subaya
 
 follow() { # follow <build id>: wait for a Libero build ci/run started, then judge it like run_libero
   id=$1
-  "$SUYA" build report "$id" --json > "${TMPDIR:-/tmp}/ci-follow.$$" 2>/dev/null || die "no build $id on Subaya"
-  dir=$(jq -r '.item.recipe.dir // empty' "${TMPDIR:-/tmp}/ci-follow.$$"); rm -f "${TMPDIR:-/tmp}/ci-follow.$$"
-  job=
-  # The job whose exit-3 result.json names this build submitted it: two jobs can share an App
-  # dir (bringup and bringup-flow, env 4.B), so the path alone can name the wrong one.
-  for r in "$OUTROOT"/*/result.json; do
-    [ -f "$r" ] || continue
-    [ "$(jq -r '.run_id // empty' "$r" 2>/dev/null)" = "$id" ] || continue
-    j=${r%/result.json}; j=${j##*/}
-    if is_libero_lane "$(job_get "$j" lane 2>/dev/null)"; then job=$j; break; fi
-  done
+  case $id in ''|*[!0-9]*) die "'$id' is not a build id" ;; esac
+  frep="${TMPDIR:-/tmp}/ci-follow.$$"
+  if ! read_build "$id" "$frep"; then
+    rm -f "$frep"
+    [ "$RB_RC" = 4 ] && die "no build $id on Subaya"
+    unread "$id"; return 1
+  fi
+  dir=$(jq -r '.item.recipe.dir // empty' "$frep"); rm -f "$frep"
+  # Our record of the submit names the job and the commit. Two jobs can share an App dir (bringup and
+  # bringup-flow, env 4.B), so the path alone can name the wrong job.
+  rec="$OUTROOT/.builds/$id.json"
+  job= prev=
+  if [ ! -s "$rec" ]; then # a build from before .builds: any result.json that names it gives the job, but
+                           # only the exit-3 one, never rewritten since, gives the commit we submitted
+    for r in "$OUTROOT"/*/result.json; do
+      [ -f "$r" ] || continue
+      [ "$(jq -r '.run_id // empty' "$r" 2>/dev/null)" = "$id" ] || continue
+      j=${r%/result.json}; j=${j##*/}
+      is_libero_lane "$(job_get "$j" lane 2>/dev/null)" || continue
+      job=$j
+      if [ "$(jq -r '.verdict' "$r")" = running ]; then submitted "$id" "$j" "$(jq -r '.commit // empty' "$r")"; fi
+      break
+    done
+  fi
+  if [ -s "$rec" ]; then
+    prev=$(jq -r '.commit // empty' "$rec") j=$(jq -r '.job // empty' "$rec")
+    if is_libero_lane "$(job_get "$j" lane 2>/dev/null)"; then job=$j; fi
+  fi
   if [ -z "$job" ]; then
     for j in $(jobs_all); do
       if is_libero_lane "$(job_get "$j" lane)" && [ "$(job_get "$j" path)" = "$dir" ]; then job=$j; break; fi
@@ -638,9 +677,6 @@ follow() { # follow <build id>: wait for a Libero build ci/run started, then jud
   [ -n "$job" ] || die "build $id (App dir '$dir') matches no Libero job's path in ci/jobs.toml"
   lane=$(job_get "$job" lane)
   OUT="$OUTROOT/$job"; mkdir -p "$OUT"
-  # The commit is the one the build ran at, never the follower's HEAD (the checkout may have
-  # moved on; SlotShield #9's bug class). Our record of it: the exit-3 result.json of this build.
-  prev=$(jq -r --arg id "$id" 'select(.run_id == $id) | .commit // empty' "$OUT/result.json" 2>/dev/null || true)
   limit=$(seconds "$(job_get "$job" timeout || echo 2h)") start=$(date +%s)
   while :; do
     st=$(build_status "$id")
@@ -648,9 +684,12 @@ follow() { # follow <build id>: wait for a Libero build ci/run started, then jud
     if [ $(( $(date +%s) - start )) -ge "$limit" ]; then say "$job: build $id still $st after the job's ${limit}s timeout"; return 3; fi
     say "$job: build $id $st"; sleep "$LIBERO_POLL"
   done
-  # Subaya's record (recipe.commit) is the evidence (ci/README, "Cite only builds whose commit
-  # Subaya records"). Without it, or against ours, the build can't pass (PR #78 review, note 1).
-  UNTIED= COMMIT=$("$SUYA" build report "$id" --json 2>/dev/null | jq -r '.item.recipe.commit // empty' 2>/dev/null || true)
+  # The commit is the one the build ran at, never the follower's HEAD (the checkout may have moved on;
+  # SlotShield #9's bug class). Subaya's record (recipe.commit) is the evidence (ci/README, "Cite only
+  # builds whose commit Subaya records"). Without it, or against ours, the build can't pass (PR #78
+  # review, note 1).
+  if ! read_build "$id" "$frep"; then rm -f "$frep"; unread "$id"; return 1; fi
+  UNTIED= COMMIT=$(jq -r '.item.recipe.commit // empty' "$frep"); rm -f "$frep"
   if [ -z "$COMMIT" ]; then
     UNTIED="commit unverified: Subaya records none for build $id${prev:+ (ci/run submitted it at $prev)}"
   elif [ -n "$prev" ] && [ "$prev" != "$COMMIT" ]; then
