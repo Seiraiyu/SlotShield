@@ -215,6 +215,7 @@ What `ci/run` enforces:
   check`) and fails the build if they differ. Fix it with `ci/flow write <job>`
   and commit. `bringup-flow` (lane `libero-cmd`) runs the committed bring-up flow
   with no generator, the README's "Without Subaya" path.
+  Known limit: `bringup` and `bringup-flow` share one Subaya App, `bringup`.
   Only builds started by `ci/run` are checked: a build started any other way
   (a bare `suya ci run`, `suya build`, the Subaya UI) isn't drift-checked, so run
   `ci/flow check <job> --build <id>` on it before citing it.
@@ -230,7 +231,8 @@ has the timing, worst slack, clock and the `.job`'s sha256), `report.json`,
 subaya-platform #1133, CI builds recorded none: no build up to 853 has one, and
 every cited build from 858 on does. For 11 passing builds cited below, the only record of the
 commit is therefore ours: 789, 790, 793, 796, 807, 818, 823, 827, 838, 850 and
-853. The other 13 cited passing builds record the commit we cite (checked in
+853. The same goes for the builds the `core-probe` row cites one by one (797,
+801, 809, 815, 840, 841 and 849). The other 13 cited passing builds record the commit we cite (checked in
 PR #76's review, 2026-12-28).
 
 ## When Subaya or RyuSim gets in the way
@@ -251,7 +253,7 @@ code says what became of the submit:
 |---|---|---|
 | 16: sent, no answer | asked again with the same key | the same |
 | 7: the server's own error, or 6: never sent | refused, exit 1, no retry | asked again with the same key |
-| killed by a signal (above 128), our stop at the wait cap included | unknown, no retry | unknown, unless our build shows in Subaya's list |
+| killed by a signal (above 128); on the Libero lanes that includes our own stop at the wait cap | unknown, no retry | unknown, unless our build shows in Subaya's list |
 | another error | refused, exit 1 | unknown, unless our build shows in Subaya's list |
 
 The Libero lanes differ because `suya ci run` submits **and** then polls: an
@@ -267,6 +269,12 @@ command that asks again: `SUBAYA_IDEMPOTENCY_KEY=<key> ci/run <job>`, with
 same branch and within 24 hours. If it refuses because a Libero build is in
 flight, check the App it names: if it's this job's, the build was made, so
 follow it with `ci/run --follow <id>`; if not, ask again when that one has ended.
+
+`ci/run --follow <id>` passes only a build it can tie to a commit: the one Subaya
+records for it (`recipe.commit`), which must match the commit `ci/run` submitted
+when its own record names one. A build with no recorded commit, another commit,
+or a commit this checkout doesn't have ends in "commit unverified" or "isn't in
+this checkout" and exits 1, whatever its timing says.
 
 **Never re-run it without the key**: that can start a second run, and a second
 Libero build on the one seat. The same goes for a `suya` command you typed
@@ -1876,7 +1884,7 @@ Each time the server created the build anyway (931 and 932). `ci/run --follow` j
 `ci/run` never learned their commit, so it skipped `ci/flow check`. `suya build list` gives the
 build's `recipe.commit` (a5414c4 for 932). `ci/flow check pcie-regen --log <log> --at a5414c4`, run
 by hand, printed "fpga/pcie/flow/build.tcl matches the flow Subaya generated". `ci/run --follow`
-could read the commit from the build itself. This is a finding for Subaya, not worked around in
+could read the commit from the build itself (it does since ss 2W.B). This is a finding for Subaya, not worked around in
 the seam.
 
 **What the mutations say.** Each red mutation fails on the check written for it. Three survive,
