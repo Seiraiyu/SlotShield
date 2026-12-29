@@ -12,7 +12,7 @@ ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the
 | `SsDmaH2c.sv` | host-to-card channel: fetch descriptor, check it, read its buffer in credit-limited bursts, stream it out, write status back |
 | `SsDmaC2h.sv` | card-to-host channel: fetch descriptor, check it, fill its buffer from the stream in write bursts sized from whole packets, write status back |
 | `SsDmaAxiMux.sv` | shares PF_PCIE's one AXI slave port between the channels (round-robin; W bursts never interleave; R and B routed by ID) and holds the declassification point |
-| `SsDmaLoop.sv` | ss 4's loopback: the H2C stream into the C2H stream through one 16 KiB FIFO. ss 5's ML-KEM engine takes its place |
+| `SsDmaLoop.sv` | ss 4's loopback: the H2C stream into the C2H stream through one 16 KiB FIFO. `fpga/pcie/SsPcieUser.sv` puts it in the loopback image; the engine image's own `SsPcieUser` (`fpga/mlkem-image/`) puts `SsMlkemTop` there instead |
 | `SsDmaTop.sv` | the top plan 4.B instantiates: BAR0 slave port, DMA master port, the stream pair, and `o_clr` (soft reset) |
 
 **Register map and descriptor format:** the numbers live in `ssDmaPkg.sv`, and design 1670 ("Register map", "Descriptor and ring format") explains them. In short:

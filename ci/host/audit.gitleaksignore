@@ -85,3 +85,6 @@ logs/build-845.log:flexlm-license-path:276
 logs/build-847-reports/libero.log:flexlm-license-path:166
 logs/build-847-reports/synthesis/synplify.log:flexlm-license-path:33
 logs/build-847.log:flexlm-license-path:344
+# row 13: a list of NIST vector file names in sw/bench/mlkem_kat.c read as a key and its value (ss 5.C).
+# History only: 6c6a351 builds the names instead, so the tree no longer matches.
+63b10c5d17af9f7904c6315361a49e306deec47d:sw/bench/mlkem_kat.c:generic-api-key:179

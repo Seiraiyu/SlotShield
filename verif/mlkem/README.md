@@ -16,6 +16,7 @@ Verification of ss 5's ML-KEM-768 engine (design 1738).
 | `tb/ss_mlkem_wipe_check.sv` | Checks that the end-of-job wipe visits every address of every memory |
 | `tb/ss_mlkem_top_tb.sv` | Whole jobs through `SsMlkemTop` without UVM, against the golden model: keygen, encaps, decaps and tampered decaps, two rounds. The quick check of the assembled engine; it doesn't depend on RyuSim's UVM support |
 | `tb/ss_mlkem_role_check.sv` | `SsMlkemPolyFile`'s port contract, on every port, every cycle: a role that the micro-op doesn't use drives zero, and no slot is written while two roles drive it. Bound in every engine bench, and every test requires its count of watched slot writes to pass a floor, so a blind checker fails. Added after sim 28866 (`ci/README.md`, "The role fault") |
+| `sys/` | The system bench (plan 5.C): the engine image's own user block behind the real `SsDmaTop`; see "The system bench" below |
 | `SsMlkemLeakyWrap.sv` | `SsMlkemTop` exactly, unless `+leak` (a secret-dependent stall) or `+flip` (a corrupted output) is given: the negatives' DUT. Verification only, never in `rtl/` |
 
 Run, each with `ci/run <job>` (nothing here is compiled or run outside Subaya):
@@ -25,4 +26,22 @@ Run, each with `ci/run <job>` (nothing here is compiled or run outside Subaya):
 - the engine in UVM: `mlkem-smoke` (the block's smoke), `mlkem-uvm-nist-s0` to `-s3` (every NIST ML-KEM-768 case, in shards), `mlkem-uvm-rand`, `mlkem-uvm-errors`, `mlkem-uvm-ni`;
 - the negatives, which must fail: `neg-mlkem-uvm-leak` (the latency check catches a secret-dependent stall), `neg-mlkem-uvm-flip` (the scoreboard catches a corrupted output), `neg-mlkem-uvm-nowipe` (the wipe checker catches a missing wipe), and `neg-mlkem-uvm-norole` and `neg-mlkem-ni-norole` (the test catches a role checker that has stopped watching; the second blinds only twin B's).
 
+- the engine behind the DMA: `mlkem-sys-smoke`, `mlkem-sys-nist-s0` to `-s3` (every NIST case through the rings), and `neg-mlkem-sys-corrupt`, which must fail.
+
 The UVM jobs need RyuSim 2.4.3 or later (RyuSimAlt#920, #921); results are in `ci/README.md`, "ss 5.B results".
+
+## The system bench (`sys/`)
+
+The engine benches drive the engine's streams directly. On the kit nothing does: the host writes a job into memory, posts descriptors, rings a doorbell and reads the answer from memory. This bench checks that path. It simulates `fpga/mlkem-image/SsPcieUser.sv`, the file the bitstream is built from, behind `SsDmaTop`. ss 4's BAR0 agent and host memory model stand in for PF_PCIE and the host.
+
+A job's path: sequence → `ss_mlkem_sys_driver` → `ss_mlkem_sys_host::post_job` writes the request into host memory over 1 to 3 descriptors → doorbell through BAR0 → DMA → engine → DMA → host memory → `reap()` → the KAT scoreboard.
+
+| Check | What it would catch |
+|-------|---------------------|
+| ss 4's DMA scoreboard, told to expect the program model's answer | a wrong burst, status word or buffer, or a wrong answer word, on the wire and in memory |
+| `ss_mlkem_sys_sb`: the answer rebuilt from host memory equals what the engine sent | words lost, repeated or misplaced between the engine and memory (`SYS_SEAM`) |
+| ss 1's KAT scoreboard, on the copy in host memory | a wrong answer against NIST or the golden model, or a request that changed on the way (`KAT_WIRE`) |
+| 5.B's cycle check and the latency check, on passive monitors at the engine's ports | a cycle count that differs from the model, or timing that depends on a secret. Cycles when the DMA held the answer back are excluded, so stalls can't hide or fake a leak |
+| the wipe and role checkers, with their counts required | a missing wipe, a loose slot port, or a checker that stopped watching |
+
+`mlkem-sys-smoke` also covers a framing error, the completion interrupt, a request over exactly 3 descriptors, an answer over 8 buffers, and a soft reset in the middle of a decaps followed by seven more KAT jobs. All of it runs under 20% random memory stalls.
