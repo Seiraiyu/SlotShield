@@ -49,7 +49,7 @@ module SsMlkemEngine (
   logic [7:0]  op;
   logic [31:0] job_cycles;
   logic [23:0] sample_cycles;
-  logic        is_ntt, is_bm, is_el, is_hio, is_cod, is_mov, is_rsp, is_dec, is_enc;
+  logic        is_ntt, is_bm, is_el, is_hio, is_cod, is_mov, is_rsp, is_dec, is_enc, is_smp;
   elem_op_e    el_op;
 
   // ---- unit ports ----
@@ -93,6 +93,7 @@ module SsMlkemEngine (
     is_bm  = (uop.kind == U_POLY) && ((uop.op == 4'(P_BM)) || (uop.op == 4'(P_BMACC)));
     is_el  = (uop.kind == U_POLY) && (uop.op >= 4'(P_ADD)) && (uop.op <= 4'(P_DECOMP));
     is_hio = (uop.kind == U_CBD) || (uop.kind == U_SAMPLE) || (uop.kind == U_HASH);
+    is_smp = (uop.kind == U_CBD) || (uop.kind == U_SAMPLE);    // the HashIo micro-ops that write a slot
     is_cod = (uop.kind == U_ENCODE) || (uop.kind == U_DECODE);
     is_dec = (uop.kind == U_DECODE);
     is_enc = (uop.kind == U_ENCODE);
@@ -122,7 +123,10 @@ module SsMlkemEngine (
     endcase
     done = nt_done || bm_done || el_done || hi_done || cd_done || mv_done || fr_done;
 
-    // Poly roles: F = slot a, G = slot b, D = slot d.
+    // Poly roles: F = slot a, G = slot b, D = slot d. Each term is masked by the micro-ops that use
+    // that role, not by "the unit is running": HashIo runs HASH and the codec runs ENCODE without
+    // writing a slot, and their write address and data are left over then (sim 29096). One exception:
+    // COMP and DECOMP drive G with F's own address, which an OR on F's slot leaves unchanged.
     pf_ra       = (nt_ra & {7{is_ntt}}) | (bm_ra & {7{is_bm}}) | (el_ra & {7{is_el}}) | (cd_pra & {7{is_enc}});
     pf_rb       = nt_rb & {7{is_ntt}};
     pg_ra       = (bm_ra & {7{is_bm}}) | (el_ra & {7{is_el}});
@@ -133,13 +137,13 @@ module SsMlkemEngine (
     px_wa_b     = nt_wb & {7{is_ntt}};
     px_wd_a_sec = nt_wd_a_sec & {24{is_ntt}};
     px_wd_b_sec = nt_wd_b_sec & {24{is_ntt}};
-    pd_we_a     = (nt_ywe && is_ntt) || (bm_we && is_bm) || (el_we && is_el) || (hi_pwe && is_hio)
-                || (cd_pwe && is_cod);
+    pd_we_a     = (nt_ywe && is_ntt) || (bm_we && is_bm) || (el_we && is_el) || (hi_pwe && is_smp)
+                || (cd_pwe && is_dec);
     pd_we_b     = nt_ywe && is_ntt;
-    pd_wa_a     = px_wa_a | (bm_wa & {7{is_bm}}) | (el_wa & {7{is_el}}) | (hi_pwa & {7{is_hio}})
-                | (cd_pwa & {7{is_cod}});
+    pd_wa_a     = px_wa_a | (bm_wa & {7{is_bm}}) | (el_wa & {7{is_el}}) | (hi_pwa & {7{is_smp}})
+                | (cd_pwa & {7{is_dec}});
     pd_wd_a_sec = px_wd_a_sec | (bm_wd_sec & {24{is_bm}}) | (el_wd_sec & {24{is_el}})
-                | (hi_pwd_sec & {24{is_hio}}) | (cd_pwd_sec & {24{is_cod}});
+                | (hi_pwd_sec & {24{is_smp}}) | (cd_pwd_sec & {24{is_dec}});
     pw_en       = wipe_en && (wipe_addr < 9'(N_WORD));
 
     // Word roles: A and D by the running unit, B for CMP and SELECT only.
