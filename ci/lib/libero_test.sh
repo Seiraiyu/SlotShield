@@ -300,6 +300,8 @@ git -C "$T/repo" push -q -f origin HEAD:refs/heads/test
 
 reset_stub; cp "$T/flow.log" "$STUB/log.txt"; suite t-gen success 913; report 1 succeeded met '["out/top.job"]'
 expect "a committed flow that matches passes" 0 "fpga/t-gen/flow/build.tcl matches"  -- t-gen
+reset_stub; suite t-gen success 913; report 1 succeeded met '["out/top.job"]'; touch "$STUB/log_fail"
+expect "a committed flow, but no log to check it: unknown" 4 "without the log ci/run can't check fpga/t-gen/flow/build.tcl" -- t-gen
 
 reset_stub; sed 's#{./top.sv}#{./top2.sv}#' "$T/flow.log" > "$STUB/log.txt"; suite t-gen success 914; report 1 succeeded met '["out/top.job"]'
 expect "a drifted flow fails"                1 "run ci/flow write t-gen"            -- t-gen
