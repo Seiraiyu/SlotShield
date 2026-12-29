@@ -33,10 +33,11 @@ cat "$FAKE/kernel.txt"
 EOS
 chmod +x "$T/journal"
 
-run() { # run <last line of the script text>: as Subaya runs it, the file's text and then the line
+kit() { sh "$D/kit-text.sh"; echo "$1"; } # the text a bench run sends (plan 5.D, "The form of a run")
+run() { # run <last line of the script text>: as Subaya runs it, the guard's text and then the line
   RC=0
   (cd "$T/run" && FAKE=$T KIT_SYS="$T/sys" KIT_PROC="$T/proc" KIT_ART="$T/art" KIT_JOURNAL="${J:-$T/journal}" \
-    sh -c "$(cat "$D/kit-run.sh"; echo "$1")") > "$T/out.txt" 2>&1 || RC=$?
+    sh -c "$(kit "$1")") > "$T/out.txt" 2>&1 || RC=$?
 }
 expect() { # expect <name> <exit status> <text>
   if [ "$RC" -eq "$2" ] && grep -qF -- "$3" "$T/out.txt"; then
@@ -98,6 +99,20 @@ fresh; echo '2.5 GT/s PCIe' > "$DEV/current_link_speed"; run kit_preflight
 expect "preflight: a slow link" 1 "detail=link"
 fresh; mkdir "$T/sys/module/slotshield"; run kit_preflight
 expect "preflight: the driver is loaded" 1 "detail=driver_loaded"
+
+# Subaya refuses a step over 4096 characters. The longest line we send is Task 4's pre-script.
+n=$(kit "kit_gate $H && kit_run remove 60 sh sw/bench/run-loopback.sh remove" | wc -c)
+if [ "$n" -le 4096 ]; then
+  echo "ok   the text fits a Subaya step: $n of 4096"
+else
+  echo "FAIL the text doesn't fit a Subaya step: $n of 4096"
+  fails=$((fails + 1))
+fi
+# Without the guard's text the last line must still fail, or a kit would be programmed with no gate
+RC=0
+(cd "$T/run" && sh -c "$(sh "$T/missing/kit-text.sh"; echo "kit_gate $H && echo went-on")") > "$T/out.txt" 2>&1 || RC=$?
+expect "a missing guard refuses" 127 "kit_gate"
+if grep -qx went-on "$T/out.txt"; then echo "FAIL a missing guard let the step go on"; fails=$((fails + 1)); fi
 
 rm -rf "$T"
 if [ "$fails" -ne 0 ]; then echo "kit-run_test: $fails case(s) failed"; exit 1; fi

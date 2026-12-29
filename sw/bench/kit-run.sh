@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 The SlotShield authors
 # SPDX-License-Identifier: Apache-2.0
 # shellcheck shell=sh
-# kit-run.sh: the guard around a run on the kit (plan 5.D). A bench run passes this file as its script
-# text followed by one line, because `suya hw run --script-source repo` runs files at the image's own
+# kit-run.sh: the guard around a run on the kit (plan 5.D). A bench run passes this file (through
+# kit-text.sh, which drops the comments) as its script text followed by one line, because `suya hw run --script-source repo` runs files at the image's own
 # commit (subaya-platform #1200):
 #   kit_preflight                       read-only: is the card free, on the bus and at 5 GT/s x4?
 #   kit_gate <sha256> [&& ...]          pre-script: the one .job Subaya is about to program must have this hash
