@@ -127,7 +127,6 @@ int ss_fake_setup(struct ss_fake *f, int engine, unsigned log2) {
 
 int ss_fake_start(struct ss_fake *f, unsigned log2, uint64_t timeout_ns) {
   int rc;
-  f_dma_on(f); /* as ss_probe() does today: before the soft reset */
   rc = ss_ring_init(&f->ring, &f->plat, &f->mem, f->jobs, log2, timeout_ns);
   if (rc) return rc;
   rc = ss_ring_probe_image(&f->ring);

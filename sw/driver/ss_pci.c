@@ -87,6 +87,22 @@ static void ss_dma_off(void *ctx)
 }
 
 /*
+ * Lets the card do DMA: ss_ring_init() calls it once the soft reset has finished (plan 6.D Task
+ * 20). A card an earlier load left stuck may still hold a write to memory that load has freed.
+ * With the bus-master bit off it can't send it; if its soft reset then times out, probe fails and
+ * the bit was never on. One case is left: the PCIe guide lets PF_PCIE accept a write before
+ * sending it, so the reset could finish with the write still inside PF_PCIE. So reprogram a stuck
+ * card, don't reload the driver on it. Nothing in probe needs the bit earlier: MMIO doesn't, and
+ * the MSI comes after ss_ring_init().
+ */
+static void ss_dma_on(void *ctx)
+{
+	struct ssd *d = ctx;
+
+	pci_set_master(d->pdev);
+}
+
+/*
  * No relaxed or ID-based ordering from the card (plan 6.D Task 20). The kernel leaves relaxed
  * ordering on, and Microchip's PCIe guide doesn't say if PF_PCIE ever asks for it. We need strict
  * order twice: a response must be in memory before the status that announces it, and ss_dma_off()'s
@@ -259,6 +275,8 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	ret = pci_enable_device(pdev);
 	if (ret)
 		goto err_free;
+	/* off until the soft reset has finished (ss_dma_on()), whoever had the card before */
+	pci_clear_master(pdev);
 	ret = pci_request_region(pdev, 0, KBUILD_MODNAME);
 	if (ret)
 		goto err_disable;
@@ -289,7 +307,6 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	if (ret)
 		goto err_unmap;
 	ss_strict_order(pdev);
-	pci_set_master(pdev);
 	ret = ss_alloc_dma(d);
 	if (ret)
 		goto err_dma;
@@ -301,6 +318,7 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	d->plat.delay_us = ss_delay;
 	d->plat.done = ss_cdev_done;
 	d->plat.dma_off = ss_dma_off;
+	d->plat.dma_on = ss_dma_on;
 	mutex_lock(&d->lock);
 	ret = ss_ring_init(&d->ring, &d->plat, &d->mem, d->jobs, ring_log2,
 			   (u64)job_timeout_ms * NSEC_PER_MSEC);

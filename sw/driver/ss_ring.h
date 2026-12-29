@@ -124,7 +124,10 @@ struct ss_id_check {
 int ss_ring_id_check(u64 (*rd)(void *ctx, u32 off), int (*reset)(void *ctx), void *ctx,
 		     struct ss_id_check *c);
 
-/* Checks the ID, soft-resets the card, sets up both rings and enables both channels. */
+/*
+ * Checks the ID, soft-resets the card, turns its DMA on (dma_on), sets up both rings and enables
+ * both channels. If the reset doesn't finish it fails, and DMA was never on.
+ */
 int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 		 const struct ss_ring_mem *m, struct ss_ring_job *jobs,
 		 unsigned int log2, u64 timeout_ns);
