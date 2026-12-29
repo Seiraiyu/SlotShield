@@ -5,6 +5,9 @@
 // check (FX107), so the block may return anything there, while RTL simulation returns the old word.
 // mlkem-ram-collide compiles this one in its place: if every answer is still right, no result depends
 // on such a read. Keep it in step with the original.
+// +ram_next=1 (mlkem-ram-next) does the same to a read one cycle after the write, in the memories of 64
+// words or fewer: those are uSRAMs, read combinationally, so that read depends on the block's
+// write-to-read delay. The larger ones are LSRAMs, whose reads are clocked. Both cases are counted.
 `default_nettype none
 module SsPolyRam #(
   parameter int unsigned DEPTH  = 128,
@@ -22,17 +25,24 @@ module SsPolyRam #(
   logic [23:0] rd_sec_q;
 
   // Same address, same edge: neither the old word nor the new one, so any use of it shows.
-  int unsigned n_hit = 0;
+  int unsigned   n_hit = 0, n_next = 0;
+  logic          we_q = 1'b0, next, bad_next = 1'b0;
+  logic [AW-1:0] wa_q = '0;
   logic        hit;
   assign hit = i_wr_en && (i_wr_addr == i_rd_addr);
-  final $display("RAM_HIT %m same-address read and write edges=%0d", n_hit);
+  assign next = we_q && (wa_q == i_rd_addr) && (DEPTH <= 64);
+  initial bad_next = $test$plusargs("ram_next");
+  final $display("RAM_HIT %m read on the write's edge=%0d, one cycle after it=%0d", n_hit, n_next);
 
   always @(posedge i_clk) begin
     if (i_wr_en) begin
       mem_sec[i_wr_addr] <= i_wr_data_sec;
     end
-    rd_sec_q <= hit ? ~i_wr_data_sec : mem_sec[i_rd_addr];
+    rd_sec_q <= hit ? ~i_wr_data_sec : (mem_sec[i_rd_addr] ^ {24{next && bad_next}});
     if (hit) n_hit <= n_hit + 1;
+    if (next) n_next <= n_next + 1;
+    we_q <= i_wr_en;
+    wa_q <= i_wr_addr;
   end
 
   generate

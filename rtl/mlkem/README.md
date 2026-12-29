@@ -45,21 +45,31 @@ ss 5's ML-KEM-768 engine (design 1738): our own SystemVerilog, written from FIPS
 
 **What shows it:** `mlkem-clr` runs the real frame, gate and C2H with the engine's reset deliberately late, and `neg-mlkem-clr-nogate` fails without the gate. An ordinary simulation has no delays and can't show the fault: `mlkem-sys-reset` only shows that a reset during an answer is right in logic. The delay itself is a timing question, answered by `mlkem-image-async`'s report.
 
-## Memories with no read-during-write check
+**What the timing report will show.** With SmartTime's "break at asynchronous pins" switched off, the old path (in at `f_cnt_q`'s reset pin, out at its output, on into the DMA) is still listed, and may be listed as late. With the gate that is harmless: in the only cycle where it matters, `rst_e_n_q` itself holds the gate closed, whatever `f_cnt_q` does. The proof is the ordinary path `rst_e_n_q` → gate → DMA being met. The report also lists paths in at a reset pin and out at Q inside the engine, as a control: without any, the option did nothing and the report proves nothing.
 
-Synplify warns (FX107) that the inferred RAMs don't define what a read returns when the same address is written on the same edge. Simulation returns the old word; the block may return anything. So no result may depend on such a read. The reason, RAM by RAM:
+## Reading a word just written
 
-| RAM | Why no used read meets a write |
+Synplify warns (FX107) that the inferred RAMs have no read-during-write check. Two cases have to be kept apart. (An earlier version of this table covered only the first; PR #84's reviewer pointed out the second.)
+
+**1. A read on the same edge as the write.** Simulation returns the old word; Microchip says the block's output is unknown. So no result may depend on it:
+
+| RAM | Why such a read is never used |
 |---|---|
-| `SsDmaFifo` data and last (four: 128 and 64 deep) | the one case where it happens, a push into an empty FIFO, is bypassed (`fresh_q`) |
-| `SsDmaC2h` `lq_mem` | the read and write addresses are equal only when the queue is empty (the output isn't used) or full (no push) |
-| `SsMlkemFrame` `f_data_sec`; `SsMlkemHashIo` `f_data_sec`, `f_last` | the same |
+| `SsDmaFifo` data and last (four: 128 and 64 deep) | a push into the slot being read comes through a bypass register (`fresh_q`) |
+| `SsDmaC2h` `lq_mem`; `SsMlkemFrame` `f_data_sec`; `SsMlkemHashIo` `f_data_sec`, and `f_last` with `f_bytes` (one uSRAM) | the two addresses are equal only when the queue is empty (its output isn't used in that cycle) or full (no push) |
 | IBUF | written only while a job arrives or in the wipe; no unit runs then |
 | OBUF, seed file | a micro-op that reads and writes the same memory writes each word a fixed number of cycles after reading it, when the read address has moved on; the response is sent while no unit runs |
 | `SsPolyBank2`'s two halves | the NTT reads one bank and writes the other, and each layer drains before the next. The other units write a different slot from the ones they read: `mlkem_prog.py` refuses a program that doesn't |
 | the zeta and gamma ROMs' delay stages | no longer RAM: Synplify had made a shift register of them, whose addressing isn't ours to check, so they are kept as flops (`syn_srlstyle`) |
 
-**What shows it for the engine's memories:** `mlkem-ram-collide` replaces them with copies that return the complement of the word when the addresses meet (`verif/mlkem/ram/`), and runs 42 NIST cases. A result that used such a read would be wrong. When the addresses meet doesn't depend on secrets, so other cases add only different sampling and stalls.
+`mlkem-ram-collide` shows it for the engine's memories: it replaces them with copies that return the complement of the word (`verif/mlkem/ram/`) and runs 42 NIST cases. Such reads happen, and no answer changes. When they happen doesn't depend on secrets, so other cases add only different sampling and stalls.
+
+**2. A read one cycle after the write.** This is normal use of a RAM. The FIFOs rely on it: a word pushed into an empty queue is its output in the next cycle. Two kinds of block behave differently:
+
+- **LSRAM** (IBUF, OBUF, `SsDmaH2c`'s data buffer): reads are clocked, so the read starts a whole cycle after the write.
+- **uSRAM** (everything else above): reads are combinational. The new word has to come from the write clock, through the block, and on to the next register within one 10 ns cycle. `mlkem-image-async` asks SmartTime for those paths (`usram_write`), and lists the routed logic after each block's read data. `ci/README.md`, "ss 5.C results" has what it found.
+
+Which uSRAMs use it: the three small queues and `SsDmaFifo`'s, always. For the seed file and the polynomial slots, `mlkem-ram-next` corrupts every such read and counts them; its result is in the same place.
 
 **Constant time:** every controller's inputs are public (CT1); the only declassification points are D1 and D2 (`docs/coding-standard.md`); `ci/run mlkem-ct-greps` checks the greps.
 

@@ -273,12 +273,17 @@ int kat_red(struct kat_run *r, uint64_t seed) {
 /* A soft reset with jobs in the card (PR #84 review, finding 1), then a good batch in the same rings.
    room 0..449: words of C2H buffer for a keygen's 450-word answer. Fewer than 386 leave the answer
    stuck behind the card's 64-beat FIFO, beat 64 + room offered, so the reset drops it on its way out.
-   room -1: the reset comes wait_us into a decaps instead. */
+   room -1: the reset comes wait_us into a decaps instead. A reset counts as a hit only when the card
+   shows it was in that state: the request all read (H2C BYTES) and, for room > 0, exactly room words of
+   the answer written (C2H BYTES). For room 0 nothing shows the stuck answer; the wait is three keygens long. */
 static int reset_once(struct kat_run *r, struct kat_job *j, int room, unsigned wait_us) {
   uint8_t *src = r->d.arena + SRC_OFF;
   const struct kat_job *x = &j[room < 0 ? 2 : 0];
-  uint64_t end;
-  char m[160];
+  const uint32_t hb = SSDMA_OFF_R_H2C_BLK + SSDMA_OFF_C_BYTES, cb = SSDMA_OFF_R_C2H_BLK + SSDMA_OFF_C_BYTES;
+  const uint64_t h0 = r->d.rd(r->d.ctx, hb), c0 = r->d.rd(r->d.ctx, cb); /* the last batch's bytes */
+  uint64_t end, in, t;
+  int hit;
+  char m[200];
   memcpy(src, x->req, x->req_len);
   if (room > 0) {
     ssdma_post(&r->d, &r->c, r->d.arena_iova + DST_OFF, (uint32_t)room * 8u, 0);
@@ -286,9 +291,19 @@ static int reset_once(struct kat_run *r, struct kat_job *j, int room, unsigned w
   }
   ssdma_post(&r->d, &r->h, r->d.arena_iova + SRC_OFF, (uint32_t)x->req_len, SSDMA_FLAG_EOP);
   ssdma_doorbell(&r->d, &r->h);
-  end = ssdma_now_ns() + (uint64_t)wait_us * 1000u;
-  while (ssdma_now_ns() < end) {
+  /* Wait until the card has read the whole request, and written all the answer there is room for. */
+  end = ssdma_now_ns() + (uint64_t)r->timeout_ms * 1000000u;
+  do {
+    hit = r->d.rd(r->d.ctx, hb) - h0 == x->req_len &&
+          (room <= 0 || r->d.rd(r->d.ctx, cb) - c0 == (uint64_t)room * 8u);
+  } while (!hit && ssdma_now_ns() < end);
+  in = ssdma_now_ns();
+  t = in + (uint64_t)wait_us * 1000u;
+  while (ssdma_now_ns() < t) {
   }
+  /* A decaps takes 145 us from its last beat: past that, the reset lands on a waiting answer instead. */
+  if (room < 0 && ssdma_now_ns() - in > 140000u) hit = 0;
+  if (hit) r->hits++;
   r->resets++;
   if (kat_setup(r)) {
     /* The card can't recover from this without being programmed again: say so, and stop. */
@@ -305,10 +320,16 @@ int kat_resets(struct kat_run *r, unsigned long n, uint64_t seed) {
   uint64_t s = seed * 0x9e3779b97f4a7c15ull | 1u;
   int rc = j ? 0 : -1;
   for (unsigned long i = 0; i < n && rc == 0 && r->errors == 0; i++) {
+    uint64_t before = r->hits;
     chain(r, j, i, &s);
     for (unsigned k = 0; k < 5 && rc == 0; k++) rc = reset_once(r, j, rooms[k], 200); /* a keygen takes 69 us */
-    for (unsigned k = 0; k < 3 && rc == 0; k++) rc = reset_once(r, j, -1, (unsigned)(xs(&s) % 160u)); /* a decaps, 145 */
+    if (rc == 0 && r->hits - before < 5) {
+      kat_note(r, "a reset meant for a stuck answer came with the card in another state");
+      break;
+    }
+    for (unsigned k = 0; k < 3 && rc == 0; k++) rc = reset_once(r, j, -1, (unsigned)(xs(&s) % 130u)); /* a decaps, 145 */
   }
+  if (rc == 0 && r->errors == 0 && r->hits * 10 < r->resets * 9) kat_note(r, "under 90% of the resets landed on the job they were meant for");
   free(j);
   return rc;
 }

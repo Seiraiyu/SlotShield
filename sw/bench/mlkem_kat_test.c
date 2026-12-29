@@ -27,6 +27,12 @@ static size_t leaky(const uint8_t *req, size_t n, uint8_t *rsp) {
   return m;
 }
 
+/* A card whose keygen answers with its header only, so no answer ever gets stuck. */
+static size_t no_stuck(const uint8_t *req, size_t n, uint8_t *rsp) {
+  size_t m = ss_mlkem_prog_job(req, n, rsp);
+  return req[3] == SSMLKEM_OP_KEYGEN ? 16 : m;
+}
+
 /* A card that accepts any dk. */
 static size_t no_hash_check(const uint8_t *req, size_t n, uint8_t *rsp) {
   size_t m = ss_mlkem_prog_job(req, n, rsp);
@@ -72,7 +78,7 @@ int main(int argc, char **argv) {
   ssdma_fake_free(&f);
 
   if (open_fake(&r, &f, ss_mlkem_prog_job)) return 2;
-  T(kat_setup(&r) == 0 && kat_resets(&r, 3, 1) == 0 && r.errors == 0 && r.resets == 24 && r.cases == 96,
+  T(kat_setup(&r) == 0 && kat_resets(&r, 3, 1) == 0 && r.errors == 0 && r.resets == 24 && r.hits >= 22 && r.cases == 96,
     "3 rounds of mid-job resets pass on a good card");
   f.stale = 1;
   T(kat_resets(&r, 1, 2) == 0 && r.errors > 0, "red: an answer left over from before the reset is caught");
@@ -81,6 +87,10 @@ int main(int argc, char **argv) {
   T(kat_setup(&r) == 0, "a fresh card");
   f.hang = 1;
   T(kat_resets(&r, 1, 3) == -1 && r.errors > 0 && r.resets == 1, "red: a reset that never finishes stops the run at once");
+  ssdma_fake_free(&f);
+
+  if (open_fake(&r, &f, no_stuck)) return 2;
+  T(kat_setup(&r) == 0 && kat_resets(&r, 1, 4) == 0 && r.hits < 5 && r.errors > 0, "red: resets that miss the stuck answer are caught");
   ssdma_fake_free(&f);
 
   if (open_fake(&r, &f, NULL)) return 2;

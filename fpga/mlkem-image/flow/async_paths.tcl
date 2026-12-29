@@ -6,8 +6,18 @@
 #   timing_<corner>.txt     the normal report, worst paths first: does anything miss 10 ns now?
 #   violations_<corner>.txt every path with negative slack
 #   coverage_<corner>.txt   checks with no constraint
-#   paths_<corner>.txt      every path listed from the engine's reset register, and from the whole engine,
-#                           into the DMA, and the worst ten in full
+#   paths_<corner>.txt      the paths of each group below, and the worst ten of each in full:
+#     reset_to_dma    the engine's reset register into the DMA. Two kinds: through SsMlkemClrGate, the
+#                     ordinary path that must be met, and in at a flop's ALn and out at its Q, which
+#                     the gate makes harmless (rtl/mlkem/README.md, "The soft reset and the DMA")
+#     engine_to_dma   the whole engine into the DMA
+#     async_control   the reset register into the engine itself. It must show paths in at ALn and out at
+#                     Q: if it doesn't, the option did nothing, and an empty list above proves nothing
+#     usram_write     the uSRAMs' write clocks to anything: does SmartTime time a word read right after
+#                     it was written?
+#     lq_read, hio_read, seed_read, fr_read, c2h_read, h2c_read
+#                     read pointers through each combinationally read uSRAM, to see how much of the cycle
+#                     is left after its R_DATA pins
 # A command that fails is written down as FAILED and the rest still run. Read the files for it:
 # an empty list is evidence only when the pattern matched something.
 set out $::env(SS_ASYNC_OUT)
@@ -27,6 +37,14 @@ foreach {corner how} {slow_lv_lt max slow_lv_ht max fast_hv_lt min} {
   foreach {name from to} {
     reset_to_dma  {u_user/u_mlkem/rst_e_n_q*:*} {u_dma/*:*}
     engine_to_dma {u_user/u_mlkem/*:*}          {u_dma/*:*}
+    async_control {u_user/u_mlkem/rst_e_n_q*:*} {u_user/u_mlkem/*:D}
+    usram_write   {*RAM64x12_IP:W_CLK}          {*}
+    lq_read       {u_dma/u_c2h/lq_rp*:CLK}      {u_dma/*:D}
+    hio_read      {u_user/u_mlkem/u_eng/u_hio/f_rd_q*:CLK}   {u_user/u_mlkem/u_keccak/*:D}
+    seed_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_words/u_seeds/*:D}
+    fr_read       {u_user/u_mlkem/u_eng/u_frame/f_rd_q*:CLK} {u_dma/*:*}
+    c2h_read      {u_dma/u_c2h/u_infifo/rd_ptr*:CLK} {u_dma/u_c2h/u_infifo/*:D}
+    h2c_read      {u_dma/u_h2c/u_rdbuf/rd_ptr*:CLK}  {u_dma/u_h2c/u_rdbuf/*:D}
   } {
     puts $f "== $name ($from -> $to)"
     puts $f [try "list $name $corner" "list_paths -analysis $how -format csv -from {$from} -to {$to}"]

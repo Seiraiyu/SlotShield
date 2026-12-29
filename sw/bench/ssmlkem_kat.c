@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
          (unsigned long long)r.cases, (unsigned long long)r.checks, (unsigned long long)r.errors);
   for (unsigned i = 1; i <= 5; i++)
     if (r.fixed[i]) printf(" %s_cycles=%u", op[i], r.fixed[i]);
-  if (r.resets) printf(" resets=%llu", (unsigned long long)r.resets);
+  if (r.resets) printf(" resets=%llu hits=%llu", (unsigned long long)r.resets, (unsigned long long)r.hits);
   printf("\n");
   return r.errors ? 1 : 0;
 }
