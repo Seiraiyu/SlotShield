@@ -2466,8 +2466,10 @@ The system bench (`verif/mlkem/sys/`, described in `verif/mlkem/README.md`) puts
 | 7 | `mlkem-sys-smoke`, red | 30225 | cd8001c | `27d64109237bd3b292468c96d23c194cabddb2d28f5502f8e006fd7e5b1dca10` | fail as planned: the only error is the unknown module `SsPcieUser` |
 | 7 | `lint-sv` | 30235 | 886f6aa | `d69382043bc4f17075640d7e7753b9ff1276709644b8b612097f8824ec76aca1` | pass, 0 violations in 62 files |
 | 7 | `mlkem-sys-smoke` | 30308 | fd4f133 | `ac59417485bd2253d731eb4e98785ebee974f54a92d9dfb3bb2cfa84ff60b6c0` | pass, `checks=14407 errors=0`; traced; 105,660 watched write cycles; `decaps` and `decaps-tampered` both 14,557 cycles, before and after the soft reset |
+| 8 | `mlkem-sys-nist-s0` | 30517 | 650c598 | `4c23aefe977c49b692a39f673c87b34ed04dc17e39730ec99a75bb0f2de36506` | pass, `checks=33504 errors=0`: 42 of the 167 NIST cases |
 | 8 | `mlkem-sys-nist-s1` | 30518 | 650c598 | `81ca69ad3888bdad5a39b649efe97e10ce904a995261209e950eac86093d26ed` | pass, `checks=32385 errors=0` |
 | 8 | `mlkem-sys-nist-s2` | 30523 | 650c598 | `419fe3c6c602f8c39fdfdefc75b8eec71321e182193f4a021eb11cdd19af9022` | pass, `checks=32385 errors=0` |
+| 8 | `mlkem-sys-nist-s3` | 30552 | 650c598 | `04cb7ba3f82d905261e76ce45911934318d06213af298d8ae6d02b58f91e452e` | pass, `checks=31606 errors=0`: 41 of the 167 |
 | 9 | `neg-mlkem-sys-corrupt` | 30514 | 650c598 | `57d86430bf95f141040ec67b112dd02f6cf68aa33d8f9ec8ee006c4e795c4488` | fails as it must, `checks=14407 errors=892`: one `KAT_WIRE` ("the request on the wire (keygen) is not the one sent") and 891 `DMA_DATA`, the flipped bit and the different answer it led to. Traced |
 | 10 | `bench-build`, red | 30237 | 5dda691 | `344560852c64e7ae677a82ad21e286ede4f592d432df4ceb099bf85e2f00b2f2` | fail as planned: `fpga/mlkem-image/components differs …`, no copies yet |
 | 10 | `lint-sv` | 30238 | 650c598 | `a8999e77d56693644e4b3fb63f6604c6fef4b0c6189a861f719659f04b71ed47` | pass, 0 violations in 62 files |
@@ -2475,6 +2477,8 @@ The system bench (`verif/mlkem/sys/`, described in `verif/mlkem/README.md`) puts
 | 10 | `disclosure-check` | 30240 | 650c598 | `0f1349b2c8d58b2644b82b355de7eac908e26fc6629396b1d49272f2799f0268` | pass |
 | 10 | `mlkem-ct-greps` | 30241 | 650c598 | `f2cbf4badf3799207d6648535b488db16d172bddccf98ab161d3d233300494f1` | pass |
 | 10 | `bench-build` | 30242 | 650c598 | `807eba194ed3400cbe133bc9360c0fb65113a0afd36b5be083191310878f732f` | pass |
+
+**Every NIST case passes through the rings**: the four shards check all 167. Each operation took one latency across all of them, the same as in the engine's own bench: keygen 7,359 cycles, encaps 9,841, decaps 14,557, ekcheck 413, dkcheck 394 (without SampleNTT's public cycles). A warm shard takes 7 to 7.6 min, so four stay inside the 8-minute rule; s0's run was longer because it compiled cold.
 
 Task 6 moved code that existing benches use, so its reruns show that nothing changed for them. It also closes PR #68's review finding 2: every engine test now requires that the role checker watched more than 10,000 cycles with a slot write, and the two `norole` negatives show that check fail.
 
