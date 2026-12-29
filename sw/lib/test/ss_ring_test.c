@@ -3,7 +3,7 @@
 /* ss-ring-test: the ring core (sw/driver/ss_ring.c) against the card fake (plan 6.A Task 11). The ID
    check and its one reset on all ones (plan 6.C Task 20), the image probe, loopback stress at several
    ring sizes (16-bit index rollover at log2 1), a full ring, bad lengths, the engine hook, deadlines,
-   the debug hold (plan 6.C), ring errors (a foreign tag, an H2C halt), truncation, wiping, and
+   the debug hold (plan 6.C), a reset with jobs in flight (plan 6.D), ring errors (a foreign tag, an H2C halt), truncation, wiping, and
    shutdown. Prints each failed check and RING_RESULT checks=<n> errors=<m>; exits 1 on any failure. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -336,6 +336,62 @@ static void t_hold(void) {
   ss_fake_free(&f);
 }
 
+/* Plan 6.D: a reset with jobs in flight. The jobs fail EIO, and an answer from before the reset that
+   turns up in the slot a later job uses is refused: the tag's generation tells them apart. */
+static void t_dbg_reset(void) {
+  static uint8_t in[3][64], out[3][64], old[64];
+  struct ss_job j[3];
+  struct ss_cpl c[3];
+  struct ss_fake f;
+  uint32_t st = (uint32_t)(SSDMA_ST_DONE | SSDMA_ST_EOP) | 64u;
+  int n;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  for (unsigned i = 0; i < 3; i++) {
+    fill(in[i], 64);
+    j[i] = job(i, in[i], 64, out[i], 64);
+  }
+  f.card.stall = 1;
+  T(ss_ring_dbg_reset(&f.ring) == 0 && f.ring.h_tail == 0, "a reset with nothing in flight: the rings are at slot 0");
+  T(ss_fake_submit(&f, j, 2) == 2, "2 jobs go in");
+  memcpy(old, f.buf[0][0], 64); /* slot 0's packet as posted: a loopback card's answer to it */
+  T(ss_ring_dbg_reset(&f.ring) == 0, "the reset succeeds");
+  n = ss_fake_reap(&f, c, 3);
+  T(n == 2 && c[0].err == EIO && c[1].err == EIO, "both jobs in flight fail EIO");
+  T(f.ring.st.resets == 2 && f.ring.st.ring_errors == 2 && f.ring.st.timeouts == 0 && f.ring.inflight == 0,
+    "counted as ring errors, nothing left in flight");
+  T(wiped(&f), "the reset wiped every buffer");
+  T(ss_fake_submit(&f, j + 2, 1) == 1, "the next job takes slot 0 again");
+  memcpy(f.buf[1][0], old, 64); /* the stale answer lands in the first C2H buffer */
+  memcpy(f.mem.desc[1] + 16, &st, 4); /* its status word: DONE, EOP, 64 bytes */
+  memset(out[2], 0, 64);
+  n = ss_fake_reap(&f, c, 3);
+  T(n == 1 && c[0].user_tag == 2 && c[0].err == EIO, "the stale answer is refused: the later job fails, not lies");
+  T(memcmp(out[2], (uint8_t[64]){0}, 64) == 0, "and none of its bytes reach the later job");
+  T(f.ring.st.resets == 3 && f.ring.st.ring_errors == 3, "it counts as one more ring error");
+  T(f.ring.st.mid_answer == 0, "no reset so far cut an answer short");
+  T(ss_fake_submit(&f, j, 2) == 2, "2 more jobs");
+  memcpy(f.buf[1][0], in[0], 64); /* the first answer is complete, not yet reaped */
+  memcpy(f.mem.desc[1] + 16, &st, 4);
+  T(ss_ring_dbg_reset(&f.ring) == 0 && f.ring.st.mid_answer == 0, "a finished answer isn't one cut short");
+  (void)ss_fake_reap(&f, c, 3);
+  T(ss_fake_submit(&f, j, 2) == 2, "2 more jobs");
+  memcpy(f.buf[1][0], in[0], 64);
+  memcpy(f.mem.desc[1] + 16, &st, 4);
+  memcpy(f.buf[1][1], in[1], 32); /* the second is half written, with no status */
+  T(ss_ring_dbg_reset(&f.ring) == 0 && f.ring.st.mid_answer == 1, "a half-written answer is counted");
+  T(wiped(&f), "and wiped");
+  (void)ss_fake_reap(&f, c, 3);
+  f.card.stall = 0;
+  T(one(&f, in[1], 64, out[1], 64, c) == 0 && c[0].err == 0 && memcmp(out[1], in[1], 64) == 0,
+    "the next job is good");
+  ss_ring_shutdown(&f.ring, -ENODEV);
+  T(ss_ring_dbg_reset(&f.ring) == -ENODEV, "a dead ring refuses it");
+  ss_fake_free(&f);
+}
+
 static void t_ring_errors(void) {
   static uint8_t in[64], out[64];
   struct ss_fake f;
@@ -435,6 +491,7 @@ int main(void) {
   t_engine();
   t_timeout();
   t_hold();
+  t_dbg_reset();
   t_ring_errors();
   t_shutdown();
   t_irq();

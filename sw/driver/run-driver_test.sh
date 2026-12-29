@@ -119,7 +119,7 @@ expect "build: a modpost warning fails it" 1 "detail=module_warnings"
 
 # info: load, bind, the link, the tool's view; always unloaded at the end
 run info "$A"
-expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1 id_reset=0 id_reset_fail=0"
+expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1 id_reset=0 id_reset_fail=0 card_reset_lines=0"
 check "info: unload, load, bind, lnk, then unload at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload "
 check "info: drv-load gets the commit and no words" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
 run info "$A" poll
@@ -218,7 +218,25 @@ expect "statuses: the engine's statuses" 0 "result=pass" "statuses=0"
 check "statuses: the tool's call" "$(tail -n 1 "$T/tool-calls")" "statuses"
 run emodes "$A"
 expect "emodes: interrupt then poll on the engine" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0"
-check "emodes: engine-sized runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 20000;latency 2000;info;rate 20000;latency 2000;"
+check "emodes: engine-sized runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 20000;latency 2000;info;rate 20000;latency 2000;cycles 200;"
+# ereset: jobs in flight when a client dies or the card is reset (plan 6.D Task 18)
+cp "$T/kernel.txt" "$T/kernel.keep"
+run ereset "$A"
+expect "ereset: refused without debug" 1 "detail=ereset_needs_debug"
+check "ereset: nothing loaded" "$(cat "$T/calls")" ""
+run ereset "$A" debug
+expect "ereset: no reset line in the kernel log fails it" 1 "detail=no_reset_line" "card_reset_lines=0"
+echo '2026-12-29T10:00:01-0500 bc2 kernel: slotshield 0000:85:00.0: card soft-reset: 1 resets, 1 ring errors, 0 timeouts, 0 mid-answer' >> "$T/kernel.txt"
+run ereset "$A" debug
+expect "ereset: on a debug build, with its reset lines" 0 "result=pass" "kill=0" "reset=0" "kat=0" "card_reset_lines=1"
+check "ereset: kills, resets, then every KAT" "$(tr '\n' ';' < "$T/tool-calls")" "info;kill 100;reset 10000;kat;"
+: > "$T/fail-kat"
+run ereset "$A" debug
+expect "ereset: a bad KAT after the resets fails it" 1 "detail=kat_after_reset"
+rm "$T/fail-kat"
+run statuses "$A"
+expect "statuses: a card reset nobody asked for fails it" 1 "detail=card_reset" "statuses=0"
+mv "$T/kernel.keep" "$T/kernel.txt"
 run info "$A"
 expect "info: the engine image where loopback is expected fails it" 1 "detail=info_fields"
 rm "$T/engine"
