@@ -4,7 +4,8 @@
 // "Data flow", "Read and write arbitration").
 //   AR: round-robin per address handshake; a waiting request keeps its grant (lock) so ARVALID and
 //       its payload stay stable until ARREADY (AXI4 A3.2.1). R beats go back by ID: ID_C2H_DESC
-//       to C2H, everything else to H2C.
+//       to C2H, ID_H2C_DESC to H2C's fetcher and the rest to H2C's read buffer: both kinds can be
+//       in flight at once (ss 7.C).
 //   AW/W: round-robin per burst; the grant is taken with AWVALID and held until the burst's
 //       WLAST is accepted, so W beats are never interleaved. B goes back by ID.
 // THE DECLASSIFICATION POINT (design 1670, "Secrets and constant time"; the one waiver of the
@@ -26,7 +27,8 @@ module SsDmaAxiMux #(
   input  var logic [1:0]        i_h_arid,
   input  var logic [ADDR_W-1:0] i_h_araddr,
   input  var logic [7:0]        i_h_arlen,
-  output var logic              o_h_rvalid,
+  output var logic              o_h_rvalid,       // an H2C data beat
+  output var logic              o_h_desc_rvalid,  // an H2C descriptor beat
   input  var logic              i_h_rready,
   input  var logic              i_h_awvalid,
   output var logic              o_h_awready,
@@ -124,8 +126,11 @@ module SsDmaAxiMux #(
 
   // R: routed by ID.
   logic r_to_c;
+  logic r_to_f;
   assign r_to_c          = (i_rid[1:0] == ID_C2H_DESC);
-  assign o_h_rvalid      = i_rvalid && !r_to_c;
+  assign r_to_f          = (i_rid[1:0] == ID_H2C_DESC);
+  assign o_h_rvalid      = i_rvalid && !r_to_c && !r_to_f;
+  assign o_h_desc_rvalid = i_rvalid && r_to_f;
   assign o_c_rvalid      = i_rvalid && r_to_c;
   assign o_rready        = r_to_c ? i_c_rready : i_h_rready;
   assign o_h2c_rdata_sec = i_rdata_sec;

@@ -99,8 +99,9 @@ module ss_dma_twin #(
     .bvalid(m_bvalid), .bready(m_bready), .bid(m_bid), .bresp(m_bresp)
   );
 
-  // The DMA port: 32-beat INCR bursts of 8 bytes, at most 5 reads in flight (H2C's 4 + C2H's fetch).
-  ss_axi4_sva #(.MAX_BEATS(32), .MAX_RD_OUT(5), .SIZE8_INCR(1'b1)) u_sva_dma (
+  // The DMA port: 32-beat INCR bursts of 8 bytes, at most 6 reads in flight (H2C's 4 and one
+  // descriptor batch per channel).
+  ss_axi4_sva #(.MAX_BEATS(32), .MAX_RD_OUT(6), .SIZE8_INCR(1'b1)) u_sva_dma (
     .clk(clk), .rst_n(rst_n),
     .awvalid(m_awvalid), .awready(m_awready), .awid(m_awid), .awaddr(m_awaddr), .awlen(m_awlen),
     .awsize(m_awsize), .awburst(m_awburst),
@@ -139,20 +140,21 @@ module ss_dma_twin #(
     else begin $error("a stream still valid after soft reset"); `SS_CHECK(0, "soft reset empties the streams") end
   // The DMA's own invariants (design 1670, "Testing approach"): no read data without credit, and
   // HEAD never passes TAIL. The host recycles a slot when it sees DONE (design 1670, "Completion is in
-  // place"), and DONE lands in memory before its B response, which is when HEAD advances. So for that
-  // window the host may be one slot more than the ring ahead of HEAD. The allowance holds only while
-  // that channel's status write waits for its B (state S_SB: 6 in SsDmaH2c, 9 in SsDmaC2h); at every
-  // other time TAIL - HEAD <= size. HEAD past TAIL wraps to ~2^16 and always fails.
+  // place"), and DONE lands in memory before its B response, which is when HEAD advances. So the host may
+  // be further than the ring ahead of HEAD, by at most one slot per status write that still waits for
+  // its B. The bound below leaves that allowance out, so it is stricter than the rule and fails in tests
+  // that recycle slots at once: counting those writes waits for RyuSimAlt #1079 (ss 7.C, Task 15). HEAD
+  // past TAIL wraps to ~2^16 and always fails.
   a_credit: assert property (@(posedge clk) disable iff (!rst_n)
     u_dut.u_h2c.beat |-> u_dut.u_h2c.buf_ready)
     else begin $error("H2C read beat with no buffer room"); `SS_CHECK(0, "H2C read credit") end
   a_h_head: assert property (@(posedge clk) disable iff (!rst_n)
     16'(u_dut.h_tail - u_dut.h_head)
-      <= (16'd1 << u_dut.h_ring_log2) + ((u_dut.u_h2c.state == u_dut.u_h2c.S_SB) ? 16'd1 : 16'd0))
+      <= (16'd1 << u_dut.h_ring_log2))
     else begin $error("H2C HEAD passed TAIL"); `SS_CHECK(0, "H2C head/tail") end
   a_c_head: assert property (@(posedge clk) disable iff (!rst_n)
     16'(u_dut.c_tail - u_dut.c_head)
-      <= (16'd1 << u_dut.c_ring_log2) + ((u_dut.u_c2h.state == u_dut.u_c2h.S_SB) ? 16'd1 : 16'd0))
+      <= (16'd1 << u_dut.c_ring_log2))
     else begin $error("C2H HEAD passed TAIL"); `SS_CHECK(0, "C2H head/tail") end
 
   // Soft reset (design 1670; plan 4.A decision 6: "no AXI response can arrive for a request the reset
