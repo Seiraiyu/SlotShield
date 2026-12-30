@@ -18,6 +18,11 @@ ss_fetch_run() {
       echo "SSDRV_RESULT mode=$lim result=fail detail=no_limit"
       exit 1
       ;;
+    *[1-9]*) ;;
+    *) # 0: timeout would take it as no limit
+      echo "SSDRV_RESULT mode=$1 result=fail detail=no_limit"
+      exit 1
+      ;;
   esac
   w=$PWD
   mkdir -p "$w/out"

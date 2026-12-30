@@ -28,7 +28,8 @@
 #   emodes    (engine) rate 20000 (encaps) and latency 2000 in interrupt mode, with the MSI count,
 #             then in poll mode
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
-# when it ends, whatever happened (an exit trap, and one for the guard's time limit). It fails on any
+# when it ends (an exit trap, and one for SIGTERM, which is the guard's time limit, SIGINT and SIGHUP),
+# but for two cases that leave it loaded: SIGKILL, and a tool stuck in the driver (state D). It fails on any
 # DMAR fault, kernel oops, BUG, WARN or signature refusal in its part of the kernel log. Every mode
 # but build must also find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log
 # the bench user can't read fails the run rather than passing it with nothing seen (PR #74's review).
@@ -99,11 +100,16 @@ unload() { # stop our background tool, then the module: on every way out
   fi
 }
 trap unload EXIT
-# The guard's time limit (sw/bench/kit-run.sh) is a SIGTERM, on which dash runs no exit trap: without
-# this the driver would stay loaded. dash runs the trap once the foreground command returns, and
+# dash runs no exit trap on a signal: without these the driver would stay loaded. SIGTERM is the
+# guard's time limit (sw/bench/kit-run.sh). dash runs the trap once the foreground command returns, and
 # timeout signals the whole process group, so the tool returns too. One stuck in the driver (state D)
-# doesn't: then the driver stays loaded. Stop and report. The module can be there before LOADED says so.
-trap 'if [ -e "$SYS/module/slotshield" ]; then LOADED=1; fi; fin fail timeout' TERM
+# doesn't, and nothing can trap SIGKILL: then the driver stays loaded. Stop and report.
+stopped() { # stopped <detail>: the module can be there before LOADED says so
+  if [ -e "$SYS/module/slotshield" ]; then LOADED=1; fi
+  fin fail "$1"
+}
+trap 'stopped timeout' TERM
+trap 'stopped interrupted' INT HUP
 
 kernel() { # the run window's kernel lines that matter, and the count of bad ones
   $JOURNAL --since "$T0" 2>&1 |
@@ -155,7 +161,7 @@ iommu() { # the card's IOMMU group must translate. type is the group's default d
 }
 
 fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
-  trap '' TERM # the verdict is on its way: 30 s until the guard's SIGKILL
+  trap '' TERM INT HUP # the verdict is on its way: 30 s until the guard's SIGKILL
   v=$1
   why=${2:-}
   unload
