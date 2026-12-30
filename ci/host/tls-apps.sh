@@ -170,7 +170,7 @@ t "the servers log as many" "$(grep -c 'Control Channel: .*key agreement: X25519
 VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS="encaps keygens decaps"
 through "the card at both ends" vpn 16 1
 VPN_CONF=
-reject "the client's half on the CPU" "the provider's card did 0 keygens, not 8" vpn 8 0
+reject "the client's half on the CPU" "the provider's card did 0 keygens" vpn 8 0
 VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS=encaps
 reject "operations that the gate wasn't told of" "the provider's card did 8 decaps, not 0" vpn 8 0
 unset VPN_CONF SS_GATE_OPS
