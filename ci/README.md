@@ -3332,6 +3332,12 @@ to 579 are in [`docs/hw/runs/hw-ct-b.md`](../docs/hw/runs/hw-ct-b.md). The commi
 | `drv-build` (Task 8, the commit for the second session's runs) | 34558 | 12c86fb | `c401214dbb2fe1d736f743a929f273f3b5d40898456656b9f04743aba8ccb18b` | pass |
 | `reuse-lint` (Task 8, the commit for the second session's runs) | 34556 | 12c86fb | `466e78a3cbb264cfcd8be0f4b0e2bcd472679bf8bbc437fb56c272112a08f0cb` | pass |
 | `secret-scan` (Task 8, the commit for the second session's runs) | 34557 | 12c86fb | `6de52f2c715d3a75c9dc5a311d161809e8ae59597d38d4f11e6d52e87c4fea4e` | pass |
+| `sw-build` (Task 6, with main ac62256 merged) | 34822 | 35f4b07 | `f05e5a788534687774224e5300390995136f90f0a2e2cfb55be3aac169b31d30` | pass |
+| `ct-harness` (Task 6, with main ac62256 merged) | 34821 | 35f4b07 | `6ce723450d1f3aeaf7fda09f7de9b6cdaa54be0a15d4bd6510bc4f4a95531821` | pass |
+| `bench-build` (Task 6, with main ac62256 merged) | 34818 | 35f4b07 | `1b6dd9c08c578190920a754441e7a12fb9799ba741ef5e9b441f33ff1a6f6c49` | pass |
+| `reuse-lint` (Task 6, with main ac62256 merged) | 34819 | 35f4b07 | `0c0d050ef3812b6d39c08f9bd475dcf1e8b4793d7e61bad304cf2992fde47c13` | pass |
+| `secret-scan` (Task 6, with main ac62256 merged) | 34817 | 35f4b07 | `091391b3e8444d6ca7d59e7d2234e0eba09039c94ae8f9ffda0ee4104eb3c747` | pass |
+| `drv-build` (Task 6, with main ac62256 merged) | 34828 | 35f4b07 | `7b21409079f395cba1354d13a36c1e32871285600ad4d20ae4341b2461f0d70e` | pass |
 
 
 ## Subaya and RyuSim issues
