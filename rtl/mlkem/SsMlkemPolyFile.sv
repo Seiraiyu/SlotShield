@@ -70,10 +70,19 @@ module SsMlkemPolyFile (
   import ssMlkemPkg::*;
 
   localparam int unsigned N_CL = 11;
-  localparam int unsigned NTX = 0, NTY = 1, BMF = 2, BMG = 3, BMD = 4, ELF = 5, ELG = 6, ELD = 7, HID = 8,
-                          CDF = 9, CDD = 10;
-  localparam unit_e CL_UNIT [N_CL] = '{UN_NTT, UN_NTT, UN_BM, UN_BM, UN_BM, UN_EL, UN_EL, UN_EL, UN_HIO,
-                                       UN_COD, UN_COD};     // each client's unit
+  localparam int unsigned NTX = 0;
+  localparam int unsigned NTY = 1;
+  localparam int unsigned BMF = 2;
+  localparam int unsigned BMG = 3;
+  localparam int unsigned BMD = 4;
+  localparam int unsigned ELF = 5;
+  localparam int unsigned ELG = 6;
+  localparam int unsigned ELD = 7;
+  localparam int unsigned HID = 8;
+  localparam int unsigned CDF = 9;
+  localparam int unsigned CDD = 10;
+  localparam unit_e CL_UNIT [N_CL] = '{
+    UN_NTT, UN_NTT, UN_BM, UN_BM, UN_BM, UN_EL, UN_EL, UN_EL, UN_HIO, UN_COD, UN_COD};   // each client's unit
   localparam int unsigned N_RD = 10;   // the read-data outputs, in o_* port order
 
   typedef logic [N_SLOTS-1:0] slots_t;
@@ -109,19 +118,19 @@ module SsMlkemPolyFile (
 
   // Valid from the cycle after the start, which is the first cycle a unit drives an address in, to the
   // cycle after the done. A unit's next start is two cycles after its done, so a load never cuts one short.
-  always_ff @(posedge i_clk, negedge i_rst_n) begin
-    if (!i_rst_n) begin
-      for (int unsigned c = 0; c < N_CL; c++) own_q[c] <= '0;
-    end else begin
-      for (int unsigned c = 0; c < N_CL; c++) begin
-        if (i_start[CL_UNIT[c]]) begin
-          own_q[c] <= ld[c];
+  generate
+    for (genvar gc = 0; gc < N_CL; gc++) begin: l_own
+      always_ff @(posedge i_clk, negedge i_rst_n) begin
+        if (!i_rst_n) begin
+          own_q[gc] <= '0;
+        end else if (i_start[CL_UNIT[gc]]) begin
+          own_q[gc] <= ld[gc];
         end else begin
-          own_q[c] <= own_q[c] & {N_SLOTS{i_busy[CL_UNIT[c]]}};
+          own_q[gc] <= own_q[gc] & {N_SLOTS{i_busy[CL_UNIT[gc]]}};
         end
       end
     end
-  end
+  endgenerate
 
   generate
     for (genvar gs = 0; gs < N_SLOTS; gs++) begin: l_slot
@@ -146,10 +155,10 @@ module SsMlkemPolyFile (
         we_a = i_wipe_en || nw || bw || ew || hw || cw;
         we_b = nw;
         wa_a = (i_wipe_addr & {7{i_wipe_en}}) | (i_nt_wa & {7{nw}}) | (i_bm_wa & {7{bw}}) | (i_el_wa & {7{ew}})
-             | (i_hi_wa & {7{hw}}) | (i_cd_wa & {7{cw}});
+          | (i_hi_wa & {7{hw}}) | (i_cd_wa & {7{cw}});
         wa_b = i_nt_wb;
         wd_a_sec = (i_nt_wda_sec & {24{nw}}) | (i_bm_wd_sec & {24{bw}}) | (i_el_wd_sec & {24{ew}})
-                 | (i_hi_wd_sec & {24{hw}}) | (i_cd_wd_sec & {24{cw}});
+          | (i_hi_wd_sec & {24{hw}}) | (i_cd_wd_sec & {24{cw}});
         wd_b_sec = i_nt_wdb_sec;
       end
       always_ff @(posedge i_clk) begin

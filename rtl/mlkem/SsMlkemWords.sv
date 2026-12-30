@@ -74,6 +74,22 @@ module SsMlkemWords (
   logic [4:0]      sd_wa, sd_ra_p;
   logic [63:0]     sd_wd_sec, sd_rd_hi_sec, sd_rd_p_sec, sd_rd_b_sec;
 
+  // The OR of the ports' values, each masked by its enable.
+  function automatic logic [8:0] f_or_rd(input logic [8:0] v [N_RP], input logic [N_RP-1:0] en);
+    f_or_rd = '0;
+    for (int unsigned p = 0; p < N_RP; p++) f_or_rd = f_or_rd | (v[p] & {9{en[p]}});
+  endfunction
+
+  function automatic logic [8:0] f_or_wa(input logic [8:0] v [N_WP], input logic [N_WP-1:0] en);
+    f_or_wa = '0;
+    for (int unsigned p = 0; p < N_WP; p++) f_or_wa = f_or_wa | (v[p] & {9{en[p]}});
+  endfunction
+
+  function automatic logic [63:0] f_or_wd(input logic [63:0] v [N_WP], input logic [N_WP-1:0] en);
+    f_or_wd = '0;
+    for (int unsigned p = 0; p < N_WP; p++) f_or_wd = f_or_wd | (v[p] & {64{en[p]}});
+  endfunction
+
   always_comb begin
     act    = {i_mb_act, i_ma_act, i_cd_act, i_hi_act};
     rsp[0] = i_hi_sp;
@@ -84,25 +100,17 @@ module SsMlkemWords (
     ra[1]  = i_cd_addr;
     ra[2]  = i_ma_addr;
     ra[3]  = i_mb_addr;
-    o_ib_rd_addr = '0;
-    o_ob_rd_addr = '0;
-    for (int unsigned p = 0; p < N_RP; p++) begin
-      r_ib[p]      = act[p] && (rsp[p] == SP_IBUF);
-      r_ob[p]      = act[p] && (rsp[p] == SP_OBUF);
-      r_sd[p]      = act[p] && (rsp[p] == SP_SEED);
-      o_ib_rd_addr = o_ib_rd_addr | (ra[p] & {9{r_ib[p]}});
-      o_ob_rd_addr = o_ob_rd_addr | (ra[p] & {9{r_ob[p]}});
-    end
+  end
+
+  always_comb begin
+    o_ib_rd_addr = f_or_rd(ra, r_ib);
+    o_ob_rd_addr = f_or_rd(ra, r_ob);
     sd_ra_p = (i_cd_addr[4:0] & {5{r_sd[1]}}) | (i_ma_addr[4:0] & {5{r_sd[2]}});
 
     sd_sec[0] = sd_rd_hi_sec;
     sd_sec[1] = sd_rd_p_sec;
     sd_sec[2] = sd_rd_p_sec;
     sd_sec[3] = sd_rd_b_sec;
-    for (int unsigned p = 0; p < N_RP; p++) begin
-      out_sec[p] = (i_ib_rd_data_sec & {64{d_ib2_q[p]}}) | (i_ob_rd_data_sec & {64{d_ob2_q[p]}})
-                 | (sd_sec[p] & {64{d_sd2_q[p]}});
-    end
     o_hi_data_sec = out_sec[0];
     o_cd_data_sec = out_sec[1];
     o_ma_data_sec = out_sec[2];
@@ -117,18 +125,24 @@ module SsMlkemWords (
     wd_sec[1] = i_cd_wd_sec;
     wd_sec[2] = i_md_wd_sec;
     o_ob_wr_en       = |w_ob;
-    o_ob_wr_addr     = '0;
-    o_ob_wr_data_sec = '0;
+    o_ob_wr_addr     = f_or_wa(wa, w_ob);
+    o_ob_wr_data_sec = f_or_wd(wd_sec, w_ob);
     sd_we            = (i_wipe_en && (i_wipe_addr < 7'(SEED_WORDS))) || (|w_sd);
-    sd_wa            = i_wipe_addr[4:0] & {5{i_wipe_en}};
-    sd_wd_sec        = '0;
-    for (int unsigned p = 0; p < N_WP; p++) begin
-      o_ob_wr_addr     = o_ob_wr_addr | (wa[p] & {9{w_ob[p]}});
-      o_ob_wr_data_sec = o_ob_wr_data_sec | (wd_sec[p] & {64{w_ob[p]}});
-      sd_wa            = sd_wa | (wa[p][4:0] & {5{w_sd[p]}});
-      sd_wd_sec        = sd_wd_sec | (wd_sec[p] & {64{w_sd[p]}});
-    end
+    sd_wa            = (i_wipe_addr[4:0] & {5{i_wipe_en}}) | 5'(f_or_wa(wa, w_sd));
+    sd_wd_sec        = f_or_wd(wd_sec, w_sd);
   end
+
+  generate
+    for (genvar gp = 0; gp < N_RP; gp++) begin: l_rd
+      always_comb begin
+        r_ib[gp]    = act[gp] && (rsp[gp] == SP_IBUF);
+        r_ob[gp]    = act[gp] && (rsp[gp] == SP_OBUF);
+        r_sd[gp]    = act[gp] && (rsp[gp] == SP_SEED);
+        out_sec[gp] = (i_ib_rd_data_sec & {64{d_ib2_q[gp]}}) | (i_ob_rd_data_sec & {64{d_ob2_q[gp]}})
+          | (sd_sec[gp] & {64{d_sd2_q[gp]}});
+      end
+    end
+  endgenerate
 
   always_ff @(posedge i_clk, negedge i_rst_n) begin
     if (!i_rst_n) begin
