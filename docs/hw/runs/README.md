@@ -9,6 +9,8 @@ One file per Subaya bench run on the Splash Kit (`hw-<run id>.md`), written by w
 - **The UART transcript and its judgement:** the transcript in full, and `fpga/prog/uart-check`'s line for it.
 - **Who was at the bench:** for any step that programs the board or needs eyes on it (CLAUDE.md "Approvals"), and what they saw.
 
+The timing runs of ss CT.B follow rules fixed before the first one: [`../ct-rules.md`](../ct-rules.md).
+
 Programmer logs carry host paths and the device serial number; the records quote only the lines they need.
 
 | Run | Date | What | Result |
@@ -38,3 +40,4 @@ Programmer logs carry host paths and the device serial number; the records quote
 | [339–356](hw-339-356.md) | 2026-12-27 | ss 6.C Tasks 11, 14–20: the driver built, signed and loaded on bc2 through the root helper, then `info`, `loop`, `procs`, `recover`, `reload`, `modes` and `handback`; 352–353 diagnostics | **all pass at 5 GT/s x4 after one fix**: 197.6 MB/s loop, recovery and reload clean, 106,337 jobs/s at p50 18.0 µs (interrupts); handback failed (351, 354) until probe resets a card whose BAR0 reads all ones after vfio-pci's release (355) |
 | [505–528](hw-505-528.md) | 2026-12-29 to 30 | ss 5.D: program build 1050 (the ML-KEM engine), then `enum`, `nist`, `red`, `chains` 1,000 and 100,000, `resets` 1,000 | **all pass at 5 GT/s x4**: 167 NIST cases, 400,000 chain jobs and 8,000 soft resets with a job in the card, errors=0; 6,903 / 9,693 / 14,545 cycles, as simulated |
 | [532–563](hw-532-563.md) | 2026-12-30 | ss 6.D: ML-KEM-768 through the Linux driver on build 1050: `build`, `einfo`, `kat`, `chains`, `statuses`, `emodes`, `ereset` | **all pass at 5 GT/s x4** but 543 (the script expected the loopback image): 167 NIST cases, 100,000 chains in 8 processes, 20,000 resets with jobs in flight, errors=0; one engine at 100 MHz: encaps 7,819/s, p50 139.3 µs (interrupts) |
+| [570–579](hw-ct-b.md) | 2026-12-30 | ss CT.B: does ML-KEM-768's timing depend on secrets? Two sessions on build 1050, rules fixed before each | **no dependence found.** DEC and ENC `pass`, the job behind a secret one (NEXT) `inconclusive` at 44 ns. The first session (571) was void. Run 572 isn't ours |

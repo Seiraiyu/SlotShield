@@ -44,20 +44,57 @@ static int cmp_u32(const void *a, const void *b) {
   return x < y ? -1 : x > y;
 }
 
+/* The mean of what a crop at `lim` keeps after every sample has moved by d ns, less lim. With cls 0 or 1
+   only that class's samples; with -1 both. 0 when nothing is left; *left is how many are */
+static double moved(const uint32_t *s, size_t n, int cls, uint32_t lim, double d, double *left) {
+  struct acc a = {0, 0, 0};
+  for (size_t i = 0; i < n; i++) {
+    double x = (double)SS_CT_NS(s[i]) - lim + d;
+    if ((cls < 0 || (int)(s[i] >> 31) == cls) && x <= 0) add(&a, x);
+  }
+  if (left) *left = a.n;
+  return a.n > 0 ? a.s / a.n : 0;
+}
+
+/* How much of a shift by d ns survives the crop, 0 when nothing can be said */
+static double survives(const uint32_t *s, size_t n, int cls, uint32_t lim, double d) {
+  double here, there, m = moved(s, n, cls, lim, 0, &here), k = moved(s, n, cls, lim, d, &there);
+  return here > 0 && there > 0 ? (k - m) / d : 0;
+}
+
+/* The pilot's choice of the main crop (design 1827, revision of 2026-12-30). Candidates: percentiles
+   SS_CT_FLOOR to 90 of the sorted samples v. The best is the one that resolves the smallest shift at the
+   same number of jobs. Sets the crop, and *want: jobs per class to find one cycle 9 times in 10 */
+static void pick_crop(const uint32_t *v, size_t n, struct ss_ct_limits *l, double *want) {
+  double best = 0;
+  l->crop = l->p90;
+  *want = 1e18; /* no candidate lets a shift through: as many jobs as allowed, and "inconclusive" */
+  for (unsigned p = SS_CT_FLOOR; p <= 90; p++) {
+    uint32_t lim = v[n * p / 100 - 1];
+    struct acc a = {0, 0, 0};
+    double k = survives(v, n, -1, lim, SS_CT_RESOLVE_NS), m, need;
+    if (k < SS_CT_SURVIVE) continue;
+    for (size_t i = 0; i < n && v[i] <= lim; i++) add(&a, (double)v[i] - lim);
+    if (a.n < 2) continue;
+    m = a.s / a.n;
+    need = 2 * (a.q - a.n * m * m) / (a.n - 1) / (k * k) / (a.n / (double)n);
+    if (best > 0 && need >= best) continue;
+    best = need;
+    l->crop = lim;
+    *want = need * (SS_CT_POWER / SS_CT_CYCLE_NS) * (SS_CT_POWER / SS_CT_CYCLE_NS);
+  }
+}
+
 int ss_ct_pilot(const uint32_t *s, size_t n, uint32_t nmin, uint32_t nmax, struct ss_ct_limits *l) {
   uint32_t *v;
-  struct acc a = {0, 0, 0};
-  double m, var, want;
+  double want;
   if (n < 100 || !(v = malloc(n * sizeof *v))) return -1;
   for (size_t i = 0; i < n; i++) v[i] = SS_CT_NS(s[i]);
   qsort(v, n, sizeof *v, cmp_u32);
   l->p90 = v[n * 90 / 100 - 1];
   l->p99 = v[n * 99 / 100 - 1];
-  for (size_t i = 0; i < n && v[i] <= l->p90; i++) add(&a, (double)v[i] - v[0]);
+  pick_crop(v, n, l, &want);
   free(v);
-  m = a.s / a.n;
-  var = (a.q - a.n * m * m) / (a.n - 1);
-  want = 2 * var * (SS_CT_POWER / SS_CT_CYCLE_NS) * (SS_CT_POWER / SS_CT_CYCLE_NS);
   l->n = want >= nmax ? nmax : want <= nmin ? nmin : (uint32_t)ceil(want);
   return 0;
 }
@@ -65,20 +102,18 @@ int ss_ct_pilot(const uint32_t *s, size_t n, uint32_t nmin, uint32_t nmax, struc
 void ss_ct_compute(const uint32_t *s, size_t n, const struct ss_ct_limits *l, struct ss_ct_stats *o) {
   struct acc all[2] = {{0, 0, 0}, {0, 0, 0}}, p99[2] = {{0, 0, 0}, {0, 0, 0}}, p90[2] = {{0, 0, 0}, {0, 0, 0}};
   struct acc var[2] = {{0, 0, 0}, {0, 0, 0}}, tail[2] = {{0, 0, 0}, {0, 0, 0}};
-  struct acc here = {0, 0, 0}, moved = {0, 0, 0};
-  double diff, se, off = l->p90, m[2];
+  struct acc crop[2] = {{0, 0, 0}, {0, 0, 0}}, share[2] = {{0, 0, 0}, {0, 0, 0}};
+  double diff, se, off = l->p90, m[2], k;
   for (size_t i = 0; i < n; i++) {
     unsigned c = s[i] >> 31;
     uint32_t v = SS_CT_NS(s[i]);
     double x = (double)v - off; /* a common offset keeps the squares small */
     add(&all[c], x);
     add(&tail[c], v > l->p99);
+    add(&share[c], v <= l->crop);
     if (v <= l->p99) add(&p99[c], x);
     if (v <= l->p90) add(&p90[c], x);
-    /* the crop's effect on a real shift: move every job by KNOWN's 20 ns, crop again. Both classes
-       together, so this looks at no class */
-    if (v <= l->p90) add(&here, x);
-    if (v + SS_CT_RESOLVE_NS <= l->p90) add(&moved, x + SS_CT_RESOLVE_NS);
+    if (v <= l->crop) add(&crop[c], (double)v - l->crop);
   }
   for (unsigned c = 0; c < 2; c++) m[c] = p99[c].n > 0 ? p99[c].s / p99[c].n : 0;
   for (size_t i = 0; i < n; i++) {
@@ -86,21 +121,38 @@ void ss_ct_compute(const uint32_t *s, size_t n, const struct ss_ct_limits *l, st
     double x = (double)SS_CT_NS(s[i]) - off - m[c];
     if (SS_CT_NS(s[i]) <= l->p99) add(&var[c], x * x);
   }
-  o->t[SS_CT_ALL] = welch(all, NULL, NULL);
+  o->t[SS_CT_ALL] = welch(all, NULL, &se);
+  o->resolve_all = se > 0 ? SS_CT_POWER * se : 1e9;
   o->t[SS_CT_P99] = welch(p99, NULL, NULL);
+  o->t[SS_CT_P90] = welch(p90, NULL, NULL);
   o->t[SS_CT_VAR] = welch(var, NULL, NULL);
   o->t[SS_CT_TAIL] = welch(tail, NULL, NULL);
-  o->t[SS_CT_P90] = welch(p90, &diff, &se);
-  o->shrink = here.n > 0 && moved.n > 0 ? (moved.s / moved.n - here.s / here.n) / SS_CT_RESOLVE_NS : 0;
-  if (o->shrink < 0.05 || se <= 0) { /* nothing left of a shift, or no spread: we can't see anything */
-    o->diff = diff;
-    o->ci99 = o->resolve = 1e9;
-  } else {
-    o->diff = diff / o->shrink;
-    o->ci99 = 2.576 * se / o->shrink;
-    o->resolve = SS_CT_POWER * se / o->shrink;
-  }
+  o->t[SS_CT_SHARE] = welch(share, NULL, NULL);
+  o->t[SS_CT_CROP] = welch(crop, &diff, &se);
+  o->kept = n ? (crop[0].n + crop[1].n) / (double)n : 0;
   o->sd = 0;
+  /* the crop's effect on a real shift of KNOWN's 20 ns. Both classes together, so this looks at no class */
+  o->shrink = survives(s, n, -1, l->crop, SS_CT_RESOLVE_NS);
+  o->diff = diff;
+  o->ci99 = o->resolve = 1e9;
+  if (o->shrink < SS_CT_SURVIVE || se <= 0) return; /* nothing left of a shift, or no spread: we can't see anything */
+  o->resolve = SS_CT_POWER * se / o->shrink;
+  /* What survives depends on the shift's size. So correct by the factor at the size that comes out, on
+     class 0's own samples, until it stays the same. Below 20 ns the noise would decide the factor */
+  k = o->shrink;
+  for (unsigned i = 0; i < 100; i++) {
+    double y = diff / k, next;
+    if (fabs(y) < SS_CT_RESOLVE_NS) y = diff < 0 ? -SS_CT_RESOLVE_NS : SS_CT_RESOLVE_NS;
+    next = survives(s, n, 0, l->crop, y);
+    if (next < SS_CT_SURVIVE) break;
+    if (fabs(diff / next - diff / k) < 0.05) {
+      k = next;
+      break;
+    }
+    k = next;
+  }
+  o->diff = diff / k;
+  o->ci99 = 2.576 * se / k;
 }
 
 double ss_ct_relabel(const uint32_t *s, size_t n, const struct ss_ct_limits *l, unsigned times, uint64_t seed) {
@@ -110,7 +162,7 @@ double ss_ct_relabel(const uint32_t *s, size_t n, const struct ss_ct_limits *l, 
     uint64_t bits = 0;
     for (size_t i = 0; i < n; i++) {
       if (i % 64 == 0) bits = ss_ct_rand(&seed);
-      if (SS_CT_NS(s[i]) <= l->p90) add(&a[bits & 1], (double)SS_CT_NS(s[i]) - l->p90);
+      if (SS_CT_NS(s[i]) <= l->crop) add(&a[bits & 1], (double)SS_CT_NS(s[i]) - l->crop);
       bits >>= 1;
     }
     add(&ts, welch(a, NULL, NULL));
@@ -131,7 +183,7 @@ enum ss_ct_verdict ss_ct_judge(const struct ss_ct_stats *first, const struct ss_
 }
 
 int ss_ct_known_ok(const struct ss_ct_stats *o, double true_ns) {
-  return o->t[SS_CT_P90] >= SS_CT_T && fabs(o->diff - true_ns) <= o->ci99;
+  return o->t[SS_CT_CROP] >= SS_CT_T && fabs(o->diff - true_ns) <= o->ci99;
 }
 
 const char *ss_ct_verdict_name(enum ss_ct_verdict v) {

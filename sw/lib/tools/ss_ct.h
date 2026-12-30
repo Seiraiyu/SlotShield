@@ -27,6 +27,7 @@ struct ss_ct_synth {
   double sigma;    /* ns, roughly Gaussian */
   double burst;    /* ns: every 500 jobs a new offset of up to this much */
   double odd;      /* ns: every second job is this much slower */
+  double slow;     /* share of jobs that take 89 us longer, as on bc2 with interrupts (run 571) */
   uint64_t extra;  /* a fake engine adds a delay its counters don't show; read and cleared per job */
 };
 

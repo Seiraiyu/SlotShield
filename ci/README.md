@@ -3283,6 +3283,63 @@ catches a module that isn't there (design 1829, "Correction").
 **What isn't proven here:** anything through TLS (plan 8.B) or on the kit (plan 8.C). The lane's CPU has
 no AVX2, so the twin is shown to be correct, not fast.
 
+## ss CT.B results
+
+Design 1827, plan 1831: the timing runs on the kit. The host runs on Subaya are below; the kit runs 570
+to 579 are in [`docs/hw/runs/hw-ct-b.md`](../docs/hw/runs/hw-ct-b.md). The commits are on `evidence/ss-ct-b`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (Task 1, red) | 33827 | 03bcda5 | `b90bc538528f4880bff564d7e10acb14808f63f058a54ab24055082eda12eec8` | fail, as expected (red): the five new cases |
+| `bench-build` (Task 2, red) | 33828 | 630cf78 | `f6e006571901be2767917f415be1cd5d24bf2c3081418739e087ecdcc5bee6eb` | fail, as expected (red): the seven `captures:` cases |
+| `sw-build` (Task 1) | 33835 | 6fba472 | `3c32f1c6b4ce935464997e573b9b9f68fdf0cda53453aafb0212b8b6f9d66018` | pass |
+| `bench-build` (Task 2) | 33834 | ea8b15d | `328ade9ac79c2a0c5aa43c027acf1ae987dde55fc5ceb97095e91f01f9403656` | pass |
+| `sw-build` (Task 3, the commit the kit runs use) | 33847 | b3d3a2e | `f56fb4e0c3faab88c5b2523d619bb8eafa5074e5b37c398e3cfa28cf89f63d1f` | pass |
+| `bench-build` (Task 3, the commit the kit runs use) | 33846 | b3d3a2e | `6f8d82b0c4fd30cfcf69765001b01a77e10513ed6585d1ad1d6cd5464d962972` | pass |
+| `drv-build` (Task 3, the commit the kit runs use) | 33845 | b3d3a2e | `9bc497582625aa91c57f5eb7931d74c355934f000b82ddf7f88aab85320c0b19` | pass |
+| `reuse-lint` (Task 3, the commit the kit runs use) | 33844 | b3d3a2e | `4fd9d4ba9cf873448dc689abd021af6fc38babdd7e3bfc2f03ece916081ffc4b` | pass |
+| `secret-scan` (Task 3, the commit the kit runs use) | 33843 | b3d3a2e | `563cfa07c3476adf9ced32e0190669835a9b0f3337a42b56da6d924d6d2ef698` | pass |
+| `sw-build` (Task 7, red) | 34414 | 09b44c4 | `ae5b014a766a55d79ffd1fafe9ab3dd860710acec12357a24d4bcddbe8154b79` | fail, as expected (red): 13 of the new checks |
+| `ct-harness` (Task 7, red) | 34413 | 09b44c4 | `82b930691b8c575eeff32b8d05b74b22ee9b98c9d6aac4daa08d6ebaa5c451b2` | fail, as expected (red): known and inject, which now look at the new crop |
+| `sw-build` (Task 7, first attempt) | 34415 | 53dfb65 | `dc98263c76671a5034aa1b9b42eb9b259cac90e559ad908183749c30fc5e3c67` | fail: the share below the crop doesn't see jobs that leave the second peak; the mean of all jobs does |
+| `ct-harness` (Task 7, first attempt) | 34416 | 53dfb65 | `6adc98b8bffe88b6a2db0ae94b7d3d87a9abb399d3c363724b1c4235c5b06160` | pass |
+| `sw-build` (Task 7) | 34429 | 296bc99 | `8959fdbfe5854e6fae19057687cd0b1f4ff82c5a6b796ab87b5bdaf0f04d5418` | pass |
+| `ct-harness` (Task 7) | 34428 | 296bc99 | `06fca68b2693522dfb538a01a217261ea9c592aa86a9fe5e93d0e2cdbd788303` | pass |
+| `sw-build` (mutation floor, `evidence/ss-ct-mut-b-floor`) | 34432 | 2c7e029 | `71d46c654184b23fc3042a618cd189619044bfd11aaee89b9d63f5914ad0ff75` | fail, as it must: its named check |
+| `sw-build` (mutation share, `evidence/ss-ct-mut-b-share`) | 34430 | f9243e2 | `39f64b28728ee869cc1dfec318b76fd2ec49690a491520c20e6692666bd6bed9` | fail, as it must: its named check |
+| `sw-build` (mutation step, `evidence/ss-ct-mut-b-step`) | 34431 | 8177fe2 | `5ebee6cff54bf1fdd02c118704e26f93c6c26b9e5b3a98350284f189d4370e11` | fail, as it must: its named check |
+| `sw-build` (Task 8, before the review) | 34436 | d3b3928 | `02b40734cfc1c33a44c3c119dd302ce901794ebd2fd6f82f0f46f8dff03fe5fe` | pass |
+| `ct-harness` (Task 8, before the review) | 34438 | d3b3928 | `9034d60a263276a8c4b88fd080ad9506029a6174f9e04df96b2c433f14119cc2` | pass |
+| `bench-build` (Task 8, before the review) | 34439 | d3b3928 | `034713eca18471f1c299639b9ca3896937bc0f682477edd5842ef97986a27e99` | pass |
+| `drv-build` (Task 8, before the review) | 34441 | d3b3928 | `5b2bbbb94c43de21ffb5154d45d8e673f5712d5403b2d91742e31e10b76a719b` | pass |
+| `reuse-lint` (Task 8, before the review) | 34440 | d3b3928 | `23bff1c21ac0534555ccb4acaeecaabaeebf0c383c455eccfac621bf45d35b05` | pass |
+| `secret-scan` (Task 8, before the review) | 34437 | d3b3928 | `d4fcedf0639c2ecddd60c6336c748806a8afd4cdbde634c1eee412aab11f73cc` | pass |
+| `sw-build` (Task 8, after the review) | 34477 | 722bc68 | `140688f85689d944cd47aa95c85d77ea72124b368f3f68d279632cfedc60414a` | pass |
+| `ct-harness` (Task 8, after the review) | 34476 | 722bc68 | `e10ff04f34161c3830554e5ea90b908fecaa41412771d9f04ac238d1bf798e1e` | pass |
+| `bench-build` (Task 8, after the review) | 34478 | 722bc68 | `166e6732201abc4571f2cc31fdbbc9dc87768189da437af8ed681708936cb660` | pass |
+| `drv-build` (Task 8, after the review) | 34480 | 722bc68 | `5453e8a1354ea5d5ab816cfc12bfceb94dce5437f471cb0d90cb97fcef19cf68` | pass |
+| `reuse-lint` (Task 8, after the review) | 34479 | 722bc68 | `490ecdd5d13d41c871e21fcfca3e685b6d09c6324a6ecd499c2f756e2e9652af` | pass |
+| `secret-scan` (Task 8, after the review) | 34481 | 722bc68 | `bd7ff6ffa9f0d48fd80fdeca256df552e469c22957d251a0f41e92b0f6bcc6ce` | pass |
+| `sw-build` (Task 8, after the second review) | 34496 | 507c4e3 | `75e2f0e846547736df53eca0a3bcf3825a0d81c95912818ac5b6fdfd87c14b74` | pass |
+| `ct-harness` (Task 8, after the second review) | 34494 | 507c4e3 | `b7e0ea7436546f5fae67a2f2ad4d08fa93a5d3d0037c1ea7c5467fcdfefbc19a` | pass |
+| `bench-build` (Task 8, after the second review) | 34491 | 507c4e3 | `3eef5916e81b5c5370cb4c457be0310cc7521f29841b84a919051a3a28255e33` | pass |
+| `drv-build` (Task 8, after the second review) | 34492 | 507c4e3 | `f88c711639346d4d457573c0166698e45130818061bf7b6ae69c2ca23205981b` | pass |
+| `reuse-lint` (Task 8, after the second review) | 34495 | 507c4e3 | `9c02de42375a83db4a5e9bb79c322267d15a536c8e15015ff6768eaf3cbd01d9` | pass |
+| `secret-scan` (Task 8, after the second review) | 34493 | 507c4e3 | `e697f6c6738ecb4eab08fcf0f395e8e00520e0ce34d5e4ed7ff17811eb46f632` | pass |
+| `sw-build` (Task 8, the commit for the second session's runs) | 34555 | 12c86fb | `e5a7c8706fcefaabfc12592016a56bf0fe03e9b839ecea540c2e77904db7bc63` | pass |
+| `ct-harness` (Task 8, the commit for the second session's runs) | 34560 | 12c86fb | `6fbd015966cc37b57c1e3b5e9171be09078adcbf4a9291934cb5303da209ef84` | pass |
+| `bench-build` (Task 8, the commit for the second session's runs) | 34559 | 12c86fb | `06284ef54cff9f178ec0091f73c9b318a5ce3a16e5fe17495c3f84ade332b950` | pass |
+| `drv-build` (Task 8, the commit for the second session's runs) | 34558 | 12c86fb | `c401214dbb2fe1d736f743a929f273f3b5d40898456656b9f04743aba8ccb18b` | pass |
+| `reuse-lint` (Task 8, the commit for the second session's runs) | 34556 | 12c86fb | `466e78a3cbb264cfcd8be0f4b0e2bcd472679bf8bbc437fb56c272112a08f0cb` | pass |
+| `secret-scan` (Task 8, the commit for the second session's runs) | 34557 | 12c86fb | `6de52f2c715d3a75c9dc5a311d161809e8ae59597d38d4f11e6d52e87c4fea4e` | pass |
+| `sw-build` (Task 6, with main ac62256 merged) | 34822 | 35f4b07 | `f05e5a788534687774224e5300390995136f90f0a2e2cfb55be3aac169b31d30` | pass |
+| `ct-harness` (Task 6, with main ac62256 merged) | 34821 | 35f4b07 | `6ce723450d1f3aeaf7fda09f7de9b6cdaa54be0a15d4bd6510bc4f4a95531821` | pass |
+| `bench-build` (Task 6, with main ac62256 merged) | 34818 | 35f4b07 | `1b6dd9c08c578190920a754441e7a12fb9799ba741ef5e9b441f33ff1a6f6c49` | pass |
+| `reuse-lint` (Task 6, with main ac62256 merged) | 34819 | 35f4b07 | `0c0d050ef3812b6d39c08f9bd475dcf1e8b4793d7e61bad304cf2992fde47c13` | pass |
+| `secret-scan` (Task 6, with main ac62256 merged) | 34817 | 35f4b07 | `091391b3e8444d6ca7d59e7d2234e0eba09039c94ae8f9ffda0ee4104eb3c747` | pass |
+| `drv-build` (Task 6, with main ac62256 merged) | 34828 | 35f4b07 | `7b21409079f395cba1354d13a36c1e32871285600ad4d20ae4341b2461f0d70e` | pass |
+
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
