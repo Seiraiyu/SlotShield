@@ -4,13 +4,16 @@
 // the next tag and its packet from req_packet; a raw item's words go out as they are. Random tvalid
 // gaps (+gap_pct=<n>, default 10) between beats: the latency is measured from the last request beat,
 // so gaps never change it. An item with a twin also drives tdata_b, the lockstep twin's data, beat
-// for beat with the same handshake (ss_mlkem_ni_tb). soft_reset() pulses clr for one cycle.
+// for beat with the same handshake (ss_mlkem_ni_tb). soft_reset() pulses clr for one cycle and drops the
+// packet on the port, if there is one, as the DMA does.
 class ss_mlkem_driver extends uvm_driver #(ss_kat_item);
   `uvm_component_utils(ss_mlkem_driver)
   virtual ss_mlkem_axis_if vif;
   uvm_analysis_port #(ss_kat_item) sent_ap;
   int unsigned gap_pct = 10;
   bit [31:0]   next_tag = 32'h5100_0000;
+  bit          sending;       // a packet is on the port
+  protected bit drop;         // soft_reset() wants it gone
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -52,26 +55,35 @@ class ss_mlkem_driver extends uvm_driver #(ss_kat_item);
       next_tag++;
       sent_ap.write(it);
     end
+    drop    = 1'b0;
+    sending = 1'b1;
     foreach (w[i]) begin
-      while ($urandom_range(99) < gap_pct) begin
+      while (!drop && $urandom_range(99) < gap_pct) begin
         vif.tvalid = 1'b0;
         @(negedge vif.clk);
       end
+      if (drop) break;
       vif.tvalid  = 1'b1;
       vif.tdata   = w[i];
       vif.tdata_b = wb[i];
       vif.tlast   = (i == w.size() - 1);
-      do @(negedge vif.clk); while (vif.fire !== 1'b1);
+      do @(negedge vif.clk); while (!drop && vif.fire !== 1'b1);
+      if (drop) break;
     end
     vif.tvalid = 1'b0;
     vif.tlast  = 1'b0;
+    sending    = 1'b0;
   endtask
 
-  // The soft reset (SsDmaTop's o_clr): one cycle. Call it between items.
+  // The soft reset (SsDmaTop's o_clr): one cycle, at any time. A packet on the port ends with it: the driver takes
+  // tvalid away in the cycle after, when the engine is in reset and takes nothing.
   task soft_reset();
     @(negedge vif.clk);
     vif.clr = 1'b1;
     @(negedge vif.clk);
+    drop    = 1'b1;
     vif.clr = 1'b0;
+    @(negedge vif.clk);
+    while (sending) @(negedge vif.clk);
   endtask
 endclass

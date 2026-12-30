@@ -20,6 +20,19 @@ size_t ss_mlkem_prog_job(const uint8_t *req, size_t req_len, uint8_t *rsp);
  * callers (design 1827). 0, or -1 for an unknown op. */
 int ss_mlkem_prog_cycles(unsigned op, const uint8_t rho[32], uint32_t *sample_cycles, uint32_t *job_cycles);
 
+/* op's first micro-op, or -1; and micro-op pc's wait mask, or -1 for one that has no unit (RESPOND, WIPE, END). */
+int ss_mlkem_prog_first(unsigned op);
+int ss_mlkem_prog_wait(int pc);
+
+/* The cycles micro-op pc's unit takes from start to done; for a SAMPLE they depend on rho. */
+uint32_t ss_mlkem_prog_unit(int pc, const uint8_t rho[32]);
+
+/* Runs op's program on the sequencer's clock with these unit times (one per micro-op, in program order) and
+ * counts the pairs that run at the same time although they share a unit, a slot, a memory port, a check
+ * flag or a word that one of them writes. 0 when the wait masks do their job. The wait bits in drop_mask are
+ * left out of micro-op drop_pc (0: none), so a test can see that a missing bit is found. */
+unsigned ss_mlkem_prog_hazards(unsigned op, const uint32_t *unit_cycles, unsigned drop_pc, unsigned drop_mask);
+
 /* The index of the first micro-op of this kind (SSMLKEM_U_*) in op's program, or -1. */
 int ss_mlkem_prog_find(unsigned kind, unsigned op);
 

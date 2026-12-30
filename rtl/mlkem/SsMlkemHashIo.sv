@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SsMlkemHashIo: the engine's Keccak client (design 1738, "Components"; plan 5.B decision 5). One
 // micro-op is one Keccak job:
-//   HASH    mode from the micro-op; absorbs n words at a (role A), then the tail bytes; the squeeze's
-//           first b_addr words go to d (role D)
+//   HASH    mode from the micro-op; absorbs n words at a, then the tail bytes; the squeeze's
+//           first b_addr words go to d
 //   CBD     SHAKE256(sigma || N): 4 words at a plus the 1-byte nonce; the squeeze feeds SsPolyCbd,
 //           which writes slot d
 //   SAMPLE  SHAKE128(rho || j || i): 4 words at a plus the 2 index bytes; the squeeze feeds

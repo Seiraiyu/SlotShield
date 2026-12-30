@@ -12,7 +12,7 @@
              all: a card this breaks needs programming again, so it is asked for by name
      all     nist, chains, red
    The last line is SSMLKEM_RESULT mode=<m> id=<BAR0 ID> cases=<n> checks=<n> errors=<n> and the
-   fixed cycles of each op seen (job_cycles - sample_cycles); exit 0 only for errors=0. */
+   lowest and highest job_cycles of each op seen; exit 0 only for errors=0. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,7 +76,7 @@ int main(int argc, char **argv) {
   printf("SSMLKEM_RESULT mode=%s id=0x%016llx cases=%llu checks=%llu errors=%llu", mode, (unsigned long long)r.id,
          (unsigned long long)r.cases, (unsigned long long)r.checks, (unsigned long long)r.errors);
   for (unsigned i = 1; i <= 5; i++)
-    if (r.fixed[i]) printf(" %s_cycles=%u", op[i], r.fixed[i]);
+    if (r.lo[i]) printf(" %s_cycles=%u..%u", op[i], r.lo[i], r.hi[i]);
   if (r.resets) printf(" resets=%llu hits=%llu", (unsigned long long)r.resets, (unsigned long long)r.hits);
   printf("\n");
   return r.errors ? 1 : 0;

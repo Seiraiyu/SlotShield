@@ -25,6 +25,21 @@ The ss 4 loopback bench tool (design 1670, "Host access on bc2"; plan 4.B). It i
 | `kit-run_test.sh` | the test of all four, against fakes |
 | `root/ss-pcie-helper` | the root helper (ss 4's four verbs, and plan 6.C's `drv-load`, `drv-unload` and `drv-bind`) and its test against a fake sysfs, a local repository and a fake kernel tree |
 
+## Which commit's tools fit the image on the card
+
+The tools compare the card's cycle counts with a model of the engine, so **tools and image must come from the same engine**.
+
+| Image on the card | Engine | Build the tools from |
+|---|---|---|
+| **build 1050** (`mlkem-image`, on the kit since plan 5.D) | one micro-op at a time; a decaps takes about 16,700 cycles | **commit `995d18e`**, the last one on `main` before plan 7.B |
+| an image built from `main` after plan 7.B | overlapped; a decaps takes about 7,730 cycles | the commit the image was built from |
+
+With tools from a later `main`, a good card with build 1050 looks broken:
+- `ssmlkem-kat` fails every job that ran: it compares each answer word for word with the model, `sample_cycles` and `job_cycles` included.
+- `slotshield-tool ct` reports a `possible-timing-leak`, because it predicts every job's cycle count from its public inputs. (`cycles` only prints the counts, so it works with either.)
+
+The answers themselves (keys, ciphertexts) are the same with both engines, and the job format, the registers and the driver interface didn't change. So the driver, `libslotshield` and the OpenSSL provider work with either image.
+
 ## Checks
 
 `bench-build` (host lane, `pr`; `ci/host/bench-build.sh`) does eleven things on every PR:

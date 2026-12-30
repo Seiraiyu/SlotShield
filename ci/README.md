@@ -36,7 +36,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/secrets.sh`, `gitleaks-fetch.sh`, `gitleaks.toml` | the `secret-scan` job | gitleaks 8.30.1 pinned by sha256 in `gitleaks-fetch.sh` (shared with `public-audit`); default rules plus Subaya token, FlexLM, licence-server and canary rules; each allowlist entry says why |
 | `ci/host/kat-regen.sh` | the `kat-regen` job | fetches every ACVP-Server file pinned in `verif/kat/tools/acvp2hex.py` (ML-KEM and, since ss 2.A, FIPS 202), re-runs the converter and compares its output with `verif/kat/vectors/*.hex` byte for byte (SlotShield #10); needs public HTTPS to raw.githubusercontent.com |
 | `ci/host/bench-build.sh` | the `bench-build` job (ss 4.B) | `sw/bench`'s generated header against `rtl/dma/ssDmaPkg.sv`, a `-Wall -Wextra -Werror` build with the image's `cc` (Debian gcc 12.2.0), `ssdma-test`, `ssdma-loop --fake` in `all` and `red` modes, and `sw/bench/root/ss-pcie-helper_test.sh`. No hardware |
-| `ci/host/mlkem-prog.sh` | the `mlkem-prog` job and, with `--corrupt`, `neg-mlkem-prog` (ss 5.A) | `rtl/mlkem/tools/mlkem_prog.py --check` (the program's static checks; the three generated files fresh), then the C interpreter over every NIST ML-KEM-768 case (and the golden model against NIST), 1,000 random chains, the framing errors and the cycle model. No simulator, no hardware |
+| `ci/host/mlkem-prog.sh` | the `mlkem-prog` job and, with `--corrupt`, `neg-mlkem-prog` (ss 5.A) | `rtl/mlkem/tools/mlkem_prog.py --check` (the program's static checks and, since plan 7.B, the proof of its wait masks; the four generated files fresh), then the C interpreter over every NIST ML-KEM-768 case (and the golden model against NIST), 1,000 random chains, the framing errors, the cycle model and the cycle gate. No simulator, no hardware |
 | `ci/host/mlkem-ct-greps.sh` | the `mlkem-ct-greps` job (ss 5.B) | `docs/coding-standard.md`'s four constant-time greps over `rtl/mlkem/`: the first three must print nothing, the fourth only the engine's declassification points D1 and D2. No simulator |
 | `ci/host/sw-build.sh` | the `sw-build` job (ss 6.A) | `sw/lib`'s `-Wall -Wextra -Werror` build, `ss-ring-test` (the driver's ring core on the card fake), `ss-lib-test` (every NIST ML-KEM-768 case, 300 chains and a batch through libslotshield on the fake engine), `ss-ct-test stats` (the timing test's statistics, design 1827) and `slotshield-tool --fake` in every mode, plus one red. No kernel, no hardware |
 | `ci/host/ct-harness.sh` | the `ct-harness` job (ss CT.A) | the timing harness's whole comparisons on the fake card: clean ones pass and the controls find their delays; leaks, noise, wrong keys and wrong answers are each named for what they are. No kernel, no hardware |
@@ -108,7 +108,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `tls-smoke` (ss 8's smoke: one NIST case per operation through OpenSSL, then 50 handshakes with nginx through the gate; about 4 min, 5 on a busy lane, nearly all of it building OpenSSL and nginx), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (134 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL), and `tls-stack`, `tls-interop` and `tls-negative` (ss 8.B; 5 to 10 min each) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (145 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL), and `tls-stack`, `tls-interop` and `tls-negative` (ss 8.B; 5 to 10 min each) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, `prov-mutants` (ss 8.A), and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: none today |
 
@@ -2707,6 +2707,121 @@ As in the design, the card runs at 125 MHz only if the kit's measured margin at 
 - **A build that is programmed and run.** Neither probe has been on the kit, and neither will be. Only 7.D's image can show that timing is met, and 7.E that it works. **These two builds are not a timing pass and must not be cited as one.**
 - **How the result varies.** Place and route gives a different result each time, and we ran each size once.
 - **Power and throughput.** ss 9 and 7.E measure those on the card.
+
+## ss 7.B results: the overlapped engine
+
+**The engine now takes a new job every 5,877 cycles on average, for an equal mix of keygen, encaps and decaps, and every answer is still right.** All 167 NIST ML-KEM-768 cases pass with jobs overlapping, in the engine's own bench and through the real DMA. The engine alone reaches 183.9 MHz and takes 28,101 4LUT. All three gates pass, at the first build.
+
+Design 1828, "One engine: overlap"; plan 1846. How it works: `rtl/mlkem/README.md`, "How the overlap works". Everything here is simulation and Libero: **the new engine hasn't been on the kit.** The card still holds build 1050, with the old engine, and `sw/bench/README.md` says which tools fit it.
+
+**The gates:**
+
+| Gate | Limit | Result | Where |
+|---|---|---|---|
+| Mean cycles from one job to the next, equal mix, back to back | at most 6,721 | **5,877** | `mlkem-uvm-rate`, on the RTL; the generator's model says 5,876 |
+| Area, 4LUT with the RAM and Math blocks' interface logic | at most 30,658 | **28,101** (2,736 of them interface) | build 1070 |
+| Clock, the engine alone | at least 144 MHz | **183.9 MHz** (worst slack −0.439 ns at 5.0 ns) | build 1070 |
+
+**Cycles of one job** (`job_cycles`; the spread comes from the public ρ, not from secrets):
+
+| Op | Before (build 1050, measured on the kit, run 557) | Now (the program model; the RTL matches it to the cycle) |
+|---|---|---|
+| keygen | 9,009 to 9,055 | 4,488 to 4,498 |
+| encaps | 11,809 to 11,842 | 5,006 to 5,063 |
+| decaps | 16,657 to 16,695 | 7,728 to 7,775 |
+
+The ranges come from different sets of jobs, so compare the size, not the spread. A decaps would take 78 µs in the engine at 100 MHz (calculated), instead of 167 µs.
+
+**What it means for the cluster (calculated, not measured):**
+- Eight engines at 100 MHz could do 136,000 jobs/s, against the claim of 100,000. That is the engines' limit only. Today's driver (106,337 jobs/s measured) and DMA (119,582) come first until 7.C.
+- Eight engines and 7.A's allowance of 7,000 4LUT for the rest come to about 232,000 4LUT, 77% of the device. 7.A placed and routed 84%.
+- 183.9 MHz is above the 144 MHz that 7.A set for keeping the 125 MHz option, so 7.D can still aim at it.
+
+**Build 1070's worst paths.** Of the 20 worst, 14 run from the NTT control's `inv_q` to the write address, enable or data of slot 5, and 6 from an input or output bank's LSRAM into the codec (`acc_sec_q`). The Keccak path that limited the old engine isn't among them. So the register before Keccak wasn't needed. If 7.D needs a faster engine, the first step is a register on the slots' write side, for a mean of 5,977 cycles (calculated in the plan).
+
+**Runs.** All on RyuSim 2.4.3-88c1df4. The last RTL or bench change is 48f32d7; 4c68bed adds only a README. The host jobs at 453fc33 and 624ee81 use nothing that changed later.
+
+| Job | What it shows | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|---|
+| `mlkem-prog` | the generator's self-test (12 cases) and proof, every NIST case and 1,000 random chains in C, the framing errors, the cycle gate | host 35172 | 48f32d7 | pass | `ca3b48a83d23230bc53f4d77c6a0e6aeb60504ea0b8560b584173a4f949b9f39` |
+| `mlkem-seq-model` | the sequencer alone: every start in its predicted cycle | sim 35177 | 48f32d7 | pass, `checks=1442 errors=0` | `431ea09e9f2fc1706a0fcc15bb7d39e19e89950fe96a30dc27cf0399b5bf209a` |
+| `mlkem-seq-random` | the same with random unit times: the order holds whatever the times are | sim 35178 | 4c68bed | pass, `checks=1121 errors=0` | `54b14d19fa1a3423a2e4e6c8f8b4c835bc7529235507e10e92dc4d0874cfca2a` |
+| `mlkem-top` | whole jobs, one at a time, no UVM | sim 35179 | 4c68bed | pass, `checks=29 errors=0` | `92c5460f8cb2b4d0d68e2d7b7d23d278330a762ae2e4b580393448aa3239da00` |
+| `mlkem-top-overlap` | whole jobs, as fast as the engine takes them, no UVM | sim 35180 | 4c68bed | pass, `checks=29 errors=0` | `4aadadd4e167890ac590ff0d26771761252c07530bc38b4373de5b78bdc74746` |
+| `mlkem-smoke` | the `pr` smoke | sim 35191 | 4c68bed | pass, `checks=91 errors=0` | `3c12717980b0dc32a1672f27c1ccbc37ab6fd4e39cd2051fd2559d1a7bcb1cc2` |
+| `mlkem-uvm-nist-s0` | NIST cases, shard 1 of 4, the five ops interleaved | sim 35193 | 4c68bed | pass, `checks=487 errors=0` | `5b2f306acfecbff4c11fbac336ccb29ee21b46d6bf3f7ff4440e98dbbac6d9e0` |
+| `mlkem-uvm-nist-s1` | NIST cases, shard 2 of 4, the five ops interleaved | sim 35192 | 4c68bed | pass, `checks=487 errors=0` | `96fd8477ae18dd687f2acd5ebb4f436d878b8e9ad593706e35a09e7a77c69bc7` |
+| `mlkem-uvm-nist-s2` | NIST cases, shard 3 of 4, the five ops interleaved | sim 35194 | 4c68bed | pass, `checks=487 errors=0` | `0e46b7c1e2948d9ad12ffb99c2593721b39cb70c3a32003e09cd4a0fb7c2e0e1` |
+| `mlkem-uvm-nist-s3` | NIST cases, shard 4 of 4, the five ops interleaved | sim 35196 | 4c68bed | pass, `checks=474 errors=0` | `22a4f26e4a32fd68a143b98e9135ef8dec3acacaa859ff7e342b0e2377b0ca04` |
+| `mlkem-uvm-rand` | random chains with tampered ciphertexts | sim 35198 | 4c68bed | pass, `checks=84 errors=0` | `06ca3971816088c4f0798237aa7e9a96c03af9768f2e78e83b233540b39fede7` |
+| `mlkem-uvm-errors` | bad packets among good jobs | sim 35199 | 4c68bed | pass, `checks=173 errors=0` | `0b3438354e8707b04d999ef2e2c1ed27107841da695c09f28c33ccf389d4f3a2` |
+| `mlkem-uvm-pairs` | all 25 ordered pairs of ops, 4 rounds | sim 35200 | 4c68bed | pass, `checks=529 errors=0` | `d4be9d4ddf1db6ac8571b6579d4374ccda36f5d36beacec270bfd138c67af4c1` |
+| `mlkem-uvm-rate` | **the cycle gate**: 24 jobs, mean 5,877 cycles a job | sim 35201 | 4c68bed | pass, `checks=141 errors=0` | `d8f8ce91e74b3b99bea29a2c648decd59c00392b4da6134033d13a5db3e25eb1` |
+| `mlkem-uvm-resets-s0` | 16 soft resets aimed at 8 kinds of moment (what they hit: below) | sim 35144 | 48f32d7 | pass, `checks=205 errors=0` | `fe6f8cedce41b92d58307525f0ce2a13ba1fc08634d1d99ac9decc25c36e07f0` |
+| `mlkem-uvm-resets-s1` | the same, another stretch of random jobs | sim 35143 | 48f32d7 | pass, `checks=205 errors=0` | `6d5c36f0a3858e0b6bfa9a05fd9222ae46dd4fc500f4a463a3dc173628cbed27` |
+| `mlkem-uvm-ni` | two engines in lockstep, different secrets, overlapping neighbours | sim 35202 | 4c68bed | pass, `checks=111 errors=0` | `0df98f3d23454a56c7ffad4e26b0b7e88c27741f467ff124734b2b4be3ff65f2` |
+| `mlkem-sys-smoke` | the engine behind the real DMA | sim 35154 | 48f32d7 | pass, `checks=14408 errors=0` | `ab245699b9fc15b7366cbf93ac1354b100ddd6c9a1c253176d0d9d4ff774a44e` |
+| `mlkem-sys-reset` | resets there | sim 35155 | 48f32d7 | pass, `checks=9701 errors=0` | `cfe8f46d9776ee007d8f46360b6a4572a2d07683110c8bf95b9014cdfa62e8a3` |
+| `mlkem-sys-nist-s0` | NIST cases through the rings, shard 1 of 4 | sim 35157 | 48f32d7 | pass, `checks=33598 errors=0` | `f5df94c8d74badaf1195e584644a427e1fd977a3155d359279162dfc8e5420fc` |
+| `mlkem-sys-nist-s1` | NIST cases through the rings, shard 2 of 4 | sim 35156 | 48f32d7 | pass, `checks=32416 errors=0` | `07d2ce2b764b606332140877f0c424badc9d58ef4a8fc0db0655bd0c206f2fc9` |
+| `mlkem-sys-nist-s2` | NIST cases through the rings, shard 3 of 4 | sim 35166 | 48f32d7 | pass, `checks=32416 errors=0` | `937c7798da57f1adc1d3076bd00bbfd0eb18761ae7754349800050288dc3e8b4` |
+| `mlkem-sys-nist-s3` | NIST cases through the rings, shard 4 of 4 | sim 35167 | 48f32d7 | pass, `checks=31609 errors=0` | `f63b935cde3da73ce1fdbff90057b59a86f02d13db0f97b36d5936a8d21aa232` |
+| `mlkem-ram-collide` | NIST shard with a read on the same edge as a write returning rubbish | sim 35169 | 48f32d7 | pass, `checks=487 errors=0` | `705627fd2403e58ce2627f39bbbb3a152f6e741608dbe2cb9dcbf5e771332211` |
+| `mlkem-ram-next` | the same for uSRAM reads one cycle after a write | sim 35170 | 48f32d7 | pass, `checks=487 errors=0` | `18340cc224748850f84a9b7235f332bf6f871e47cd481b442efadc3456315cfc` |
+| `mlkem-clr` | a soft reset with the engine's clear arriving late | sim 35185 | 4c68bed | pass, `checks=372 errors=0` | `8000399c1b6fcccd4e20d181056f1c64a8009fa12e9466d4b8ff87f2885323c9` |
+| `mlkem-codec-encode` | unit bench | sim 35181 | 4c68bed | pass, `checks=963 errors=0` | `ef072d02700418f6aa582eaaddf323dd1cc0c16480e6ca4454c8f781ba997f9d` |
+| `mlkem-codec-decode` | unit bench | sim 35182 | 4c68bed | pass, `checks=963 errors=0` | `f4f17c328bc26e41d6a1b43d6cfb6a7dd2321e4e895cd1e5ce6a4facbc3f462e` |
+| `mlkem-codec-mod12` | unit bench | sim 35183 | 4c68bed | pass, `checks=3127 errors=0` | `7cee26b324e7830132df90ff2da74fabbe3a9a1d04fc302fd30fc6b4e4d2b94e` |
+| `mlkem-cmp` | unit bench | sim 35184 | 4c68bed | pass, `checks=1786 errors=0` | `8b88f6cc769ab7a713ab3e360eb1a2397c2aa4c9d0d3373f4026cda818c17583` |
+| `mlkem-ct-greps` | the four constant-time greps: only D1 and D2 | host 35174 | 48f32d7 | pass | `e7c8d0e2acfc03aeec1a33b52a1c0545f2d11738af9c97c1a32cf49ea9cda6aa` |
+| `lint-sv` | svlint | lint 35171 | 48f32d7 | pass | `213f7ed5b0b066a4ddcaae561e1dafc3e673583139a16f014d1de8a20a17dfbb` |
+| `bench-build` | the KAT tool on the new cycle counts | host 35123 | 453fc33 | pass | `8caa8e69a4f2ec88f65ff7614600ed8ea35d9638c192993ac78634153be807f2` |
+| `sw-build` | the library, and the timing test's cycle prediction | host 35124 | 453fc33 | pass | `3363634b998276faa5cfae69345a19b22c2d6224d1a6bc606faedea23570b836` |
+| `ct-harness` | the timing harness on the fake card | host 35122 | 453fc33 | pass | `0a6e62b53ddae08a4221117c39518db0ff56b0d32d6c1ee1b3b275f24b7c9727` |
+| `prov-kat` | the OpenSSL provider on the fake card | host 35128 | 624ee81 | pass | `38e071903de941e74356a9c59679fca07f7a9c535cab00632ef24ac1b47c6eac` |
+| `cluster-probe-tb` | 7.A's probe bench, with the new engine in it | sim 35175 | 48f32d7 | pass, `checks=6 errors=0` | `471fe612eb1e645f6a177d0b8700b2c1942f890c70d0c3dcbd3ae82db2c0afe6` |
+
+**What the reset jobs hit.** Of the 32 resets, 31 came at the moment they were aimed at. The other, in shard 0, aimed at "computing while an input bank wipes" (place 3) and came after that moment had passed; the test asks for at least one hit per place in each shard. Five of the eight moments (places 1 to 4 and 7) require two or three activities at once, such as computing while an answer leaves: 20 resets were aimed at those, and 19 hit. The other three require only one: a request loading (place 0, never inside an overlap), the slots wiping (5) and computing (6). At places 5 and 6 something else may have been going on too, but the test doesn't record it, so we don't count those resets. After every one of the 32, the next two answers were right and on time.
+
+**What the lockstep bench compares for keygen.** The two engines get the same `d` and a different `z`, because ρ comes from `d` and must be the same for both. So this bench shows that keygen's timing doesn't depend on `z`. That it doesn't depend on `d`, beyond the public ρ, rests on two other things: the RTL's construction (no data input at the sequencer, public addresses) and the exact time line, which predicts every answer's cycle from the op and ρ alone.
+
+**The negatives,** each red for its own reason:
+
+| Job | The fault put in | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|---|
+| `neg-mlkem-prog` | a corrupted program | host 35173 | 48f32d7 | red as designed: `PROG_CHECK FAILED encaps c equals NIST` | `f350624fa5787e74bcef19812c21efea0c387ea164e01f9477bc4cfa06c241ef` |
+| `neg-mlkem-uvm-mask` | one bit missing from a wait mask | sim 35203 | 4c68bed | red as designed: `OWNER rule 0` | `41dccc50e78d15fae2c7cc5db265b40b032dd09233eacc3a4bd4fb124c864d86` |
+| `neg-mlkem-uvm-leaknext` | a secret of one job delays **the next** job | sim 35204 | 4c68bed | red as designed: `MLKEM_TIMELINE` | `aeeae94d53802c948cf507618635a5232059a6de824f438b2eaa20dd5ed3d664` |
+| `neg-mlkem-ni-leak` | the same, seen by the lockstep pair | sim 35205 | 4c68bed | red as designed: `NONINTERFERENCE` | `8f659c07ddf0ca8eb20b4881039bf68d3c3509b4b86d1f36b9d1c31a480ef594` |
+| `neg-mlkem-uvm-leak` | a secret delays its own job | sim 35151 | 48f32d7 | red as designed: `different latencies` | `808791d2c09406495c36f6d22655b66bf712d5129756bffd9209fcd6cbb92ad3` |
+| `neg-mlkem-uvm-flip` | a corrupted answer | sim 35149 | 48f32d7 | red as designed: `KAT_MISMATCH` | `abc45cab5369b3faf839a281b25e608016183ee9510a626a2fcacf6bb2bf16e4` |
+| `neg-mlkem-uvm-nowipe` | a missing wipe | sim 35150 | 48f32d7 | red as designed: `a job began with 0 of 1 owed wipes done` | `bd79b18d90d062f97f746924c470631bd630fe779daa4788fcaef11ed03a80ba` |
+| `neg-mlkem-uvm-norole` | a blind ownership check | sim 35148 | 48f32d7 | red as designed: `the role checker watched the slot writes: 0 cycles` | `373829a6e2691910e7ec8c29ad31c5b439ea5b2bb3f5e7330b18cfadfab920bd` |
+| `neg-mlkem-ni-norole` | a blind ownership check on the second engine | sim 35152 | 48f32d7 | red as designed: `twin B's role checker watched the slot writes: 0 cycles` | `570c538cadd5bcc51c855c9d1c44420399ba6f012c2b370f62cc13658b8d5b86` |
+| `neg-mlkem-clr-nogate` | no reset gate | sim 35186 | 4c68bed | red as designed: `late 11: no beat is offered in the cycle after the clear` | `87fbd032b8572dc4f3732831209c3315b4e7044e4c37a0dc797e6052dca70b9e` |
+| `neg-mlkem-sys-corrupt` | a request bit flipped in host memory | sim 35168 | 48f32d7 | red as designed: `KAT_WIRE` | `048b87960076a238aa25acc579fcb6d737e0e9bcfe5b10522345c2acb58c3991` |
+| `neg-cluster-probe-flip` | a flipped answer bit in the probe | sim 35176 | 48f32d7 | red as designed: `answer words are wrong` | `4575aba5f1862474edc84eb970a99777be78bec9e9b63c930e5e4b03a22e793b` |
+
+**Libero 2026.1, `cox-fpga-1`:**
+
+| Build | Job | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| 1070 | `libero-mlkem-synth` | 6740e23 | red at the 5.0 ns target, as expected; both gates pass. 28,101 4LUT, 10,320 DFF, 46 Math, 8 LSRAM, 66 uSRAM (the old engine in the same wrapper: 24,079 4LUT, build 1018) | `c8cd999dccadee60aaa72d1eb49f476808cecc9ae6596bfba2fe76ccf9f60731` |
+| 1071 | `mlkem-image-async` | 624ee81 | pass. `clr_trace.py`: `CLR_TRACE pass: 70 pins outside, all payload (2987 cleared flops)`; 66 uSRAMs, all in the seed file and the slots | `439a5e9732b8edbfb68ca6fecbfc59cbf188b59754aa09a07661ad09e70616b5` |
+| **1073** | `mlkem-image` | 4c68bed | pass: timing **met** at 10 ns, worst slack 1.994 ns; hold met by 0.026 ns; no unconstrained path; the flow matches `build.tcl`. 31,515 4LUT (10.5%), 12,354 DFF, 46 Math, 14 LSRAM, 66 uSRAM. **Not programmed** | `4a9a21a339d46883ebfca97bb9b49bdfd957e603b55191be90f95ba8faa49077` |
+
+**Build 1071's trace describes build 1073's image:** both have the fabric digest `103c45d122287680b2dd35b223191eb58d13f48ffe2e30ad777dbba0f044e47e`, and their setup reports differ only in the date. 1073's `.job` has the sha256 `0f502cb51e3a5561d05eadc48728907656ed75c183724a4c67378c627a85248f`. In this image the worst path is again from `u_hio/f_rd_q` into the Keccak state, as in build 1050 (2.209 ns to spare). At 10 ns Libero stops improving a path once it meets the constraint, so this says little about the fastest clock.
+
+**Faults found on the way, all in benches and job lists; none in the engine's answers:**
+- **The reset jobs failed first** (sims 35134 and 35133): `rsp_if.clr` was never driven in the engine's two UVM benches, so the response monitor joined an answer cut off by a reset to the next one. No earlier test had reset the engine during an answer there. Fixed in 48f32d7. The system bench always had the connection.
+- **Plan 1846 names the wrong red run for Task 12:** `ct-harness` passes on the old code. The check of the old cycle counts is in `sw-build`, which failed as it should (host 35121).
+- **Two compile errors of ours:** a signal named `inside`, which is a SystemVerilog keyword (sim 35094), and a missing file in the source list of `mlkem-top` (sims 35084 and 35082).
+
+**What this doesn't show:**
+- **Nothing ran on the kit.** The cycle counts, the throughput and the resets are simulated. 7.E measures them.
+- **Eight engines at once.** 7.D builds the dispatcher and the cluster.
+- **Power.** Overlap makes each job shorter and the engine busier at the same time. What that does to joules per handshake is ss 9's to measure.
+- **Place and route varies.** There is one build of the engine alone, so 183.9 MHz is one sample.
 
 ## ss 5.C results
 

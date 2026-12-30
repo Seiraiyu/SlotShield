@@ -148,7 +148,7 @@ class ss_mlkem_sys_smoke_test extends ss_mlkem_sys_base_test;
     ss_check(env.sb.n_done != env.sb.n_posted, "the decaps was still running at the soft reset");
     env.host.init(4, 4);
     env.sb.jobs_restart();
-    env.cyc.reqs.delete();             // the dropped decaps never answers
+    env.cyc.flush();                   // the dropped decaps never answers
     env.drv.go();
     after.start(env.sqr);              // every op again, with a new key, scored like the first seven
     drain(after.n_sent);
@@ -205,7 +205,7 @@ class ss_mlkem_sys_reset_test extends ss_mlkem_sys_base_test;
     ss_check(beat != ssMlkemPkg::RSP_WORDS_KEYGEN - 1 || rsp_vif.tlast, "the stuck beat is the last");
     env.host.init(4, 4);
     env.sb.jobs_restart();
-    env.cyc.reqs.delete();             // the dropped keygen never answers
+    env.cyc.flush();                   // the dropped keygen never answers
     env.drv.go();
     done = env.sb.n_done;
     good_packet(SS_KAT_DECAPS, 32'h600D_0000 + room, w);

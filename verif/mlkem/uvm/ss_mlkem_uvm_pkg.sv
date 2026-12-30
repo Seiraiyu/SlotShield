@@ -7,7 +7,8 @@
 // (two in lockstep). Tests (+UVM_TESTNAME=, one job each):
 //   ss_mlkem_smoke_test   mlkem-smoke         ss_mlkem_errors_test  mlkem-uvm-errors
 //   ss_mlkem_nist_test    mlkem-uvm-nist-s<k> ss_mlkem_ni_test      mlkem-uvm-ni (ss_mlkem_ni_tb)
-//   ss_mlkem_rand_test    mlkem-uvm-rand
+//   ss_mlkem_rand_test    mlkem-uvm-rand      ss_mlkem_pairs_test   mlkem-uvm-pairs
+//   ss_mlkem_rate_test    mlkem-uvm-rate      ss_mlkem_resets_test  mlkem-uvm-resets-s<k>
 // Frontdoor only: the ports, no uvm_hdl paths. Verification code: never ships. No time units are
 // declared (env 1.B's rule).
 `include "uvm_macros.svh"
@@ -25,6 +26,7 @@ package ss_mlkem_uvm_pkg;
   `include "ss_mlkem_driver.svh"
   `include "ss_mlkem_monitor.svh"
   `include "ss_mlkem_agent.svh"
+  `include "ss_mlkem_timeline.svh"
   `include "ss_mlkem_cycle_check.svh"
   `include "ss_mlkem_env.svh"
   `include "ss_mlkem_seqs.svh"

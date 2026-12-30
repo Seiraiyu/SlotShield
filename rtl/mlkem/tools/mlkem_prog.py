@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 The SlotShield authors
 # SPDX-License-Identifier: Apache-2.0
-"""mlkem_prog.py: the ML-KEM-768 engine's program (design 1738, "The program"; plan ss 5.A).
+"""mlkem_prog.py: the ML-KEM-768 engine's program (designs 1738 and 1828; plans 5.A and 7.B).
 
-The program lives here: one micro-op per step of FIPS 203 (August 2024), each with the algorithm it
-implements. This script checks it, then writes three files from it:
+The program lives here twice. PROGRAMS has one micro-op per step of FIPS 203 (August 2024), in the
+standard's order, each with the algorithm it implements: that is the one to read. ORDER is the order the
+engine starts them in, found by --search. mlkem_sched.py joins the two: it gives every polynomial a slot
+and every micro-op a wait mask, and proves that the masks cover every hazard whatever the units' times
+are. This script checks both, then writes four files:
 
   rtl/mlkem/ssMlkemProgPkg.sv        the ROM the engine's sequencer steps through (plan 5.B)
   verif/mlkem/prog/ss_mlkem_prog.h   the same table for the C interpreter, with the cycle model
   sw/include/ssmlkem_job.h           every ssMlkemPkg constant for the host (job format, layout)
+  verif/mlkem/neg/ssMlkemProgPkg.sv  the ROM with one wait bit missing (neg-mlkem-uvm-mask: must fail)
 
-usage: python3 rtl/mlkem/tools/mlkem_prog.py              write the three files
+usage: python3 rtl/mlkem/tools/mlkem_prog.py              write the four files
        python3 rtl/mlkem/tools/mlkem_prog.py --check      change nothing; fail if a file differs
-       python3 rtl/mlkem/tools/mlkem_prog.py --selftest   the checks must reject five bad programs
+       python3 rtl/mlkem/tools/mlkem_prog.py --selftest   the checks must reject the bad programs
+       python3 rtl/mlkem/tools/mlkem_prog.py --search     look for better orders (about 20 s); prints them
 
 The encoding, the layout and the cycle-model constants are read from ssMlkemPkg, ssPolyPkg and
 ssKeccakPkg, so this script owns only the program. Before writing anything it checks that every
 field fits its width, every address is inside its memory, no micro-op reads a word or slot that
 nothing earlier in the same job wrote (NTT and INTT clobber their source slot: ss 3), every program
 ends RESPOND, WIPE, END, and RESPOND finds every payload word of the response written. Two rules
-come from the engine's memories (plan 5.B): nothing writes IBUF (the frame parser owns it), and CMP
+come from the engine's memories (plan 5.B): nothing writes IBUF (SsMlkemLoad owns it), and CMP
 and SELECT never take both operands from IBUF or both from OBUF (each has one read port). Standard
 library only. mlkem-prog (ci/host/mlkem-prog.sh) runs it with --selftest and --check on Subaya.
 """
@@ -27,6 +32,9 @@ import difflib
 import os
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor
+
+import mlkem_sched as ms
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 PKG = "rtl/mlkem/ssMlkemPkg.sv"
@@ -35,6 +43,8 @@ KECCAK_PKG = "rtl/keccak/ssKeccakPkg.sv"
 OUT_SV = "rtl/mlkem/ssMlkemProgPkg.sv"
 OUT_PROG_H = "verif/mlkem/prog/ss_mlkem_prog.h"
 OUT_JOB_H = "sw/include/ssmlkem_job.h"
+OUT_NEG_SV = "verif/mlkem/neg/ssMlkemProgPkg.sv"
+SAMPLE_NOM = 235   # SAMPLE's usual unit time, for the search only: the median over random rho
 
 K = 3  # ML-KEM-768 (FIPS 203 Table 2): k = 3, du = 10, dv = 4
 RATE = {"MODE_SHA3_256": 136, "MODE_SHA3_512": 72, "MODE_SHAKE128": 168, "MODE_SHAKE256": 136}  # FIPS 202
@@ -132,6 +142,8 @@ def load():
         die(f"{KECCAK_PKG}: no enum mode_e")
     E.update(ken["mode_e"][1])
     # The C interpreter uses the golden model's SS_MODE_* (verif/golden/ss_fips202.h): 0, 1, 2, 3.
+    if [en["unit_e"][1].get("UN_" + n) for n in ms.UNITS] != list(range(c["N_UNITS"])):
+        die(f"{PKG}: unit_e is not mlkem_sched.UNITS in order")
     if [E[m] for m in RATE] != [0, 1, 2, 3]:
         die(f"{KECCAK_PKG}: mode_e is no longer SHA3_256, SHA3_512, SHAKE128, SHAKE256 = 0..3")
     if "uop_t" not in st:
@@ -171,6 +183,7 @@ def sd(a):
     return ("SP_SEED", a)
 
 
+# Slot numbers in PROGRAMS are names. The physical slots are mlkem_sched.allocate()'s.
 T = (0, 1, 2)    # t-hat (Encrypt); e-hat accumulating into t-hat (KEYGEN)
 Y = (3, 4, 5)    # y-hat (Encrypt); s-hat (KEYGEN); u-hat (Decrypt)
 ACC, A, E_, P = 6, 7, 8, 9   # accumulator, matrix entry, CBD/decode scratch, transform partner
@@ -224,7 +237,7 @@ class Prog:
         self.add("U_COPY", note, a=a, d=d, n=n)
 
     def finish(self):
-        self.add("U_RESPOND", "send the response (SsMlkemFrame)")
+        self.add("U_RESPOND", "hand the banks over: the response goes out (SsMlkemSend)")
         self.add("U_WIPE", "zero every memory (design 1738, Wiping)")
         self.add("U_END", "idle")
         return self.uops
@@ -286,13 +299,14 @@ def keygen(c, E):
 
 def encaps(c, E):
     p = Prog(E)
+    p.copy(ib(c["IB_EK_RHO"]), sd(c["SD_RHO"]), 4, "rho into the seed file, for SAMPLE  (Alg 14)")
     for j in range(K):
         p.decode(12, ib(c["IB_EK"] + 48 * j), T[j], f"t-hat[{j}] = ByteDecode_12, modulus check  (Alg 14; 7.2)",
                  flag="FL_EK")
     p.copy(ib(c["IB_EN_M"]), sd(c["SD_M"]), 4, "m into the seed file, beside h  (Alg 17)")
     p.hash("SHA3_256", ib(c["IB_EK"]), 148, sd(c["SD_H"]), 4, "h = H(ek)  (Alg 17)")
     p.hash("SHA3_512", sd(c["SD_M"]), 8, sd(c["SD_K"]), 8, "(K, r) = G(m || H(ek))  (Alg 17)")
-    encrypt(p, c, ib(c["IB_EK_RHO"]), ob(c["OB_EN_C"]))
+    encrypt(p, c, sd(c["SD_RHO"]), ob(c["OB_EN_C"]))
     p.copy(sd(c["SD_K"]), ob(c["OB_EN_K"]), 4, "K  (Alg 17)")
     p.mask(ob(c["OB_EN_C"]), (1088 + 32) // 8, "FL_EK", "c, K = 0 if ek failed the modulus check  (7.2)")
     return p.finish()
@@ -301,6 +315,7 @@ def encaps(c, E):
 def decaps(c, E):
     p = Prog(E)
     kbar, cin = sd(c["SD_KBAR"]), c["IB_DE_C"]
+    p.copy(ib(c["IB_DK_RHO"]), sd(c["SD_RHO"]), 4, "rho into the seed file, for SAMPLE  (Alg 14)")
     p.hash("SHA3_256", ib(c["IB_DK_EK"]), 148, kbar, 4, "H(ek inside dk), for the hash check  (7.3)")
     p.cmp(kbar, ib(c["IB_DK_H"]), 4, "FL_DK", "hash check: H(ek) != h  (7.3)")
     p.copy(ib(c["IB_DK_H"]), sd(c["SD_H"]), 4, "h from dk, beside m'  (Alg 18)")
@@ -322,7 +337,7 @@ def decaps(c, E):
     p.hash("SHAKE256", ib(c["IB_DK_Z"]), 4 + 136, kbar, 4, "K-bar = J(z || c)  (Alg 18)")
     for j in range(K):
         p.decode(12, ib(c["IB_DK_EK"] + 48 * j), T[j], f"t-hat[{j}] = ByteDecode_12(ek in dk)  (Alg 14)")
-    encrypt(p, c, ib(c["IB_DK_RHO"]), ob(c["OB_DE_CP"]))
+    encrypt(p, c, sd(c["SD_RHO"]), ob(c["OB_DE_CP"]))
     p.cmp(ib(cin), ob(c["OB_DE_CP"]), 136, "FL_REJECT", "c' != c, over every word  (Alg 18)")
     p.select(sd(c["SD_K"]), kbar, 4, "FL_REJECT", ob(c["OB_DE_K"]), "K = (c' != c) ? K-bar : K'  (Alg 18)")
     p.mask(ob(c["OB_DE_K"]), 4, "FL_DK", "K = 0 if dk failed the hash check  (7.3)")
@@ -346,6 +361,22 @@ def dkcheck(c, E):
 
 
 PROGRAMS = {"KEYGEN": keygen, "ENCAPS": encaps, "DECAPS": decaps, "EKCHECK": ekcheck, "DKCHECK": dkcheck}
+
+# The order the sequencer starts them in: positions in PROGRAMS, found by --search. RESPOND, WIPE and END
+# follow. Any legal order gives right answers; this one is fast.
+ORDER = {
+    "KEYGEN": [0, 7, 8, 9, 11, 3, 5, 10, 13, 20, 4, 1, 15, 22, 2, 27, 6, 36, 14, 34, 29, 21, 23, 35, 17, 16,
+               12, 40, 37, 24, 18, 19, 25, 31, 26, 28, 30, 32, 33, 39, 38],
+    "ENCAPS": [5, 4, 6, 1, 7, 2, 8, 9, 3, 11, 0, 13, 10, 46, 52, 35, 14, 24, 36, 15, 12, 47, 25, 28, 16, 53,
+               57, 48, 17, 49, 26, 18, 39, 27, 29, 19, 37, 38, 50, 40, 42, 51, 30, 54, 31, 55, 20, 56, 21, 41,
+               32, 33, 22, 34, 23, 43, 44, 45, 58],
+    "DECAPS": [4, 5, 7, 13, 6, 8, 15, 20, 17, 9, 14, 3, 10, 11, 0, 1, 21, 12, 16, 2, 36, 27, 28, 38, 29, 26,
+               18, 19, 40, 22, 23, 24, 25, 30, 34, 31, 32, 47, 33, 37, 48, 49, 39, 35, 58, 50, 59, 60, 41, 42,
+               51, 61, 62, 52, 53, 63, 43, 44, 54, 45, 46, 69, 64, 75, 70, 73, 55, 76, 71, 65, 56, 57, 66, 72,
+               67, 68, 74, 77, 78, 79, 80, 81, 82],
+    "EKCHECK": [0, 1, 2],
+    "DKCHECK": [0, 1],
+}
 
 
 # ---- Checks ----
@@ -430,7 +461,7 @@ def check_prog(name, uops, c, E):
         except ValueError as e:
             raise ProgError(f"{where}: {e}") from None
         if any(sp == "SP_IBUF" for sp, _ in writes):
-            raise ProgError(f"{where}: writes IBUF, which only the frame parser writes")
+            raise ProgError(f"{where}: writes IBUF, which only SsMlkemLoad writes")
         if u["kind"] in ("U_CMP", "U_SELECT") and u["a"][0] == u["b"][0] and u["a"][0] in ("SP_IBUF", "SP_OBUF"):
             raise ProgError(f"{where}: both operands are in {u['a'][0]}, which has one read port")
         missing = reads - live
@@ -446,7 +477,7 @@ def check_prog(name, uops, c, E):
             live = set()
 
 
-def selftest(c, E):
+def selftest(c, pc, E):
     """Each bad program must be refused, for the reason named (5.A review nit 2: the checks are live)."""
     def tiny(build):
         p = Prog(E)
@@ -479,7 +510,44 @@ def selftest(c, E):
             else:
                 print(f"SELFTEST FAILED {what}: refused for another reason: {e}")
                 bad += 1
-    print(f"SELFTEST cases={len(cases)} failed={bad}")
+    def sched(build, order=(0, 1), nslots=12, drop=None, same_slot=False):
+        """Schedules a tiny program, then breaks it: drop = (micro-op, unit) takes one wait bit away."""
+        p, names = Prog(E), pname(E)
+        build(p)
+        ops = ms.resolve(p.uops, lambda u: effects(u, c, names), names, lambda u: latency(u, c, pc, E))
+        slot_of, mask = ms.allocate(ops, list(order), nslots)
+        if drop:
+            mask[drop[0]] = mask[drop[0]] - {drop[1]}
+        if same_slot:
+            slot_of = {v: 0 for v in slot_of}
+        ms.prove(ops, list(order), slot_of, mask)
+    ek, ek1 = ib(c["IB_EK"]), ib(c["IB_EK"] + 48)
+    sc = [
+        ("a schedule with nothing wrong", None, dict(
+            build=lambda p: (p.decode(12, ek, 0, ""), p.poly("NTT", "", 0, 1)))),
+        ("NTT doesn't wait for the DECODE that feeds it", "has finished", dict(
+            build=lambda p: (p.decode(12, ek, 0, ""), p.poly("NTT", "", 0, 1)), drop=(1, "COD"))),
+        ("COPY doesn't wait for a DECODE on IBUF's one read port", "RSP_IBUF together", dict(
+            build=lambda p: (p.decode(12, ek, 0, ""), p.copy(ek1, seed, 4, "")), drop=(1, "COD"))),
+        ("a unit's own wait bit missing", "same unit", dict(
+            build=lambda p: (p.decode(12, ek, 0, ""), p.decode(12, ek1, 1, "")), drop=(1, "COD"))),
+        ("two polynomials alive in one slot", "one slot", dict(
+            build=lambda p: (p.decode(12, ek, 0, ""), p.cbd(seed, 0, 1, "")), same_slot=True)),
+        ("NTT ordered before the DECODE that feeds it", "ordered before", dict(
+            build=lambda p: (p.decode(12, ek, 0, ""), p.poly("NTT", "", 0, 1)), order=(1, 0))),
+        ("NTT needs a second slot and there is one", "in use", dict(
+            build=lambda p: (p.decode(12, ek, 0, ""), p.poly("NTT", "", 0, 1)), nslots=1)),
+    ]
+    for what, reason, kw in sc:
+        try:
+            sched(**kw)
+            got = None
+        except ms.SchedError as e:
+            got = str(e)
+        ok = got is None if reason is None else got is not None and reason in got
+        print(f"SELFTEST {'ok' if ok else 'FAILED'} {what}: {got or 'accepted'}")
+        bad += not ok
+    print(f"SELFTEST cases={len(cases) + len(sc)} failed={bad}")
     if bad:
         sys.exit(1)
 
@@ -539,7 +607,7 @@ def latency(u, c, pc, E):
 
 # ---- Output ----
 def pack(u, layout, E):
-    vals = {"kind": E[u["kind"]], "op": u["op"], "a_sp": E[u["a"][0]], "a_addr": u["a"][1],
+    vals = {"wait_on": u["wait_on"], "kind": E[u["kind"]], "op": u["op"], "a_sp": E[u["a"][0]], "a_addr": u["a"][1],
             "b_sp": E[u["b"][0]], "b_addr": u["b"][1], "d_sp": E[u["d"][0]], "d_addr": u["d"][1],
             "n": u["n"], "tail_len": u["tail_len"], "tail0": u["tail0"], "tail1": u["tail1"],
             "flag": E[u["flag"]]}
@@ -564,9 +632,13 @@ JOB_SPDX = ["/* SPDX-FileCopyrightText: 2026 The SlotShield authors */",
 # (REUSE-IgnoreEnd)
 
 
-def emit_sv(flat, starts, c, layout, E):
+NEG_HEAD = ["// VERIFICATION ONLY, NEVER PRODUCT RTL, and wrong on purpose: ENCAPS's first NTT has lost its wait bit",
+            "// for SsMlkemHashIo, so it starts while CBD still writes its input (job neg-mlkem-uvm-mask)."]
+
+
+def emit_sv(flat, starts, c, layout, E, head=()):
     bits = c["UOP_BITS"]
-    out = SV_SPDX + [
+    out = SV_SPDX + list(head) + [
         "// ssMlkemProgPkg: the ML-KEM-768 engine's program ROM (design 1738, \"The program\"). GENERATED by",
         "// rtl/mlkem/tools/mlkem_prog.py from its program and ssMlkemPkg: do not edit. mlkem-prog fails",
         "// when this file differs from a fresh run. One ssMlkemPkg::uop_t a line, with its FIPS 203 step.",
@@ -579,7 +651,7 @@ def emit_sv(flat, starts, c, layout, E):
     for i, (op, u) in enumerate(flat):
         x, _ = pack(u, layout, E)
         text = f"    {bits}'h{x:0{ceil(bits, 4)}x}{',' if i < len(flat) - 1 else ''}"
-        line = f"{text:<28}// {i:3d} {op}: {u['note']}"
+        line = f"{text:<30}// {i:3d} {op}: {u['note']}"
         if len(line) > 120:
             die(f"note too long for svlint's 120 columns: {line}")
         out.append(line)
@@ -598,6 +670,7 @@ def emit_prog_h(flat, starts, c, pc, layout, E):
         "#include <stdint.h>",
         "",
         "typedef struct {",
+        "  uint8_t wait_on, unit; /* the wait mask, and its own unit's bit number (6: none) */",
         "  uint8_t kind, op;",
         "  uint8_t a_sp;",
         "  uint16_t a_addr;",
@@ -617,7 +690,7 @@ def emit_prog_h(flat, starts, c, pc, layout, E):
     out += ["", "static const ss_uop ss_prog[SS_PROG_LEN] = {"]
     for i, (op, u) in enumerate(flat):
         _, v = pack(u, layout, E)
-        fields = [v["kind"], v["op"], v["a_sp"], v["a_addr"], v["b_sp"], v["b_addr"], v["d_sp"], v["d_addr"],
+        fields = [v["wait_on"], u["unit"], v["kind"], v["op"], v["a_sp"], v["a_addr"], v["b_sp"], v["b_addr"], v["d_sp"], v["d_addr"],
                   v["n"], v["tail_len"], v["tail0"], v["tail1"], v["flag"], latency(u, c, pc, E)]
         out.append("  {" + ", ".join(str(f) for f in fields) + "}, " + f"/* {i} {op}: {u['note']} */")
     out += ["};", "", "#endif", ""]
@@ -640,35 +713,89 @@ def emit_job_h(c, job_enums):
     return "\n".join(out)
 
 
+def pname(E):
+    return {v: k[2:] for k, v in E.items() if k.startswith("P_")}
+
+
+def scheduled(op, uops, order, c, pc, E):
+    """uops (FIPS 203 order) as the engine runs them: reordered, physical slots, wait masks. Proven."""
+    names = pname(E)
+    ops = ms.resolve(uops, lambda u: effects(u, c, names), names,
+                     lambda u: 0 if u["kind"] == "U_SAMPLE" else latency(u, c, pc, E) - c["LAT_SEQ"])
+    slot_of, mask = ms.allocate(ops, order, c["N_SLOTS"])
+    ms.prove(ops, order, slot_of, mask)
+    out = []
+    for i in order:
+        u = dict(uops[i])
+        for f, v in ops[i]["operand"].items():
+            u[f] = slot(slot_of[v])
+        u["unit"] = ms.UNITS.index(ops[i]["unit"])
+        u["wait_on"] = sum(1 << ms.UNITS.index(x) for x in mask[i])
+        out.append(u)
+    for u in uops[len(ops):]:      # RESPOND and WIPE wait for every unit
+        out.append(dict(u, unit=6, wait_on=0 if u["kind"] == "U_END" else (1 << c["N_UNITS"]) - 1))
+    return out, ops, slot_of, mask
+
+
+def without_a_bit(uops):
+    """The ROM of neg-mlkem-uvm-mask: ENCAPS's first NTT no longer waits for the CBD that feeds it."""
+    out = [dict(u) for u in uops]
+    bit = 1 << ms.UNITS.index("HIO")
+    u = next(u for u in out if u["unit"] == ms.UNITS.index("NTT") and u["wait_on"] & bit)
+    u["wait_on"] &= ~bit
+    return out
+
+
+def search_one(a):
+    op, seed = a
+    c, pc, E, _, _ = load()
+    E_ALL.update(E)
+    names = pname(E)
+    ops = ms.resolve(PROGRAMS[op](c, E), lambda u: effects(u, c, names), names,
+                     lambda u: 0 if u["kind"] == "U_SAMPLE" else latency(u, c, pc, E) - c["LAT_SEQ"])
+    _, order = ms.search(ops, c["N_SLOTS"], SAMPLE_NOM, 900, seed)
+    _, mask = ms.allocate(ops, order, c["N_SLOTS"])
+    return ms.replay(ops, order, mask, lambda i: SAMPLE_NOM)[0], op, order
+
+
 E_ALL = {}
 
 
 def main(argv):
-    if argv[1:] not in ([], ["--check"], ["--selftest"]):
-        die("usage: mlkem_prog.py [--check | --selftest]")
+    if argv[1:] not in ([], ["--check"], ["--selftest"], ["--search"]):
+        die("usage: mlkem_prog.py [--check | --selftest | --search]")
     check = argv[1:] == ["--check"]
     c, pc, E, layout, job_enums = load()
     E_ALL.update(E)
     if argv[1:] == ["--selftest"]:
-        selftest(c, E)
+        selftest(c, pc, E)
         return
-    flat, starts = [], {}
+    if argv[1:] == ["--search"]:
+        with ProcessPoolExecutor(6) as ex:
+            found = sorted(ex.map(search_one, [(op, s) for op in OPS[:3] for s in range(1, 9)]))
+        for op in OPS[:3]:
+            cycles, _, order = next(f for f in found if f[1] == op)
+            print(f"# {cycles} job_cycles with every SAMPLE at {SAMPLE_NOM}\n    \"{op}\": {order},")
+        return
+    flat, neg, starts = [], [], {}
     for op in OPS:
-        uops = PROGRAMS[op](c, E)
+        source = PROGRAMS[op](c, E)
         try:
-            check_prog(op, uops, c, E)
-        except ProgError as e:
-            die(str(e))
+            check_prog(op, source, c, E)                    # as written, in FIPS 203 order
+            uops, ops, _, mask = scheduled(op, source, ORDER[op], c, pc, E)
+            check_prog(op, uops, c, E)                      # and as the engine runs it
+        except (ProgError, ms.SchedError) as e:
+            die(f"{op}: {e}")
         starts[op] = len(flat)
         flat += [(op, u) for u in uops]
-        before = uops[:[u["kind"] for u in uops].index("U_RESPOND")]
-        fixed = sum(latency(u, c, pc, E) for u in before)
-        nsample = sum(u["kind"] == "U_SAMPLE" for u in uops)
-        print(f"{op}: {len(uops)} micro-ops, {fixed} fixed cycles"
-              + (f" + the rho-dependent part of {nsample} SAMPLEs" if nsample else ""))
+        neg += [(op, u) for u in (without_a_bit(uops) if op == "ENCAPS" else uops)]
+        job, _ = ms.replay(ops, ORDER[op], mask, lambda i: SAMPLE_NOM)
+        serial = sum(o["lat"] + (SAMPLE_NOM if o["smp"] else 0) + c["LAT_SEQ"] for o in ops)
+        print(f"{op}: {len(uops)} micro-ops, job_cycles {job} with every SAMPLE at {SAMPLE_NOM} (one at a time: {serial})")
     files = {OUT_SV: emit_sv(flat, starts, c, layout, E),
              OUT_PROG_H: emit_prog_h(flat, starts, c, pc, layout, E),
-             OUT_JOB_H: emit_job_h(c, job_enums)}
+             OUT_JOB_H: emit_job_h(c, job_enums),
+             OUT_NEG_SV: emit_sv(neg, starts, c, layout, E, head=NEG_HEAD)}
     stale = 0
     for path, text in files.items():
         full = os.path.join(ROOT, path)

@@ -8,6 +8,7 @@
 // count in req_if.ni_errors. A is checked by the KAT scoreboard as in ss_mlkem_uvm_tb; B's data is
 // not looked at, only its timing. +UVM_TESTNAME=ss_mlkem_ni_test.
 `include "uvm_macros.svh"
+`include "ss_mlkem_checks.svh"
 
 module ss_mlkem_ni_tb;
   import uvm_pkg::*;
@@ -21,6 +22,7 @@ module ss_mlkem_ni_tb;
 
   ss_mlkem_axis_if req_if (.clk(clk), .rst_n(rst_n));
   ss_mlkem_axis_if rsp_if (.clk(clk), .rst_n(rst_n));
+  assign rsp_if.clr = req_if.clr;  // the response monitor drops an answer that a soft reset cut off
 
   SsMlkemLeakyWrap u_a (
     .i_clk(clk), .i_rst_n(rst_n), .i_clr(req_if.clr),
@@ -33,61 +35,22 @@ module ss_mlkem_ni_tb;
     .o_tvalid(b_tvalid), .i_tready(rsp_if.tready), .o_tdata_sec(b_tdata), .o_tlast(b_tlast)
   );
 
-  // The wipe check on both twins (plan 5.B decision 13): A's counts to req_if, B's to rsp_if.
-  int unsigned wipes_a, owed_a, wipes_b, owed_b;
-  ss_mlkem_wipe_check u_wipe_a (
-    .clk(clk), .rst_n(u_a.u_top.rst_e_n_q),
-    .en(u_a.u_top.u_eng.u_seq.o_wipe_en), .addr(u_a.u_top.u_eng.u_seq.o_wipe_addr),
-    .job_begin(u_a.u_top.u_eng.u_seq.o_job_begin), .wipe_req(u_a.u_top.u_eng.u_seq.i_wipe_req),
-    .o_wipes(wipes_a), .o_owed(owed_a)
-  );
-  ss_mlkem_wipe_check u_wipe_b (
-    .clk(clk), .rst_n(u_b.u_top.rst_e_n_q),
-    .en(u_b.u_top.u_eng.u_seq.o_wipe_en), .addr(u_b.u_top.u_eng.u_seq.o_wipe_addr),
-    .job_begin(u_b.u_top.u_eng.u_seq.o_job_begin), .wipe_req(u_b.u_top.u_eng.u_seq.i_wipe_req),
-    .o_wipes(wipes_b), .o_owed(owed_b)
-  );
-
-  // The polynomial slots' port contract (sim 28866), on both twins: A's count to req_if, B's to rsp_if.
-  // +drop_role (neg-mlkem-ni-norole) holds B's checker in reset, so the test must fail on B alone.
+  // The ownership and wipe checks on both twins: A's counts to req_if, B's to rsp_if. +drop_role
+  // (neg-mlkem-ni-norole) holds B's ownership check in reset, so the test must fail on B alone.
   bit drop_role = 1'b0;
   initial drop_role = $test$plusargs("drop_role");
-  int unsigned role_writes_a, role_writes_b;
-  ss_mlkem_role_check u_role_a (
-    .clk(clk), .rst_n(u_a.u_top.rst_e_n_q), .kind(u_a.u_top.u_eng.uop.kind), .op(u_a.u_top.u_eng.uop.op),
-    .sel_f(u_a.u_top.u_eng.u_pf.i_sel_f), .sel_g(u_a.u_top.u_eng.u_pf.i_sel_g), .sel_d(u_a.u_top.u_eng.u_pf.i_sel_d),
-    .f_ra_a(u_a.u_top.u_eng.u_pf.i_f_rd_addr_a), .f_ra_b(u_a.u_top.u_eng.u_pf.i_f_rd_addr_b),
-    .g_ra_a(u_a.u_top.u_eng.u_pf.i_g_rd_addr_a),
-    .d_ra_a(u_a.u_top.u_eng.u_pf.i_d_rd_addr_a), .d_ra_b(u_a.u_top.u_eng.u_pf.i_d_rd_addr_b),
-    .f_we(u_a.u_top.u_eng.u_pf.i_f_wr_en), .d_we_a(u_a.u_top.u_eng.u_pf.i_d_wr_en_a), .d_we_b(u_a.u_top.u_eng.u_pf.i_d_wr_en_b),
-    .f_wr_a({u_a.u_top.u_eng.u_pf.i_f_wr_addr_a, u_a.u_top.u_eng.u_pf.i_f_wr_data_a_sec}),
-    .f_wr_b({u_a.u_top.u_eng.u_pf.i_f_wr_addr_b, u_a.u_top.u_eng.u_pf.i_f_wr_data_b_sec}),
-    .d_wr_a({u_a.u_top.u_eng.u_pf.i_d_wr_addr_a, u_a.u_top.u_eng.u_pf.i_d_wr_data_a_sec}),
-    .d_wr_b({u_a.u_top.u_eng.u_pf.i_d_wr_addr_b, u_a.u_top.u_eng.u_pf.i_d_wr_data_b_sec}),
-    .o_writes(role_writes_a)
-  );
-  ss_mlkem_role_check u_role_b (
-    .clk(clk), .rst_n(u_b.u_top.rst_e_n_q && !drop_role), .kind(u_b.u_top.u_eng.uop.kind), .op(u_b.u_top.u_eng.uop.op),
-    .sel_f(u_b.u_top.u_eng.u_pf.i_sel_f), .sel_g(u_b.u_top.u_eng.u_pf.i_sel_g), .sel_d(u_b.u_top.u_eng.u_pf.i_sel_d),
-    .f_ra_a(u_b.u_top.u_eng.u_pf.i_f_rd_addr_a), .f_ra_b(u_b.u_top.u_eng.u_pf.i_f_rd_addr_b),
-    .g_ra_a(u_b.u_top.u_eng.u_pf.i_g_rd_addr_a),
-    .d_ra_a(u_b.u_top.u_eng.u_pf.i_d_rd_addr_a), .d_ra_b(u_b.u_top.u_eng.u_pf.i_d_rd_addr_b),
-    .f_we(u_b.u_top.u_eng.u_pf.i_f_wr_en), .d_we_a(u_b.u_top.u_eng.u_pf.i_d_wr_en_a), .d_we_b(u_b.u_top.u_eng.u_pf.i_d_wr_en_b),
-    .f_wr_a({u_b.u_top.u_eng.u_pf.i_f_wr_addr_a, u_b.u_top.u_eng.u_pf.i_f_wr_data_a_sec}),
-    .f_wr_b({u_b.u_top.u_eng.u_pf.i_f_wr_addr_b, u_b.u_top.u_eng.u_pf.i_f_wr_data_b_sec}),
-    .d_wr_a({u_b.u_top.u_eng.u_pf.i_d_wr_addr_a, u_b.u_top.u_eng.u_pf.i_d_wr_data_a_sec}),
-    .d_wr_b({u_b.u_top.u_eng.u_pf.i_d_wr_addr_b, u_b.u_top.u_eng.u_pf.i_d_wr_data_b_sec}),
-    .o_writes(role_writes_b)
-  );
-
-  always @(wipes_a or owed_a or wipes_b or owed_b) begin
-    req_if.wipe_done = wipes_a;
-    req_if.wipe_owed = owed_a;
-    rsp_if.wipe_done = wipes_b;
-    rsp_if.wipe_owed = owed_b;
+  `SS_MLKEM_CHECKS(a, u_a.u_top, 1'b0, 1'b0)
+  `SS_MLKEM_CHECKS(b, u_b.u_top, 1'b0, drop_role)
+  always @(a_wipes or a_owed or b_wipes or b_owed) begin
+    req_if.wipe_done = a_wipes;
+    req_if.wipe_owed = a_owed;
+    rsp_if.wipe_done = b_wipes;
+    rsp_if.wipe_owed = b_owed;
   end
-  always @(role_writes_a) req_if.role_writes = role_writes_a;
-  always @(role_writes_b) rsp_if.role_writes = role_writes_b;
+  always @(a_writes) req_if.role_writes = a_writes;
+  always @(b_writes) rsp_if.role_writes = b_writes;
+  always @(a_overlap) req_if.overlaps = a_overlap;
+  always @(a_inside) req_if.doing = a_inside;
 
   initial begin
     req_if.ni_cycles = 0;

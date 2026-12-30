@@ -1,31 +1,42 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
-// SsMlkemEngine: one ML-KEM-768 engine (design 1738, "Architecture"; plan 5.B). The sequencer steps
-// through the program; each micro-op starts one unit, chosen by its kind (and, for POLY, its op):
-//   POLY NTT/INTT -> SsNttCore      POLY BM/BMACC -> SsPolyBasemul   POLY ADD..DECOMP -> SsPolyElem
-//   CBD, SAMPLE, HASH -> SsMlkemHashIo (with SsPolyCbd, SsPolySampleNtt and the Keccak client port)
-//   ENCODE, DECODE -> SsMlkemCodec   CMP, SELECT, MASK, COPY -> SsMlkemCmp   RESPOND -> SsMlkemFrame
-// One unit runs at a time (design 1738, "Why one unit at a time"), so each memory role (poly F, G, D;
-// words A, B, D) is driven by the running unit and zero otherwise: public signals by select, data by
-// masks. That is a contract, not tidiness: SsMlkemPolyFile ORs the roles that select a slot, and role F
-// selects by the low bits of a's address even when a is a buffer (DECODE), so a unit's leftover
-// address or data on an idle role corrupts another role's write (sim 28866; ss_mlkem_role_check).
-// SsMlkemPolyFile adds two registers on the poly side (each slot's read address, and the read data
-// after the role OR), so the poly units run at ENG_RD_LAT = ssPolyPkg::RD_LAT + 2 = 4 (plan 5.B Tasks
-// 19 and 20); the word roles add none. Its Keccak client port is SsKeccakCore's interface; SsMlkemTop
-// ties one core to it.
+// SsMlkemEngine: one ML-KEM-768 engine without its job buffers (design 1828, "The overlapped engine"; plan
+// 7.B). SsMlkemSeq starts the program's micro-ops; each belongs to one of six units, which run side by
+// side (ssMlkemPkg::unit_e):
+//   NTT  SsNttCore        POLY NTT, INTT            HIO  SsMlkemHashIo  CBD, SAMPLE, HASH (with SsPolyCbd,
+//   BM   SsPolyBasemul    POLY BM, BMACC                 SsPolySampleNtt and the Keccak client port)
+//   EL   SsPolyElem       POLY ADD..DECOMP          COD  SsMlkemCodec   ENCODE, DECODE
+//                                                   MOV  SsMlkemCmp     CMP, SELECT, MASK, COPY
+// Each unit has its own ports into the polynomial slots (SsMlkemPolyFile) and the word memories
+// (SsMlkemWords), so a unit can't disturb another's data. What two units share (a slot, a memory
+// port) the program's wait masks keep apart, and the generator proves that they do (mlkem_sched.py).
+// Each unit latches its micro-op at its start, because o_uop moves on while it runs. The two fields
+// used later than the start are kept here: whether the codec's op is DECODE, with its flag, and whether
+// SsMlkemCmp's op has a second operand.
+// The job's input and output banks are outside (SsMlkemBanks), because they also serve the jobs before
+// and after. The poly units run at ENG_RD_LAT = ssPolyPkg::RD_LAT + 2 = 4 (SsMlkemPolyFile's two registers).
+// The Keccak client port is SsKeccakCore's interface; SsMlkemTop ties one core to it.
 `default_nettype none
 module SsMlkemEngine (
   input  var logic                i_clk,
   input  var logic                i_rst_n,
-  input  var logic                i_tvalid,
-  output var logic                o_tready,
-  input  var logic [63:0]         i_tdata_sec,
-  input  var logic                i_tlast,
-  output var logic                o_tvalid,
-  input  var logic                i_tready,
-  output var logic [63:0]         o_tdata_sec,
-  output var logic                o_tlast,
+  // the next job (SsMlkemBanks)
+  input  var logic                i_job_rdy,
+  input  var logic [7:0]          i_job_op,
+  input  var logic                i_job_err,
+  output var logic                o_respond,        // the job is finished; the next three are its results
+  output var logic [31:0]         o_job_cycles,
+  output var logic [23:0]         o_sample_cycles,
+  output var logic [7:0]          o_status_sec,
+  // the job's input bank (read) and output bank (read and write)
+  output var logic [8:0]          o_ib_rd_addr,
+  input  var logic [63:0]         i_ib_rd_data_sec,
+  output var logic [8:0]          o_ob_rd_addr,
+  input  var logic [63:0]         i_ob_rd_data_sec,
+  output var logic                o_ob_wr_en,
+  output var logic [8:0]          o_ob_wr_addr,
+  output var logic [63:0]         o_ob_wr_data_sec,
+  // the Keccak client port
   output var logic                o_k_cmd_valid,
   input  var logic                i_k_cmd_ready,
   output var ssKeccakPkg::mode_e  o_k_cmd_mode,
@@ -42,24 +53,25 @@ module SsMlkemEngine (
   import ssPolyPkg::*;
   import ssMlkemPkg::*;
 
-  // ---- the sequencer and the micro-op ----
-  uop_t        uop;
-  logic        start, done, idle, job_begin, wipe_en, go, wipe_req;
-  logic [8:0]  wipe_addr;
-  logic [7:0]  op;
-  logic [31:0] job_cycles;
-  logic [23:0] sample_cycles;
-  logic        is_ntt, is_bm, is_el, is_hio, is_cod, is_mov, is_rsp, is_dec, is_enc, is_smp;
+  // ---- the sequencer ----
+  uop_t        uop;                        // the micro-op that starts now; units latch it
+  logic [5:0]  start, busy, done;          // by unit_e
+  logic [5:0]  act_q;                      // the unit's latched operands count: start + 1 to done + 1
+  logic        job_begin, wipe_en;
+  logic [6:0]  wipe_addr;
   elem_op_e    el_op;
+  logic        cod_dec_q, mov_b_q;         // the codec runs a DECODE; SsMlkemCmp's op reads b
+  flag_e       cod_flag_q;                 // the DECODE's flag
 
   // ---- unit ports ----
   logic        nt_busy, nt_done, nt_xwe, nt_ywe, bm_busy, bm_done, bm_we, el_busy, el_done, el_we;
   logic [6:0]  nt_ra, nt_rb, nt_wa, nt_wb, bm_ra, bm_wa, el_ra, el_wa;
   logic [23:0] nt_wd_a_sec, nt_wd_b_sec, bm_wd_sec, el_wd_sec;
+  logic [23:0] nt_xa_sec, nt_xb_sec, nt_ya_sec, nt_yb_sec, bm_f_sec, bm_g_sec, bm_a_sec, el_f_sec, el_g_sec, cd_f_sec;
   logic        hi_busy, hi_done, hi_wwe, hi_pwe;
   space_e      hi_rsp, hi_wsp;
   logic [8:0]  hi_raddr, hi_waddr;
-  logic [63:0] hi_wd_sec;
+  logic [63:0] hi_rd_sec, hi_wd_sec;
   logic [6:0]  hi_pwa;
   logic [23:0] hi_pwd_sec;
   logic        cd_busy, cd_done, cd_pwe, cd_wwe, cd_bad_sec;
@@ -67,38 +79,20 @@ module SsMlkemEngine (
   logic [23:0] cd_pwd_sec;
   space_e      cd_rsp, cd_wsp;
   logic [8:0]  cd_raddr, cd_waddr;
-  logic [63:0] cd_wwd_sec;
+  logic [63:0] cd_rd_sec, cd_wwd_sec;
   logic        mv_busy, mv_done, mv_den;
   space_e      mv_asp, mv_bsp, mv_dsp;
   logic [8:0]  mv_aaddr, mv_baddr, mv_daddr;
-  logic [63:0] mv_dd_sec;
-  logic [7:0]  status_sec;
-  logic        fr_done, fr_ib_we, fr_ob_sel;
-  logic [8:0]  fr_ib_wa, fr_ob_ra;
-  logic [63:0] fr_ib_wd_sec, fr_ob_rd_sec;
-
-  // ---- memory roles ----
-  logic [23:0] pf_rd_a_sec, pf_rd_b_sec, pg_rd_a_sec, pd_rd_a_sec, pd_rd_b_sec;
-  logic [6:0]  pf_ra, pf_rb, pg_ra, pd_ra, pd_rb, pd_wa_a;
-  logic [6:0]  px_wa_a, px_wa_b;               // the NTT's write ports, zero unless it is running
-  logic        pf_we, pd_we_a, pd_we_b, pw_en;
-  logic [23:0] pd_wd_a_sec, px_wd_a_sec, px_wd_b_sec;
-  space_e      wa_sp, wb_sp, wd_sp;
-  logic [8:0]  wa_addr, wb_addr, wd_addr;
-  logic        wd_en;
-  logic [63:0] wa_rd_sec, wb_rd_sec, wd_data_sec;
+  logic [63:0] mv_ad_sec, mv_bd_sec, mv_dd_sec;
 
   always_comb begin
-    is_ntt = (uop.kind == U_POLY) && ((uop.op == 4'(P_NTT)) || (uop.op == 4'(P_INTT)));
-    is_bm  = (uop.kind == U_POLY) && ((uop.op == 4'(P_BM)) || (uop.op == 4'(P_BMACC)));
-    is_el  = (uop.kind == U_POLY) && (uop.op >= 4'(P_ADD)) && (uop.op <= 4'(P_DECOMP));
-    is_hio = (uop.kind == U_CBD) || (uop.kind == U_SAMPLE) || (uop.kind == U_HASH);
-    is_smp = (uop.kind == U_CBD) || (uop.kind == U_SAMPLE);    // the HashIo micro-ops that write a slot
-    is_cod = (uop.kind == U_ENCODE) || (uop.kind == U_DECODE);
-    is_dec = (uop.kind == U_DECODE);
-    is_enc = (uop.kind == U_ENCODE);
-    is_mov = (uop.kind == U_CMP) || (uop.kind == U_SELECT) || (uop.kind == U_MASK) || (uop.kind == U_COPY);
-    is_rsp = (uop.kind == U_RESPOND);
+    done         = '0;
+    done[UN_NTT] = nt_done;
+    done[UN_BM]  = bm_done;
+    done[UN_EL]  = el_done;
+    done[UN_HIO] = hi_done;
+    done[UN_COD] = cd_done;
+    done[UN_MOV] = mv_done;
     case (uop.op)
       4'(P_ADD): el_op = ELEM_ADD;
       4'(P_SUB): el_op = ELEM_SUB;
@@ -121,124 +115,85 @@ module SsMlkemEngine (
         end
       end
     endcase
-    done = nt_done || bm_done || el_done || hi_done || cd_done || mv_done || fr_done;
+  end
 
-    // Poly roles: F = slot a, G = slot b, D = slot d. Each term is masked by the micro-ops that use
-    // that role, not by "the unit is running": HashIo runs HASH and the codec runs ENCODE without
-    // writing a slot, and their write address and data are left over then (sim 29096). One exception:
-    // COMP and DECOMP drive G with F's own address, which an OR on F's slot leaves unchanged.
-    pf_ra       = (nt_ra & {7{is_ntt}}) | (bm_ra & {7{is_bm}}) | (el_ra & {7{is_el}}) | (cd_pra & {7{is_enc}});
-    pf_rb       = nt_rb & {7{is_ntt}};
-    pg_ra       = (bm_ra & {7{is_bm}}) | (el_ra & {7{is_el}});
-    pd_ra       = (nt_ra & {7{is_ntt}}) | (bm_ra & {7{is_bm}});
-    pd_rb       = nt_rb & {7{is_ntt}};
-    pf_we       = nt_xwe && is_ntt;
-    px_wa_a     = nt_wa & {7{is_ntt}};
-    px_wa_b     = nt_wb & {7{is_ntt}};
-    px_wd_a_sec = nt_wd_a_sec & {24{is_ntt}};
-    px_wd_b_sec = nt_wd_b_sec & {24{is_ntt}};
-    pd_we_a     = (nt_ywe && is_ntt) || (bm_we && is_bm) || (el_we && is_el) || (hi_pwe && is_smp)
-                || (cd_pwe && is_dec);
-    pd_we_b     = nt_ywe && is_ntt;
-    pd_wa_a     = px_wa_a | (bm_wa & {7{is_bm}}) | (el_wa & {7{is_el}}) | (hi_pwa & {7{is_smp}})
-                | (cd_pwa & {7{is_dec}});
-    pd_wd_a_sec = px_wd_a_sec | (bm_wd_sec & {24{is_bm}}) | (el_wd_sec & {24{is_el}})
-                | (hi_pwd_sec & {24{is_smp}}) | (cd_pwd_sec & {24{is_dec}});
-    pw_en       = wipe_en && (wipe_addr < 9'(N_WORD));
-
-    // Word roles: A and D by the running unit, B for CMP and SELECT only.
-    if (is_hio) begin
-      wa_sp   = hi_rsp;
-      wa_addr = hi_raddr;
-    end else if (is_cod) begin
-      wa_sp   = cd_rsp;
-      wa_addr = cd_raddr;
+  always_ff @(posedge i_clk, negedge i_rst_n) begin
+    if (!i_rst_n) begin
+      act_q      <= '0;
+      cod_dec_q  <= 1'b0;
+      cod_flag_q <= FL_NONE;
+      mov_b_q    <= 1'b0;
     end else begin
-      wa_sp   = mv_asp;
-      wa_addr = mv_aaddr;
+      act_q      <= start | (act_q & busy);
+      cod_dec_q  <= start[UN_COD] ? (uop.kind == U_DECODE) : cod_dec_q;
+      cod_flag_q <= start[UN_COD] ? uop.flag : cod_flag_q;
+      mov_b_q    <= start[UN_MOV] ? ((uop.kind == U_CMP) || (uop.kind == U_SELECT)) : mov_b_q;
     end
-    wb_sp   = is_mov ? mv_bsp : SP_IBUF;
-    wb_addr = mv_baddr & {9{is_mov}};
-    wd_en   = (hi_wwe && is_hio) || (cd_wwe && is_cod) || (mv_den && is_mov);
-    if (is_hio) begin
-      wd_sp   = hi_wsp;
-      wd_addr = hi_waddr;
-    end else if (is_cod) begin
-      wd_sp   = cd_wsp;
-      wd_addr = cd_waddr;
-    end else begin
-      wd_sp   = mv_dsp;
-      wd_addr = mv_daddr;
-    end
-    wd_data_sec = (hi_wd_sec & {64{is_hio}}) | (cd_wwd_sec & {64{is_cod}}) | (mv_dd_sec & {64{is_mov}});
   end
 
   SsMlkemSeq u_seq (
-    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_go(go), .i_op(op), .i_wipe_req(wipe_req), .i_done(done),
-    .o_uop(uop), .o_start(start), .o_idle(idle), .o_job_begin(job_begin), .o_wipe_en(wipe_en),
-    .o_wipe_addr(wipe_addr), .o_job_cycles(job_cycles), .o_sample_cycles(sample_cycles)
-  );
-
-  SsMlkemFrame u_frame (
-    .i_clk(i_clk), .i_rst_n(i_rst_n),
-    .i_tvalid(i_tvalid), .o_tready(o_tready), .i_tdata_sec(i_tdata_sec), .i_tlast(i_tlast),
-    .o_tvalid(o_tvalid), .i_tready(i_tready), .o_tdata_sec(o_tdata_sec), .o_tlast(o_tlast),
-    .i_idle(idle), .o_go(go), .o_op(op), .o_wipe_req(wipe_req), .i_start(start && is_rsp), .o_done(fr_done),
-    .o_ib_wr_en(fr_ib_we), .o_ib_wr_addr(fr_ib_wa), .o_ib_wr_data_sec(fr_ib_wd_sec),
-    .o_ob_rd_sel(fr_ob_sel), .o_ob_rd_addr(fr_ob_ra), .i_ob_rd_data_sec(fr_ob_rd_sec),
-    .i_job_cycles(job_cycles), .i_sample_cycles(sample_cycles), .i_status_sec(status_sec)
+    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_job_rdy(i_job_rdy), .i_job_op(i_job_op), .i_job_err(i_job_err),
+    .i_done(done), .o_uop(uop), .o_start(start), .o_busy(busy), .o_job_begin(job_begin), .o_respond(o_respond),
+    .o_wipe_en(wipe_en), .o_wipe_addr(wipe_addr), .o_job_cycles(o_job_cycles), .o_sample_cycles(o_sample_cycles)
   );
 
   SsMlkemWords u_words (
     .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wipe_en(wipe_en), .i_wipe_addr(wipe_addr),
-    .i_fr_wr_en(fr_ib_we), .i_fr_wr_addr(fr_ib_wa), .i_fr_wr_data_sec(fr_ib_wd_sec),
-    .i_fr_rd_sel(fr_ob_sel), .i_fr_rd_addr(fr_ob_ra), .o_fr_rd_data_sec(fr_ob_rd_sec),
-    .i_a_sp(wa_sp), .i_a_addr(wa_addr), .o_a_data_sec(wa_rd_sec),
-    .i_b_sp(wb_sp), .i_b_addr(wb_addr), .o_b_data_sec(wb_rd_sec),
-    .i_d_en(wd_en), .i_d_sp(wd_sp), .i_d_addr(wd_addr), .i_d_data_sec(wd_data_sec)
+    .i_hi_act(act_q[UN_HIO]), .i_hi_sp(hi_rsp), .i_hi_addr(hi_raddr), .o_hi_data_sec(hi_rd_sec),
+    .i_cd_act(act_q[UN_COD] && cod_dec_q), .i_cd_sp(cd_rsp), .i_cd_addr(cd_raddr), .o_cd_data_sec(cd_rd_sec),
+    .i_ma_act(act_q[UN_MOV]), .i_ma_sp(mv_asp), .i_ma_addr(mv_aaddr), .o_ma_data_sec(mv_ad_sec),
+    .i_mb_act(act_q[UN_MOV] && mov_b_q), .i_mb_sp(mv_bsp), .i_mb_addr(mv_baddr), .o_mb_data_sec(mv_bd_sec),
+    .i_hi_we(hi_wwe), .i_hi_wsp(hi_wsp), .i_hi_wa(hi_waddr), .i_hi_wd_sec(hi_wd_sec),
+    .i_cd_we(cd_wwe), .i_cd_wsp(cd_wsp), .i_cd_wa(cd_waddr), .i_cd_wd_sec(cd_wwd_sec),
+    .i_md_we(mv_den), .i_md_wsp(mv_dsp), .i_md_wa(mv_daddr), .i_md_wd_sec(mv_dd_sec),
+    .o_ib_rd_addr(o_ib_rd_addr), .i_ib_rd_data_sec(i_ib_rd_data_sec),
+    .o_ob_rd_addr(o_ob_rd_addr), .i_ob_rd_data_sec(i_ob_rd_data_sec),
+    .o_ob_wr_en(o_ob_wr_en), .o_ob_wr_addr(o_ob_wr_addr), .o_ob_wr_data_sec(o_ob_wr_data_sec)
   );
 
   SsMlkemPolyFile u_pf (
-    .i_clk(i_clk), .i_sel_f(uop.a_addr[3:0]), .i_sel_g(uop.b_addr[3:0]), .i_sel_d(uop.d_addr[3:0]),
-    .i_wipe_en(pw_en), .i_wipe_addr(wipe_addr[6:0]),
-    .i_f_rd_addr_a(pf_ra), .i_f_rd_addr_b(pf_rb), .o_f_rd_data_a_sec(pf_rd_a_sec), .o_f_rd_data_b_sec(pf_rd_b_sec),
-    .i_f_wr_en(pf_we), .i_f_wr_addr_a(px_wa_a), .i_f_wr_addr_b(px_wa_b),
-    .i_f_wr_data_a_sec(px_wd_a_sec), .i_f_wr_data_b_sec(px_wd_b_sec),
-    .i_g_rd_addr_a(pg_ra), .o_g_rd_data_a_sec(pg_rd_a_sec),
-    .i_d_rd_addr_a(pd_ra), .i_d_rd_addr_b(pd_rb), .o_d_rd_data_a_sec(pd_rd_a_sec), .o_d_rd_data_b_sec(pd_rd_b_sec),
-    .i_d_wr_en_a(pd_we_a), .i_d_wr_en_b(pd_we_b), .i_d_wr_addr_a(pd_wa_a), .i_d_wr_addr_b(px_wa_b),
-    .i_d_wr_data_a_sec(pd_wd_a_sec), .i_d_wr_data_b_sec(px_wd_b_sec)
+    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_uop(uop), .i_start(start), .i_busy(busy),
+    .i_wipe_en(wipe_en), .i_wipe_addr(wipe_addr),
+    .i_nt_ra(nt_ra), .i_nt_rb(nt_rb), .o_nt_xa_sec(nt_xa_sec), .o_nt_xb_sec(nt_xb_sec),
+    .o_nt_ya_sec(nt_ya_sec), .o_nt_yb_sec(nt_yb_sec), .i_nt_xwe(nt_xwe), .i_nt_ywe(nt_ywe),
+    .i_nt_wa(nt_wa), .i_nt_wb(nt_wb), .i_nt_wda_sec(nt_wd_a_sec), .i_nt_wdb_sec(nt_wd_b_sec),
+    .i_bm_ra(bm_ra), .o_bm_f_sec(bm_f_sec), .o_bm_g_sec(bm_g_sec), .o_bm_a_sec(bm_a_sec),
+    .i_bm_we(bm_we), .i_bm_wa(bm_wa), .i_bm_wd_sec(bm_wd_sec),
+    .i_el_ra(el_ra), .o_el_f_sec(el_f_sec), .o_el_g_sec(el_g_sec),
+    .i_el_we(el_we), .i_el_wa(el_wa), .i_el_wd_sec(el_wd_sec),
+    .i_hi_we(hi_pwe), .i_hi_wa(hi_pwa), .i_hi_wd_sec(hi_pwd_sec),
+    .i_cd_ra(cd_pra), .o_cd_f_sec(cd_f_sec), .i_cd_we(cd_pwe), .i_cd_wa(cd_pwa), .i_cd_wd_sec(cd_pwd_sec)
   );
 
-  // ss 3's units at the PolyFile's read latency ENG_RD_LAT: bank X of the NTT is slot a (role F),
-  // bank Y slot d (role D), i_src = 0.
+  // ss 3's units at the PolyFile's read latency ENG_RD_LAT: bank X of the NTT is slot a, bank Y
+  // slot d, i_src = 0.
   SsNttCore #(.RD_LAT(ENG_RD_LAT)) u_ntt (
-    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start && is_ntt), .i_inv(uop.op == 4'(P_INTT)), .i_src(1'b0),
+    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start[UN_NTT]), .i_inv(uop.op == 4'(P_INTT)), .i_src(1'b0),
     .o_busy(nt_busy), .o_done(nt_done), .o_rd_addr_a(nt_ra), .o_rd_addr_b(nt_rb),
-    .i_x_rd_data_a_sec(pf_rd_a_sec), .i_x_rd_data_b_sec(pf_rd_b_sec),
-    .i_y_rd_data_a_sec(pd_rd_a_sec), .i_y_rd_data_b_sec(pd_rd_b_sec),
+    .i_x_rd_data_a_sec(nt_xa_sec), .i_x_rd_data_b_sec(nt_xb_sec),
+    .i_y_rd_data_a_sec(nt_ya_sec), .i_y_rd_data_b_sec(nt_yb_sec),
     .o_x_wr_en(nt_xwe), .o_y_wr_en(nt_ywe), .o_wr_addr_a(nt_wa), .o_wr_addr_b(nt_wb),
     .o_wr_data_a_sec(nt_wd_a_sec), .o_wr_data_b_sec(nt_wd_b_sec)
   );
   SsPolyBasemul #(.RD_LAT(ENG_RD_LAT)) u_bm (
-    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start && is_bm), .i_acc(uop.op == 4'(P_BMACC)),
+    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start[UN_BM]), .i_acc(uop.op == 4'(P_BMACC)),
     .o_busy(bm_busy), .o_done(bm_done), .o_rd_addr(bm_ra),
-    .i_f_data_sec(pf_rd_a_sec), .i_g_data_sec(pg_rd_a_sec), .i_a_data_sec(pd_rd_a_sec),
+    .i_f_data_sec(bm_f_sec), .i_g_data_sec(bm_g_sec), .i_a_data_sec(bm_a_sec),
     .o_wr_en(bm_we), .o_wr_addr(bm_wa), .o_wr_data_sec(bm_wd_sec)
   );
   SsPolyElem #(.RD_LAT(ENG_RD_LAT)) u_el (
-    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start && is_el), .i_op(el_op),
+    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start[UN_EL]), .i_op(el_op),
     .o_busy(el_busy), .o_done(el_done), .o_rd_addr(el_ra),
-    .i_f_data_sec(pf_rd_a_sec), .i_g_data_sec(pg_rd_a_sec),
+    .i_f_data_sec(el_f_sec), .i_g_data_sec(el_g_sec),
     .o_wr_en(el_we), .o_wr_addr(el_wa), .o_wr_data_sec(el_wd_sec)
   );
 
   SsMlkemHashIo u_hio (
-    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start && is_hio), .i_kind(uop.kind), .i_mode(uop.op[1:0]),
+    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start[UN_HIO]), .i_kind(uop.kind), .i_mode(uop.op[1:0]),
     .i_n(uop.n), .i_a_sp(uop.a_sp), .i_a_addr(uop.a_addr), .i_tail_len(uop.tail_len), .i_tail0(uop.tail0),
     .i_tail1(uop.tail1), .i_d_sp(uop.d_sp), .i_d_addr(uop.d_addr), .i_out_words(uop.b_addr),
     .o_busy(hi_busy), .o_done(hi_done),
-    .o_rd_sp(hi_rsp), .o_rd_addr(hi_raddr), .i_rd_data_sec(wa_rd_sec),
+    .o_rd_sp(hi_rsp), .o_rd_addr(hi_raddr), .i_rd_data_sec(hi_rd_sec),
     .o_wr_en(hi_wwe), .o_wr_sp(hi_wsp), .o_wr_addr(hi_waddr), .o_wr_data_sec(hi_wd_sec),
     .o_p_wr_en(hi_pwe), .o_p_wr_addr(hi_pwa), .o_p_wr_data_sec(hi_pwd_sec),
     .o_cmd_valid(o_k_cmd_valid), .i_cmd_ready(i_k_cmd_ready), .o_cmd_mode(o_k_cmd_mode),
@@ -249,25 +204,25 @@ module SsMlkemEngine (
   );
 
   SsMlkemCodec u_cod (
-    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start && is_cod), .i_enc(uop.kind == U_ENCODE), .i_d(uop.op),
+    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(start[UN_COD]), .i_enc(uop.kind == U_ENCODE), .i_d(uop.op),
     .i_src_sp(uop.a_sp), .i_src_addr(uop.a_addr), .i_dst_sp(uop.d_sp), .i_dst_addr(uop.d_addr),
     .o_busy(cd_busy), .o_done(cd_done), .o_bad_sec(cd_bad_sec),
-    .o_p_rd_addr(cd_pra), .i_p_rd_data_sec(pf_rd_a_sec),
+    .o_p_rd_addr(cd_pra), .i_p_rd_data_sec(cd_f_sec),
     .o_p_wr_en(cd_pwe), .o_p_wr_addr(cd_pwa), .o_p_wr_data_sec(cd_pwd_sec),
-    .o_w_rd_sp(cd_rsp), .o_w_rd_addr(cd_raddr), .i_w_rd_data_sec(wa_rd_sec),
+    .o_w_rd_sp(cd_rsp), .o_w_rd_addr(cd_raddr), .i_w_rd_data_sec(cd_rd_sec),
     .o_w_wr_en(cd_wwe), .o_w_wr_sp(cd_wsp), .o_w_wr_addr(cd_waddr), .o_w_wr_data_sec(cd_wwd_sec)
   );
 
   SsMlkemCmp u_cmp (
-    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_clr_flags(job_begin), .i_start(start && is_mov), .i_kind(uop.kind),
+    .i_clk(i_clk), .i_rst_n(i_rst_n), .i_clr_flags(job_begin), .i_start(start[UN_MOV]), .i_kind(uop.kind),
     .i_n(uop.n), .i_a_sp(uop.a_sp), .i_a_addr(uop.a_addr), .i_b_sp(uop.b_sp), .i_b_addr(uop.b_addr),
     .i_d_sp(uop.d_sp), .i_d_addr(uop.d_addr), .i_flag(uop.flag),
-    .i_dec_done(cd_done && is_dec), .i_dec_flag(uop.flag), .i_dec_bad_sec(cd_bad_sec),
+    .i_dec_done(cd_done && cod_dec_q), .i_dec_flag(cod_flag_q), .i_dec_bad_sec(cd_bad_sec),
     .o_busy(mv_busy), .o_done(mv_done),
-    .o_a_sp(mv_asp), .o_a_addr(mv_aaddr), .i_a_data_sec(wa_rd_sec),
-    .o_b_sp(mv_bsp), .o_b_addr(mv_baddr), .i_b_data_sec(wb_rd_sec),
+    .o_a_sp(mv_asp), .o_a_addr(mv_aaddr), .i_a_data_sec(mv_ad_sec),
+    .o_b_sp(mv_bsp), .o_b_addr(mv_baddr), .i_b_data_sec(mv_bd_sec),
     .o_d_en(mv_den), .o_d_sp(mv_dsp), .o_d_addr(mv_daddr), .o_d_data_sec(mv_dd_sec),
-    .o_status_sec(status_sec)
+    .o_status_sec(o_status_sec)
   );
 endmodule
 `default_nettype wire

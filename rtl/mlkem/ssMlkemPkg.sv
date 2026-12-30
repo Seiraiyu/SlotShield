@@ -45,7 +45,7 @@ package ssMlkemPkg;
   // ---- Memories ----
   localparam int unsigned BUF_WORDS  = 512;   // IBUF and OBUF
   localparam int unsigned SEED_WORDS = 32;    // the seed file
-  localparam int unsigned N_SLOTS    = 10;    // polynomial slots (plan 5.A decision 1)
+  localparam int unsigned N_SLOTS    = 12;    // polynomial slots (design 1828; ten before the overlap)
 
   // IBUF: word 0 is the request header.
   localparam int unsigned IB_KG_D   = 1;      // KEYGEN: d
@@ -59,7 +59,7 @@ package ssMlkemPkg;
   localparam int unsigned IB_DK_H   = 293;    //         h = H(ek)
   localparam int unsigned IB_DK_Z   = 297;    //         z
   localparam int unsigned IB_DE_C   = 301;    // DECAPS: c, right after z, so z || c is one region
-  // OBUF: words 0-1 are the response header, which SsMlkemFrame builds (plan 5.B).
+  // OBUF: words 0-1 are the response header, which SsMlkemSend builds.
   localparam int unsigned OB_PAYLOAD  = 2;
   localparam int unsigned OB_KG_EK    = 2;    // KEYGEN: ek
   localparam int unsigned OB_KG_RHO   = 146;  //         rho inside ek
@@ -122,7 +122,20 @@ package ssMlkemPkg;
     FL_REJECT = 2'd3
   } flag_e;
 
-  // One micro-op. Field use by kind (a, b, d are operands: a space and an address):
+  // The units that run side by side (design 1828, "How it works"): bit positions in wait_on, o_start and
+  // o_busy. mlkem_sched.py's UNITS is the same list.
+  localparam int unsigned N_UNITS = 6;
+  typedef enum logic [2:0] {
+    UN_NTT = 3'd0,   // POLY NTT, INTT
+    UN_BM  = 3'd1,   // POLY BM, BMACC
+    UN_EL  = 3'd2,   // POLY ADD, SUB, COMP, DECOMP
+    UN_HIO = 3'd3,   // HASH, CBD, SAMPLE
+    UN_COD = 3'd4,   // ENCODE, DECODE
+    UN_MOV = 3'd5    // CMP, SELECT, MASK, COPY
+  } unit_e;
+
+  // One micro-op. wait_on is its wait mask: it starts when every unit named there is idle, its own
+  // included (RESPOND and WIPE name all six). Field use by kind (a, b, d are operands: a space and an address):
   //   POLY    op = poly_op_e; a = f, b = g, d = result (BMACC: d += f o g); tail0 = d of COMP, DECOMP
   //   CBD     a = 32-byte seed (n = 4); tail0 = nonce N (tail_len 1); d = slot
   //   SAMPLE  a = rho (n = 4); tail0, tail1 = the two index bytes (tail_len 2); d = slot
@@ -136,6 +149,7 @@ package ssMlkemPkg;
   //   COPY    d = a, n words
   //   RESPOND, WIPE, END: no fields
   typedef struct packed {
+    logic [5:0] wait_on;
     uop_kind_e  kind;
     logic [3:0] op;
     space_e     a_sp;
@@ -150,20 +164,26 @@ package ssMlkemPkg;
     logic [7:0] tail1;
     flag_e      flag;
   } uop_t;
-  localparam int unsigned UOP_BITS = 70;
+  localparam int unsigned UOP_BITS = 76;
 
-  // ---- Cycle model (plan 5.B Task 2: pinned from the RTL; every engine job checks it exactly) ----
-  // A micro-op takes LAT_SEQ (the sequencer's FETCH and START) plus its unit's cycles from start to
-  // done. SAMPLE's unit time depends on rho only and is simulated in C (ss_mlkem_prog_exec.c).
-  // POLY micro-ops take ss 3's unit formulas at ENG_RD_LAT (the generator's unit_cycles): NTT 526,
-  // BM 145, ELEM 137.
-  localparam int unsigned LAT_SEQ    = 2;    // sequencer: FETCH, START
+  // ---- Cycle model (plan 7.B: pinned from the RTL; every engine job checks it exactly) ----
+  // A unit takes a fixed number of cycles from start to done, except SAMPLE, whose time depends on rho
+  // only. mlkem_sched.py's replay() and ss_mlkem_prog_exec.c turn those times and the wait masks into
+  // job_cycles. POLY micro-ops take ss 3's unit formulas at ENG_RD_LAT: NTT 526, BM 145, ELEM 137.
+  localparam int unsigned LAT_SEQ    = 2;    // two starts are at least this far apart (FETCH, ISSUE), and a
+                                             // unit's done to the next start that waited for it
   localparam int unsigned LAT_HASH_C = 4;    // SsMlkemHashIo: start to the Keccak command (FIFO fill)
   // ENG_RD_LAT: poly read data at a unit, ssPolyPkg::RD_LAT + SsMlkemPolyFile's address and data registers
   localparam int unsigned ENG_RD_LAT = 4;
   localparam int unsigned LAT_ENC_C  = 6;    // ENCODE: 128 poly words plus this (SsMlkemCodecCtrl)
   localparam int unsigned LAT_DEC_C  = 5;    // DECODE: 128 poly words plus this
   localparam int unsigned LAT_MOVE_C = 4;    // CMP, SELECT, MASK, COPY: n words plus this (SsMlkemCmp)
-  localparam int unsigned LAT_E2E_C  = 6;    // last request beat to last response beat: J + W + this
+  // The time line around a job, all public (ss_mlkem_timeline.svh predicts every answer with it):
+  localparam int unsigned LAT_FULL     = 2;    // a request's last beat to its bank counting as full
+  localparam int unsigned LAT_NEXT     = 132;  // RESPOND's pulse to the sequencer looking for the next job
+  localparam int unsigned LAT_NEXT_ERR = 1;    // the same after a bad packet, which ran no program
+  localparam int unsigned LAT_SEND_C   = 3;    // SsMlkemSend leaving idle to its first beat
+  localparam int unsigned LAT_BANK     = 513;  // an answer's last beat, or RESPOND, to the bank wiped and free
+  localparam int unsigned LAT_E2E_C    = 7;    // idle engine: last request beat to last response beat is J + W + this
 endpackage
 `default_nettype wire
