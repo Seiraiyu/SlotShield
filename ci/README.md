@@ -3193,7 +3193,8 @@ UVM negatives (18):
 ## ss CT.A results
 
 Design 1827, plan 1830: the timing harness (`sw/lib/README.md`, "The timing harness"). Every run is a
-host run on Subaya. The commits are on `evidence/ss-ct-a`, the mutations' on their own tags.
+host run on Subaya. The commits are on `evidence/ss-ct-a` and, from "review 1" on,
+`evidence/ss-ct-a-2`; the mutations' on their own tags.
 
 | Job | Run | Commit | Log sha256 | Result |
 |---|---|---|---|---|
@@ -3217,6 +3218,14 @@ host run on Subaya. The commits are on `evidence/ss-ct-a`, the mutations' on the
 | `reuse-lint` (Task 7, final) | 33699 | 9425f17 | `3c8b21a862ddd80fcafb933cd10735c95d27074432386af8118b7fab2101241f` | pass |
 | `secret-scan` (Task 7, final) | 33696 | 9425f17 | `3f1cce2853e79909099cfb5ffe7de634d79053fe7bd09b920788c29ab955fb46` | pass |
 | `mlkem-prog` (Task 7, final) | 33695 | 9425f17 | `e7a999f2d9b303f59045f8e911421abbf6ea18ce60bf022a79155b5770dad31b` | pass |
+| `sw-build` (review 1, the verdict, red) | 33727 | fc57379 | `4bf4905f86bda1a6743b5b66ff45b50bac6573cd6d47e02d240b2998581f234f` | fail, as expected (red): two `t_judge` cases |
+| `sw-build` (review 1, the tool, red) | 33726 | 143d584 | `7cfb4db5a31343cf304c6515586507564ee3dcb214e7a210956f0834a2705fb6` | fail, as expected (red): 9 of the 15 ct cases |
+| `sw-build` (review 1, the bench script, red) | 33724 | 0c2699a | `0ccd32c0ecb67819ab8616a936d0db54ea018183d56b623e0b4d5095eea1b5d3` | fail, as expected (red): "a setup fault is named for what it is" |
+| `sw-build` (review 1, final) | 33725 | 3c14927 | `bc660d91ac83590e4e79e1ab20402445272d3916b13b4425a653a60cd98f8dcf` | pass |
+| `ct-harness` (review 1, final) | 33728 | 3c14927 | `be26f57907e1eb15b0c8887ceba3afe6ef1f28f604f9b5f7a1466a6c8a083c1c` | pass |
+| `ct-harness` (review 1, `evidence/ss-ct-mut-order-2`) | 33745 | be32639 | `7673a5f1355e54a0454651e9c03f55d614b8711e04e7fa4e76175d7953bf39ba` | fail, as it must: "every second job 50 ns slower" |
+| `sw-build` (review 1, `evidence/ss-ct-mut-resolve-2`) | 33747 | 1755c63 | `7dcd7767dcf78d0042104820a6367f64f44b9664634113db3043a51afb0fc8d0` | fail, as it must: "too little resolution", first and second run |
+| `ct-harness` (review 1, `evidence/ss-ct-mut-cycles-2`) | 33746 | adc539f | `9fbb924ba4108b114919017cb5a26b14a44afe5240d45534264ff8cf51531f4b` | fail, as it must: "classes with different public sampling are refused" |
 
 **What this proves:** that the harness finds the leaks we plant, passes clean jobs and calls noise
 inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
