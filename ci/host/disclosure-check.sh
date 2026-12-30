@@ -36,6 +36,8 @@ done
 MAP='github\.com/gitleaks/	gitleaks
 subaya-dev\.com/cli/	Subaya and `suya`
 cdn\.kernel\.org/pub/linux/kernel/	| Linux kernel source 
+github\.com/openssl/openssl/	| OpenSSL | 3.5.10
+github\.com/open-quantum-safe/liboqs/	| liboqs | 0.17.0
 raw\.githubusercontent\.com/usnistgov/ACVP-Server	usnistgov/ACVP-Server
 github\.com/Seiraiyu/SlotShield	-
 api\.github\.com	-
