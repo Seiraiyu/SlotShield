@@ -72,15 +72,21 @@
 
 **What was wrong with the check.** The 35,000 comes from design 1829, which took it from SUPERCOP's 26,306 to 31,235 cycles on recent Intel cores. Those are figures for the bare library call. Run 592 timed the whole path: OpenSSL reads the key in, our provider runs, `getrandom()` is called, and only then liboqs. So `tls-cost` now times both on the same core with the same liboqs: the bare call with `ss-kemraw`, the whole path as before. **The limit's value doesn't change.** It is held against the bare call.
 
+**This is a reading of the design, chosen after run 592 had failed.** Rule 4 says "B must reach at most 35,000 cycles", and B is the whole provider. For the bare call speak the rule's source, SUPERCOP, and the design's own table of kit figures ("liboqs within the 35,000-cycle rule"). The coxswain accepted this reading on 2026-12-30, before the bare call was timed on bc2. By the literal reading, run 592's path is 17% over the limit, and this record says so whatever slot 2b shows.
+
 **How the result will be read, decided before the measurement:**
 
 | Bare liboqs call | Meaning | Then |
 |---|---|---|
-| at most 35,000 cycles in all three rounds, by the AVX2 code | the library is as fast as it should be; run 592's check compared two different things | the baseline stands. The rest of the 41,000 is OpenSSL's and our provider's, which A pays too |
+| at most 35,000 cycles in all three rounds, by the AVX2 code, with the clock right | the library is within the design's limit; run 592's check compared two different things | the baseline stands. The rest of the whole path's cycles is outside the bare call. How much of it A pays too wasn't measured |
 | more than 35,000 in any round, by the AVX2 code | the library is slower here than the published figures | **A and B aren't compared.** Find the cause, fix it, and repeat side B of `tls-cost` and `tls-load` |
-| not the AVX2 code | the baseline isn't what design 1829 asks for | the same |
+| any, but not by the AVX2 code | the baseline isn't what design 1829 asks for | the same |
+| any, but the clock reads below 0.85 of the core's fastest (4.5 GHz on bc2) in any round | nothing: cycles are time multiplied by the clock, so a clock that reads low gives a false pass | the baseline isn't shown, and A and B aren't compared until the clock is settled |
+| no figure, because `ss-kemraw` failed | nothing | the baseline isn't shown, and A and B aren't compared |
 
-**Whatever the bare call says, A is compared with B's whole path**, because A goes through the same path. The new `tls-cost` run is judged by the rule below, unchanged. Run 592 stays in this record as failed, with both ways of applying the limit.
+**If the baseline stands, A is compared with B's whole path, not with the bare call,** because A goes through OpenSSL and our provider too. The new `tls-cost` run is judged by the rule below, unchanged. Run 592 stays in this record as failed, with both ways of applying the limit.
+
+**What slot 2b probably can't settle.** `net_ns` still comes from `/proc/stat`, because a normal user has no better source for the hard interrupts' time. So A's gap will probably be below zero again, and the rule will say "not shown" again. The slot settles the baseline, not the size of A's hidden cost. It can't produce a false saving while A's `host_ns` is above B's.
 
 ### CPU time per encapsulation
 
@@ -138,14 +144,22 @@ Every worker shares one server core. Each side's best worker count, and what set
 - **The window comes from a clock, and a core's load from the scheduler's own count** (`/proc/schedstat`). If bc2 doesn't have that count, or it stands still, the step fails; it doesn't go back to `/proc/stat`. Each line also prints the window by `/proc/stat`, which tests the explanation.
 - **Twelve clients with 1 and 2 workers, eight with 4.** Six and four left open whether more would raise the rate. All clients stay on performance cores 2–5, the same for A, B and C.
 
-**What sets a rate, decided before the measurement.** Run 594 said `clients` on every line, even where the server's core was 99% busy: it only asked whether more clients had raised the rate since the line before. Now, in this order:
+**What sets a rate, decided before the measurement.** Run 594 said `clients` on every line, even where the server's core was 99% busy: the script did look for a full server core, but then its question about the clients overwrote the answer. Now, in this order:
 
 | `limit=` | When | What it means |
 |---|---|---|
 | `server` | the server's core ran something at least 95% of the time | the core is full: this is the server's rate |
 | `clients` | the clients' cores were at least 80% busy, or the rate is at least 5% above the line with fewer clients, or it is the first line | more or faster clients might give more: the rate is "at least" |
-| `card` (A only) | neither, and the rate is at least 90% of 7,819/s, what this one engine did alone (run 557) | the engine is full |
-| `waiting` | none of these | the workers sleep although there is work. On A they wait for an answer: the engine's 118 µs, the transfer, the interrupt and the wake-up. It doesn't say which of these it is |
+| `card` (A only) | neither, and the rate is at least 90% of 7,819/s, what this one engine did alone (run 557) | the rate is within 10% of the engine's own |
+| `waiting` | none of these | neither group of cores was full, and more clients gave less than 5% more. **The cause isn't shown.** On A, waiting for the card is a likely one: the engine's 118 µs, the transfer, the interrupt and the wake-up |
+
+A rate that falls with more clients also ends up in `card` or `waiting`: the line before it then has the better rate, and that one is quoted.
+
+**When a line's `limit=` isn't quoted.** The window is a little longer than the client's run, because it includes the client's start and end. That lowers a core's load: 90 ms in a run of 2.1 s turn 99% into 94%. The step itself fails only above 500 ms. So for each line, with the window `m`, the client's time `s` and a measured load `v`, the load during the client's run lies between `(v·m − (m − s)) / s` and `v·m / s`, at most 100%. If the ends of these ranges, for the server's core and the clients' cores, don't all give the same word, `limit=` and both loads aren't quoted. The rate still is.
+
+**The step's own check covers the server's core only.** If the scheduler's count stood still on one of the clients' cores, their load would read too low without an error. So the clients' load is compared across A, B and C, and doubted if it stands out.
+
+**More processes than the design allows.** Design 1829 and plan 1847 say at most 8. Twelve clients with 2 workers make 16: the clients, their parent, nginx's master and its 2 workers, besides a few shells. Four workers with 8 clients make 14. The coxswain agreed to about 15 on 2026-12-30, on a box that nobody else uses during the slot; most of them wait at any moment.
 
 A's lines also give `card_used=`, the rate as a share of 7,819/s. The scheduler's count leaves out an interrupt that finds a core idle, so A's core load is a little too low.
 
