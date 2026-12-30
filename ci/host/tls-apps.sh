@@ -11,6 +11,9 @@ JOB=tls-apps
 . "$(dirname "$0")/tls-lib.sh"
 tls_setup nginx haproxy openvpn
 N=0 BAD=0
+# The fake is so slow that eight new threads at once can use up the default 100 ms when the lane is busy. The card isn't
+conf_ms() { sed -i "s/^answer_wait_ms = [0-9]*/answer_wait_ms = $1/" "$S/conf/openssl-card.cnf"; }
+conf_ms 2000
 t() { # t <what> <got> <wanted>
   N=$((N + 1))
   if [ "$2" = "$3" ]; then echo "ok   $1: $2"; else BAD=$((BAD + 1)); echo "CHECK FAILED $1: got $2, want $3"; fi
@@ -61,7 +64,6 @@ echo "== HAProxy with many threads at once"
 # computes one job at a time, 2 to 3 ms each, so 32 new threads at once can use that time up (host run 35326)
 for n in 32 64; do
   THREADS=$n SET="slot_wait_ms = 1000"
-  conf_ms() { sed -i "s/^answer_wait_ms = [0-9]*/answer_wait_ms = $1/" "$S/conf/openssl-card.cnf"; }
   conf_ms 2000
   start fail "$FAKE"
   mark
@@ -80,6 +82,7 @@ for n in 32 64; do
     "$(count failures) $(($(count slow) + $(count busy))) $(count downs)" "$f $f 0"
   down
 done
+conf_ms 2000
 THREADS=8
 
 echo "== a start that must not happen"
