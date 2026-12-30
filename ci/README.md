@@ -3247,6 +3247,15 @@ their own record under `docs/hw/runs/`. The commits are on `evidence/ss-ct-b`.
 | `drv-build` (Task 3, the commit the kit runs use) | 33845 | b3d3a2e | `9bc497582625aa91c57f5eb7931d74c355934f000b82ddf7f88aab85320c0b19` | pass |
 | `reuse-lint` (Task 3, the commit the kit runs use) | 33844 | b3d3a2e | `4fd9d4ba9cf873448dc689abd021af6fc38babdd7e3bfc2f03ece916081ffc4b` | pass |
 | `secret-scan` (Task 3, the commit the kit runs use) | 33843 | b3d3a2e | `563cfa07c3476adf9ced32e0190669835a9b0f3337a42b56da6d924d6d2ef698` | pass |
+| `sw-build` (Task 7, red) | 34414 | 09b44c4 | `ae5b014a766a55d79ffd1fafe9ab3dd860710acec12357a24d4bcddbe8154b79` | fail, as expected (red): 13 of the new checks |
+| `ct-harness` (Task 7, red) | 34413 | 09b44c4 | `82b930691b8c575eeff32b8d05b74b22ee9b98c9d6aac4daa08d6ebaa5c451b2` | fail, as expected (red): known and inject, which now look at the new crop |
+| `sw-build` (Task 7, first attempt) | 34415 | 53dfb65 | `dc98263c76671a5034aa1b9b42eb9b259cac90e559ad908183749c30fc5e3c67` | fail: the share below the crop doesn't see jobs that leave the second peak; the mean of all jobs does |
+| `ct-harness` (Task 7, first attempt) | 34416 | 53dfb65 | `6adc98b8bffe88b6a2db0ae94b7d3d87a9abb399d3c363724b1c4235c5b06160` | pass |
+| `sw-build` (Task 7) | 34429 | 296bc99 | `8959fdbfe5854e6fae19057687cd0b1f4ff82c5a6b796ab87b5bdaf0f04d5418` | pass |
+| `ct-harness` (Task 7) | 34428 | 296bc99 | `06fca68b2693522dfb538a01a217261ea9c592aa86a9fe5e93d0e2cdbd788303` | pass |
+| `sw-build` (mutation floor, `evidence/ss-ct-mut-b-floor`) | 34432 | 2c7e029 | `71d46c654184b23fc3042a618cd189619044bfd11aaee89b9d63f5914ad0ff75` | fail, as it must: its named check |
+| `sw-build` (mutation share, `evidence/ss-ct-mut-b-share`) | 34430 | f9243e2 | `39f64b28728ee869cc1dfec318b76fd2ec49690a491520c20e6692666bd6bed9` | fail, as it must: its named check |
+| `sw-build` (mutation step, `evidence/ss-ct-mut-b-step`) | 34431 | 8177fe2 | `5ebee6cff54bf1fdd02c118704e26f93c6c26b9e5b3a98350284f189d4370e11` | fail, as it must: its named check |
 
 ## Subaya and RyuSim issues
 

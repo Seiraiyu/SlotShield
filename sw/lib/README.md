@@ -45,16 +45,19 @@ How to read the result:
 
 | Line | Meaning |
 |---|---|
-| `verdict=pass` | no detection, and a 20 ns difference would have been seen |
+| `verdict=pass` | no detection, and a 20 ns difference would have been seen in the fastest jobs, whose share is `kept`. Over all jobs only `resolve_all_ns` would have been |
 | `verdict=inconclusive` | too much noise to say. **Not** a pass |
 | `verdict=repeat` | a detection. Run it once more with another seed (`--seed N`; on the bench `seed=N`), then `ct-judge` both, which refuses two runs with one seed, or with different `--load` or `--clk-mhz` |
 | `SSLIB_FINDING kind=possible-timing-leak` | a right answer in a cycle count its public inputs don't explain. Report it before running anything again; the same `--seed` repeats the same jobs |
 | `CHECK FAILED ...: setup fault` | the run was set up wrongly, or its samples couldn't be saved. The verdict beside it is still the comparison's own |
 | any other `CHECK FAILED` | a wrong answer, or a control that failed. It says nothing about leaks |
 
-Don't quote `diff_ns` as the size of a large leak. Its correction for the crop is worked out for a 20 ns
-shift, so it overstates a shift that is large against the noise: `inject`'s 100 ns read 193 ns on the
-fake card. The verdict doesn't depend on it.
+The pilot picks where the main statistic crops, without looking at the class (`crop_us`; the rule is in
+`docs/hw/ct-rules.md`). `diff_ns` and `ci99` describe only the jobs below that crop, and are corrected for it.
+
+`ss-ct-study F.raw shape|crops|size D TRIALS` shows what a run's saved samples say about the noise, which crop
+pilots would pick, and whether an added shift of D ns comes back at its size. It never compares the file's
+own two classes. `docs/hw/runs/hw-ct-b.md` was made with it.
 
 With `--fake` the times are made up (cycles at 10 ns plus noise), because the C model isn't
 constant-time. That tests the harness, never the card.

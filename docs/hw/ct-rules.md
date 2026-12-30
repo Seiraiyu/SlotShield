@@ -1,26 +1,76 @@
-# ss CT.B: the rules for the timing runs, fixed before the first one
+# ss CT.B: the rules for the timing runs, fixed before the session they judge
 
-Design 1827, plan CT.B. This file is committed before any timing run on the kit, and the runs use a
-commit that contains it. **Nothing here may change once the first result is in.** If a case comes up that
+Design 1827, plan 1831. **Version 2, 2026-12-30, for the second session.** This file is committed before that
+session's first run, and the runs use a commit that contains it. **Nothing here may change once the
+session's first result is in.** If a case comes up that
 the rules don't cover, the runs stop and the coxswain decides, and the record says so.
 
 Why so strict: a timing test on a noisy host can be made to say almost anything by choosing afterwards
 which runs count.
 
+## History: why there is a version 2
+
+| Version | Session | What happened |
+|---|---|---|
+| [1, at b3d3a2e](https://github.com/Seiraiyu/SlotShield/blob/b3d3a2e3c5d29d48e2f9509aa9d390c291fbd3fc/docs/hw/ct-rules.md) | run 571, `ct-a`, seed 1000 | **Void.** AA found nothing but could only have seen 724 ns, so it's no evidence either way. The one rerun (seed 3000) wasn't used, by the coxswain's decision. DEC, ENC and NEXT never ran |
+| 2 | the second session | see below |
+
+**What changed:** the pilot now picks the main statistic's crop, two statistics were added (the mean below that
+crop and the share of jobs below it), and a pass states two resolutions. The five statistics of version 1 all
+stay.
+
+**Why:** bc2's job times form a fast and a slow group about 89 µs apart, and the old crop at the 90th percentile kept
+most of the slow one. The analysis is in [`runs/hw-ct-b.md`](runs/hw-ct-b.md).
+
+**What we had seen when we changed it:** only AA's samples, whose two classes are the same kind of job. **No
+DEC, ENC or NEXT sample existed,** so the change can't have been chosen to suit an answer about secrets. No run on
+the kit was used to tune it.
+
 ## What runs, in this order
 
 | Step | Mode | Comparisons | Seed of the first run | Seed of its one repeat |
 |---|---|---|---|---|
-| 1 | `ct-a` | the counter sweep, then the controls AA, KNOWN, INJECT | 1000 | 3000 (only after a void session) |
-| 2 | `ct-b` | DEC, then ENC | 1000 | 2000, with `ct-dec` or `ct-enc` |
-| 3 | `ct-c` | NEXT, `load=1` | 1000 | 2000 |
+| 1 | `ct-a` | the counter sweep, then the controls AA, KNOWN, INJECT | 4000 | 6000 (only after a void session, and only as the table below allows) |
+| 2 | `ct-b` | DEC, then ENC | 4000 | 5000, with `ct-dec` or `ct-enc` |
+| 3 | `ct-c` | NEXT, `load=1` | 4000 | 5000 |
 
 - Clock 100 MHz, one engine, build 1050, release driver, interrupt mode.
-- The sample size comes from each comparison's own pilot, which doesn't look at the class.
+- Seeds 1000, 2000 and 3000 belong to version 1 and aren't used again.
+- The main crop and the sample size come from each comparison's own pilot, next section.
 - Every run starts with a fresh preflight that `kit-ready.sh` accepts. A refused preflight isn't a run:
   wait 10 to 15 minutes and look again. After 2 hours without a slot, tell the coxswain.
 - Steps 2 and 3 need a valid step 1 on the same boot of bc2 and the same commit, and must start within
   3 hours of its end. Otherwise stop: the coxswain decides on a new session.
+
+## What is tested, and where the crop goes
+
+Each comparison's first 20,000 jobs are its pilot. They fix the limits below once, without looking at the class,
+and are then thrown away.
+
+**The main crop** is one of the pilot's 25th to 90th percentiles, in steps of 1: the one that would resolve the
+smallest shift with the same number of jobs. That weighs three things: the spread below the crop, the share of
+jobs it keeps, and how much of a 20 ns shift survives it. A candidate that lets less than 5% of a shift through
+is out. If none is left, the crop is the 90th percentile and the result is `inconclusive`. The floor of 25 means that the
+fine test never rests on less than about a quarter of the jobs.
+
+**The sample size** aims at one engine cycle (10 ns) below that crop: 60,000 to 1,000,000 jobs per class.
+
+| Statistic | Field | Catches |
+|---|---|---|
+| mean of all jobs | `t_all` | rare long delays, and jobs that move to the slow group |
+| mean below the 99th percentile | `t_p99` | the same, with the worst noise cut |
+| mean below the 90th percentile | `t_p90` | the same, with more cut |
+| spread below the 99th percentile | `t_var` | a change in spread without a change in mean |
+| share above the 99th percentile | `t_tail` | a leak in the tail |
+| **mean below the main crop** | `t_crop` | a small shift of the fastest jobs |
+| share below the main crop | `t_share` | jobs that leave the fastest part |
+
+**A detection is |t| ≥ 4.5 in any of the seven.** `verdict=pass` needs no detection and `resolve_ns` of at most 20.
+
+**Which statistic sees jobs that change groups:** the share sees them only if they start below the crop. The crop may
+lie between two peaks of the fast group, as it does on run 571's samples. Jobs that move from above it to the
+slow group show in the means of all jobs instead, about as clearly, but only when they are many: at run 571's noise,
+from about 1 job in 100.
 
 ## What each outcome means, and the only thing that may follow
 
@@ -31,8 +81,8 @@ Read from the top. The first line that fits is the outcome.
 | **Possible leak in the engine** | `SSLIB_FINDING` | Stop all steps. Tell the coxswain at once. Nothing is run again until the coxswain says so. Sentence (a) is dropped |
 | **Wrong answer** | `CHECK FAILED` that isn't a setup fault, with `verdict=none`, or a failed sweep without a finding | Stop all steps and tell the coxswain. It is a correctness fault, not a timing result |
 | **Invalid run** | `KIT_RESULT` fails for anything but `detail=command`; or `SSDRV_RESULT` fails with a detail that doesn't start with `ct_`; or no verdict line | The run's verdicts don't count, **whatever they say**, clean or not. All its figures are reported. Find the cause and tell the coxswain. Then the same step may run once more, with the same seed. A second invalid run of one step ends the runs |
-| **Void session** | in `ct-a`: AA isn't `pass`, or KNOWN or INJECT is `missed` | Steps 2 and 3 don't run. Tell the coxswain. `ct-a` may run once more, with seed 3000. Void again: the runs end |
-| **Detection** | `verdict=repeat` | Tell the coxswain before anything else. Then one repeat of that comparison alone, with seed 2000. Never a second |
+| **Void session** | in `ct-a`: AA isn't `pass`, or KNOWN or INJECT is `missed` | Steps 2 and 3 don't run. Tell the coxswain. If AA is `inconclusive`, the runs end: more of the same noise won't help. Otherwise `ct-a` may run once more, with seed 6000. Void again: the runs end |
+| **Detection** | `verdict=repeat` | Tell the coxswain before anything else. Then one repeat of that comparison alone, with seed 5000. Never a second |
 | **Inconclusive** | `verdict=inconclusive` | Final. Not repeated, and the sample isn't enlarged. Go on with the next comparison |
 | **Pass** | `verdict=pass` | Final. Go on |
 
@@ -41,18 +91,19 @@ Two exceptions to "invalid":
 - A capture that is missing or differs after `suya hw fetch` (`kit-captures.sh`): the verdict in
   `bench.log` stands, and the record says which file is lost.
 
-**After a repeat,** compare the five `t_` figures of both result lines (`ct-judge`'s rule):
+**After a repeat,** compare the seven `t_` figures of both result lines (`ct-judge`'s rule):
 - the same statistic at 4.5 or more in both, with the same sign: `leak`. Stop all steps and tell the
   coxswain. It touches a portal claim, so it goes to David;
 - anything else: `inconclusive`, final. A comparison that was ever detected can't become a pass.
 
 A detection in DEC ends `ct-b` before ENC. If the repeat doesn't confirm a leak, ENC then has its first run
-with `ct-enc` and seed 1000.
+with `ct-enc` and seed 4000.
 
 **What happens by chance alone:** KNOWN misses in 1 session of 100, because its true size must lie in a 99%
 interval. AA's relabelling check fails in about 1 of 300. That is why one void session may be repeated, and
-two in a row (about 1 in 5,000) say that something is wrong. A false detection anywhere in the four
-comparisons has a chance of about 1 in 7,000.
+two in a row (about 1 in 5,000) say that something is wrong. With seven statistics, a false detection has a chance
+of about 1 in 20,000 in one comparison, and of 1 in 5,000 anywhere in the four (AA, DEC, ENC, NEXT). Both are
+upper bounds, because the statistics overlap.
 
 ## bc2's load
 
@@ -70,14 +121,19 @@ comparisons has a chance of about 1 in 7,000.
 |---|---|---|
 | "we found no dependence of timing on secret data" | no finding, and no detection in DEC, ENC or NEXT, repeats included. It must name any of the three that is `inconclusive` | replaced by what was detected, in which run, and what the repeat showed |
 | (a) exact cycle counts | the sweep passed, and no timed job had another count | dropped |
-| (b) the DEC measurement | the session is valid and DEC is `pass` | DEC `inconclusive` for its resolution: "Measured from the host, the test couldn't decide. It would have found a difference of [r] ns, not the 20 ns we wanted." Ends void: "The method didn't pass its own checks on this host, so there is no host measurement." |
+| (b) the DEC measurement | the session is valid and DEC is `pass`. **It names both resolutions** (below) | DEC `inconclusive` for its resolution: "Measured from the host, the test couldn't decide. In the fastest [s]% of jobs it would have found a difference of [r] ns, not the 20 ns we wanted." Ends void: "The method didn't pass its own checks on this host, so there is no host measurement." |
 | (b) the known difference | KNOWN is `detected` | the session is void |
+
+**What a pass means, in the claim's words:** "In the fastest [s]% of jobs, a difference of [r] ns would have been
+found 9 times in 10; over all jobs, only one of [R] ns." [s] is `kept`, [r] is `resolve_ns` and [R] is
+`resolve_all_ns`. They are rounded against us: [s] down, [r] and [R] up, and the interval outwards. ENC and
+NEXT get the same two figures in the record. `diff_ns` and its interval describe only the jobs below the crop.
 
 Every run is listed with all its figures: void, invalid and refused ones too.
 
 **For each `inconclusive` result, the record gives the resolution reached and the noise behind it,** so that ss
-9 knows what to improve: `resolve_ns`, the jobs per class and whether they hit the cap of 1,000,000, the
-spread below p90, p90 and p99, and the host's load and CPU wait. From these it names what would help, a
+9 knows what to improve: `resolve_ns` and `resolve_all_ns`, the crop and
+the share it keeps, the jobs per class and whether they hit the cap of 1,000,000, p90 and p99, and the host's load and CPU wait. From these it names what would help, a
 quieter host, a second machine or more jobs, and how many jobs would have reached 20 ns at that noise. That
 is advice for ss 9. It doesn't reopen the result.
 

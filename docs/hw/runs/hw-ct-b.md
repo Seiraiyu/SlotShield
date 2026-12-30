@@ -1,6 +1,6 @@
 # Bench runs 570–: does ML-KEM-768's timing depend on secrets? (ss CT.B)
 
-**In progress.** Rules: [`../ct-rules.md`](../ct-rules.md), fixed at b3d3a2e before the first run.
+**In progress.** Rules for run 571: `../ct-rules.md` version 1, fixed at b3d3a2e before the first run. The file now holds version 2, for the next session.
 
 | | |
 |---|---|
@@ -78,24 +78,45 @@ had p50 139.3 and p99 234.5 µs with interrupts, and 147.7 and 149.9 µs with po
 (ASPM) is off. A CPU in a deep idle state would fit a fixed step that depends on recent history, but that is
 **not tested**: nobody has read bc2's idle settings.
 
-### How many jobs, at this noise
+### Where to crop, and how many jobs that takes
 
-The figures assume a shift that is equal for every job. "Resolves" is what is found 9 times in 10.
-
-| Crop | Share kept | Resolves at 1,000,000 per class | Per class for 20 ns |
+| Main crop | Share kept | Would find 9 times in 10 | Jobs per class |
 |---|---|---|---|
-| p90, as the rules say (the run's own figure) | 90% | 724 ns | 1.3 billion |
-| p40, below the slow group (recalculated) | 40% | 6.4 ns | about 100,000 |
+| 90th percentile, as the rules said | 90% | 724 ns (the run's own figure) | 1,000,000; 20 ns would need about 1.3 billion |
+| picked by the pilot | 38% to 41% | 7.3 to 11.5 ns; over all jobs 422 to 706 ns | 293,518 to 897,633 |
 
-The p40 row was checked on the same samples, at a crop of 194.3 µs, by 200 random relabellings:
+The second row takes each of the 100 stretches of 20,000 jobs as a pilot (the rule is in
+[`../ct-rules.md`](../ct-rules.md), version 2). They put the crop at 192.6 to 194.1 µs, just above the first narrow peak.
+Shares and resolutions come from 20 of them.
 
-| Crop | Highest \|t\| with no shift | 20 ns added to one class: found |
-|---|---|---|
-| 194.3 µs | 2.63 | 200 of 200 |
-| 290.4 µs (p90) | 2.62 | 0 of 200 |
+**Does a known shift come back at its true size?** Fresh coin flips gave the samples random classes, class 1 got the shift
+added, and the tool's own code judged them, 1,000 times per shift:
 
-Ten separate stretches of 20,000 jobs, each used as a pilot that picks the crop with the best resolution without
-looking at the class, chose p38 to p43. All ten crops resolve 6.4 to 7.1 ns on the whole set.
+| Shift | Found | Mean size measured | True size inside the 99% interval |
+|---|---|---|---|
+| 0 ns | 0 | -0.02 ns | 99.2% |
+| +10 / -10 ns | 838 / 826 | 9.99 / -10.02 ns | 98.9% / 98.6% |
+| +20 / -20 ns | 1,000 / 1,000 | 20.05 / -20.01 ns | 99.2% / 99.3% |
+| +50 / -50 ns | 1,000 / 1,000 | 50.07 / -50.03 ns | 99.0% / 98.4% |
+| +100 / -100 ns | 1,000 / 1,000 | 100.10 / -99.90 ns | 98.8% / 99.0% |
+
+- **Together 8,904 of 9,000, 98.9%.** That fits 99%: chance alone moves this total by about 0.1 points and a single row by 0.3.
+- **The correction is made in two steps** since the revision: first for 20 ns, then again at the size measured. With
+  one step it is 8,895 of 9,000, so on these samples it matters little. It matters for a shift that is large against the
+  noise: on the fake card, `inject`'s 100 ns used to read as 193 ns and now reads as 95 ± 10 ns.
+- **10 ns is found about 83 times in 100, not the 90 the sample size aims at.** The pilot picks its best-looking crop, so it is a
+  little optimistic. A pass depends on `resolve_ns`, which comes from the run's own samples, not from the pilot.
+- **What this can't show:** a shift was added equally to every job. A real leak needn't look like that, which is why the other
+  six statistics stay.
+
+**What each statistic sees when jobs move between the groups.** The crop lies between the fast group's two peaks. The share below
+it sees jobs leave the first peak for the slow group. It doesn't see jobs leave the second. The mean of all jobs does, if
+about 1 job in 100 moves.
 
 **This doesn't turn run 571 into a pass.** The crop was found by looking at these samples, so it needs new
 rules and new samples.
+
+**To repeat it:** `sh sw/lib/build.sh`, fetch the run (`suya hw fetch 571`), then
+`sw/lib/out/ss-ct-study ct-aa.raw shape`, `... crops` and `... size 20 1000`. The coin flips are seeded, so the figures come
+out the same. The file must have sha256 `9e84060aa0e49ca7b14a93d3804425873d73c56418680d19def81eb2c63ff119`. **Subaya
+deletes it 180 days after the run,** in late June 2027, so it must be bundled with the other evidence before then. Code at dce0cd7.
