@@ -4,7 +4,7 @@
 # run-driver.sh: the ss 6 driver's bench script (design 1765, "Host access on bc2" and "Testing
 # approach"; plan 6.C). A Subaya bench run on bc2 starts it through fetch-run.sh, in a fresh
 # checkout of the commit under test:
-#   run-driver.sh <mode> <commit> [poll] [debug]
+#   run-driver.sh <mode> <commit> [poll] [debug] [seed=N]
 # The module is built, signed and loaded only by the root helper's drv-load, from <commit> (design
 # 1765, "Module signing"); libslotshield and slotshield-tool are built here, as the bench user.
 # Modes:
@@ -27,6 +27,15 @@
 #   statuses  (engine) info, then every engine status from bad raw jobs, and good jobs after them
 #   emodes    (engine) rate 20000 (encaps) and latency 2000 in interrupt mode, with the MSI count,
 #             then in poll mode
+#   ct-a      (engine, interrupts, release build; design 1827) the timing harness's own checks: 16
+#             rounds of structured secrets, then the comparisons aa, known and inject
+#   ct-b      (the same) the comparisons dec and enc
+#   ct-c      (the same) the comparison next
+#             seed=N (ct modes only, default 1) picks the coin flips and secrets: repeat a detection
+#             with another one. result=pass says the run worked; what a comparison found is in its
+#             <cmp>_verdict=. Every exit prints SSDRV_CAPTURE name=<n> bytes=<b> sha256=<h> for each file
+#             a judgement needs: Subaya only warns when an upload fails, so compare them with what
+#             suya hw fetch returns
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
 # when it ends (an exit trap, and one for SIGTERM, which is the guard's time limit, SIGINT and SIGHUP),
 # but for two cases that leave it loaded: SIGKILL, and a tool stuck in the driver (state D). It fails on any
@@ -179,6 +188,7 @@ fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
     ereset) if [ "$v" = pass ] && [ "$CARDRESET" -eq 0 ]; then v=fail why=no_reset_line; fi ;;
     *) if [ "$v" = pass ] && [ "$CARDRESET" -gt 0 ]; then v=fail why=card_reset; fi ;;
   esac
+  case $MODE in ct-*) ct_captures ;; esac
   echo "SSDRV_RESULT mode=$MODE result=$v$FIELDS${why:+ detail=$why}"
   if [ "$v" = pass ]; then exit 0; fi
   exit 1
@@ -365,6 +375,52 @@ handback() {
   tool after loop 256 || fin fail loop_after
 }
 
+ct_fail() { # a possible leak in the engine must not read as a run that broke
+  if grep -q '^SSLIB_FINDING' "$OUT/tool-ct-$1.txt"; then fin fail "possible_timing_leak_ct_$1"; fi
+  fin fail "ct_$1"
+}
+
+ct_captures() { # one line per file a judgement needs. fin calls it, so a run that fails or detects
+                # something prints them too: those samples matter most
+  for f in "$OUT"/ct-* "$OUT"/tool-ct-*; do
+    [ -f "$f" ] || continue
+    echo "SSDRV_CAPTURE name=${f##*/} bytes=$(wc -c < "$f" | tr -d ' ') sha256=$(sha256sum < "$f" | cut -d' ' -f1)"
+  done
+}
+
+ct() { # ct <comparison>...: ss CT's timing runs. Jobs must come back by interrupt: a dead one would be
+       # found only by the 10 ms backstop, and that is what would be timed
+  seed=1
+  for w in $OPTS; do
+    case $w in
+      poll | debug) fin fail ct_needs_release_irq ;;
+      seed=*) seed=${w#seed=} ;;
+      *) fin fail ct_option ;;
+    esac
+  done
+  case $seed in # 0?*: the tool would read a leading 0 as octal. 18 digits always fit its 64 bits
+    '' | *[!0-9]* | 0?* | ???????????????????*) fin fail ct_seed ;;
+  esac
+  add "seed=$seed"
+  OPTS= # the helper's drv-load knows no seed
+  IMG=2
+  lib
+  info
+  for w in "$@"; do
+    if [ "$w" = sweep ]; then
+      tool ct-sweep --seed "$seed" ct-sweep 16 || ct_fail sweep
+      continue
+    fi
+    ok=1
+    tool "ct-$w" --seed "$seed" --out "$OUT" ct "$w" || ok=0
+    # inconclusive isn't an error, so it must show here: result=pass alone doesn't say a comparison passed
+    x=$(sed -n 's/^SSLIB_RESULT mode=ct .* verdict=\([a-z-]*\) .*/\1/p' "$OUT/tool-ct-$w.txt" | tail -n 1)
+    add "${w}_verdict=${x:-none}"
+    if [ "$ok" = 0 ]; then ct_fail "$w"; fi
+  done
+  irq_check ct
+}
+
 case $SHA in
   *[!0-9a-f]* | '')
     echo "SSDRV_RESULT mode=$MODE result=fail detail=bad_commit"
@@ -395,6 +451,9 @@ case $MODE in
   chains) IMG=2; lib; info; tool chains procs 8 chains 12500 || fin fail chains ;;
   statuses) IMG=2; lib; info; tool statuses statuses || fin fail statuses ;;
   emodes) IMG=2; lib; modes 20000 2000; tool cycles cycles 200 || fin fail cycles ;;
+  ct-a) ct sweep aa known inject ;;
+  ct-b) ct dec enc ;;
+  ct-c) ct next ;;
   ereset)
     case " $OPTS " in *" debug "*) ;; *) fin fail ereset_needs_debug ;; esac
     IMG=2
@@ -405,7 +464,7 @@ case $MODE in
     tool kat kat || fin fail kat_after_reset
     ;;
   *)
-    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes|ereset <commit> [poll] [debug]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c <commit> [poll] [debug] [seed=N]"
     exit 2
     ;;
 esac

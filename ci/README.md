@@ -3203,6 +3203,8 @@ host run on Subaya. The commits are on `evidence/ss-ct-a`, the mutations' on the
 | `ct-harness` (Task 3, red) | 33677 | 870b0bc | `69f4a3ecd8524cfd19ec8e49c7f25ba42a4d42ba15ec5a09c8fbfe503d3eed26` | fail, as expected (red): no `ss_ct.c` yet |
 | `ct-harness` (Task 3) | 33686 | d5b5068 | `143fea3411599b027adf601bd908753ef3b237d149f8aee007075d7e48d41b95` | pass |
 | `sw-build` (Task 4, red) | 33685 | 4254df6 | `311fef7ab37a58a9150bcb545896e336c2311833c36f88e935e0e424def8d5c8` | fail, as expected (red): unknown mode ct-sweep |
+| `sw-build` (Task 4) | 33687 | 8b320d1 | `4b803a6339af2f6735346beaf16c9b0fc59a9344d4459f900e2e88bc37462bd0` | pass |
+| `sw-build` (Task 5, red) | 33688 | 08d78a2 | `4a2e2610424028b81251b1059caec495ecd1f044ca89de2e59454b1de604d663` | fail, as expected (red): the bench script has no ct modes yet |
 
 ## Subaya and RyuSim issues
 
