@@ -1,11 +1,76 @@
-# Bench runs 570–: does ML-KEM-768's timing depend on secrets? (ss CT.B)
+# Bench runs 570–579: does ML-KEM-768's timing depend on secrets? (ss CT.B)
 
-**In progress.** Rules for run 571: `../ct-rules.md` version 1, fixed at b3d3a2e before the first run. The file now holds version 2, for the next session.
+**We found no dependence of timing on secret data, and one of the three questions stayed open.** Decapsulation (valid against
+tampered ciphertexts) and encapsulation pass. The test of the job *behind* a secret one (NEXT) found nothing either, but it
+couldn't see finely enough to count as a pass. The first session was void and is reported in full below.
+
+## The claim, by the rules
+
+> On the PolarFire Splash Kit, with one ML-KEM-768 engine at 100 MHz, we found no dependence of timing on secret data.
+> One of our three comparisons, whether a job's secrets change the time of the job behind it, was inconclusive: it
+> would have found a difference of 45 ns, not the 20 ns we wanted.
+>
+> (a) Every job we ran, including keys, seeds and ciphertexts chosen for their special structure, took exactly the
+> number of clock cycles that our model predicts from public data alone.
+>
+> (b) Measured from a program on the host over about 706,000 jobs of each kind, decapsulating a valid and a tampered ciphertext
+> differed on average by 1.6 ns in the fastest 40% of jobs, with a 99% confidence interval of [-1.6, 4.9] ns. There, a
+> difference of 7.2 ns would have been found 9 times in 10; averaged over all jobs, only one of 464 ns. A delay that only
+> affects the other jobs could be several hundred ns and go unseen. The same test detected a known difference of 2 clock cycles
+> (20 ns) on the same card.
+
+**It may not be used for the submitted image** until ss 9 has repeated the runs on it.
+
+## All comparisons of the second session
+
+| Comparison | Jobs per class, about | Fastest jobs: share | Difference there, 99% interval | Found 9 times in 10 there | Averaged over all jobs | Largest of the seven \|t\| | Verdict |
+|---|---|---|---|---|---|---|---|
+| AA: the same kind twice | 491,000 | 38% | -0.33 ± 3.81 ns | 8.7 ns | 570 ns | 1.57 | `pass` |
+| KNOWN: 20 ns, exact | 77,000 | 90% | 17.22 ± 4.30 ns | 9.8 ns | 182 ns | 10.31, as it must | `detected` |
+| INJECT: 100 ns by the tool | 200,000 | 40% | 120.87 ± 6.58 ns | 14.7 ns | 841 ns | 47.32, as it must | `detected` |
+| DEC: valid or tampered ciphertext | 706,000 | 40% | 1.62 ± 3.18 ns | 7.2 ns | 464 ns | 1.31 | `pass` |
+| ENC: the secret seed m | 63,000 | 90% | -2.48 ± 4.71 ns | 10.7 ns | 218 ns | 1.35 | `pass` |
+| NEXT: the job behind a secret one | 1,000,000, the cap | 26% | 4.48 ± 19.56 ns | 44.1 ns | 349 ns | 1.51 | `inconclusive` |
+
+The threshold is |t| ≥ 4.5. Every figure of every line is in the runs below. The host was quiet throughout: load 0.00 to 0.19, and tasks
+waited for a CPU for at most 0.4% of a comparison's time.
+
+**INJECT reads 121 ns, not 100.** The rules ask only that it's detected. The tool's wait ends after *at least* 100 ns, so an
+overshoot is plausible, but nobody has tested that. KNOWN is the check of size, because the card's own counter confirms its delay.
+
+**Why NEXT is inconclusive, for ss 9:** its timed job waits behind another, so more of the host's wake-ups lie in its time. Only about a
+quarter of the jobs (370 to 380 µs) fall in the fast group, and that group is about 10 µs wide; the rest lie near 456 µs. The spread below
+the crop is about 2.5 µs, against 0.6 µs for DEC. The run hit the cap of 1,000,000 jobs per class. At this noise, 20 ns needs about
+**4.9 million per class, about 72 minutes** on the card. A quieter host, or a second machine, would help as well. That is advice for ss 9.
+It doesn't reopen the result.
+
+## The rules, and whether we kept them
+
+- **Fixed before the runs:** version 1 at b3d3a2e before run 570, version 2 at 12c86fb before run 573. Neither `sw/` nor the rules
+  changed between K and the last run.
+- **Reviewed:** an independent review of version 2 asked for changes to its text and found no error in the statistics or the code.
+- **Followed row by row:** run 571 "void session", 574 a valid `ct-a`, 576 two times "pass", 578 "inconclusive". No repeat, rerun or
+  invalid run in the second session. Seeds 5000 and 6000 weren't used.
+- **The crop rule was changed after the void session,** when only AA samples existed. That is explained below and in the rules' history.
+
+## What it doesn't show
+
+- That no leak exists: it covers the inputs tried, down to the stated resolution.
+- Power or electromagnetic leakage: not measured, and the engine has no masking.
+- Other cards, temperatures, clocks or hosts: this is one card, one host, one sitting, and the temperature wasn't controlled.
+- The final image: this is today's single engine. ss 9 repeats the runs on the submitted image.
+- OpenSSL, nginx or our provider: the timed path ends at our library.
+
+**The captures** (raw samples, histograms, tool output) are listed with their sha256 under each run. Subaya deletes them 180 days after the
+runs, about 2027-06-28, so they must be bundled before then.
+
+## First session
 
 | | |
 |---|---|
 | Image | build 1050, already on the kit (`hw-532-563.md`). Nothing is programmed |
 | Driver, scripts, tool | K = b3d3a2e3c5d29d48e2f9509aa9d390c291fbd3fc, on branch `cox/ss-ct-b` |
+| Rules | `../ct-rules.md` version 1 at that commit. The file now holds version 2, for the second session |
 | Cleared by | the coxswain, for 2026-12-30 from 07:00 UTC: `ct-a`, `ct-b`, `ct-c` with seed 1000 and a last preflight |
 | Command | plan 1831, Task 4, with one correction: `t` is local in its shell functions. As written, `pre` overwrote it, and `kit` would have sent the preflight twice. A dry run found it before anything was submitted |
 
@@ -141,6 +206,9 @@ each and a closing one. Image, driver build and command are those of run 571, ex
 | 574 | `ct-a`, seed 4000 | **valid session**: AA `pass`, KNOWN and INJECT `detected`, sweep without a finding |
 | 575 | preflight | accepted |
 | 576 | `ct-b`, seed 4000 | DEC `pass`, ENC `pass` |
+| 577 | preflight | accepted |
+| 578 | `ct-c`, seed 4000 | NEXT `inconclusive`, final: no detection, but it could only have seen 44.09 ns, not 20 |
+| 579 | closing preflight | accepted: no driver loaded, link x4 at 5 GT/s |
 
 ### Run 573: preflight
 
@@ -221,3 +289,48 @@ All listed captures equal the fetched files (`kit-captures.sh`).
     KIT_RESULT step=ct-b result=pass rc=0 seconds=359 kernel_bad=0 aer_uncor=0:0
 
 All listed captures equal the fetched files (`kit-captures.sh`).
+
+### Run 577: preflight
+
+    /proc/pressure/cpu:some avg10=0.00 avg60=0.00 avg300=0.00 total=9017903741
+    /proc/pressure/cpu:full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+    /proc/pressure/io:some avg10=0.27 avg60=0.15 avg300=0.03 total=28942529648
+    /proc/pressure/io:full avg10=0.27 avg60=0.15 avg300=0.03 total=26383753234
+    /proc/pressure/memory:some avg10=0.00 avg60=0.00 avg300=0.00 total=3835752254
+    /proc/pressure/memory:full avg10=0.00 avg60=0.00 avg300=0.00 total=3809250803
+    0.12 0.05 0.01 1/802 3163269
+    MemAvailable:   29479680 kB
+    KIT_PRE result=pass card=0000:85:00.0 load=0.12 speed=5.0 width=4 driver=none aer_uncor=0
+
+### Run 578: `ct-c`, seed 4000
+
+    /proc/pressure/cpu:some avg10=0.00 avg60=0.00 avg300=0.00 total=9017907124
+    /proc/pressure/cpu:full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+    /proc/pressure/io:some avg10=0.22 avg60=0.14 avg300=0.03 total=28942529648
+    /proc/pressure/io:full avg10=0.22 avg60=0.14 avg300=0.03 total=26383753234
+    /proc/pressure/memory:some avg10=0.00 avg60=0.00 avg300=0.00 total=3835752254
+    /proc/pressure/memory:full avg10=0.00 avg60=0.00 avg300=0.00 total=3809250803
+    0.11 0.05 0.01 1/803 3163370
+    MemAvailable:   29481700 kB
+    SSLIB_RESULT mode=info image=2 regs=3 slots=256 drvmode=2 errors=0
+    SSLIB_RESULT mode=ct cmp=next seed=4000 load=1 clk_mhz=100 jobs=2020000 n=2000000 crop_us=379.41 p90_us=475.42 p99_us=509.68 t_all=-1.45 t_p99=-0.92 t_p90=-1.39 t_var=1.51 t_tail=-0.97 t_crop=0.59 t_share=1.16 diff_ns=4.48 ci99=19.56 resolve_ns=44.09 shrink=0.901 kept=0.260 resolve_all_ns=348.93 verdict=inconclusive errors=0
+    SSLIB_RESULT mode=info image=2 regs=3 slots=256 drvmode=2 errors=0
+    SSDRV_CAPTURE name=ct-next.hist.csv bytes=139448 sha256=f6c6bdd017331ff388dd931982f238bc79e16889a8f0a1fdcfbed7efd305c7cb
+    SSDRV_CAPTURE name=ct-next.raw bytes=8000048 sha256=754c0fefb91b9c2680a5f8d1f99a61eb175123993daa96c95bd6093bf4ec4075
+    SSDRV_CAPTURE name=tool-ct-next.txt bytes=327 sha256=98d15f3b53bc7213ba2d823d0ef3a6a0d676e6f6371dbd0c41f0f04ba0395ecd
+    SSDRV_RESULT mode=ct-c result=pass seed=4000 iommu=DMA-FQ speed=5GT/s width=x4 info=0 ct-next=0 next_verdict=inconclusive next_load=0.18:0.02 next_cpu_wait=2799ms/890s info-after=0 ct_jobs=4040000 ct_irqs=4039972 kernel_bad=0 dmar=0 probe=2 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off
+    KIT_RESULT step=ct-c result=pass rc=0 seconds=896 kernel_bad=0 aer_uncor=0:0
+
+All listed captures equal the fetched files (`kit-captures.sh`).
+
+### Run 579: closing preflight
+
+    /proc/pressure/cpu:some avg10=0.00 avg60=0.00 avg300=0.00 total=9020756871
+    /proc/pressure/cpu:full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+    /proc/pressure/io:some avg10=0.22 avg60=0.12 avg300=0.02 total=28943234846
+    /proc/pressure/io:full avg10=0.22 avg60=0.12 avg300=0.02 total=26384456026
+    /proc/pressure/memory:some avg10=0.00 avg60=0.00 avg300=0.00 total=3835752258
+    /proc/pressure/memory:full avg10=0.00 avg60=0.00 avg300=0.00 total=3809250806
+    0.01 0.05 0.01 1/802 3165851
+    MemAvailable:   29483980 kB
+    KIT_PRE result=pass card=0000:85:00.0 load=0.01 speed=5.0 width=4 driver=none aer_uncor=0

@@ -45,7 +45,7 @@ How to read the result:
 
 | Line | Meaning |
 |---|---|
-| `verdict=pass` | no detection, and a 20 ns difference would have been seen in the fastest jobs, whose share is `kept`. Over all jobs only `resolve_all_ns` would have been |
+| `verdict=pass` | no detection, and a 20 ns difference would have been seen in the fastest jobs, whose share is `kept`. Averaged over all jobs, only `resolve_all_ns` would have been |
 | `verdict=inconclusive` | too much noise to say. **Not** a pass |
 | `verdict=repeat` | a detection. Run it once more with another seed (`--seed N`; on the bench `seed=N`), then `ct-judge` both, which refuses two runs with one seed, or with different `--load` or `--clk-mhz` |
 | `SSLIB_FINDING kind=possible-timing-leak` | a right answer in a cycle count its public inputs don't explain. Report it before running anything again; the same `--seed` repeats the same jobs |
@@ -58,6 +58,9 @@ The pilot picks where the main statistic crops, without looking at the class (`c
 `ss-ct-study F.raw shape|crops|size D TRIALS` shows what a run's saved samples say about the noise, which crop
 pilots would pick, and whether an added shift of D ns comes back at its size. It never compares the file's
 own two classes. `docs/hw/runs/hw-ct-b.md` was made with it.
+
+**Result on the kit** (2026-12-30, one engine): no dependence of timing on secrets found; `dec` and `enc` pass, `next` is
+inconclusive. Figures and limits: `docs/hw/runs/hw-ct-b.md`.
 
 With `--fake` the times are made up (cycles at 10 ns plus noise), because the C model isn't
 constant-time. That tests the harness, never the card.

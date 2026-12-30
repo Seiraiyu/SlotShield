@@ -3233,8 +3233,8 @@ CT.A ran on the kit. That is plan CT.B.
 
 ## ss CT.B results
 
-Design 1827, plan 1831: the timing runs on the kit. The host runs on Subaya are below; the kit runs are in
-their own record under `docs/hw/runs/`. The commits are on `evidence/ss-ct-b`.
+Design 1827, plan 1831: the timing runs on the kit. The host runs on Subaya are below; the kit runs 570
+to 579 are in [`docs/hw/runs/hw-ct-b.md`](../docs/hw/runs/hw-ct-b.md). The commits are on `evidence/ss-ct-b`.
 
 | Job | Run | Commit | Log sha256 | Result |
 |---|---|---|---|---|
