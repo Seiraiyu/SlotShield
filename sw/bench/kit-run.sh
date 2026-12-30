@@ -21,7 +21,8 @@ KIT_ART=${KIT_ART:-../artifact}
 KIT_JOURNAL=${KIT_JOURNAL:-journalctl -kb --no-pager -o short-precise}
 KIT_BAD='soft lockup|hard LOCKUP|blocked for more than|rcu.*(stall|self-detected)|BUG:|Oops|general protection|Call Trace|Hardware Error|severity=Uncorrect|DPC:|Link Down|DMAR: \[(DMA (Read|Write)|INTR-REMAP)'
 
-kit_dev() { # the sysfs path of our one function, or nothing
+# the sysfs path of our one function, or nothing
+kit_dev() {
   for d in "$KIT_SYS"/bus/pci/devices/*; do
     [ -r "$d/vendor" ] || continue
     if [ "$(cat "$d/vendor")" = 0x11aa ] && [ "$(cat "$d/device")" = 0x1556 ] &&
@@ -32,23 +33,27 @@ kit_dev() { # the sysfs path of our one function, or nothing
   done
 }
 
-kit_aer() { # uncorrectable PCIe errors counted so far by the card and the port above it, or none
+# uncorrectable PCIe errors counted so far by the card and the port above it, or none
+kit_aer() {
   d=$(kit_dev)
   if [ -z "$d" ]; then echo none; return 0; fi
   cat "$d"/aer_dev_nonfatal "$d"/aer_dev_fatal "${d%/*}"/aer_dev_nonfatal "${d%/*}"/aer_dev_fatal 2> /dev/null |
     awk '/^TOTAL_ERR/ { s += $2 } END { print s + 0 }'
 }
 
-kit_tools() { # is a bench tool running?
+# is a bench tool running?
+kit_tools() {
   grep -qxE 'ssmlkem-kat|ssdma-loop' "$KIT_PROC"/[0-9]*/comm 2> /dev/null
 }
 
-kit_log() { # this boot's whole kernel log into kit.tmp; fails unless it starts with the boot
+# this boot's whole kernel log into kit.tmp; fails unless it starts with the boot
+kit_log() {
   # An error-free read isn't enough: a log we may not read, or one cut short, would look clean.
   $KIT_JOURNAL > kit.tmp 2> /dev/null && grep -q 'Linux version' kit.tmp
 }
 
-kit_fin() { # kit_fin <tag and fields before the result> pass|fail <fields> [detail]
+# kit_fin <tag and fields before the result> pass|fail <fields> [detail]
+kit_fin() {
   echo "$1 result=$2 $3${4:+ detail=$4}"
   if [ "$2" = pass ]; then exit 0; fi
   exit 1
@@ -70,7 +75,8 @@ kit_preflight() {
   kit_fin KIT_PRE pass "$f"
 }
 
-kit_gate() { # returns 0 only for exactly one .job with the wanted hash
+# returns 0 only for exactly one .job with the wanted hash
+kit_gate() {
   n=$(find "$KIT_ART" -type f -name '*.job' 2> /dev/null | wc -l | tr -d ' ')
   g=none
   if [ "$n" = 1 ]; then g=$(find "$KIT_ART" -type f -name '*.job' -exec sha256sum {} + | cut -d' ' -f1); fi
