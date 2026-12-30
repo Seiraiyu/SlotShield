@@ -572,6 +572,7 @@ threads() { # threads <n>: n new threads, and n clients that each do one handsha
   is "$1 threads: ss-tlsload" $c 0
   first=$(($(count selftests) - first)) # a thread tests itself once, before its first handshake
   note "threads=$1 clients=$clients first_handshakes=$first within_s=$(field seconds "$W/cold") card_jobs_at_once=$(sed -n 's/.*inflight \([0-9]*\).*/\1/p' "$W/seen" | sort -n | tail -n 1) looks=$(grep -c inflight "$W/seen") p99_us=$(field p99_us "$W/cold") max_us=$(field max_us "$W/cold") moved=\"$(rose)\""
+  # card_jobs_at_once says whether they queued at the card. The card fake holds one job at most, so there it says nothing
   # If each connection went to a thread by pure chance, n of them would reach 63% of n threads (1 - 1/e)
   is "$1 threads: at least 63% of them did a first handshake" "$([ "$first" -ge $((63 * $1 / 100)) ] && echo yes || echo "$first")" yes
   is "$1 threads: faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
