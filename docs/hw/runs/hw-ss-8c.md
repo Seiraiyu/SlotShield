@@ -1,6 +1,6 @@
 # Bench runs of ss 8.C: hybrid TLS on the kit
 
-> **Draft.** Sessions 0 and 1 are done. How session 2's figures are judged was written down before they were
+> **Draft.** Sessions 0, 1 and 2 are done. How session 2's figures are judged was written down before they were
 > measured. Session 3 hasn't run.
 
 **Hybrid TLS works on the card.** An unmodified nginx on bc2 served 41,000 X25519MLKEM768 handshakes to four different clients, 1,000 of them from Ubuntu's own nginx and OpenSSL. None failed, none fell back to software, and the driver counted exactly one card job per handshake, plus the provider's self-tests.
@@ -12,8 +12,8 @@
 | | |
 |---|---|
 | Image | build 1050: **one engine at 100 MHz**, `.job` sha256 `3c59da3d92a12f539de67d4dc860160ce2f94ce442ef8e0cab730f6e107736c6`. ss 7's image has more engines and must be measured again |
-| Scripts | sessions 0 and 1: 4fd4a6b (tag `evidence/ss-8c-kit`). Session 2's failed runs: 99d5f7d (`-3`), after an independent review with 14 findings on the first version and three more on the second. Slot 2b: d933ff3 (`-4`), reviewed again |
-| Archive | nginx 1.30.9, OpenSSL 3.5.10, liboqs 0.17.0 and our provider, built on Subaya and given to each run with `--input host:<run>:stack`. Sessions 0 and 1: run 35099, `STACK_SUMS` `6b546789e25f988815353520cbcb95b3ec3e5d2d34ac153683f0bd29ec67b802`. Session 2's failed runs: run 35146, `062bab41c982f6e0b7e71bded448c2618257f25c8657bf20fdaa190e384dcb93`. Slot 2b: run 35209, `5940b9ac5493e9899ea60b7f18f7fe0462734e1412b078e83ab45b9d3ec8656f` |
+| Scripts | sessions 0 and 1: 4fd4a6b (tag `evidence/ss-8c-kit`). Session 2's failed runs: 99d5f7d (`-3`), after an independent review with 14 findings on the first version and three more on the second. Slot 2b: d933ff3 (`-4`), reviewed again. The sleep test: 33451cb (`-5`), reviewed again |
+| Archive | nginx 1.30.9, OpenSSL 3.5.10, liboqs 0.17.0 and our provider, built on Subaya and given to each run with `--input host:<run>:stack`. Sessions 0 and 1: run 35099, `STACK_SUMS` `6b546789e25f988815353520cbcb95b3ec3e5d2d34ac153683f0bd29ec67b802`. Session 2's failed runs: run 35146, `062bab41c982f6e0b7e71bded448c2618257f25c8657bf20fdaa190e384dcb93`. Slot 2b: run 35209, `5940b9ac5493e9899ea60b7f18f7fe0462734e1412b078e83ab45b9d3ec8656f`. The sleep test: run 35300, `0db79f45a4b156fa43fb76a37ca3baba8d3a64a0354959de931c5af9af592fa5` |
 | Host | bc2: Intel Core Ultra 5 250K Plus, performance cores 0–5, efficiency cores 6–17, AVX2; glibc 2.43; its own OpenSSL is 3.5.5 |
 | Clock and sleep | governor `powersave`, preference `performance`, 0.8–5.3 GHz, turbo on. Idle states C1, C2 and C3 take 1, 127 and 1,048 µs to wake from, by the kernel's figures. Nothing was changed |
 | Placement | nginx on core 1, clients on cores 2–5, `nice` 10. The driver's two threads can't be pinned without root |
@@ -46,8 +46,9 @@
 | 601 | `tls-cost`, slot 2b | pass, 33 checks | 0.18 before, 1.08 after | `63e20e81f36c8a6420926fa8e62f7efd07ef2856e471a5a10ca4d8cfd7dc8b8f` |
 | 594 | `tls-load` | **fail**: the cores' load couldn't be measured (below) | 0.64 before, 1.75 after | `23f14ae114a84129e3de14cd74e9b7168f116c7e07295fbaf488442af7eca9dd` |
 | 603 | `tls-load`, slot 2b | pass, 88 checks | 0.92 before, 2.87 after | `a76f1eb294377ce080f39dd76ad758b63cc70e4de3f4a07c75e0ae0924e4ecc7` |
+| 611 | `tls-sleep` | pass, 27 checks | 0.42 before, 0.11 after | `c5710013e664ecbb8fbede6c64f116bcfc61ba8066afc8a62b0b3bac4fdd21e2` |
 
-Slot 2b ran from 14:53:25 to 15:00:44 UTC. Nobody else used bc2, no card reset or bad kernel line came, and the driver was unloaded after each run.
+Slot 2b ran from 14:53:25 to 15:00:44 UTC. Nobody else used bc2, no card reset or bad kernel line came, and the driver was unloaded after each run. The same holds for run 611, 15:48:48 to 15:50:23 UTC.
 
 ### Run 592: a failed run, and what it showed
 
@@ -117,7 +118,7 @@ Slot 2b ran from 14:53:25 to 15:00:44 UTC. Nobody else used bc2, no card reset o
 
 **Outside the rule, for information:** against C, OpenSSL's own code, the card's `host_ns` is lower with one process (11.8 against 19.5 µs) and higher with four (24.2 against 20.2). Neither may be quoted alone.
 
-**Why does the caller's own share grow with four processes?** The driver's threads cost the same, but the callers go from 5.3 to 17.8 µs per job. From the code: neither our provider nor libslotshield polls or spins; a job is one call to submit it and one that sleeps until it is done. The driver's mutex can make the kernel spin briefly, which wasn't measured. **A guess, not shown:** it is the price of a longer sleep, about 512 µs instead of 140, with colder caches, a deeper idle state and a slower clock after waking. The test is "What does sleeping cost?" below.
+**Why does the caller's own share grow with four processes?** The driver's threads cost the same, but the callers go from 5.3 to 17.8 µs per job. From the code: neither our provider nor libslotshield polls or spins; a job is one call to submit it and one that sleeps until it is done. The driver's mutex can make the kernel spin briefly, which wasn't measured. **Most of it is explained by a longer sleep**, about 512 µs instead of 140: a test of its own (run 611) showed that liboqs, too, gets 10 to 11 µs dearer when it sleeps that long before each operation. Whether that is colder caches, a deeper idle state or a slower clock after waking wasn't separated, and the driver may still add a share. See "What does sleeping cost?" below.
 
 **How to read it, decided before the measurement.** One process and four are judged separately, and each round by itself. **A's gap** is its `net_ns` minus its `host_ns`: the hard interrupts, and whatever else `host_ns` can't see.
 
@@ -203,7 +204,27 @@ A's lines also give `card_used=`, the rate as a share of 7,819/s. The scheduler'
 
 ### What does sleeping cost?
 
-Not run yet (`tls-sleep`; with session 3 or in a slot of its own). It tests the guess above: does a caller's CPU time per encapsulation grow because it sleeps longer? `ss-kemcost` sleeps 140 or 512 µs before each encapsulation, as long as a card's job takes with one process and with four. The software side needs no card, so it shows what sleeping alone can cost.
+**Run 611: a longer sleep is enough to explain most of the jump from one process to four.** All three rounds say so by the rule below, which was committed before the run. `user` + `sys` per encapsulation in µs:
+
+| | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| A, one process, no added sleep | 5.3 | 5.7 | 5.5 |
+| A, four processes, no added sleep | 18.9 | 17.9 | 17.9 |
+| **The jump** | **13.5** | **12.3** | **12.5** |
+| B, one process, no sleep (for comparison) | 7.7 | 7.8 | 7.8 |
+| B, one process, 140 µs | 9.4 | 9.4 | 9.7 |
+| B, one process, 512 µs | 20.1 | 20.2 | 19.9 |
+| **B's step**, as a share of the jump | **10.7** (79%) | **10.8** (88%) | **10.2** (82%) |
+| A, one process, 140 µs | 5.5 | 5.4 | 5.4 |
+| A, one process, 512 µs | 22.2 | 21.8 | 21.7 |
+| **A's step** | **16.7** | **16.4** | **16.3** |
+| B, four processes, 140 and 512 µs (beside the verdict) | 9.4, 21.0 | 9.5, 21.0 | 9.4, 20.8 |
+
+- **The sleeps were as long as they should be:** 141 to 143 µs and 531 to 610 µs. Every line with one process says `clock=ok`.
+- **A's step is bigger than the whole jump.** An added sleep isn't the same as a longer wait for the card: the job still sleeps for its own 140 µs or more afterwards, and its median time rises from 141 to about 234 µs. So the step shows that A's caller gets dearer too, not by how much with four processes.
+- **What it means for a server:** whoever waits longer between operations pays more CPU time for each, with the card and with software. A design that makes a caller wait longer, such as answers collected into batches, is likely to raise the caller's own cost.
+
+**What was tested:** does a caller's CPU time per encapsulation grow because it sleeps longer? `ss-kemcost` sleeps 140 or 512 µs before each encapsulation, as long as a card's job takes with one process and with four. The software side needs no card, so it shows what sleeping alone can cost.
 
 **How to read it, decided before the measurement.** All figures are `user` + `sys` per encapsulation, in the same round, 4,000 per process:
 
