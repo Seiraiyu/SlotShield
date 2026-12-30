@@ -1782,6 +1782,15 @@ sets    = ["nightly"]
 timeout = "30m"
 command = "sh ci/host/prov.sh secrets"
 
+# ss 8.B (design 1829; plan 8.B): unmodified nginx serving X25519MLKEM768 through the provider on the
+# card fake. tls-gate.sh compares the client's, the provider's and the card's counts in every run.
+# tls-smoke is ss 8's one pr job. It is a required check: after changing the pr set, run ci/protect.
+[job."tls-smoke"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "30m"
+command = "sh ci/host/tls-smoke.sh"
+
 # Can those tests fail? Ten rules of the design broken one at a time, each of which must be caught.
 # manual: run when sw/provider or its tests change.
 [job."prov-mutants"]
