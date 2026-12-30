@@ -561,8 +561,8 @@ expect     = "fail"
 expect_log = "different latencies"
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
-include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=16", "+leak"]
@@ -576,8 +576,8 @@ expect     = "fail"
 expect_log = "KAT_MISMATCH"
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
-include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=4", "+flip"]
@@ -590,11 +590,11 @@ sets     = ["manual"]
 timeout  = "30m"
 trace    = false
 expect     = "fail"
-expect_log = "WIPE: a job began"
+expect_log = "a job began with 0 of 1 owed wipes done"
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
-include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_mlkem_rand_test", "+kat_rand=4", "+drop_wipe"]
@@ -610,8 +610,8 @@ expect     = "fail"
 expect_log = "the role checker watched the slot writes: 0 cycles"
 top      = "ss_mlkem_uvm_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
-include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_mlkem_smoke_test", "+drop_role"]
@@ -626,11 +626,60 @@ expect     = "fail"
 expect_log = "twin B's role checker watched the slot writes: 0 cycles"
 top      = "ss_mlkem_ni_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_ni_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
-include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_mlkem_ni_test", "+ni_keys=2", "+drop_role"]
+
+# Plan 7.B: a program with one wait bit removed (verif/mlkem/neg/ssMlkemProgPkg.sv, written by mlkem_prog.py): ENCAPS's
+# first NTT doesn't wait for the CBD that writes its input. The ownership check must see two owners of a slot.
+[job."neg-mlkem-uvm-mask"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "30m"
+trace    = false
+expect     = "fail"
+expect_log = "OWNER rule 0"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem/SsMlkemBanks.sv", "rtl/mlkem/SsMlkemBuf.sv", "rtl/mlkem/SsMlkemClrGate.sv", "rtl/mlkem/SsMlkemCmp.sv", "rtl/mlkem/SsMlkemCodec.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemEngine.sv", "rtl/mlkem/SsMlkemHashIo.sv", "rtl/mlkem/SsMlkemLoad.sv", "rtl/mlkem/SsMlkemPolyFile.sv", "rtl/mlkem/SsMlkemSeeds.sv", "rtl/mlkem/SsMlkemSend.sv", "rtl/mlkem/SsMlkemSeq.sv", "rtl/mlkem/SsMlkemTop.sv", "rtl/mlkem/SsMlkemWords.sv", "rtl/mlkem/ssMlkemPkg.sv", "verif/mlkem/neg/ssMlkemProgPkg.sv", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_smoke_test"]
+
+# Plan 7.B: a leak from one job into the next one's time (+leak_nxt, SsMlkemLeakyWrap): the time line must fail ...
+[job."neg-mlkem-uvm-leaknext"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "60m"
+trace    = false
+expect     = "fail"
+expect_log = "MLKEM_TIMELINE"
+top      = "ss_mlkem_uvm_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_pairs_test", "+leak_nxt"]
+
+# ... and so must the lockstep comparison.
+[job."neg-mlkem-ni-leak"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "30m"
+trace    = false
+expect     = "fail"
+expect_log = "NONINTERFERENCE"
+top      = "ss_mlkem_ni_tb"
+tb       = "verif/mlkem/tb/ss_mlkem_ni_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/SsMlkemLeakyWrap.sv", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/mlkem/uvm", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_ni_test", "+ni_keys=2", "+leak_nxt"]
 
 # ss 5.C: host memory flips bit 0 of the first request's third beat (keygen's d). The KAT scoreboard
 # must see that the job at the engine isn't the one sent.
@@ -643,8 +692,8 @@ expect     = "fail"
 expect_log = "KAT_WIRE"
 top      = "ss_mlkem_sys_tb"
 tb       = "verif/mlkem/sys/ss_mlkem_sys_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys"]
-include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_mlkem_sys_smoke_test", "+corrupt=1"]
@@ -673,7 +722,7 @@ expect     = "fail"
 expect_log = "late 11: no beat is offered in the cycle after the clear"
 top      = "ss_mlkem_clr_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_clr_tb.sv"
-sources  = ["verif/common", "rtl/dma/ssDmaPkg.sv", "rtl/dma/SsDmaFifo.sv", "rtl/dma/SsDmaC2h.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemFrame.sv", "rtl/mlkem/SsMlkemClrGate.sv"]
+sources  = ["verif/common", "rtl/dma/ssDmaPkg.sv", "rtl/dma/SsDmaFifo.sv", "rtl/dma/SsDmaC2h.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemLoad.sv", "rtl/mlkem/SsMlkemSend.sv", "rtl/mlkem/SsMlkemClrGate.sv"]
 include  = ["verif/common"]
 plusargs = ["+test=all", "+nogate=1"]
 
