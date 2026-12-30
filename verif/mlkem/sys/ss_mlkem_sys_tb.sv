@@ -187,6 +187,9 @@ module ss_mlkem_sys_tb #(
     virtual function longint unsigned irq_count();
       return f_n_irq();
     endfunction
+    virtual function int unsigned eng_rst_count(int unsigned k);
+      return 0;
+    endfunction
   endclass
 
   initial begin

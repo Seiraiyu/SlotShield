@@ -529,6 +529,42 @@ static noinline long ss_ioctl_dbg_times(struct ssf *f, void __user *arg)
 	mutex_unlock(&d->lock);
 	return copy_to_user(arg, &t, sizeof(t)) ? -EFAULT : 0;
 }
+
+/* SS_IOC_DBG_ENG, debug builds only (ss 7.D): the engines' registers */
+static noinline long ss_ioctl_dbg_eng(struct ssf *f, void __user *arg)
+{
+	struct ssd *d = f->d;
+	struct ss_dbg_eng u;
+	u64 v[SS_RING_ENG_WORDS];
+	long rc;
+	int i;
+
+	if (copy_from_user(&u, arg, sizeof(u)))
+		return -EFAULT;
+	if (u.set & ~(SS_DBG_ENG_EN | SS_DBG_ENG_RESET))
+		return -EINVAL;
+	mutex_lock(&d->lock);
+	if (d->dead)
+		rc = -ENODEV;
+	else
+		rc = ss_ring_dbg_eng(&d->ring, u.set & SS_DBG_ENG_EN ? u.en : -1,
+				     u.set & SS_DBG_ENG_RESET ? u.reset : 0, v);
+	if (rc == -ENODEV)
+		ss_mark_dead(d);
+	mutex_unlock(&d->lock);
+	if (rc)
+		return rc;
+	memset(&u, 0, sizeof(u));
+	u.count = v[0];
+	u.en = v[1];
+	u.busy = v[2];
+	u.off = v[2] >> 8;
+	for (i = 0; i < 8; i++) {
+		u.faults[i] = v[3] >> (8 * i);
+		u.jobs[i] = v[4 + i];
+	}
+	return copy_to_user(arg, &u, sizeof(u)) ? -EFAULT : 0;
+}
 #endif
 
 static long ss_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
@@ -552,6 +588,8 @@ static long ss_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		return ss_ioctl_dbg_tune(f, p);
 	case SS_IOC_DBG_TIMES:
 		return ss_ioctl_dbg_times(f, p);
+	case SS_IOC_DBG_ENG:
+		return ss_ioctl_dbg_eng(f, p);
 #endif
 	default:
 		return -ENOTTY;
