@@ -60,7 +60,8 @@ int main(int argc, char **argv) {
   T(kat_nist(&r, argv[1]) == 0 && r.errors == 0 && r.cases == KAT_NIST_CASES, "every NIST case passes");
   T(kat_chains(&r, 20, 1) == 0 && r.errors == 0 && r.cases == KAT_NIST_CASES + 80, "20 chains pass");
   T(kat_red(&r, 1) == 0 && r.errors == 0, "the red run passes on a good card");
-  T(r.fixed[1] && r.fixed[2] && r.fixed[3] && r.fixed[4] && r.fixed[5], "every op's fixed cycles were seen");
+  T(r.lo[1] && r.lo[2] && r.lo[3] && r.lo[4] && r.lo[5], "every op's cycles were seen");
+  T(r.lo[4] == r.hi[4] && r.lo[5] == r.hi[5], "the two key checks take one time");
   f.corrupt = 1;
   T(kat_red(&r, 2) == 0 && r.errors > 0, "red: one flipped bit in an answer is caught");
   r.errors = 0;

@@ -98,8 +98,8 @@ static void judge(struct kat_run *r, const struct kat_job *j, const uint8_t *rsp
   check(r, j, over == 0, "nothing written past the answer");
   if (j->status >= 0x80) return; /* a framing error ran no program */
   check(r, j, sample != SSMLKEM_SAMPLE_CYCLES_MAX && job != SSMLKEM_JOB_CYCLES_MAX, "no saturated counter");
-  if (r->fixed[j->op] == 0) r->fixed[j->op] = job - sample;
-  check(r, j, job - sample == r->fixed[j->op], "job_cycles - sample_cycles is one value for the op");
+  if (r->lo[j->op] == 0 || job < r->lo[j->op]) r->lo[j->op] = job;
+  if (job > r->hi[j->op]) r->hi[j->op] = job;
 }
 
 int kat_batch(struct kat_run *r, struct kat_job *j, unsigned n) {

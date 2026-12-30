@@ -4,12 +4,13 @@
 // file the bitstream is built from) on its streams, as SsPcieTop wires them (design 1738, "System
 // UVM"; plan 5.C). PF_PCIE's place is taken by ss 4's BAR0 agent and host memory model. Two passive
 // ss_mlkem_axis_ifs watch the seam: req_if is H2C, rsp_if is C2H. Bound here: AXI4 checks on both DMA
-// ports, the streams' stability, the soft reset emptying both, and 5.B's wipe
-// check and slot port contract (ss_mlkem_role_check), whose counts the test checks at its end.
+// ports, the streams' stability, the soft reset emptying both, and the engine's
+// ownership and wipe checks (ss_mlkem_checks.svh), whose counts the test checks at its end.
 // Plusargs: +UVM_TESTNAME=, +seed=, +corrupt=1 (host memory flips one request bit:
 // neg-mlkem-sys-corrupt), and ss_mlkem_nist_seq's.
 `include "uvm_macros.svh"
 `include "ss_tb_defs.svh"
+`include "ss_mlkem_checks.svh"
 
 module ss_mlkem_sys_tb;
   import uvm_pkg::*;
@@ -104,34 +105,14 @@ module ss_mlkem_sys_tb;
     clr |=> (!req_if.tvalid && !rsp_if.tvalid))
     else begin $error("a stream still valid after soft reset"); `SS_CHECK(0, "soft reset empties the streams") end
 
-  int unsigned wipes, owed;
-  ss_mlkem_wipe_check u_wipe (
-    .clk(clk), .rst_n(u_user.u_mlkem.rst_e_n_q),
-    .en(u_user.u_mlkem.u_eng.u_seq.o_wipe_en), .addr(u_user.u_mlkem.u_eng.u_seq.o_wipe_addr),
-    .job_begin(u_user.u_mlkem.u_eng.u_seq.o_job_begin), .wipe_req(u_user.u_mlkem.u_eng.u_seq.i_wipe_req),
-    .o_wipes(wipes), .o_owed(owed)
-  );
-  always @(wipes or owed) begin
-    req_if.wipe_done = wipes;
-    req_if.wipe_owed = owed;
+  // The engine as the image has it: who owns what, and the wipes.
+  `SS_MLKEM_CHECKS(a, u_user.u_mlkem, 1'b0, 1'b0)
+  always @(a_wipes or a_owed) begin
+    req_if.wipe_done = a_wipes;
+    req_if.wipe_owed = a_owed;
   end
-
-  // The polynomial slots' port contract (sim 28866), on the engine as the image has it.
-  int unsigned role_writes;
-  ss_mlkem_role_check u_role (
-    .clk(clk), .rst_n(u_user.u_mlkem.rst_e_n_q), .kind(u_user.u_mlkem.u_eng.uop.kind), .op(u_user.u_mlkem.u_eng.uop.op),
-    .sel_f(u_user.u_mlkem.u_eng.u_pf.i_sel_f), .sel_g(u_user.u_mlkem.u_eng.u_pf.i_sel_g), .sel_d(u_user.u_mlkem.u_eng.u_pf.i_sel_d),
-    .f_ra_a(u_user.u_mlkem.u_eng.u_pf.i_f_rd_addr_a), .f_ra_b(u_user.u_mlkem.u_eng.u_pf.i_f_rd_addr_b),
-    .g_ra_a(u_user.u_mlkem.u_eng.u_pf.i_g_rd_addr_a),
-    .d_ra_a(u_user.u_mlkem.u_eng.u_pf.i_d_rd_addr_a), .d_ra_b(u_user.u_mlkem.u_eng.u_pf.i_d_rd_addr_b),
-    .f_we(u_user.u_mlkem.u_eng.u_pf.i_f_wr_en), .d_we_a(u_user.u_mlkem.u_eng.u_pf.i_d_wr_en_a), .d_we_b(u_user.u_mlkem.u_eng.u_pf.i_d_wr_en_b),
-    .f_wr_a({u_user.u_mlkem.u_eng.u_pf.i_f_wr_addr_a, u_user.u_mlkem.u_eng.u_pf.i_f_wr_data_a_sec}),
-    .f_wr_b({u_user.u_mlkem.u_eng.u_pf.i_f_wr_addr_b, u_user.u_mlkem.u_eng.u_pf.i_f_wr_data_b_sec}),
-    .d_wr_a({u_user.u_mlkem.u_eng.u_pf.i_d_wr_addr_a, u_user.u_mlkem.u_eng.u_pf.i_d_wr_data_a_sec}),
-    .d_wr_b({u_user.u_mlkem.u_eng.u_pf.i_d_wr_addr_b, u_user.u_mlkem.u_eng.u_pf.i_d_wr_data_b_sec}),
-    .o_writes(role_writes)
-  );
-  always @(role_writes) req_if.role_writes = role_writes;
+  always @(a_writes) req_if.role_writes = a_writes;
+  always @(a_overlap) req_if.overlaps = a_overlap;
 
   // A hard stop past the UVM phase timeout (20M cycles).
   ss_tb_watchdog #(.MAX_CYCLES(25_000_000)) u_wd (.i_clk(clk));
