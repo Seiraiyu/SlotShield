@@ -60,7 +60,7 @@ module SsCluster #(
   logic [N_ENG-1:0]  a_valid, a_last, gnt, gnt_q, last_q;
   logic              gnt_act_q, m_valid, m_ready, m_last, c_valid;
   logic [63:0]       a_sec [N_ENG];
-  logic [63:0]       m_sec;
+  logic [63:0]       or_sec [N_ENG+1];        // the granted engine's word: an OR over masked ones
 
   // Round robin: the lowest bit of x above last's, else the lowest bit of x. One-hot, or zero if x is.
   function automatic logic [N_ENG-1:0] f_rr(input logic [N_ENG-1:0] x, input logic [N_ENG-1:0] last);
@@ -171,12 +171,17 @@ module SsCluster #(
   endgenerate
   assign o_eng_count = 4'(N_ENG);
 
+  assign or_sec[0] = '0;
+  generate
+    for (genvar gi = 0; gi < N_ENG; gi++) begin: l_or
+      assign or_sec[gi+1] = or_sec[gi] | (a_sec[gi] & {64{gnt_q[gi]}});
+    end
+  endgenerate
+
   // ---- out: gnt_q holds one engine from its answer's first word to its last ----
   always_comb begin
     m_valid = |(a_valid & gnt_q);
     m_last  = |(a_last & gnt_q);
-    m_sec   = '0;
-    for (int unsigned i = 0; i < N_ENG; i++) m_sec = m_sec | (a_sec[i] & {64{gnt_q[i]}});
     gnt     = f_rr(a_valid, last_q);
   end
 
@@ -202,7 +207,7 @@ module SsCluster #(
 
   SsClusterReg u_out (
     .i_clk(i_clk), .i_rst_n(rst_d_n_q),
-    .i_valid(m_valid), .o_ready(m_ready), .i_data_sec(m_sec), .i_last(m_last),
+    .i_valid(m_valid), .o_ready(m_ready), .i_data_sec(or_sec[N_ENG]), .i_last(m_last),
     .o_valid(c_valid), .i_ready(i_tready), .o_data_sec(o_tdata_sec), .o_last(o_tlast)
   );
 
