@@ -83,7 +83,13 @@ no new try starts with less than 65 ms left. The check at start-up may take a se
 only busy is never marked down, except at start-up, where "ready" means that it gave a right answer.
 One exception to the limit: a signal whose handler was installed with `SA_RESTART`. The kernel then
 restarts the driver's wait itself, with its full time, so the limit doesn't hold: the wait can then last
-until the driver's own 1 s deadline. Without `SA_RESTART`, the library takes the time already waited off.
+until the driver's own 1 s deadline. Measured on the kit with a card that doesn't answer (build 1050, run 643):
+1,007 ms with `SA_RESTART`, 104 ms with other signals, 102 ms with none. Without `SA_RESTART`, the library
+takes the time already waited off.
+
+One process sends one job and sleeps until it is done, so a server needs several to keep the card busy. On
+build 1050 (one engine at 100 MHz) four nginx workers on one core were the best of 1, 2 and 4; one worker reached 2,861
+handshakes/s and four 4,735 (run 603, `docs/hw/runs/hw-ss-8c.md`). Another image needs its own measurement.
 
 ### Differences from OpenSSL's own ML-KEM-768
 

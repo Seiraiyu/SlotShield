@@ -1,19 +1,18 @@
 # Bench runs of ss 8.C: hybrid TLS on the kit
 
-> **Draft.** Sessions 0, 1 and 2 are done. How session 2's figures are judged was written down before they were
-> measured. Session 3 hasn't run.
-
 **Hybrid TLS works on the card.** An unmodified nginx on bc2 served 41,000 X25519MLKEM768 handshakes to four different clients, 1,000 of them from Ubuntu's own nginx and OpenSSL. None failed, none fell back to software, and the driver counted exactly one card job per handshake, plus the provider's self-tests.
 
 **Does the card save the server CPU time? Not shown, and the figures point the other way.** On this image, one engine at 100 MHz, an encapsulation costs the server 11.8 µs of CPU with the card and 7.7 µs with liboqs, the best software. With four processes it is 24.2 against 8.1 µs. The card's figures are lower bounds.
 
 **How fast is it? Level with liboqs at best.** One server core reached 4,735 handshakes/s with the card and 4,798 with liboqs. The card needed four nginx workers for that and liboqs one, and the driver's threads used about 3% of a core that isn't counted here.
 
+**What if something breaks?** With killed workers, reloads, 200 card resets and the card taken away under load, nginx kept running. With `on_card_failure = software` no handshake was lost to the card. One limit has an exception: a caller whose signals use `SA_RESTART` can wait up to about 1 s for a card that doesn't answer, not 150 ms.
+
 | | |
 |---|---|
 | Image | build 1050: **one engine at 100 MHz**, `.job` sha256 `3c59da3d92a12f539de67d4dc860160ce2f94ce442ef8e0cab730f6e107736c6`. ss 7's image has more engines and must be measured again |
-| Scripts | sessions 0 and 1: 4fd4a6b (tag `evidence/ss-8c-kit`). Session 2's failed runs: 99d5f7d (`-3`), after an independent review with 14 findings on the first version and three more on the second. Slot 2b: d933ff3 (`-4`), reviewed again. The sleep test: 33451cb (`-5`), reviewed again |
-| Archive | nginx 1.30.9, OpenSSL 3.5.10, liboqs 0.17.0 and our provider, built on Subaya and given to each run with `--input host:<run>:stack`. Sessions 0 and 1: run 35099, `STACK_SUMS` `6b546789e25f988815353520cbcb95b3ec3e5d2d34ac153683f0bd29ec67b802`. Session 2's failed runs: run 35146, `062bab41c982f6e0b7e71bded448c2618257f25c8657bf20fdaa190e384dcb93`. Slot 2b: run 35209, `5940b9ac5493e9899ea60b7f18f7fe0462734e1412b078e83ab45b9d3ec8656f`. The sleep test: run 35300, `0db79f45a4b156fa43fb76a37ca3baba8d3a64a0354959de931c5af9af592fa5` |
+| Scripts | sessions 0 and 1: 4fd4a6b (tag `evidence/ss-8c-kit`). Session 2's failed runs: 99d5f7d (`-3`), after an independent review with 14 findings on the first version and three more on the second. Slot 2b: d933ff3 (`-4`), reviewed again. The sleep test and session 3: 33451cb (`-5`), reviewed again. The reviewers were independent Claude sessions |
+| Archive | nginx 1.30.9, OpenSSL 3.5.10, liboqs 0.17.0 and our provider, built on Subaya and given to each run with `--input host:<run>:stack`. Sessions 0 and 1: run 35099, `STACK_SUMS` `6b546789e25f988815353520cbcb95b3ec3e5d2d34ac153683f0bd29ec67b802`. Session 2's failed runs: run 35146, `062bab41c982f6e0b7e71bded448c2618257f25c8657bf20fdaa190e384dcb93`. Slot 2b: run 35209, `5940b9ac5493e9899ea60b7f18f7fe0462734e1412b078e83ab45b9d3ec8656f`. The sleep test and session 3: run 35300, `0db79f45a4b156fa43fb76a37ca3baba8d3a64a0354959de931c5af9af592fa5` |
 | Host | bc2: Intel Core Ultra 5 250K Plus, performance cores 0–5, efficiency cores 6–17, AVX2; glibc 2.43; its own OpenSSL is 3.5.5 |
 | Clock and sleep | governor `powersave`, preference `performance`, 0.8–5.3 GHz, turbo on. Idle states C1, C2 and C3 take 1, 127 and 1,048 µs to wake from, by the kernel's figures. Nothing was changed |
 | Placement | nginx on core 1, clients on cores 2–5, `nice` 10. The driver's two threads can't be pinned without root |
@@ -253,9 +252,51 @@ A's lines also give `card_used=`, the rate as a share of 7,819/s. The scheduler'
 - **The jump also contains a change of place.** A with one process is pinned to core 1; A with four may move between cores 2–5. B with four processes, asleep for 140 and 512 µs, is measured the same way and stands beside the verdict without changing it.
 - **Which part of the price is caches, idle state or clock.** The clock is measured in a busy loop, so it doesn't show how slow a core is just after waking. The idle states that the cores really used aren't recorded.
 
-## Session 3: what if something breaks?
+## Session 3: what if something breaks? (2026-12-30, 19:15:04 to 19:18:05 UTC)
 
-Not run yet.
+**nginx kept running through every fault tried here.** The policy `on_card_failure` decides what happens while there is no card: `software` lost no handshake, and `fail` refused every one, as it is meant to.
+
+| Run | What | Result | bench.log sha256 |
+|---|---|---|---|
+| 635 | `tls-nist` | pass, 4 checks | `a1c2db75e0eec1acffeee793add67bb7047e69c4825e21a00fe0c864eced2630` |
+| 637 | `tls-kills` | pass, 10 checks | `4699998748054643f0ac0c79f3c001570878e13a2ab388bc83f1b5ab192ae739` |
+| 639 | `tls-reloads` | pass, 7 checks | `54b3ea4a9f54c821e21f78541fe423f3df10ecf492629fb66d6adb75f71ed387` |
+| 641 | `tls-resets`, debug driver | pass, 17 checks | `c9cdffa8dcd155626003d96075ca86b3e85a8099512b9a42f5eb317496baaf78` |
+| 643 | `tls-limit`, debug driver | pass, 13 checks | `cab0170e0562ecbf7d4e829be0d5c6b6b97a28eb6dc9a514f941d6b919598369` |
+| 645 | `tls-gone` | pass, 30 checks | `8208a8e0d01c946ab123ed3cbae181f5436988fef7920d50df0190be7ed391a6` |
+| 647 | `tls-nist` again | pass, 4 checks | `4f8152cfdc046609a1e1357f9b7a2009f6129aad7b903519e67566b4e3275b24` |
+
+The even runs between them, and 648 at the end, are preflights that passed. The scripts are 33451cb (`-5`) and the archive is run 35300's, as in the sleep test. bc2 had the same boot id throughout. After each run the driver was unloaded, the card's bus mastering was off, and there was no bad kernel line, IOMMU fault or PCIe error.
+
+Load came from `ss-tlsload` with three connections at a time, against nginx with four workers. After each fault a clean run of 1,000 handshakes followed, and the gate accepted it: one card job per handshake, no fallback, no retry. The nginx was the one that had just met the fault, except after `tls-gone` (below).
+
+| Fault, under load | Handshakes done | Lost | Slowest | What the provider did |
+|---|---|---|---|---|
+| 100 workers killed with `SIGKILL` | 22,468 | 32, at most one per connection and kill allowed | 2.6 ms | nothing unusual. The driver made no reset |
+| nginx reloaded 20 times | 23,000 | 0 | 5.8 ms | nothing unusual |
+| 100 card resets, `fail` | 7,500 | 0 | 4.7 ms | 37 retries |
+| 100 card resets, `software` | 7,500 | 0 | 4.4 ms | 39 retries, no fallback |
+| card taken away, `fail` | 701 | 5,299, **as intended**: this policy refuses to go on without the card | 2.6 ms | an error for each lost handshake |
+| card taken away, `software` | 7,500 | 0 | 7.3 ms | 6,834 fallbacks, 20 of them for the check below |
+
+- **Killed workers:** a handshake is lost when its own worker dies. The jobs that a dead worker left on the card disturbed nobody else.
+- **Resets:** jobs were on the card at 33 and 38 of the 100 resets. The provider sends such a job again with the same seeds.
+- **All 200 resets happened, though the kernel log has only 20 lines about them** (`card_reset_lines=20`). The driver limits how often it writes that line, so that a card resetting in a loop can't flood the log: at most 10 lines in 5 s, the kernel's default. Each batch of 100 took well under 5 s, so each left 10 lines, counting 1 to 10 and 101 to 110. What counts every reset is the driver's own counter, `resets 200` in `slotshield-tool info` after the step. `slotshield-tool nudge` also reports `resets=100` for each batch.
+- **Card taken away:** the kernel removed the PCI device (`remove`), and a rescan brought it back. Nobody pulled a card. Without it, 20 handshakes took 1 ms each or less. With `fail` the client gets the alert "illegal parameter"; with `software` all 20 succeeded, and the gate rejected that run because there was no card. An nginx started without a card behaves the same way.
+- **Card back:** the nginx that was started without a card used it as soon as it was back. **Not tried on the kit:** the nginx that lost its card under load was stopped before the card returned. On the fake card, a process whose card stopped answering uses it again a second later (`tls-negative`, `prov-kat`).
+
+**How long can a card that doesn't answer hold up a caller?** The debug driver stopped the card from answering, and the driver reset it after its 1 s deadline. The provider's own limit is 150 ms per operation, retries included.
+
+| Caller | Slowest operation | Limit of the check |
+|---|---|---|
+| `ss-kemcost`, no signals | 102 ms | 170 ms |
+| `ss-kemcost`, signals without `SA_RESTART` | 104 ms | 170 ms |
+| `ss-kemcost`, signals with `SA_RESTART` | **1,007 ms** | 1,500 ms |
+| nginx, `SIGUSR1` about every 10 ms | 102 ms (whole handshake) | 200 ms |
+
+**The 150 ms promise has an exception: a caller whose signal handlers use `SA_RESTART` can wait up to about 1 s.** The kernel starts the wait again at each signal, so only the driver's 1 s deadline ends it. This was known and is in `sw/provider/README.md`; now it is measured. nginx's handlers don't use `SA_RESTART`.
+
+**The order differed from the plan's, decided before the session.** The plan had `tls-gone` third of the five faults. It ran last of them, because it takes the card off the bus: had the card not come back, the other faults could not have been tried. `tls-nist` ran first as well as last, so that a card already in a bad state would show before any fault.
 
 ## For ss 9
 
@@ -266,6 +307,7 @@ Not run yet.
 
 ## What this doesn't show
 
+- An nginx that loses the card under load and then gets it back, on the kit. Only a card that stopped answering, on the fake card.
 - Any figure for ss 7's image, or energy (ss 9).
 - A client on another machine, or a server for real users.
 - HAProxy and OpenVPN, which use threads (8.D).
