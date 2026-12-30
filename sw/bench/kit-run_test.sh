@@ -177,6 +177,37 @@ RC=0
 sh "$D/kit-ready.sh" < /dev/null > "$T/out.txt" 2>&1 || RC=$?
 expect "ready: an empty log" 1 "KIT_READY result=fail"
 
+# kit-captures.sh: a fetched run, two captures
+sha() { sha256sum < "$1" | cut -d' ' -f1; }
+fetched() {
+  rm -rf "$T/f"
+  mkdir -p "$T/f/script/out"
+  echo one > "$T/f/script/out/ct-aa.raw"
+  echo other > "$T/f/script/out/tool-ct-aa.txt"
+  {
+    echo 'echo "SSDRV_CAPTURE name=x" is what the script text would say'
+    for x in ct-aa.raw tool-ct-aa.txt; do
+      echo "SSDRV_CAPTURE name=$x bytes=$(wc -c < "$T/f/script/out/$x" | tr -d ' ') sha256=$(sha "$T/f/script/out/$x")"
+    done
+    echo "SSDRV_RESULT mode=ct-a result=pass"
+  } > "$T/f/bench.log"
+}
+caps() { RC=0; sh "$D/kit-captures.sh" "$T/f" "$@" > "$T/out.txt" 2>&1 || RC=$?; }
+fetched; caps ct-aa.raw tool-ct-aa.txt
+expect "captures: all there, all equal" 0 "KIT_CAPTURES result=pass files=2 bad=0"
+echo x >> "$T/f/script/out/ct-aa.raw"; caps ct-aa.raw
+expect "captures: a changed file" 1 "differs: ct-aa.raw"
+fetched; rm "$T/f/script/out/ct-aa.raw"; caps ct-aa.raw
+expect "captures: an upload that failed" 1 "missing: ct-aa.raw"
+fetched; caps ct-aa.raw ct-known.raw
+expect "captures: one the run should have listed" 1 "not listed by the run: ct-known.raw"
+fetched; sed -i '/^SSDRV_CAPTURE/d' "$T/f/bench.log"; caps
+expect "captures: a run that lists none" 1 "KIT_CAPTURES result=fail files=0"
+fetched; sed -i 's/$/\r/' "$T/f/bench.log"; caps ct-aa.raw
+expect "captures: a log with carriage returns" 0 "KIT_CAPTURES result=pass files=2 bad=0"
+rm "$T/f/bench.log"; caps ct-aa.raw
+expect "captures: no log" 1 "KIT_CAPTURES result=fail files=0"
+
 rm -rf "$T"
 if [ "$fails" -ne 0 ]; then echo "kit-run_test: $fails case(s) failed"; exit 1; fi
 echo "kit-run_test: every case passed"
