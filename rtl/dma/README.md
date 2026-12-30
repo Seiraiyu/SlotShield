@@ -2,7 +2,7 @@
 
 ss 4's scatter-gather DMA (design 1670): our own SystemVerilog, written from the AMBA AXI4 specification and design 1670. No third-party RTL; Microchip's PF_PCIE is generated from configuration under `fpga/`, never copied here.
 
-**Status: verified in UVM on RyuSim (frontdoor only) and plain SV.** The UVM environment `verif/dma/uvm/` (plan 1672 Tasks 13–18) and every `dma-plain-*` scenario are green on RyuSim 2.4.2-9b1369c (re-proved in ss 2W: `ci/README.md`, "ss 2W results"; first on 2.4.1-44e4a2d); `dma-smoke` is the block's `pr` check, the rest run `nightly` (runs in `ci/README.md`, "ss 4.A.0 results" and "ss 4.A results"). Integrated in `fpga/pcie/SsPcieTop` behind PF_PCIE (`pcie-regen` build 890, timing met; "ss 4.B results"); on the kit: Gen2 x4, loopback green, 404 MB/s each way, 119,582 pkt/s (plan 4.C, build 912, bench runs 325–331). Under 2.4.0 the plain runs were red from [RyuSimAlt #901](https://github.com/Seiraiyu/RyuSimAlt/issues/901), a simulator scheduling bug, not ours.
+**Status: verified in UVM on RyuSim (frontdoor only) and plain SV, and measured on the kit.** ss 7.C's DMA (register map v4) passes every `dma-*` and `dma-plain-*` job on RyuSim 2.4.3-88c1df4: `ci/README.md`, "ss 7.C results". `dma-smoke` and `dma-plain-smoke` are its quick checks; `ci/README.md`, "Sets", says which run on a PR. On the kit at Gen2 x4 (build 1082, bench runs 649–706) it carries 198,910 loopback packets/s through VFIO and 180,073 jobs/s through our driver, at 100 MHz with 3.437 ns to spare. ss 4's DMA did 119,582 packets/s (build 912, runs 325–331; "ss 4.B results"). The engine image with this DMA (build 1083) meets timing but hasn't been on the kit.
 
 | File | What it is |
 |------|------------|
