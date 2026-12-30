@@ -4,7 +4,7 @@
 #
 # ci/host/tls-kit.sh: the bench script's rehearsal (plan 8.C). Every step of sw/provider/tools/kit-tls.sh
 # runs here on the card fake with smaller counts, so that a kit session isn't the first time its lines are
-# run. ss-fakectl stands in for slotshield-tool, and a script for the root helper. Then three runs that must
+# run. ss-fakectl stands in for slotshield-tool, and a script for the root helper. Then the runs that must
 # fail. What it can't rehearse: speeds, AVX2, Ubuntu's nginx, the driver's threads, and a signal that
 # restarts a system call. Subaya host lane, nightly.
 # Ends with one line: REPO_CHECK name=tls-kit result=pass|fail|error
@@ -19,16 +19,20 @@ ctl new
 cat > "$W/helper" <<END
 #!/bin/sh
 c() { "$B/ss-fakectl" "$CTL" "\$@"; }
+echo "\$1" >> "$W/helper-calls"
 case \$1 in
   remove) c set open_err 2; c set mode 4; c set losses "\$(date +%s)"; rm -f "$W/device" ;; # the node goes: ENOENT
   rescan) ;;
-  drv-bind) c set mode 0; c set open_err 0; : > "$W/device" ;;
+  drv-bind) [ ! -e "$W/no-bind" ] || exit 1; c set mode 0; c set open_err 0; : > "$W/device" ;;
 esac
 END
+K='bc2 kernel: slotshield 0000:85:00.0:'
+echo "$K slotshield0: SSPC v3, engine image, 256 slots, interrupt mode" > "$W/kernel"
 step() { # step <step> [setting...]
   s=$1
   shift
-  env KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_HELPER="sh $W/helper" KIT_DEV="$W/device" KIT_MODULE="$FAKE" \
+  : > "$W/helper-calls"
+  env KIT_KERNEL="cat $W/kernel" KIT_LOST='slotshield .*: the card did not come back' KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_HELPER="sh $W/helper" KIT_DEV="$W/device" KIT_MODULE="$FAKE" \
     KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2= KIT_CYCLES=10000000 KIT_NGINX="$S/bin/nginx" "$@" \
     sh "$ROOT/sw/provider/tools/kit-tls.sh" "$s" > "$W/$s.txt" 2>&1
 }
@@ -58,6 +62,23 @@ END
 red "jobs that the driver never saw" nist "the driver's submitted jobs" KIT_TOOL="sh $W/deaf"
 red "a card that never went away" gone "fail: handshakes without the card" KIT_HELPER=true
 red "a nudge that did nothing" resets "fail: some jobs were on the card" KIT_TOOL="sh $W/deaf"
+red "liboqs that didn't load, so OpenSSL did its work" load "side B, 1 workers, 1 clients: liboqs did each one" KIT_TWIN="$W/no.so"
+red "a side C that has our provider" load "side C: our provider isn't in it" KIT_NONE="$FAKE"
+red "a load that doesn't run" kills "kills: the load runs" KIT_LOAD=false
+red "the same with the card taken away" gone "fail: the load runs" KIT_LOAD=false
+if [ -s "$W/helper-calls" ]; then echo "RED: the card was taken away without a load"; BAD="$BAD red-unloaded"; fi
+: > "$W/no-bind"
+red "a card that can't be bound again" gone "fail: the card is back"
+if grep -q 'policy=software' "$W/gone.txt"; then echo "RED: it went on after that"; BAD="$BAD red-went-on"; fi
+rm "$W/no-bind"
+sh "$W/helper" drv-bind
+echo "$K the card did not come back from its soft reset (-110), STATUS 2" >> "$W/kernel"
+red "a card that got stuck when it was taken away" gone "fail: the driver let go of the card cleanly"
+if grep -q 'rescan\|drv-bind' "$W/helper-calls"; then echo "RED: a stuck card was bound again"; BAD="$BAD red-rebound"; fi
+sh "$W/helper" drv-bind
+step cost KIT_MAX_KHZ=99000000
+grep -q ' side=B .*clock=low' "$W/cost.txt" || { echo "RED: a clock far below the core's fastest isn't flagged"; BAD="$BAD red-clock"; }
+if grep ' side=A .* cycles=' "$W/cost.txt"; then echo "RED: a cycle count for the card's side"; BAD="$BAD red-cycles"; fi
 at "done"
 [ -z "$BAD" ] || die fail "$(echo $BAD)"
 out pass

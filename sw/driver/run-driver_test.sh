@@ -37,12 +37,16 @@ case $1 in
     echo unloaded ;;
   drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; : > "$FAKE/bound"; rm -f "$FAKE/vfio"; probed; echo "bdf=0000:85:00.0 driver=slotshield" ;;
   lnk)
+    [ ! -e "$FAKE/off" ] || exit 1
     if [ -e "$FAKE/bound" ] || [ -e "$FAKE/bm-stuck" ]; then cat "$FAKE/lspci.txt"
     else sed 's/BusMaster+/BusMaster-/' "$FAKE/lspci.txt"; fi ;;
   remove) # as unload-<n>: a line in at-remove joins the kernel log now
     if [ -e "$FAKE/at-remove" ]; then cat "$FAKE/at-remove" >> "$FAKE/kernel.txt"; fi
+    if [ -e "$FAKE/left-off" ]; then mv "$FAKE/sys/bus/pci/devices/0000:85:00.0" "$FAKE/off"; fi
     echo "removed 0000:85:00.0" ;;
-  rescan) probed; echo rescanned ;;
+  rescan)
+    if [ -e "$FAKE/off" ]; then mv "$FAKE/off" "$FAKE/sys/bus/pci/devices/0000:85:00.0"; else probed; fi # no driver, no probe
+    echo rescanned ;;
   *) exit 1 ;;
 esac
 EOF
@@ -127,6 +131,8 @@ cat > "$T/bin/kittls" <<'EOF'
 # kit-tls.sh: what it was given, and the driver's line if it reset the card
 echo "$1 s=$(cat "$KIT_S/bin/x") tool=$(basename "${KIT_TOOL%% *}") ${KIT_TOOL#* } deb=$NGINX_DEB" >> "$FAKE/kittls-calls"
 if [ -e "$FAKE/card-reset" ]; then cat "$FAKE/card-reset" >> "$FAKE/kernel.txt"; fi
+if [ -e "$FAKE/left-off" ]; then $KIT_HELPER remove > /dev/null; fi
+if [ "$1" = gone ]; then sh -c "$KIT_KERNEL" | grep -cE "$KIT_LOST" > "$FAKE/kittls-lost"; fi
 if [ -e "$FAKE/fail-kittls" ]; then echo "KITTLS_RESULT step=$1 result=fail checks=9 errors=1"; exit 1; fi
 echo "KITTLS_RESULT step=$1 result=pass checks=9 errors=0"
 EOF
@@ -464,6 +470,20 @@ expect "tls-kills: a reset nobody asked for" 1 "detail=card_reset"
 tls_run tls-gone "$A" "stack=$ST"
 expect "tls-gone: taking the card away may reset it" 0 "result=pass"
 rm "$T/card-reset"
+: > "$T/kernel.txt"
+check "tls-gone: the step can look for a lost card" "$(cat "$T/kittls-lost")" 0
+: > "$T/left-off"
+: > "$T/fail-kittls"
+tls_run tls-gone "$A" "stack=$ST"
+expect "tls-gone: ended with the card off the bus" 1 "detail=tls_gone" "rescan=0" "busmaster=off"
+check "tls-gone: the card comes back only when the driver is gone" "$(tail -n 4 "$T/calls" | cut -d' ' -f1 | tr '\n' ' ')" "remove drv-unload rescan lnk "
+echo "$K the card did not come back from its soft reset (-110), STATUS 2; reprogram it" > "$T/at-remove"
+tls_run tls-gone "$A" "stack=$ST"
+expect "tls-gone: a stuck card stays off the bus" 1 "card_lost=1" "card=off_the_bus" "busmaster=none"
+check "tls-gone: no rescan for it" "$(grep -c '^rescan' "$T/calls")" 0
+check "tls-gone: and the step sees why" "$(cat "$T/kittls-lost")" 1
+rm "$T/at-remove" "$T/left-off" "$T/fail-kittls"
+if [ -e "$T/off" ]; then mv "$T/off" "$P"; fi
 : > "$T/kernel.txt"
 rm "$T/inputs/stack/tls-stack.tar.gz" # Subaya might hand it over unpacked
 cp -R "$T/stk" "$T/inputs/stack/tls-stack"

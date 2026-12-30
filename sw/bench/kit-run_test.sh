@@ -60,6 +60,14 @@ expect "a loaded driver refuses the run" 1 "detail=driver_loaded"
 if [ -e "$T/run/ran" ]; then echo "FAIL the command ran beside the driver"; fails=$((fails + 1)); fi
 fresh; mkdir "$T/proc/7"; echo ssmlkem-kat > "$T/proc/7/comm"; run 'kit_run t 20 touch ran'
 expect "a running bench tool refuses the run" 1 "detail=tool_running"
+for x in ss-tlsload ss-tlsload34 ss-kemcost ss-prov-test slotshield-tool tlsgo; do
+  fresh; mkdir "$T/proc/7"; echo $x > "$T/proc/7/comm"; run 'kit_run t 20 touch ran'
+  expect "a running $x refuses the run" 1 "detail=tool_running"
+done
+fresh; mkdir "$T/proc/7"; echo nginx > "$T/proc/7/comm"; ln -s /w/ss-drv-run.x/stack/bin/nginx "$T/proc/7/exe"; run 'kit_run t 20 touch ran'
+expect "our nginx refuses the run" 1 "detail=tool_running"
+fresh; mkdir "$T/proc/7"; echo nginx > "$T/proc/7/comm"; ln -s /usr/sbin/nginx "$T/proc/7/exe"; run 'kit_run t 20 true'
+expect "somebody else's nginx doesn't" 0 "result=pass"
 fresh; run "kit_run t 20 sh -c 'mkdir $T/proc/8; echo ssdma-loop > $T/proc/8/comm'"
 expect "a tool left behind fails it" 1 "detail=leftover"
 # Real lines, then short ones that each match only one of KIT_BAD's patterns
