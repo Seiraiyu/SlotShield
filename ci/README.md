@@ -3246,13 +3246,34 @@ host run on Subaya. The commits are on `evidence/ss-8a-runs`; the first row's is
 | `prov-kat` (Task 5, red) | 34426 | b81883f | `7082d1bb302c996055c9303716721eb3e44a96dca91aa80690a7e6c655d08cd7` | fail, as expected (red): the tests are there, the provider isn't |
 | `prov-secrets` (Task 8, red) | 34427 | f571777 | `6c647e36bb0c46d42fbf0c1447a5e317493fe6dc41874309e2641dd204bbadb5` | fail, as expected (red): the outage checks on the first card backend. A thread with a context from before an outage reported it again |
 | `prov-kat` (final) | 34421 | e97857d | `d179c270fa32f43171749ad94e463099f9f5d16a0b104e3cf72f666653f319a5` | pass: 5,241 checks each for the provider on the fake card and for the liboqs twin (all 167 NIST cases, 1,000 chains, the hybrid with stock OpenSSL), 247 in the failure table, `slotshield-provcheck` in 12 start-up cases |
-| `prov-secrets` (final) | 34425 | e97857d | `fd99b8577b5462cf304d986daebbbd5e0ed1f02fc0297318e1d26cbe646786ee` | pass: secrets 325 checks, threads, forks and outages 930, and the last again with the failure table (247) under ASan and UBSan |
+| `prov-secrets` (final) | 34425 | e97857d | `fd99b8577b5462cf304d986daebbbd5e0ed1f02fc0297318e1d26cbe646786ee` | pass: secrets 325 checks, threads, forks and outages 930, and `procs` and `fault` (247) again under ASan and UBSan; the secret search ran without them |
 | `prov-mutants` (final) | 34442 | e97857d | `6c0272661ca85c1a585ac85715b3493136655dd93608eb6d94291deac8896c65` | pass: six broken rules, each caught by the check meant for it |
 | `sw-build` (final) | 34444 | e97857d | `aeae536590798c0bfb7a25bc82ca7d8a10f9658a0650a665e7ea41532fddb706` | pass |
 | `ct-harness` (final) | 34443 | e97857d | `e696491fcbb8868030d4c462b44def71c407ba85dfbc8e6129ef4ef5f290abc9` | pass |
 | `disclosure-check` (final) | 34420 | e97857d | `b4f7e729c2a8b1d9c5b0ebdbb7c601de3ed47df416f5cb6b6760ad4826c6f13f` | pass |
 | `reuse-lint` (final) | 34422 | e97857d | `3d380c7c52217efb4ea1413c25ac99992ee9407a075e2d10b70c30dfffb8752b` | pass |
 | `secret-scan` (final) | 34424 | e97857d | `e5bf225b9d7add4a72dcd1f0f67bb4c4f0a390b75df4a8a5a522cec194aa2964` | pass |
+
+**After PR #91's review** (load on the known-answer job, the time limit, signals; plan 1833, decision 10).
+The commits are on `evidence/ss-8a-runs-2`; the red `prov-kat` commit is off the branch, on
+`evidence/ss-8a-review-red-3`. These runs replace the "final" ones above.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (review, red) | 34508 | 7273079 | `2e8df88df0cd61d4373ec1d9d5c93db91f931a0abebf08f4a6da7cfc41b12378` | fail, as expected (red): a signal restarts the library's whole answer wait |
+| `prov-kat` (review, red) | 34776 | 4a1f551 | `2089d449bc012048b216c1f7dcd5aedb8bf0525cea6b958ce52d1e7e79a1b337` | fail, as expected (red): the final tests on the provider before the fix: load on the known-answer job marks the card down, no 1 s at start-up, two empty keys don't match |
+| `prov-kat` (review, final) | 34774 | b810a1f | `906f66d1b17e84ac15308b413ebc3110064b8c4404406b1affe34b7e0e7dd1c4` | pass: 5,261 checks each for the provider on the fake card and for the twin, 333 in the failure table (load on the known-answer job, late retries, a slow start), `slotshield-provcheck` as before |
+| `prov-secrets` (review, final) | 34771 | b810a1f | `3d2a0f8f289c87b2639a533e45f0b7db2f009bf256a647a6640a37405fd4a563` | pass: the secret search (325 checks, built without a sanitizer); threads, forks and outages (930) without and with ASan and UBSan; the failure table (333) with them |
+| `prov-mutants` (review, final) | 34779 | b810a1f | `bc0f04e6265c7ff1cef27e83d87df7d267d8f37f93a2d3e982bb4987f58d7436` | pass: nine broken rules, each caught by the check meant for it |
+| `sw-build` (review, final) | 34775 | b810a1f | `89e3d7d6b9f8e52f9bcafec21a24271f16c2e751a7385e029dce9ccb1764beb3` | pass |
+| `ct-harness` (review, final) | 34778 | b810a1f | `8d0bb1d70ea1703209578b1c3ee6e776b4dea5708523842f377910d308735723` | pass |
+| `disclosure-check` (review, final) | 34772 | b810a1f | `ca4008a0fc5dc17aad0667384df5a6401e9e6d808385c86e404da85003df301c` | pass |
+| `reuse-lint` (review, final) | 34770 | b810a1f | `b05af3a80ce99d1cee72e2fdc97382b8336749eef8f7e78cb9cb66b873b2e35c` | pass |
+| `secret-scan` (review, final) | 34773 | b810a1f | `7af4bb28a9c1cf9bbfa7ad30c517bb26b78c4b5b127507c45d0e777e1e08ac43` | pass |
+
+Three earlier runs failed on faults of the tests' fake card, not of the provider: `prov-secrets` 34506 and
+34583 (its own computing used up the time limit) and `prov-mutants` 34721 (its ring was full again for
+every new context). The tests were fixed, and every job ran again.
 
 **OpenSSL ignores a provider that won't load.** A draft of the provider refused to load without a card,
 and OpenSSL 3.5.10 carried on with its own ML-KEM on the CPU, `config_diagnostics = 1` or not (draft
