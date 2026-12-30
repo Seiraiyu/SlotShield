@@ -74,7 +74,7 @@ oqsprov() { # after oqs16 and ossl34
     https://github.com/open-quantum-safe/oqs-provider/archive/refs/tags/0.12.0.tar.gz || return 1
   PATH="$W/cmake/bin:$PATH"
   cmake --install "$W/oqs16/b" --prefix "$W/oqs16/inst" || return 1 # it looks for an installed liboqs
-  cmake -S "$W/oqsprov" -B "$W/oqsprov/b" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  cmake -S "$W/oqsprov" -B "$W/oqsprov/b" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_SKIP_RPATH=ON \
     -DCMAKE_PREFIX_PATH="$W/oqs16/inst" -DOPENSSL_INCLUDE_DIR="$W/ossl34/include" \
     -DOPENSSL_CRYPTO_LIBRARY="$W/ossl34/libcrypto.so" -DOPENSSL_SSL_LIBRARY="$W/ossl34/libssl.so" &&
     cmake --build "$W/oqsprov/b" -j"$J"

@@ -49,7 +49,7 @@ down() {
   i=0
   while kill -0 $SERVER 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   # shellcheck disable=SC2046
-  kill -KILL $(workers) $SERVER 2>/dev/null
+  kill -0 $SERVER 2>/dev/null && kill -KILL $(workers) $SERVER 2>/dev/null
   wait $SERVER 2>/dev/null
   SERVER=
 }
@@ -73,9 +73,10 @@ rose() { # "encaps+2 retries+1": the counters that moved
   done
   echo "${l# }"
 }
-workers() {
+workers() { kids "$SERVER"; }
+kids() { # kids <pid>
   for x in /proc/[0-9]*/stat; do
-    read -r p _ _ pp _ 2>/dev/null < "$x" && [ "$pp" = "$SERVER" ] && echo "$p"
+    read -r p _ _ pp _ 2>/dev/null < "$x" && [ "$pp" = "$1" ] && echo "$p"
   done
   :
 }

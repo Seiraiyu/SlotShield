@@ -97,10 +97,31 @@ BUSMASTER=none
 IOMMU=
 LOADS=0
 BOUND=     # set by a bind (a load, reload's rescan) until the kernel log has shown its probe line
+OFF=       # the card was not on the bus after an unload
 PROBE_AT=0 # PROBE before that bind
 mkdir -p "$OUT"
 
 add() { FIELDS="$FIELDS $*"; }
+
+on_bus() { # is our card in sysfs?
+  for d in "$SYS"/bus/pci/devices/*; do
+    [ -r "$d/vendor" ] || continue
+    if [ "$(cat "$d/vendor")" = 0x11aa ] && [ "$(cat "$d/device")" = 0x1556 ]; then return 0; fi
+  done
+  return 1
+}
+restore() { # a step that took the card off the bus ended before it was back. The driver is gone, so a
+            # rescan makes nobody touch the card; still, one that the kernel log calls lost stays off
+  if on_bus; then return; fi
+  sleep "$JWAIT"
+  kernel
+  if [ "$CARDLOST" -eq 0 ] && [ "$PROBE" -gt 0 ]; then
+    r=0
+    $SUDO "$H" rescan >> "$OUT/load.txt" 2>&1 || r=$?
+    add "rescan=$r"
+  fi
+  if ! on_bus; then OFF=1; add card=off_the_bus; fi
+}
 
 unload() { # stop our background tool, then the module: on every way out
   if [ -n "$BG" ]; then
@@ -109,8 +130,9 @@ unload() { # stop our background tool, then the module: on every way out
     BG=
   fi
   if [ -n "$LOADED" ]; then
-    $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1 || add unload=fail
+    if $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1; then restore; else add unload=fail; fi
     LOADED=
+    if [ -n "$OFF" ]; then return; fi
     # the card may not master the bus once its driver is gone (plan 6.D Task 20)
     $SUDO "$H" lnk > "$OUT/lspci-unloaded.txt" 2>&1 || true
     if ! grep -q 'Control:.*BusMaster-' "$OUT/lspci-unloaded.txt"; then BUSMASTER=on
@@ -491,6 +513,7 @@ tls() { # tls <step>: ss 8.C's checks (kit-tls.sh) with the card, the driver and
   if [ "$1" != probe ]; then info; fi
   rc=0
   KIT_S=$PWD/stack KIT_TOOL="$TOOL --dev $DEVNODE" KIT_HELPER="$SUDO $H" KIT_DEV=$DEVNODE NGINX_DEB=$deb \
+    KIT_KERNEL="$JOURNAL --since '$T0'" KIT_LOST=$LOST \
     $KITTLS "$1" > "$OUT/tls-$1.txt" 2>&1 || rc=$?
   cat "$OUT/tls-$1.txt"
   add "tls=$rc $(sed -n 's/^KITTLS_RESULT .*\(checks=.*\)/\1/p' "$OUT/tls-$1.txt")"

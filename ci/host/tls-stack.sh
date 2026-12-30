@@ -29,6 +29,12 @@ if grep -rqE '^-----BEGIN [A-Z ]*PRIVATE KEY-----' "$A"; then die fail "a key is
 nm "$A/lib/slotshield.so" > "$W/names" && grep -q ' OSSL_provider_init$' "$W/names" || die error "nm can't read slotshield.so"
 nm "$A/lib/slotshield_swref.so" >> "$W/names"
 if grep -q ss_fake "$W/names"; then die fail "the card fake is in the archive"; fi
+# a library path of this machine, such as /tmp/..., is one that any user of the bench host could fill
+for f in "$A"/bin/* "$A"/lib/* "$A"/lib34/*; do
+  [ "$(head -c 4 "$f" | tail -c 3)" = ELF ] || continue
+  objdump -p "$f" > "$W/dyn" || die error "objdump can't read ${f##*/}"
+  if grep -E 'R(UN)?PATH' "$W/dyn" | grep -vE ' +\$ORIGIN/\.\./lib(34)?$'; then die fail "${f##*/} looks for libraries outside the archive"; fi
+done
 # built here, run on bc2: its glibc must be at least the newest version that any of our files asks for
 : > "$W/glibc"
 for f in "$A"/bin/* "$A"/lib/* "$A"/lib34/*; do

@@ -17,7 +17,9 @@
 #   resets   (debug driver) 100 card resets under load, with both policies
 #   gone     the card taken away under load and brought back, with both policies; and nginx started without it
 #   limit    (debug driver) how long a held card can hold up one operation, when signals arrive too
-# KIT_S is the unpacked archive, KIT_TOOL the command for slotshield-tool, KIT_HELPER the root helper's.
+# KIT_S is the unpacked archive, KIT_TOOL the command for slotshield-tool, KIT_HELPER the root helper's,
+# KIT_KERNEL the command that prints the kernel log since the driver was loaded, KIT_LOST the pattern of the
+# driver's lines about a card that must not be used again.
 # KIT_DEV and KIT_N (the handshakes of `hands`; the other counts shrink with it) have defaults for the kit.
 # Prints ok/CHECK FAILED lines, KITTLS lines with what was measured, and last
 #   KITTLS_RESULT step=<step> result=pass|fail checks=<n> errors=<n>       Exit 0 only for pass.
@@ -33,14 +35,16 @@ SRV_ENV=${KIT_ENV:-}
 FULL=${KIT_N:-10000}
 NEED=2.34 # the archive's STACK_NEEDS
 W=$(mktemp -d "${TMPDIR:-/tmp}/kit-tls.XXXXXX") || exit 2
+export TMPDIR="$W" # the gate's and the clients' scratch files go with ours, even if a signal ends them
 R=$W/run STATS=$W/stats CONF_CHECK=$W/provcheck.err
 INFO="$KIT_TOOL info"
 . "$ROOT/sw/provider/tools/tls-serve.sh"
 fresh() { :; }
-N=0 BAD=0 LOADER=
-quit() { # our load, nginx, the scratch directory: on every way out
+N=0 BAD=0 LOADER= BG=
+quit() { # our load, nginx, the scratch directory: on every way out. Background jobs of dash ignore SIGINT
   trap '' TERM INT HUP
-  calm > /dev/null 2>&1
+  # shellcheck disable=SC2046
+  for j in $LOADER $BG; do kill $j $(kids $j) 2>/dev/null; done
   down
   rm -rf "$W"
 }
@@ -68,13 +72,30 @@ nap() { # nap <least ms> <most ms>
 }
 
 # --- a load that runs until it is told to stop -------------------------------------------------------
-busy() { # busy <processes>: rounds of 500 handshakes, one TLS_RESULT line each in $W/rounds
+busy() { # busy <processes> <what>: rounds of 500 handshakes, one TLS_RESULT line each in $W/rounds.
+         # Fails unless a round with handshakes ends within 30 s. Later rounds may fail; that is what we look at
   rm -f "$W/stop"
   : > "$W/rounds"
-  ( while [ ! -e "$W/stop" ]; do $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 500 -P "$1" 2>> "$W/load.err"; done > "$W/rounds" ) &
+  ( while [ ! -e "$W/stop" ]; do
+      $C_ON "${KIT_LOAD:-$S/bin/ss-tlsload}" -C "$R/certs/ca.crt" -n 500 -P "$1" > "$W/round" 2>> "$W/load.err"
+      grep '^TLS_RESULT ' "$W/round" >> "$W/rounds" || break # a client that doesn't run: don't start it for ever
+      grep -q ' handshakes=0 ' "$W/round" && sleep 0.2
+    done ) &
   LOADER=$!
   i=0
-  while [ ! -s "$W/rounds" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done # one round done: it is under way
+  while [ ! -s "$W/rounds" ] && [ $i -lt 300 ] && kill -0 $LOADER 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+  is "$2: the load runs" "$(grep -c '^TLS_RESULT .* handshakes=[1-9]' "$W/rounds" | sed 's/^[1-9].*/yes/')" yes
+  [ -s "$W/rounds" ] && return 0
+  # shellcheck disable=SC2046
+  kill $LOADER $(kids $LOADER) 2>/dev/null
+  wait $LOADER 2>/dev/null
+  LOADER=
+  tail -n 5 "$W/load.err"
+  return 1
+}
+worked() { # worked <what>: after calm. "None lost" says something only about a load that the card served
+  is "$1: handshakes under load, and the card did encapsulations" \
+    "$([ "$DONE" -gt 0 ] && echo yes) $([ -n "$(rose encaps)" ] && echo yes)" "yes yes"
 }
 calm() { # let the round finish, and add up: DONE, LOST, SLOWEST
   [ -n "$LOADER" ] || return 0
@@ -192,8 +213,8 @@ sides() { # each side's name, policy, module and settings: A the card, B liboqs,
   SET=
   case $1 in
     A) so=$MODULE prov=slotshield ;;
-    B) so=$S/lib/slotshield_swref.so prov=slotshield_swref SET=${KIT_AVX2-require_avx2 = 1} ;;
-    C) so=$W/none.so prov=default ;; # no such module: OpenSSL goes on with its own ML-KEM
+    B) so=${KIT_TWIN:-$S/lib/slotshield_swref.so} prov=slotshield_swref SET=${KIT_AVX2-require_avx2 = 1} ;;
+    C) so=${KIT_NONE:-$W/none.so} prov=default ;; # no such module: OpenSSL goes on with its own ML-KEM
   esac
 }
 rates() {
@@ -203,8 +224,13 @@ rates() {
     for WORKERS in 1 2 4; do
       start fail "$so" || return
       load -n 50 -P 2 > /dev/null
+      if [ $side = C ]; then # OpenSSL goes on without a provider that it can't load: so prove that ours isn't there
+        check_start > "$W/check" && x=there || x="not there"
+        [ ! -e "$STATS" ] || x="$x, and its counters are"
+        is "side C: our provider isn't in it" "$x" "not there"
+      fi
       was=
-      if [ $WORKERS = 4 ]; then few="1 2 4"; else few="1 3 6"; fi # eight processes in all, and the last step doubles
+      if [ $WORKERS = 4 ]; then few="1 2 4"; else few="1 3 6"; fi # about eight busy processes, and the last step doubles
       for p in $few; do
         [ $side = C ] || mark
         s0=$(jiffies "$S_CPU") c0=$(jiffies "$C_CPUS")
@@ -212,12 +238,19 @@ rates() {
         # shellcheck disable=SC2086
         $G $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$(part 10000)" -P $p > "$W/rate" 2>&1
         is "side $side, $WORKERS workers, $p clients" $? 0
+        if [ $side = B ]; then # and here that liboqs is, because OpenSSL's own would look just as good
+          is "side B, $WORKERS workers, $p clients: liboqs did each one" "$(rose encaps fallbacks failures)" "encaps+$(field handshakes "$W/rate")"
+        fi
         s1=$(jiffies "$S_CPU") c1=$(jiffies "$C_CPUS")
         r=$(field per_s "$W/rate")
         c=$(percent "$c0" "$c1")
-        # the rate is the server's only if twice the clients don't change it, and they have room to spare
-        k=$(awk -v r="$r" -v w="${was:-0}" -v c="$c" 'BEGIN { d = w ? (r - w) / w : 1; print (d < 0.05 && d > -0.05 && c < 80) ? "yes" : "no" }')
-        note "side=$side workers=$WORKERS clients=$p per_s=$r p50_us=$(field p50_us "$W/rate") p99_us=$(field p99_us "$W/rate") server_core_busy=$(percent "$s0" "$s1")% client_cores_busy=$c% server_limited=$k moved=\"$([ $side = C ] || rose)\""
+        v=$(percent "$s0" "$s1")
+        # What sets the rate? "clients": more of them still change it, or their cores are full. "server": its
+        # core is full. "waiting": neither, so the workers wait, on side A for the card
+        k=$(awk -v r="$r" -v w="${was:-0}" -v c="$c" -v v="$v" 'BEGIN { d = w ? (r - w) / w : 1
+          print (d >= 0.05 || d <= -0.05 || c >= 80) ? "clients" : v >= 95 ? "server" : "waiting" }')
+        [ "$side$k" != Awaiting ] || k=card
+        note "side=$side workers=$WORKERS clients=$p per_s=$r p50_us=$(field p50_us "$W/rate") p99_us=$(field p99_us "$W/rate") server_core_busy=$v% client_cores_busy=$c% limit=$k moved=\"$([ $side = C ] || rose)\""
         case $r$c in *[!0-9]* | '') is "a rate and the clients' load were measured" "$r $c" "numbers" ;; esac
         was=$r
       done
@@ -225,6 +258,16 @@ rates() {
     done
   done
   host
+}
+clock() { # clock <side> <cpu>: the KEMCOST_RESULT line, with what helps to judge it.
+  # net_ns = busy_ns - idle_ns, what the whole machine did more than in a pause: with the hard interrupts, which
+  # host_ns leaves out. fastest_ghz is the core's; clock=low if the measured one is over 15% below it: then the
+  # core was slower, or a multiplication takes this CPU more than the 3 cycles that ghz and cycles rest on.
+  # No cycles for the card's side: the driver's threads may have run on cores with another clock
+  m=${KIT_MAX_KHZ:-$(cat "/sys/devices/system/cpu/cpu$2/cpufreq/scaling_max_freq" 2>/dev/null)}
+  awk -v side="$1" -v m="${m:-0}" '/^KEMCOST_RESULT/ {
+    for (i = 2; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2]; if (side != "A" || a[1] != "cycles") l = l " " $i }
+    print l, "net_ns=" v["busy_ns"] - v["idle_ns"], "fastest_ghz=" m / 1e6, "clock=" (!m ? "unknown" : v["ghz"] < 0.85 * m / 1e6 ? "low" : "ok") }' "$W/cost"
 }
 cost() {
   host
@@ -240,7 +283,7 @@ cost() {
         # shellcheck disable=SC2086
         $at env $SRV_ENV OPENSSL_CONF="$R/conf/openssl.cnf" "$S/bin/ss-kemcost" -e $prov -n $n -P $p > "$W/cost" 2>&1
         is "side $side, $p at a time, round $round" $? 0
-        sed -n "s/^KEMCOST_RESULT/KITTLS step=cost side=$side round=$round/p" "$W/cost"
+        clock $side "${at##*[ ,]}" | sed "s/^/KITTLS step=cost side=$side round=$round/"
         grep -q '^KEMCOST_RESULT' "$W/cost" || tail -n 5 "$W/cost"
         if [ $side$p = B1 ]; then most "liboqs's cycles per encapsulation, round $round" "$(field cycles "$W/cost")" "${KIT_CYCLES:-35000}"; fi
         if [ $side = A ] && [ -z "$SRV_ENV" ]; then is "both of the driver's threads were counted" "$(field threads "$W/cost")" 2; fi
@@ -260,16 +303,18 @@ kills() {
   load -n 50 -P 4 > /dev/null
   mark
   r=$(driver resets) t=$(driver timeouts)
-  busy 4
+  busy 3 kills || return
   k=0 tries=$(part 100)
-  while [ $k -lt "$tries" ]; do
+  while [ $k -lt "$tries" ] && kill -0 $SERVER 2>/dev/null; do
     nap 20 100
     kill -KILL "$(workers | shuf -n 1)" 2>/dev/null && k=$((k + 1))
   done
   calm
   sleep 1
   note "killed=$k handshakes=$DONE failed=$LOST slowest_us=$SLOWEST moved=\"$(rose)\""
-  most "connections lost, four clients with one each" "$LOST" $((4 * k))
+  is "workers killed" $k "$tries"
+  worked kills
+  most "connections lost, three clients with one each" "$LOST" $((3 * k))
   is "faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
   is "the driver's resets and timeouts" "$(($(driver resets) - r)) $(($(driver timeouts) - t))" "0 0"
   is "nginx has its workers" "$(workers | wc -l)" 4
@@ -281,7 +326,7 @@ reloads() {
   start fail "$MODULE" || return
   load -n 50 -P 4 > /dev/null
   mark
-  busy 4
+  busy 3 reloads || return
   k=0
   while [ $k -lt 20 ]; do
     # shellcheck disable=SC2086
@@ -294,6 +339,7 @@ reloads() {
   i=0
   while [ "$(workers | wc -l)" != 4 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   note "reloads=$k handshakes=$DONE failed=$LOST slowest_us=$SLOWEST moved=\"$(rose)\""
+  worked reloads
   is "faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
   is "nginx reloaded each time" "$(grep -c 'signal 1 (SIGHUP) received' "$R/logs/error.log")" 20
   is "only the new workers are left" "$(workers | wc -l)" 4
@@ -305,12 +351,13 @@ resets() {
     start $policy "$MODULE" || return
     load -n 50 -P 4 > /dev/null
     mark
-    busy 4
+    busy 3 "$policy" || return
     $KIT_TOOL nudge "$(part 100)" > "$W/nudge" 2>&1
     is "$policy: slotshield-tool nudge" $? 0
     cat "$W/nudge"
     calm
     note "policy=$policy handshakes=$DONE failed=$LOST slowest_us=$SLOWEST moved=\"$(rose)\""
+    worked "$policy"
     is "$policy: some jobs were on the card at a reset" "$([ -n "$(rose retries)" ] && echo yes)" yes
     if [ $policy = fail ]; then
       # the server can't answer without the card's half, so each of these is one alert and nothing else
@@ -326,20 +373,33 @@ resets() {
     down
   done
 }
-back() { # the card returns
+sound() { # may the card be used again? Only if the kernel log can be read and has none of the driver's lines about a lost card
+  sleep 1 # the log catches up
+  sh -c "$KIT_KERNEL" > "$W/kernel" 2>/dev/null
+  if grep -E "$KIT_LOST" "$W/kernel"; then return 1; fi
+  grep -q 'slotshield[0-9]*: SSPC v' "$W/kernel"
+}
+back() { # the card returns. If it can't, nothing may touch it again: the step ends
+  sound
+  c=$?
+  is "$1: the driver let go of the card cleanly" $c 0
+  [ $c = 0 ] || return 1
   $HELPER rescan > "$W/helper" 2>&1 && $HELPER drv-bind >> "$W/helper" 2>&1
-  is "$1: the card is back" $? 0
+  c=$?
+  is "$1: the card is back" $c 0
+  [ $c = 0 ] || { cat "$W/helper"; return 1; }
   i=0
   while [ ! -e "$GATE_DEV" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   sleep 1.5 # a card that was marked down is looked at again after a second
 }
 gone() {
+  : "${KIT_KERNEL:?}" "${KIT_LOST:?}"
   WORKERS=4
   for policy in fail software; do
     start $policy "$MODULE" || return
     clean "$policy: before"
     mark
-    busy 4
+    busy 3 "$policy" || return
     $HELPER remove > "$W/helper" 2>&1
     is "$policy: the card is taken away under load" $? 0
     sleep 2
@@ -348,6 +408,7 @@ gone() {
     ms=$((($(date +%s%3N) - t0) / 20))
     calm
     note "policy=$policy handshakes=$DONE failed=$LOST slowest_us=$SLOWEST ms_each_without_card=$ms moved=\"$(rose)\""
+    worked "$policy"
     if [ $policy = fail ]; then
       is "fail: handshakes without the card" "$(field handshakes "$W/without")" 0
       is "fail: what the client gets" "$(grep -o 'alert illegal parameter' "$W/without" | head -n 1)" "alert illegal parameter"
@@ -358,6 +419,7 @@ gone() {
       most "software: the slowest handshake, us" "$SLOWEST" 400000
       gate "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 20 > "$W/gate" 2>&1
       is "software: the gate rejects a run without the card" $? 1
+      is "software: and says why" "$(grep '^GATE_RESULT' "$W/gate" | grep -oE 'no driver counters|20 fell back to software' | head -n 1 | sed 's/.*/yes/')" yes
       grep '^GATE_RESULT' "$W/gate"
     fi
     most "$policy: ms for a handshake without the card" "$ms" 250
@@ -368,7 +430,7 @@ gone() {
     is "$policy: slotshield-provcheck without the card" $? $([ $policy = fail ] && echo 1 || echo 0)
     load -n 20 > "$W/without" 2>&1
     is "$policy: handshakes of an nginx started without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 20)
-    back "$policy"
+    back "$policy" || return
     clean "$policy: the same nginx with the card back"
     down
   done
@@ -392,8 +454,9 @@ limit() { # the provider's promise is 150 ms for one operation, retries included
   WORKERS=1
   start software "$MODULE" || return
   load -n 50 > /dev/null
-  ( while [ ! -e "$W/enough" ]; do kill -USR1 $(workers); sleep 0.01; done ) 2>/dev/null & # "reopen your logs"
+  ( while [ ! -e "$W/enough" ] && kill -0 $SERVER; do kill -USR1 $(workers); sleep 0.01; done ) 2>/dev/null & # "reopen your logs"
   u=$!
+  BG=$u
   $KIT_TOOL hold > "$W/hold" 2>&1 &
   h=$!
   sleep 0.2
@@ -403,6 +466,7 @@ limit() { # the provider's promise is 150 ms for one operation, retries included
   is "nginx, signals: the card was held, and the driver reset it" $? 0
   : > "$W/enough"
   wait $u
+  BG=
   note "nginx signals=USR1 slowest_us=$(field max_us "$W/held") p50_us=$(field p50_us "$W/held")"
   most "nginx, signals: the slowest handshake, us" "$(field max_us "$W/held")" 200000
   clean limit
