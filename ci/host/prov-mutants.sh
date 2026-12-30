@@ -49,7 +49,11 @@ mutant() {
     "each child, and its thread, opened its own; the parent kept its own" &
   mutant stale-context procs ss_prov_card.c '/t->outage != outage/d' \
     "a thread with an old context checks a returning card first" &
+  mutant slow-check-marks-down fault ss_prov_card.c 's/      if (!load) mark_down(p, err, outage);/      mark_down(p, err, outage);/' \
+    "slow calls in a row: the policy, never down" &
+  mutant every-thread-retries procs ss_prov_card.c 's/    if (!atomic_compare_exchange_strong(&p->down_until, &down, again)) return NULL;/    atomic_store(\&p->down_until, again);/' \
+    "one thread tries the card again, not each of them" &
   wait
 } | tee "$W/all"
-[ "$(grep -c '^ok ' "$W/all")" = 6 ] || { out fail "a mutant got through"; exit 1; }
+[ "$(grep -c '^ok ' "$W/all")" = 8 ] || { out fail "a mutant got through"; exit 1; }
 out pass

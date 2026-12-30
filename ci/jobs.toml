@@ -1782,7 +1782,7 @@ sets    = ["nightly"]
 timeout = "30m"
 command = "sh ci/host/prov.sh secrets"
 
-# Can those tests fail? Six rules of the design broken one at a time, each of which must be caught.
+# Can those tests fail? Eight rules of the design broken one at a time, each of which must be caught.
 # manual: run when sw/provider or its tests change.
 [job."prov-mutants"]
 lane    = "host"
