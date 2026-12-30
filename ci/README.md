@@ -41,6 +41,8 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/sw-build.sh` | the `sw-build` job (ss 6.A) | `sw/lib`'s `-Wall -Wextra -Werror` build, `ss-ring-test` (the driver's ring core on the card fake), `ss-lib-test` (every NIST ML-KEM-768 case, 300 chains and a batch through libslotshield on the fake engine), `ss-ct-test stats` (the timing test's statistics, design 1827) and `slotshield-tool --fake` in every mode, plus one red. No kernel, no hardware |
 | `ci/host/ct-harness.sh` | the `ct-harness` job (ss CT.A) | the timing harness's whole comparisons on the fake card: clean ones pass and the controls find their delays; leaks, noise, wrong keys and wrong answers are each named for what they are. No kernel, no hardware |
 | `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then the debug build (`SS_DEBUG=y`, plan 6.C) the same way, then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
+| `ci/host/prov.sh`, `prov-deps.sh`, `cmake.lock` | the `prov-kat` and `prov-secrets` jobs (ss 8.A) | builds OpenSSL 3.5.10 and, for `prov-kat`, liboqs 0.17.0, both checked by sha256; then `sw/provider` with `-Werror` and `ss-prov-test` on the fake card |
+| `ci/host/prov-mutants.sh` | the `prov-mutants` job (manual; ss 8.A) | breaks six rules of the provider's design one at a time; `ss-prov-test` must catch each |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md`. **No full run yet on the suya 0.48.0 pin**: the org secrets were revoked on 2026-12-26 (`docs/public/audit.md`), so only the pin's checksum and each `suya` call were checked (PR #76). ss 10 runs it when they are next minted |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
@@ -105,8 +107,8 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (134 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
-| `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (134 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL) |
+| `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, `prov-mutants` (ss 8.A), and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: none today |
 
 Each block's smoke is its fastest job, by the median run time of its last
@@ -3230,6 +3232,35 @@ host run on Subaya. The commits are on `evidence/ss-ct-a` and, from "review 1" o
 **What this proves:** that the harness finds the leaks we plant, passes clean jobs and calls noise
 inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
 CT.A ran on the kit. That is plan CT.B.
+
+## ss 8.A results
+
+Design 1829, plan 1833: the OpenSSL provider (`sw/provider/README.md`), off the board. Every run is a
+host run on Subaya. The commits are on `evidence/ss-8a-runs`; the first row's is `evidence/ss-8a-wait-red`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (Task 2, red) | 34417 | 13bae74 | `fe92f62f15509dac56c329ec2b7f30328d37c84d50288a5829c07530204c5326` | fail, as expected (red): no `ss_set_wait` yet |
+| `sw-build` (Task 2) | 34418 | a287b34 | `1d3358bca2449b3fc3be586e087174267084bf923f1fc42903a8ff29b735ba00` | pass |
+| `disclosure-check` (Task 3, red) | 34423 | 67f2e58 | `172898df8bd5d1be951a98b2df7a47ddcdb62feeba66672b1df9036645316c38` | fail, as expected (red): OpenSSL and liboqs have no row yet |
+| `prov-kat` (Task 5, red) | 34426 | b81883f | `7082d1bb302c996055c9303716721eb3e44a96dca91aa80690a7e6c655d08cd7` | fail, as expected (red): the tests are there, the provider isn't |
+| `prov-secrets` (Task 8, red) | 34427 | f571777 | `6c647e36bb0c46d42fbf0c1447a5e317493fe6dc41874309e2641dd204bbadb5` | fail, as expected (red): the outage checks on the first card backend. A thread with a context from before an outage reported it again |
+| `prov-kat` (final) | 34421 | e97857d | `d179c270fa32f43171749ad94e463099f9f5d16a0b104e3cf72f666653f319a5` | pass: 5,241 checks each for the provider on the fake card and for the liboqs twin (all 167 NIST cases, 1,000 chains, the hybrid with stock OpenSSL), 247 in the failure table, `slotshield-provcheck` in 12 start-up cases |
+| `prov-secrets` (final) | 34425 | e97857d | `fd99b8577b5462cf304d986daebbbd5e0ed1f02fc0297318e1d26cbe646786ee` | pass: secrets 325 checks, threads, forks and outages 930, and the last again with the failure table (247) under ASan and UBSan |
+| `prov-mutants` (final) | 34442 | e97857d | `6c0272661ca85c1a585ac85715b3493136655dd93608eb6d94291deac8896c65` | pass: six broken rules, each caught by the check meant for it |
+| `sw-build` (final) | 34444 | e97857d | `aeae536590798c0bfb7a25bc82ca7d8a10f9658a0650a665e7ea41532fddb706` | pass |
+| `ct-harness` (final) | 34443 | e97857d | `e696491fcbb8868030d4c462b44def71c407ba85dfbc8e6129ef4ef5f290abc9` | pass |
+| `disclosure-check` (final) | 34420 | e97857d | `b4f7e729c2a8b1d9c5b0ebdbb7c601de3ed47df416f5cb6b6760ad4826c6f13f` | pass |
+| `reuse-lint` (final) | 34422 | e97857d | `3d380c7c52217efb4ea1413c25ac99992ee9407a075e2d10b70c30dfffb8752b` | pass |
+| `secret-scan` (final) | 34424 | e97857d | `e5bf225b9d7add4a72dcd1f0f67bb4c4f0a390b75df4a8a5a522cec194aa2964` | pass |
+
+**OpenSSL ignores a provider that won't load.** A draft of the provider refused to load without a card,
+and OpenSSL 3.5.10 carried on with its own ML-KEM on the CPU, `config_diagnostics = 1` or not (draft
+host run 33881). So the provider always loads and refuses what it can't do, and `slotshield-provcheck`
+catches a module that isn't there (design 1829, "Correction").
+
+**What isn't proven here:** anything through TLS (plan 8.B) or on the kit (plan 8.C). The lane's CPU has
+no AVX2, so the twin is shown to be correct, not fast.
 
 ## Subaya and RyuSim issues
 
