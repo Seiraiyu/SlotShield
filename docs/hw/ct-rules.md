@@ -49,6 +49,8 @@ the kit was used to tune it.
 - **"The runs end"** means no further run and no new session under these rules, even if seed 6000 is unused. A new
   session is only for a reboot of bc2 or for the 3 hours running out. What the coxswain then decides is what
   happens outside these rules.
+- A rerun after an invalid run or lost samples keeps its seed and belongs to the same session. It doesn't count as a
+  second use of seed 6000.
 
 ## What is tested, and where the crop goes
 
@@ -136,7 +138,8 @@ samples couldn't be saved. The next paragraph covers it, for AA too, if the setu
 - anything else: `inconclusive`, final. A comparison that was ever detected can't become a pass.
 
 The printed `t_` figures are used only if a sample file is lost. They are rounded to 2 decimals, so 4.496 prints as 4.50.
-A printed 4.50 then counts as a detection.
+In this comparison of two runs, a printed 4.50 then counts as a detection. A first run's own `verdict=` is never
+changed by the rounding. A file that differs from its hash counts as lost.
 
 **Once detected.** This holds for every detection in DEC, ENC or NEXT, also one in an invalid run or an earlier session of version 2:
 that comparison can't become a pass, the claim names it, and its next run is its one repeat, with seed 5000. A
