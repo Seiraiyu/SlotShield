@@ -27,7 +27,7 @@ struct ss_fake_ctl {
   _Atomic uint64_t latest;        /* the latest time (ns, CLOCK_MONOTONIC) any wait was allowed to last until */
   _Atomic int garble_n;           /* the next n answers have a broken header */
   _Atomic int corrupt_n;          /* the next n answers have one wrong bit in their data */
-  _Atomic int opens, closes, jobs; /* counts */
+  _Atomic int opens, closes, jobs, done; /* counts; jobs and done are the driver's submitted and completed */
   _Atomic int inside;             /* threads inside the fake: its freed memory isn't the provider's */
 };
 

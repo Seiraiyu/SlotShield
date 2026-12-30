@@ -246,12 +246,13 @@ static void chain(OSSL_LIB_CTX *c, unsigned long id) {
 }
 
 /* ---- kat ---- */
+static int few; /* one case of each */
 static void nist(OSSL_LIB_CTX *c) {
   uint8_t ct[SS_CT_BYTES], ss[32];
   struct ss_vecs v;
   unsigned total = 0;
   T(ss_vecs_load(&v, vectors, "mlkem768_keygen.hex", 1) == 0, "keygen vectors load");
-  for (unsigned i = 0; i < v.count; i++) {
+  for (unsigned i = 0; i < (few ? 1 : v.count); i++) {
     const uint8_t *r = ss_vec(&v, i);
     EVP_PKEY *k = keygen(c, r + 8);
     check(k && key_is(k, r + 72, r + 72 + SS_EK_BYTES), "NIST keygen", ss_le32(r));
@@ -262,29 +263,29 @@ static void nist(OSSL_LIB_CTX *c) {
     }
     EVP_PKEY_free(k);
   }
-  total += v.count;
+  total += few ? 1 : v.count;
   ss_vecs_free(&v);
   T(ss_vecs_load(&v, vectors, "mlkem768_encaps.hex", 2) == 0, "encaps vectors load");
-  for (unsigned i = 0; i < v.count; i++) {
+  for (unsigned i = 0; i < (few ? 1 : v.count); i++) {
     const uint8_t *r = ss_vec(&v, i), *m = r + 8 + SS_EK_BYTES;
     EVP_PKEY *k = load_ek(c, r + 8);
     check(k && encaps(c, k, m, ct, ss) && !memcmp(ct, m + 32, sizeof ct) && !memcmp(ss, m + 32 + SS_CT_BYTES, 32),
           "NIST encaps", ss_le32(r));
     EVP_PKEY_free(k);
   }
-  total += v.count;
+  total += few ? 1 : v.count;
   ss_vecs_free(&v);
   T(ss_vecs_load(&v, vectors, "mlkem768_decaps.hex", 3) == 0, "decaps vectors load");
-  for (unsigned i = 0; i < v.count; i++) {
+  for (unsigned i = 0; i < (few ? 1 : v.count); i++) {
     const uint8_t *r = ss_vec(&v, i), *x = r + 72 + SS_DK_BYTES;
     EVP_PKEY *k = load_dk(c, r + 72);
     check(k && decaps(c, k, x, ss) && !memcmp(ss, x + SS_CT_BYTES, 32), "NIST decaps", ss_le32(r));
     EVP_PKEY_free(k);
   }
-  total += v.count;
+  total += few ? 1 : v.count;
   ss_vecs_free(&v);
   T(ss_vecs_load(&v, vectors, "mlkem768_ekcheck.hex", 4) == 0, "ek check vectors load");
-  for (unsigned i = 0; i < v.count; i++) {
+  for (unsigned i = 0; i < (few ? 1 : v.count); i++) {
     const uint8_t *r = ss_vec(&v, i);
     EVP_PKEY *k = load_ek(c, r + 8);
     check(key_check(c, k, 0) == r[7], "NIST encapsulation key check", ss_le32(r));
@@ -292,19 +293,19 @@ static void nist(OSSL_LIB_CTX *c) {
     ERR_clear_error();
     EVP_PKEY_free(k);
   }
-  total += v.count;
+  total += few ? 1 : v.count;
   ss_vecs_free(&v);
   T(ss_vecs_load(&v, vectors, "mlkem768_dkcheck.hex", 5) == 0, "dk check vectors load");
-  for (unsigned i = 0; i < v.count; i++) {
+  for (unsigned i = 0; i < (few ? 1 : v.count); i++) {
     const uint8_t *r = ss_vec(&v, i);
     EVP_PKEY *k = load_dk(c, r + 8);
     check(key_check(c, k, 1) == r[7], "NIST decapsulation key check", ss_le32(r));
     EVP_PKEY_free(k);
   }
-  total += v.count;
+  total += few ? 1 : v.count;
   ss_vecs_free(&v);
   printf("NIST cases: %u\n", total);
-  T(total == 167, "all 167 NIST ML-KEM-768 cases ran");
+  T(total == (few ? 5 : 167), "all 167 NIST ML-KEM-768 cases ran, or one of each");
 }
 
 /* One X25519MLKEM768 exchange. The client makes the key; the server gets it the way libssl does:
@@ -369,6 +370,17 @@ static void api(OSSL_LIB_CTX *c, const char *who) {
   EVP_PKEY_free(e1);
   EVP_PKEY_free(e2);
   EVP_PKEY_free(pub);
+}
+
+/* The first NIST case of each operation: the PR's quick look (ci/host/tls-smoke.sh) */
+static void smoke(void) {
+  OSSL_LIB_CTX *c = open_ctx("");
+  T(c != NULL, "the provider loads from a configuration file");
+  if (!c) return;
+  few = 1;
+  nist(c);
+  chain(c, 1);
+  OSSL_LIB_CTX_free(c);
 }
 
 static void kat(void) {
@@ -1042,7 +1054,7 @@ int main(int argc, char **argv) {
   char path[4096];
   int fd;
   if (argc != 6) {
-    fprintf(stderr, "usage: ss-prov-test kat|fault|nocard|secrets|procs <module.so> <provider name> <vectors dir> <scratch dir>\n");
+    fprintf(stderr, "usage: ss-prov-test kat|smoke|fault|nocard|secrets|procs <module.so> <provider name> <vectors dir> <scratch dir>\n");
     return 2;
   }
   so = argv[2], name = argv[3], vectors = argv[4], dir = argv[5];
@@ -1061,6 +1073,7 @@ int main(int argc, char **argv) {
     GOLDEN(ss_mlkem768_keygen_internal(f_ek, f_dk, seed, seed + 32));
   }
   if (!strcmp(argv[1], "kat")) kat();
+  else if (!strcmp(argv[1], "smoke")) smoke();
   else if (!strcmp(argv[1], "fault")) fault();
   else if (!strcmp(argv[1], "secrets")) secrets();
   else if (!strcmp(argv[1], "nocard")) nocard();
