@@ -16,7 +16,8 @@
 #   kills    100 workers killed under load
 #   reloads  20 reloads of nginx under load
 #   resets   (debug driver) 100 card resets under load, with both policies
-#   gone     the card taken away under load, then an nginx started without it that uses it once it is back; both policies
+#   gone     the card taken away under load: the same server processes use it again once it is back. Also away
+#            while they were idle, and a server started without it. Both policies
 #   limit    (debug driver) how long a held card can hold up one operation, when signals arrive too
 #   short    HAProxy with 8 threads, and OpenVPN with the card at both ends: do many threads of one process, and two
 #            programs at once, work on the real driver? And what a chroot without the device looks like (plan 8.D; no resets)
@@ -460,12 +461,24 @@ back() { # the card returns. If it can't, nothing may touch it again: the step e
   while [ ! -e "$GATE_DEV" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   sleep 1.5 # a card that was marked down is looked at again after a second
 }
+again() { # again <what> <process ids>: a clean run through the gate, by the same processes
+  # with threads, one of them tries the card, and the policy serves the others until it has its answer
+  if [ "${APP:-nginx}" != nginx ]; then load -n 1 > /dev/null; fi
+  clean "$1"
+  same "$1" "$2"
+}
+same() { # same <what> <process ids before>: did the server live on? A restart would hide what we want to see
+  is "$1: the same server processes" "$(serving)" "$2"
+}
+# shellcheck disable=SC2046
+serving() { echo "$SERVER" $(workers | sort -n); }
 gone() {
   : "${KIT_KERNEL:?}" "${KIT_LOST:?}"
   WORKERS=4
   for policy in fail software; do
     start $policy "$MODULE" || return
     clean "$policy: before"
+    pids=$(serving)
     mark
     busy 3 "$policy" || return
     $HELPER remove > "$W/helper" 2>&1
@@ -491,17 +504,30 @@ gone() {
       grep '^GATE_RESULT' "$W/gate"
     fi
     most "$policy: ms for a handshake without the card" "$ms" 250
+    back "$policy" || return
+    again "$policy: the card back after the load" "$pids" || return
+    if [ $policy = fail ]; then # with software, the client would never notice
+      $HELPER remove > "$W/helper" 2>&1
+      is "fail: the card is taken away from an idle server" $? 0
+      back "fail, idle" || return
+      mark
+      load -n 200 > "$W/idle" 2>&1
+      is "fail: the card was away while the server was idle: handshakes" "$(field handshakes "$W/idle") $(field failed "$W/idle")" "200 0"
+      is "fail: and the provider never took it for lost" "$(rose fallbacks failures downs)" ""
+      again "fail: the card back after the idle time" "$pids" || return
+    fi
     down
-    # nginx starts while there is no card
+    $HELPER remove > "$W/helper" 2>&1
+    is "$policy: the card is taken away, and no server runs" $? 0
+    # a server starts while there is no card
     start $policy "$MODULE" || return
     check_start > "$W/check"
     is "$policy: slotshield-provcheck without the card" $? $([ $policy = fail ] && echo 1 || echo 0)
     load -n 20 > "$W/without" 2>&1
     is "$policy: handshakes of ${APP:-nginx} started without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 20)
-    back "$policy" || return
-    # with threads, one of them tries the card, and the policy serves the others until it has its answer
-    if [ "${APP:-nginx}" != nginx ]; then load -n 1 > /dev/null; fi
-    clean "$policy: the same ${APP:-nginx} with the card back"
+    pids=$(serving)
+    back "$policy, started without it" || return
+    again "$policy: started without the card, which then came" "$pids" || return
     down
   done
 }
@@ -679,6 +705,7 @@ vpnpens() {
     else is "software: no handshake lost" "$LOST" 0; fi
     tunnel "$policy: after the resets" 20
 
+    pids=$(serving)
     vpn_busy "$few" 3
     sleep 3
     $HELPER remove > "$W/helper" 2>&1
@@ -689,9 +716,9 @@ vpnpens() {
     if [ $policy = software ]; then is "software: none lost, not even at the moment itself" "$LOST" 0; fi
     VPN_WAIT=3 vpn 4 0 > "$W/without" 2>&1
     is "$policy: handshakes without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 4)
-    is "$policy: the servers are still there" "$(workers | wc -l)" 4
     back "$policy" || return
-    tunnel "$policy: the same servers with the card back" 20
+    tunnel "$policy: the card back" 20
+    same "$policy: the card back" "$pids"
     down
   done
 }

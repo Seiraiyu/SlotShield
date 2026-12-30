@@ -72,6 +72,8 @@ says anything when `slotshield.so` is missing, so start them through `slotshield
 - **HAProxy** is one process with many threads, and a thread sleeps while the card does its job. So `nbthread`
   has to be larger than the number of cores.
 - **HAProxy's log can't count handshakes.** It drops a line when another thread is writing one. Use the counters.
+- **A server should need no restart when a lost card comes back,** and that goes for nginx too. A process that did
+  nothing while the card was away finds the new one at its first job. So far this is tested on the fake card only.
 - **When a lost card comes back**, one thread tests it, and the policy still serves the others until the test has
   passed. So a few handshakes at that moment can fail, or run on the CPU with `software`.
 - **OpenVPN** does its TLS in one thread, one handshake at a time. Its client can use the card too; then the card
