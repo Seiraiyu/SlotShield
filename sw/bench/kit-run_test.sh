@@ -62,7 +62,11 @@ fresh; mkdir "$T/proc/7"; echo ssmlkem-kat > "$T/proc/7/comm"; run 'kit_run t 20
 expect "a running bench tool refuses the run" 1 "detail=tool_running"
 fresh; run "kit_run t 20 sh -c 'mkdir $T/proc/8; echo ssdma-loop > $T/proc/8/comm'"
 expect "a tool left behind fails it" 1 "detail=leftover"
-for l in 'watchdog: BUG: soft lockup - CPU#3 stuck for 26s!' \
+# Real lines, then short ones that each match only one of KIT_BAD's patterns
+for l in 'soft lockup' 'hard LOCKUP' 'BUG: unable to handle page fault' 'Oops: 0000' 'general protection fault' \
+         'Call Trace:' 'mce: [Hardware Error]: Machine check' 'rcu: self-detected' \
+         'DMAR: [DMA Write NO_PASID] Request device [85:00.0]' 'DMAR: [INTR-REMAP] Request device [85:00.0]' \
+         'watchdog: BUG: soft lockup - CPU#3 stuck for 26s!' \
          'INFO: task ssmlkem-kat:99 blocked for more than 122 seconds.' \
          'rcu: INFO: rcu_preempt detected stalls on CPUs/tasks' \
          'Oops: general protection fault' \
