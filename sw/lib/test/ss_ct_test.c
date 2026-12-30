@@ -160,6 +160,9 @@ static void t_judge(void) {
   T(ss_ct_judge(&a, NULL) == SS_CT_REPEAT, "a detection asks for the repeat");
   T(ss_ct_judge(&a, &a) == SS_CT_LEAK, "the same detection twice: a leak");
   T(ss_ct_judge(&a, &d) == SS_CT_INCONCLUSIVE, "a clean repeat doesn't make it a pass");
+  T(ss_ct_judge(&d, &a) == SS_CT_INCONCLUSIVE, "nor does a detection in the second run only");
+  T(ss_ct_judge(&d, &wide) == SS_CT_INCONCLUSIVE, "nor a second run that could see too little");
+  T(ss_ct_judge(&d, &d) == SS_CT_PASS, "two clean runs pass");
   T(ss_ct_judge(&a, &b) == SS_CT_INCONCLUSIVE, "nor does the opposite sign");
   T(ss_ct_judge(&a, &c) == SS_CT_INCONCLUSIVE, "nor another statistic");
 }
