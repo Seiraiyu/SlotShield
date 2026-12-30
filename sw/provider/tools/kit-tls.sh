@@ -132,14 +132,27 @@ split() { # one core for the server, up to four for the clients
   ON="taskset -c $S_CPU"
   C_ON="taskset -c $C_CPUS"
 }
-jiffies() { # jiffies <cpu>[,<cpu>...] <copy of /proc/stat>: "busy all" of those CPUs since boot
-  awk -v l=",$1," '/^cpu[0-9]/ && index(l, "," substr($1, 4) ",") { b += $2 + $3 + $4 + $7 + $8 + $9; a += $2 + $3 + $4 + $5 + $6 + $7 + $8 + $9 }
-                   END { printf "%.0f %.0f\n", b, a }' "$2"
+# The cores' load, from two samples right around the client. The time comes from a clock and a core's work from
+# the scheduler's own count (/proc/schedstat, 7th figure: ns in which it ran a program), because /proc/stat lost
+# seconds on bc2 when a core slept a lot (hw run 594). An interrupt that finds a core idle isn't in it
+load_of() { # load_of <cpu>[,<cpu>...]: percent of the client's time in which those cores ran something
+  awk -v l=",$1," '
+    FNR == 1 { f++; t[f] = $1 }
+    /^cpu[0-9]/ && index(l, "," substr($1, 4) ",") { r[f] += $8; if (f == 1) n++ }
+    END { if (n && t[2] > t[1]) printf "%.0f\n", 100 * (r[2] - r[1]) / n / (t[2] - t[1]) }' "$W/before" "$W/after"
 }
-percent() { # percent <"busy all" before> <after>
-  # shellcheck disable=SC2086
-  set -- $1 $2
-  echo $((100 * ($3 - $1) / ($4 - $2 > 0 ? $4 - $2 : 1)))
+CARD_RATE=${KIT_CARD_RATE:-7819} # encapsulations/s of build 1050's one engine alone (hw run 557); another image has another
+bound_by() { # bound_by <side> <server's core busy, %> <clients' cores busy, %> <rate> <rate with fewer clients, or 0>:
+  # what sets this rate? The rule, and what each word means: docs/hw/runs/hw-ss-8c.md, "What sets a rate"
+  if [ "$2" -ge 95 ]; then echo server
+  elif [ "$3" -ge 80 ] || [ "$5" = 0 ] || [ $((100 * $4)) -ge $((105 * $5)) ]; then echo clients
+  elif [ "$1" = A ] && [ $((10 * $4)) -ge $((9 * CARD_RATE)) ]; then echo card
+  else echo waiting; fi
+}
+window_ms() { awk 'FNR == 1 { t[++f] = $1 } END { printf "%.0f\n", (t[2] - t[1]) / 1e6 }' "$W/before" "$W/after"; }
+stat_ms() { # stat_ms <cpu>: the same window by /proc/stat's count of that core, busy and idle together
+  awk -v c="cpu$1" -v h="$(getconf CLK_TCK)" 'FNR == 1 { f++ }
+    $1 == c && NF > 10 { for (i = 2; i <= 9; i++) s[f] += $i } END { printf "%.0f\n", (s[2] - s[1]) * 1000 / h }' "$W/before.stat" "$W/after.stat"
 }
 host() { note "host_load=$(cut -d' ' -f1 /proc/loadavg) nice=$(nice) mem_available_kib=$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo)"; }
 
@@ -226,12 +239,19 @@ rates() {
   host
   # the cores' load must be the client's time only: the gate waits 2 s before it and up to 1 s after it
   cat > "$W/timed" <<END
-cat /proc/stat > "$W/before"
+cat /proc/stat > "$W/before.stat"
+{ date +%s%N; cat "${KIT_SCHEDSTAT:-/proc/schedstat}"; } > "$W/before"
 "\$@"
 c=\$?
-cat /proc/stat > "$W/after"
+{ date +%s%N; cat "${KIT_SCHEDSTAT:-/proc/schedstat}"; } > "$W/after"
+cat /proc/stat > "$W/after.stat"
 exit \$c
 END
+  # is the scheduler's count there, and does it count? No other source would do (run 594)
+  sh "$W/timed" taskset -c "$S_CPU" sh -c 'i=0; while [ $i -lt 300000 ]; do i=$((i + 1)); done'
+  c=$(load_of "$S_CPU")
+  is "the scheduler counts a busy core's time (/proc/schedstat)" "$([ "${c:-0}" -ge 50 ] && echo yes || echo "no: ${c:-nothing} percent")" yes
+  [ "${c:-0}" -ge 50 ] || return
   for side in A B C; do
     sides $side
     for WORKERS in 1 2 4; do
@@ -243,7 +263,7 @@ END
         is "side C: our provider isn't in it" "$x" "not there"
       fi
       was=
-      if [ $WORKERS = 4 ]; then few="1 2 4"; else few="1 3 6"; fi # about eight busy processes, and the last step doubles
+      if [ $WORKERS = 4 ]; then few="1 2 4 8"; else few="1 3 6 12"; fi # the last step doubles, to show whether the rate still rises
       for p in $few; do
         [ $side = C ] || mark
         if [ $side = A ]; then G=gate; else G=; fi # every rate of the card's has the gate's word for it
@@ -253,26 +273,18 @@ END
         if [ $side = B ]; then # and here that liboqs is, because OpenSSL's own would look just as good
           is "side B, $WORKERS workers, $p clients: liboqs did each one" "$(rose encaps fallbacks failures)" "encaps+$(field handshakes "$W/rate")"
         fi
-        s0=$(jiffies "$S_CPU" "$W/before") c0=$(jiffies "$C_CPUS" "$W/before")
-        s1=$(jiffies "$S_CPU" "$W/after") c1=$(jiffies "$C_CPUS" "$W/after")
         r=$(field per_s "$W/rate")
-        c=$(percent "$c0" "$c1")
+        c=$(load_of "$C_CPUS")
         # the cores' load says something only if it was taken while the client ran, on every side
-        d=$(awk -v a="${s0#* }" -v b="${s1#* }" -v t="$(getconf CLK_TCK)" -v s="$(field seconds "$W/rate")" \
-          'BEGIN { d = ((b - a) / t - s) * 1000; printf "%.0f", d < 0 ? -d : d }')
+        m=$(window_ms)
+        d=$(awk -v m="$m" -v s="$(field seconds "$W/rate")" 'BEGIN { d = m - s * 1000; printf "%.0f", d < 0 ? -d : d }')
         most "side $side, $WORKERS workers, $p clients: ms between the client's time and the window of the cores' load" "$d" "${KIT_SLACK_MS:-500}"
-        v=$(percent "$s0" "$s1")
-        # What sets the rate? "clients": more of them still change it, or their cores are full. "server": its
-        # core is full. "waiting": neither, so the workers wait, on side A for the card
-        k=$(awk -v r="$r" -v w="${was:-0}" -v c="$c" -v v="$v" 'BEGIN { d = w ? (r - w) / w : 1
-          k = "waiting"
-          if (v >= 95) k = "server"
-          if (d >= 0.05 || d <= -0.05 || c >= 80) k = "clients"
-          print k }')
-        [ "$side$k" != Awaiting ] || k=card
-        note "side=$side workers=$WORKERS clients=$p per_s=$r p50_us=$(field p50_us "$W/rate") p99_us=$(field p99_us "$W/rate") server_core_busy=$v% client_cores_busy=$c% limit=$k moved=\"$([ $side = C ] || rose)\""
-        case $r$c$v in *[!0-9]* | '') is "a rate and the cores' load were measured" "$r $c $v" "numbers" ;; esac
-        case $k in clients | server | card | waiting) ;; *) is "what sets the rate was worked out" "$k" "a word" ;; esac
+        v=$(load_of "$S_CPU")
+        case ${r:-x}${c:-x}${v:-x} in *[!0-9]*) is "a rate and the cores' load were measured" "$r $c $v" "numbers"; return ;; esac
+        k=$(bound_by $side "$v" "$c" "$r" "${was:-0}")
+        used=
+        if [ $side = A ]; then used=" card_used=$((100 * r / CARD_RATE))%"; fi
+        note "side=$side workers=$WORKERS clients=$p per_s=$r p50_us=$(field p50_us "$W/rate") p99_us=$(field p99_us "$W/rate") server_core_busy=$v% client_cores_busy=$c%$used limit=$k window_ms=$m by_proc_stat_ms=$(stat_ms "$S_CPU") moved=\"$([ $side = C ] || rose)\""
         was=$r
       done
       down

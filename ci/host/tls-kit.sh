@@ -68,6 +68,7 @@ red "a side C that has our provider" load "side C: our provider isn't in it" KIT
 red "a load that doesn't run" kills "kills: the load runs" KIT_LOAD=false
 red "the same with the card taken away" gone "fail: the load runs" KIT_LOAD=false
 if [ -s "$W/helper-calls" ]; then echo "RED: the card was taken away without a load"; BAD="$BAD red-unloaded"; fi
+: > "$W/still"
 cat > "$W/halts" <<END
 #!/bin/sh
 [ -e "$W/halted" ] && exit 1 # one round, and then no more
@@ -98,6 +99,27 @@ echo "$K the card did not come back from its soft reset (-110), STATUS 2" >> "$W
 red "a card that got stuck when it was taken away" gone "fail: the driver let go of the card cleanly"
 if grep -q 'rescan\|drv-bind' "$W/helper-calls"; then echo "RED: a stuck card was bound again"; BAD="$BAD red-rebound"; fi
 sh "$W/helper" drv-bind
+# what sets a rate? The rule of docs/hw/runs/hw-ss-8c.md, case by case
+eval "$(sed -n '/^bound_by() {/,/^}/p' "$ROOT/sw/provider/tools/kit-tls.sh")"
+CARD_RATE=7819
+while read -r side v c r was want; do
+  got=$(bound_by "$side" "$v" "$c" "$r" "$was")
+  if [ "$got" = "$want" ]; then echo "ok   limit: $side $v $c $r $was: $got"; else echo "RED: limit: $side $v $c $r $was: $got, not $want"; BAD="$BAD limit"; fi
+done <<END
+B 99 75 4810 3750 server
+B 95 85 4810 4800 server
+B 94 60 4810 3750 clients
+B 94 80 4810 4800 clients
+B 60 40 1011 0 clients
+B 60 40 1050 1000 clients
+B 60 40 1049 1000 waiting
+B 60 40 900 1000 waiting
+A 60 40 3929 3900 waiting
+A 60 40 7038 7000 card
+A 60 40 7037 7000 waiting
+A 96 40 7819 7800 server
+END
+red "a scheduler that doesn't count" load "the scheduler counts a busy core's time" KIT_SCHEDSTAT="$W/still"
 red "a baseline that isn't fast enough" cost "liboqs's cycles per bare encapsulation" KIT_CYCLES=1000
 red "a baseline without its AVX2 code" cost "the code that liboqs chose" KIT_PATH=other
 step cost KIT_MAX_KHZ=99000000
