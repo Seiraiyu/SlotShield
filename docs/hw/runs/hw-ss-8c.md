@@ -10,7 +10,7 @@
 | | |
 |---|---|
 | Image | build 1050: **one engine at 100 MHz**, `.job` sha256 `3c59da3d92a12f539de67d4dc860160ce2f94ce442ef8e0cab730f6e107736c6`. ss 7's image has more engines and must be measured again |
-| Scripts | sessions 0 and 1: 4fd4a6b (tag `evidence/ss-8c-kit`). Sessions 2 and 3: 61f9a61 (tag `evidence/ss-8c-kit-2`), after an independent review's 14 findings |
+| Scripts | sessions 0 and 1: 4fd4a6b (tag `evidence/ss-8c-kit`). Sessions 2 and 3: 99d5f7d (tag `evidence/ss-8c-kit-3`), after an independent review: 14 findings on the first version, three more on the second |
 | Archive | nginx 1.30.9, OpenSSL 3.5.10, liboqs 0.17.0 and our provider, built on Subaya and given to each run with `--input host:<run>:stack`. Sessions 0 and 1: run 35099, `STACK_SUMS` `6b546789e25f988815353520cbcb95b3ec3e5d2d34ac153683f0bd29ec67b802`. Sessions 2 and 3: run 35146, `062bab41c982f6e0b7e71bded448c2618257f25c8657bf20fdaa190e384dcb93` |
 | Host | bc2: Intel Core Ultra 5 250K Plus, performance cores 0–5, efficiency cores 6–17, AVX2; glibc 2.43; its own OpenSSL is 3.5.5 |
 | Clock and sleep | governor `powersave`, preference `performance`, 0.8–5.3 GHz, turbo on. Idle states C1, C2 and C3 take 1, 127 and 1,048 µs to wake from, by the kernel's figures. Nothing was changed |
@@ -65,7 +65,7 @@
 | In this order | Then the round says |
 |---|---|
 | A's gap is below zero | nothing: the machine's figure is too coarse to be a bound. **Not shown**, until that is explained |
-| A's `host_ns` plus its gap (its `net_ns`) is below B's `host_ns` | the card saves the server CPU time, on this image |
+| A's `host_ns` plus its gap (its `net_ns`) is below B's `host_ns` | the card saves the server CPU time, on this image. Point 1 below stays beside it: the kernel's way into and out of idle is in neither figure |
 | A's `host_ns` is below B's, but by less than the gap | **not shown** |
 | A's `host_ns` is above B's by less than the gap | **no saving shown**. This isn't a draw that might go the card's way: `host_ns` leaves out part of A's cost and none of B's. What leans against A is that its clock may drop while it sleeps, and that its threads may run on efficiency cores |
 | A's `host_ns` is above B's by more than the gap | the card costs the server CPU time, on this image |
@@ -95,7 +95,7 @@ Every worker shares one server core. Each side's best worker count, and what set
 | B, liboqs | … | … | … | … | … | … |
 | C, OpenSSL | … | … | … | … | … | … |
 
-- **Set by** is the script's `limit=`. `server`: the core was at least 95% busy, and twice the clients changed the rate by under 5%. `card`: the same, but the core had time left, so its workers waited for the card's answer. With 1 or 2 workers that doesn't show that the card is full. `clients`: more clients still changed the rate, or their cores were at least 80% busy, so the rate is only "at least".
+- **Set by** is the script's `limit=`. `server`: the core was at least 95% busy, and twice the clients changed the rate by under 5%. `card`: the same, but the core had time left, so its workers waited for the card's answer. With 1 or 2 workers that doesn't show that the card is full. `clients`: more clients still changed the rate, or their cores were at least 80% busy, so the rate is only "at least". The core's load is taken over the client's run, its start and end included, which lowers it by a few points: where that could be why a core reads 85–94%, the table says "not settled" instead of `card`.
 - **Who did the work was checked each time:** A passes the gate, B's provider counted one encapsulation by liboqs per handshake, and C had no provider of ours.
 - **Client and server share this machine,** and so its power limit. ss 9 needs its client on another one.
 
