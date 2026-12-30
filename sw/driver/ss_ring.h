@@ -39,6 +39,7 @@ struct ss_ring_job {
 	u64 deadline_ns;
 	u32 hdr_tag;		/* the request's own tag, put back into the response */
 	u16 gen;		/* bumped at each commit; the high half of the core's tag */
+	u16 len;		/* the request's bytes: what its buffer's wipe must cover */
 	u8 state;		/* SS_JOB_* */
 };
 
@@ -98,8 +99,10 @@ struct ss_ring {
 	u16 c_head;			/* the next C2H slot to see DONE */
 	u32 inflight;			/* committed, not yet handed to done() */
 	u64 timeout_ns;
+	u64 scan_ns;			/* no deadline scan before this (one a millisecond) */
 	int version;			/* the register map's: 2, 3 or 4 */
 	u32 irq_mask;			/* IRQ_EN while interrupts are on (v3), else 0 */
+	u32 irq_hold_us;		/* IRQ_HOLD while interrupts are on (v4) */
 	int dead;			/* no MMIO from now on */
 	int stop_rc;			/* -ETIMEDOUT or -ENODEV once the card was lost, else 0 */
 	int probe_kind;			/* ss_ring_probe_image()'s answer, -1 while waiting */
@@ -143,15 +146,30 @@ int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 u8 *ss_ring_reserve(struct ss_ring *r);
 
 /*
+ * The other way in (ss 7.C), so the caller can copy without its lock: it fills a spare buffer of
+ * its own, then posts it. ss_ring_post swaps the spare for the slot's empty buffer, so *buf and
+ * *bus come back as the next (wiped) spare, and nothing is copied. On an error the caller still
+ * owns what *buf names and wipes it. ss_ring_room says how many posts in a row would fit, at
+ * most max.
+ */
+u32 ss_ring_room(const struct ss_ring *r, u32 max);
+int ss_ring_post(struct ss_ring *r, void *owner, void *priv, u32 len, u8 **buf, u64 *bus);
+
+/*
  * The per-file cap (PR #72 review): one file may hold at most a ring's worth of jobs, counting
  * those on the card (inflight) and those finished but not yet reaped (queued). A finished job
  * frees its ring slot, so without the cap a process that submits and never reaps would grow
- * kernel memory without bound. At the cap SUBMIT accepts nothing more (it returns 0, "REAP,
- * then retry").
+ * kernel memory without bound. Returns how many more the file may submit; at 0 SUBMIT accepts
+ * nothing more (it returns 0, "REAP, then retry").
  */
 static inline int ss_ring_file_full(const struct ss_ring *r, u32 inflight, u32 queued)
 {
 	return inflight + queued >= r->n;
+}
+
+static inline u32 ss_ring_file_room(const struct ss_ring *r, u32 inflight, u32 queued)
+{
+	return inflight + queued >= r->n ? 0 : r->n - inflight - queued;
 }
 
 void ss_ring_unreserve(struct ss_ring *r);
@@ -180,13 +198,26 @@ int ss_ring_shutdown(struct ss_ring *r, int err);
  * (SSDMA_IRQ_C2H, SSDMA_IRQ_HALT; 0 turns it off); every restart after a recovery writes it again,
  * since a soft reset clears IRQ_EN. -EOPNOTSUPP on a v2 card.
  *
- * ss_ring_irq is an MSI's work, NAPI style: reap; clear what IRQ_PEND shows and read IRQ_PEND
- * back, so the clear has reached the card before the second reap reads memory; reap again. A
- * completion that lands during the clear is found by the second reap, and the one after it makes a
- * fresh edge, because the card lets a clear win over a set in the same cycle (SsDmaRegs). A halt
- * the reaps didn't already recover from (a descriptor fetch error leaves no status to find)
- * recovers here. Returns the completions delivered, or a negative errno once the card is dead.
+ * ss_ring_irq is an MSI's work: clear IRQ_PEND's completion bit, read IRQ_PEND, reap. The read does
+ * three things. It carries the clear to the card before the reap looks at memory; its answer
+ * pushes every status that is already on the link into memory; and it shows a halt, whose bit the
+ * clear leaves alone. So a completion after the clear makes a fresh edge, because the card lets a
+ * clear win over a set in the same cycle (SsDmaRegs), and one before it is found by the reap, with
+ * one gap: PF_PCIE answers a status write before it sends it, and sends a register read's
+ * completion before writes it holds (DS50003188K, 1.4.2 and 1.4.2.1). A status still in there when
+ * the read is answered is missed, and its job waits for the next interrupt or the caller's
+ * watchdog reap. ss 6's handler, with two reads and a reap before them, had the same gap. A debug
+ * driver counts it (wd_missed in SS_IOC_DBG_TIMES). One slow read an interrupt now (ss 7.C). A
+ * halt the reap didn't already
+ * recover from (a descriptor fetch error leaves no status to find) recovers here. Returns the
+ * completions delivered, or a negative errno once the card is dead.
+ *
+ * ss_ring_irq_hold sets the card's hold-off (register map v4): after an interrupt, at least us
+ * microseconds to the next, so completions share one. 0 turns it off. Kept across recoveries.
+ * -EOPNOTSUPP before v4, -EINVAL above SS_RING_HOLD_MAX.
  */
+#define SS_RING_HOLD_MAX 1023u
+int ss_ring_irq_hold(struct ss_ring *r, u32 us);
 int ss_ring_irq_enable(struct ss_ring *r, u32 mask);
 int ss_ring_irq(struct ss_ring *r);
 
