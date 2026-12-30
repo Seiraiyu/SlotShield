@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # fpga/cluster-probe/flow/probe.sh: N engines in the real PCIe shell, for area and Fmax (ss 7.A).
-#   sh _shared/fpga/cluster-probe/flow/probe.sh <engines> synth|full <time limit for Libero>
+#   sh _shared/fpga/cluster-probe/flow/probe.sh <engines> synth|full <time limit for Libero>, one unit only: 690m, not 11h30m
 # Runs in the App directory fpga/mlkem-image on Subaya's runner, with the job's sources under _shared/.
 # It takes the image's committed flow (flow/build.tcl) and changes four things, nothing else:
 #   the user block    this directory's SsPcieUser with <engines> engines

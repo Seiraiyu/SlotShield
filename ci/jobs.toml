@@ -1393,7 +1393,7 @@ timeout       = "4h"
 app           = "mlkem-image"
 path          = "fpga/mlkem-image"
 sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 9 synth 3h30m"
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 9 synth 210m"
 artifact_glob = "out/probe.tar.gz"
 
 [job."cluster-probe-10"]
@@ -1403,7 +1403,7 @@ timeout       = "12h"
 app           = "mlkem-image"
 path          = "fpga/mlkem-image"
 sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 10 full 11h30m"
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 10 full 690m"
 artifact_glob = "out/probe.tar.gz"
 
 [job."cluster-probe-9"]
@@ -1413,7 +1413,7 @@ timeout       = "12h"
 app           = "mlkem-image"
 path          = "fpga/mlkem-image"
 sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 9 full 11h30m"
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 9 full 690m"
 artifact_glob = "out/probe.tar.gz"
 
 [job."cluster-probe-8"]
@@ -1423,7 +1423,7 @@ timeout       = "12h"
 app           = "mlkem-image"
 path          = "fpga/mlkem-image"
 sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 8 full 11h30m"
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 8 full 690m"
 artifact_glob = "out/probe.tar.gz"
 
 [job."cluster-probe-7"]
@@ -1433,7 +1433,7 @@ timeout       = "12h"
 app           = "mlkem-image"
 path          = "fpga/mlkem-image"
 sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 7 full 11h30m"
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 7 full 690m"
 artifact_glob = "out/probe.tar.gz"
 
 # ss 4.C (plan 1726 Task 9a): the pcie-diag image, the loopback image plus a UART status line
