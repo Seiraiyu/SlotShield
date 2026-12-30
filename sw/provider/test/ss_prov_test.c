@@ -499,6 +499,10 @@ static void fault_run(int soft, const char *policy) {
     POLICY("two failed jobs: the policy");
     T(ctl->op_err_n == 0 && rose(&s, SS_N_RETRY) == 1 && rose(&s, SS_N_DOWN) == 0, "one retry only, and not down");
   }
+  s = snap(); /* a failed job has no answer. The card fake once spoiled it all the same, 4 GiB further on (host run 34501) */
+  ctl->op_err = EIO;
+  ctl->op_err_n = ctl->corrupt_n = 1;
+  T(one(c, k) == -1 && ctl->corrupt_n == 0 && rose(&s, SS_N_RETRY) == 1, "a failed job has no answer to spoil: the wrong bit is in the next one");
   s = snap();
   ctl->garble_n = 1;
   T(one(c, k) == 1 && rose(&s, SS_N_RETRY) == 1 && ctl->opens == s.opens + 1 && rose(&s, SS_N_SELFTEST) == 1 &&
