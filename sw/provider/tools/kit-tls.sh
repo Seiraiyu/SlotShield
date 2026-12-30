@@ -16,7 +16,7 @@
 #   kills    100 workers killed under load
 #   reloads  20 reloads of nginx under load
 #   resets   (debug driver) 100 card resets under load, with both policies
-#   gone     the card taken away under load and brought back, with both policies; and nginx started without it
+#   gone     the card taken away under load, then an nginx started without it that uses it once it is back; both policies
 #   limit    (debug driver) how long a held card can hold up one operation, when signals arrive too
 # KIT_S is the unpacked archive, KIT_TOOL the command for slotshield-tool, KIT_HELPER the root helper's,
 # KIT_KERNEL the command that prints the kernel log since the driver was loaded, KIT_LOST the pattern of the

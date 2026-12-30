@@ -308,6 +308,7 @@ Load came from `ss-tlsload` with three connections at a time, against nginx with
 ## What this doesn't show
 
 - An nginx that loses the card under load and then gets it back, on the kit. Only a card that stopped answering, on the fake card.
+  From reading `ss_prov_card.c`, not measured: a process that did no job at all while the card was away notices only at its first job afterwards. It then treats the card as down for one more second. 8.D tests both cases.
 - Any figure for ss 7's image, or energy (ss 9).
 - A client on another machine, or a server for real users.
 - HAProxy and OpenVPN, which use threads (8.D).
