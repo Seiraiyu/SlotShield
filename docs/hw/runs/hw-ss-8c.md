@@ -215,12 +215,13 @@ Not run yet (`tls-sleep`; with session 3 or in a slot of its own). It tests the 
 |---|---|---|
 | at least two thirds | at least one third of the jump | a longer sleep is enough to explain most of the jump |
 | at least two thirds | less | a longer sleep makes software dearer. **For the card's caller that isn't shown** |
-| at most one third | any | a longer sleep explains little of the jump, as far as software can show it. Look at what else changes with four callers: the driver's mutex, the moves between cores, and the pinning (below) |
+| at most one third | less than one third | a longer sleep explains little of the jump, as far as software can show it. Look at what else changes with four callers: the driver's mutex, the moves between cores, and the pinning (below) |
+| at most one third | at least one third of the jump | the card's caller gets dearer after a longer sleep, though software doesn't. Part of the jump is shown. The place to look is what the card's path does after waking |
 | between them | any | it may explain a part |
 
 - **All three rounds must say the same,** or the answer is "not shown".
 - **A round without a verdict:** if one of its lines fails, or a line with one process doesn't say `clock=ok`, the round says nothing, and so the answer is "not shown".
-- **The sleeps are checked first.** The real length isn't printed. It is 1,000,000 × processes / `per_s` minus the time of one encapsulation (`p50_us`), in µs. If it is more than 20% away from 140 or 512 in a line that a step uses, the round says nothing.
+- **The sleeps are checked first.** The real length isn't printed. It is 1,000,000 × processes / `per_s` minus the time of one encapsulation (`p50_us`), in µs. A sleep never ends early, but it can end late by the time the core needs to wake, 127 µs from C2 by the kernel's figure. So the short one must be 140 to 270 µs long and the long one 512 to 700, in each line that a step uses. Otherwise the round says nothing. The real lengths are quoted with the verdict.
 
 **What it can't show, whatever comes out:**
 
