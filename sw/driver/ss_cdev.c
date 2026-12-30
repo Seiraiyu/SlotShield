@@ -109,8 +109,10 @@ static bool ss_has_work(struct ssd *d)
 irqreturn_t ss_irq_thread(int irq, void *arg)
 {
 	struct ssd *d = arg;
+	u64 t = ss_t0(d);
 
 	mutex_lock(&d->lock);
+	ss_t1(&d->t.irq_wait_ns, t);
 	d->irqs++;
 	if (!d->dead && ss_ring_irq(&d->ring) < 0) {
 		dev_err(&d->pdev->dev,
@@ -118,8 +120,26 @@ irqreturn_t ss_irq_thread(int irq, void *arg)
 		ss_mark_dead(d);
 	}
 	ss_log_reset(d);
+	ss_t1(&d->t.irq_ns, t);
+	ss_tn(d, &d->t.irqs, 1);
 	mutex_unlock(&d->lock);
 	return IRQ_HANDLED;
+}
+
+/*
+ * Interrupt mode, while the counters run: the kernel thread found got finished jobs. That is normal
+ * while an interrupt is on its way; IRQ_PEND's completion bit is then still set. With the bit clear
+ * nothing would have announced them: the handler cleared it before their statuses reached memory,
+ * which PF_PCIE allows (it answers a status write before it sends it, and sends register reads'
+ * completions first: DS50003188K, 1.4.2 and 1.4.2.1). At most got; a job is late by up to a tick.
+ */
+static void ss_count_watchdog(struct ssd *d, int got)
+{
+	if (!READ_ONCE(d->timing))
+		return;
+	d->t.wd_jobs += got;
+	if (!(d->plat.rd(d, SSDMA_OFF_R_IRQ_PEND) & SSDMA_IRQ_C2H))
+		d->t.wd_missed += got;
 }
 
 int ss_thread(void *arg)
@@ -128,15 +148,20 @@ int ss_thread(void *arg)
 
 	while (!kthread_should_stop()) {
 		bool busy;
+		int got;
 
 		mutex_lock(&d->lock);
-		if (!d->dead && ss_ring_reap(&d->ring) < 0) {
+		got = d->dead ? 0 : ss_ring_reap(&d->ring);
+		if (got > 0 && d->irq)
+			ss_count_watchdog(d, got);
+		if (got < 0) {
 			dev_err(&d->pdev->dev,
 				"the card stopped answering; jobs fail with ENODEV\n");
 			ss_mark_dead(d);
 		}
 		ss_log_reset(d);
 		busy = !d->dead && d->ring.inflight;
+		ss_tn(d, &d->t.ticks, 1);
 		mutex_unlock(&d->lock);
 		if (busy && d->irq)
 			wait_event_idle_timeout(d->kick, kthread_should_stop(),
@@ -234,6 +259,7 @@ static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 	struct ssc *c;
 	u32 i, ok = 0, cap;
 	long ret = 0;
+	u64 t, tc;
 	u8 *buf;
 
 	if (copy_from_user(&s, arg, sizeof(s)))
@@ -246,6 +272,7 @@ static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 	 * therefore holds d->lock (and the poll thread) for as long as the fault takes:
 	 * accepted for 6.A, revisit if 6.C measures it.
 	 */
+	t = ss_t0(d);
 	jobs = memdup_array_user(u64_to_user_ptr(s.jobs), s.n, sizeof(*jobs));
 	if (IS_ERR(jobs))
 		return PTR_ERR(jobs);
@@ -276,12 +303,14 @@ static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 		c->user_tag = j.user_tag;
 		c->out = j.out;
 		c->out_len = cap;
+		tc = ss_t0(d);
 		if (copy_from_user(buf, u64_to_user_ptr(j.in), j.in_len)) {
 			ss_ring_unreserve(&d->ring);
 			kfree(c);
 			ret = -EFAULT;
 			break;
 		}
+		ss_t1(&d->t.copy_ns, tc);
 		ret = ss_ring_commit(&d->ring, f, c, j.in_len);
 		if (ret) {
 			kfree(c);
@@ -296,6 +325,9 @@ static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 	kfree(jobs);
 	if (ok)
 		wake_up(&d->kick);
+	ss_t1(&d->t.submit_ns, t);
+	ss_tn(d, &d->t.submits, 1);
+	ss_tn(d, &d->t.jobs, ok);
 	return ok ? ok : ret;
 }
 
@@ -398,6 +430,40 @@ static noinline long ss_ioctl_dbg_reset(struct ssf *f)
 	mutex_unlock(&d->lock);
 	return rc;
 }
+
+/* SS_IOC_DBG_TUNE, debug builds only (ss 7.C): the time counters on or off */
+static noinline long ss_ioctl_dbg_tune(struct ssf *f, void __user *arg)
+{
+	struct ssd *d = f->d;
+	struct ss_dbg_tune u;
+	long rc = 0;
+
+	if (copy_from_user(&u, arg, sizeof(u)))
+		return -EFAULT;
+	if (u.timing > 1)
+		return -EINVAL;
+	mutex_lock(&d->lock);
+	if (u.irq_hold_us != SS_DBG_KEEP)
+		rc = -EOPNOTSUPP;	/* no register map this driver knows has one */
+	if (!rc) {
+		memset(&d->t, 0, sizeof(d->t));
+		WRITE_ONCE(d->timing, u.timing);
+	}
+	mutex_unlock(&d->lock);
+	return rc;
+}
+
+/* SS_IOC_DBG_TIMES, debug builds only (ss 7.C): the counters since the last SS_IOC_DBG_TUNE */
+static noinline long ss_ioctl_dbg_times(struct ssf *f, void __user *arg)
+{
+	struct ssd *d = f->d;
+	struct ss_dbg_times t;
+
+	mutex_lock(&d->lock);
+	t = d->t;
+	mutex_unlock(&d->lock);
+	return copy_to_user(arg, &t, sizeof(t)) ? -EFAULT : 0;
+}
 #endif
 
 static long ss_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
@@ -417,6 +483,10 @@ static long ss_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		return ss_ioctl_dbg_hold(f);
 	case SS_IOC_DBG_RESET:
 		return ss_ioctl_dbg_reset(f);
+	case SS_IOC_DBG_TUNE:
+		return ss_ioctl_dbg_tune(f, p);
+	case SS_IOC_DBG_TIMES:
+		return ss_ioctl_dbg_times(f, p);
 #endif
 	default:
 		return -ENOTTY;

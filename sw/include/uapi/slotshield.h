@@ -18,7 +18,7 @@
 #include <linux/ioctl.h>
 #include <linux/types.h>
 
-#define SS_UAPI_VERSION 3
+#define SS_UAPI_VERSION 4
 #define SS_MAX_JOB_BYTES 4096 /* one bounce buffer: every request and response fits */
 #define SS_MAX_BATCH 256      /* jobs per SUBMIT, completions per REAP */
 
@@ -48,6 +48,8 @@ struct ss_info {
 	__u64 ring_errors;
 	__u64 irqs;
 	__u64 mid_answer; /* resets that found an answer part way into host memory (version 3) */
+	__u32 irq_hold_us; /* least time between two interrupts, 0 if none (version 4) */
+	__u32 reserved;	   /* 0 */
 };
 
 struct ss_job {
@@ -90,5 +92,28 @@ struct ss_reap {
 /* Debug builds only (plan 6.D): the driver recovers now, as from a ring error. Every job in flight
    fails EIO, the card is soft-reset and the rings start again. Version 3 added it. */
 #define SS_IOC_DBG_RESET _IO(SS_IOC_MAGIC, 4)
+/* Debug builds only (ss 7.C, version 4). TUNE sets the interrupt hold-off, zeroes the time counters
+   and turns them on or off; TIMES reads them. Each is a sum over all threads since that TUNE. */
+#define SS_DBG_KEEP (~(__u32)0)
+struct ss_dbg_tune {
+	__u32 irq_hold_us; /* 0 to 1023, or SS_DBG_KEEP */
+	__u32 timing;	   /* 1: count */
+};
+struct ss_dbg_times {
+	__u64 submits;
+	__u64 jobs;	   /* accepted by them */
+	__u64 submit_ns;   /* in SUBMIT, waiting for its locks included */
+	__u64 copy_ns;	   /* of it, copying requests (outside the ring's lock) */
+	__u64 irqs;
+	__u64 irq_ns;	   /* in the interrupt thread's handler */
+	__u64 irq_wait_ns; /* of it, waiting for the ring's lock */
+	__u64 mmio_reads;
+	__u64 mmio_ns;	   /* in register reads */
+	__u64 ticks;	   /* the kernel thread's rounds */
+	__u64 wd_jobs;	   /* interrupt mode: finished jobs that thread found before the handler did */
+	__u64 wd_missed;   /* of them, with no interrupt on its way (IRQ_PEND's bit clear) */
+};
+#define SS_IOC_DBG_TUNE _IOW(SS_IOC_MAGIC, 5, struct ss_dbg_tune)
+#define SS_IOC_DBG_TIMES _IOR(SS_IOC_MAGIC, 6, struct ss_dbg_times)
 
 #endif
