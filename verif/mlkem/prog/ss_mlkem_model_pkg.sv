@@ -12,4 +12,8 @@ package ss_mlkem_model_pkg;
   // One job packet (req_bytes long) through the interpreter: returns the response length in bytes.
   import "DPI-C" function int ss_mlkem_model_job(input model_req_t req, input int req_bytes, output model_rsp_t rsp);
   import "DPI-C" function int ss_mlkem_model_faults();
+  // Micro-op pc's unit cycles, start to done, and the counters a job of op reports, both for this rho.
+  import "DPI-C" function int ss_mlkem_model_unit(input int pc, input bit [255:0] rho);
+  import "DPI-C" function int ss_mlkem_model_cycles(input int op, input bit [255:0] rho,
+                                                    output int sample_cycles, output int job_cycles);
 endpackage

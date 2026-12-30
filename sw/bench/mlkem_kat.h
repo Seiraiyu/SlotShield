@@ -35,7 +35,7 @@ struct kat_run {
   unsigned timeout_ms;
   uint64_t id;             /* BAR0 ID as read */
   uint32_t tag;
-  uint32_t fixed[6];       /* job_cycles - sample_cycles by op; 0 = not seen yet */
+  uint32_t lo[6], hi[6];   /* the lowest and highest job_cycles by op; 0 = not seen yet */
   uint64_t cases, checks, errors;
   uint64_t resets, hits;   /* kat_resets: resets made, and those that found the card in the state meant */
   char first[256];

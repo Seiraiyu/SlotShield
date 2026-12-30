@@ -35,11 +35,11 @@ static uint64_t xs(uint64_t *s) { /* slotshield-tool's generator, to rebuild run
 }
 
 static void t_cycles(void) {
-  /* Measured on the kit, build 1050: job_cycles - sample_cycles of every op (run 520), and the lowest
-     and highest job_cycles of `slotshield-tool cycles 200`, seed 1, whose 24 jobs are rebuilt here
-     (run 557). docs/hw/runs/hw-505-528.md, hw-532-563.md */
-  static const uint32_t fixed[6] = {0, 6903, 9693, 14545, 405, 386};
-  static const uint32_t lo[4] = {0, 9009, 11809, 16657}, hi[4] = {0, 9055, 11842, 16695};
+  /* The lowest and highest job_cycles of `slotshield-tool cycles`, seed 1, whose 24 jobs are rebuilt here,
+     for the overlapped engine (plan 7.B): computed by a second model of the sequencer, mlkem_sched.py's
+     replay(). The kit's own numbers come with 7.D's image. The engine of build 1050 ran one micro-op at a time
+     and measured 9009..9055, 11809..11842 and 16657..16695 (run 557, docs/hw/runs/hw-532-563.md). */
+  static const uint32_t lo[4] = {0, 4488, 5006, 7728}, hi[4] = {0, 4488, 5008, 7740};
   static uint8_t ek[SS_EK_BYTES], dk[SS_DK_BYTES], ct[SS_CT_BYTES], q[SS_MAX_JOB_BYTES], p[SS_MAX_JOB_BYTES];
   uint32_t a[4] = {~0u, ~0u, ~0u, ~0u}, b[4] = {0}, smp, job;
   uint64_t s = 1;
@@ -54,10 +54,8 @@ static void t_cycles(void) {
     }
     ss_mlkem768_keygen_internal(ek, dk, r, r + 32);
     ss_mlkem768_encaps_internal(k, ct, ek, r + 64);
-    for (unsigned o = 1; o <= 5; o++) { /* the difference is one value per op, whatever rho is */
-      if (ss_mlkem_prog_cycles(o, rho, &smp, &job)) plain = 0;
-      if (job - smp != fixed[o]) plain = 0;
-    }
+    if (ss_mlkem_prog_cycles(4, rho, &smp, &job) || job != 407 || smp != 0) plain = 0; /* no SAMPLE: one value */
+    if (ss_mlkem_prog_cycles(5, rho, &smp, &job) || job != 388 || smp != 0) plain = 0;
     if (ss_mlkem_prog_cycles(op, rho, &smp, &job)) same = 0;
     if (job < a[op]) a[op] = job;
     if (job > b[op]) b[op] = job;
@@ -73,8 +71,8 @@ static void t_cycles(void) {
     if (ss_le32(p + 8) != smp << 8 || ss_le32(p + 12) != job) same = 0;
   }
   printf("predicted job_cycles: keygen %u..%u encaps %u..%u decaps %u..%u\n", a[1], b[1], a[2], b[2], a[3], b[3]);
-  T(memcmp(a + 1, lo + 1, 12) == 0 && memcmp(b + 1, hi + 1, 12) == 0, "the predicted cycles are those measured in run 557");
-  T(plain, "job_cycles - sample_cycles is the value measured in run 520, for every op and rho");
+  T(memcmp(a + 1, lo + 1, 12) == 0 && memcmp(b + 1, hi + 1, 12) == 0, "the predicted cycles are those of the generator's own model");
+  T(plain, "the two key checks take one time, whatever rho is");
   T(same, "the prediction from op and rho equals the program run's counters");
   T(ss_mlkem_prog_cycles(9, ek, &smp, &job) == -1, "an unknown op has no prediction");
 }

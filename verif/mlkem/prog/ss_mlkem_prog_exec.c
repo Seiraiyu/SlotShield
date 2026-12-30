@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
 /* ss_mlkem_prog_exec.c: the engine's program, run in C (design 1738, "Program-level KAT"; plan
- * ss 5.A). VERIFICATION ONLY. It runs the generated micro-op table (ss_mlkem_prog.h) the way the
- * engine's sequencer will (plan 5.B): one micro-op at a time, on IBUF, OBUF, the seed file and the
- * polynomial slots, with the golden model's building blocks (verif/golden) doing each step. Framing
- * follows the job format in ssMlkemPkg. It keeps the cycle model: each micro-op's fixed cycles from
- * the table plus SampleNTT's rho-dependent part (sample_unit_cycles). Anything the engine could not do (an operand
+ * ss 5.A). VERIFICATION ONLY. It runs the generated micro-op table (ss_mlkem_prog.h) in the order the
+ * engine starts it, on IBUF, OBUF, the seed file and the polynomial slots, with the golden model's
+ * building blocks (verif/golden) doing each step. Framing follows the job format in ssMlkemPkg.
+ * The engine overlaps micro-ops (design 1828); here each one finishes before the next begins. Both give
+ * the same bytes if the wait masks cover every hazard, which mlkem_sched.py proves and
+ * ss_mlkem_prog_hazards() checks again from this table. The cycle model is the sequencer's rule (step()):
+ * start when every unit in the wait mask is idle, with each unit's fixed cycles from the table and
+ * SampleNTT's rho-dependent ones from sample_unit_cycles. Anything the engine could not do (an operand
  * outside its memory, a read of a slot holding nothing) is a fault: counted and printed. */
 #include "ss_mlkem_prog_exec.h"
 
@@ -301,6 +304,12 @@ static int start_of(unsigned op) {
   }
 }
 
+int ss_mlkem_prog_first(unsigned op) { return start_of(op); }
+
+int ss_mlkem_prog_wait(int pc) {
+  return pc < 0 || pc >= SS_PROG_LEN || ss_prog[pc].unit >= SSMLKEM_N_UNITS ? -1 : (int)ss_prog[pc].wait_on;
+}
+
 static unsigned req_words(unsigned op) {
   switch (op) {
   case SSMLKEM_OP_KEYGEN: return SSMLKEM_REQ_WORDS_KEYGEN;
@@ -328,35 +337,175 @@ int ss_mlkem_prog_find(unsigned kind, unsigned op) {
   return -1;
 }
 
-int ss_mlkem_prog_cycles(unsigned op, const uint8_t rho[32], uint32_t *sample_cycles, uint32_t *job_cycles) {
+/* The sequencer's clock (SsMlkemSeq; mlkem_sched.py's replay() is the same rule). Cycle 0 is the job's
+ * first FETCH. A micro-op starts SSMLKEM_LAT_SEQ cycles after the one before it, or when every unit in its
+ * wait mask has been done for that long, whichever is later. lat already includes LAT_SEQ. */
+typedef struct {
+  uint32_t t;                     /* the last start */
+  uint32_t idle[SSMLKEM_N_UNITS]; /* the first cycle a waiting micro-op may start in, by unit */
+} seq_clock;
+
+static uint32_t step(seq_clock *k, const ss_uop *u, uint32_t lat) {
+  k->t += SSMLKEM_LAT_SEQ;
+  for (unsigned b = 0; b < SSMLKEM_N_UNITS; b++)
+    if ((u->wait_on >> b & 1u) != 0 && k->idle[b] > k->t) k->t = k->idle[b];
+  if (u->unit < SSMLKEM_N_UNITS) k->idle[u->unit] = k->t + lat;
+  return k->t;
+}
+
+uint32_t ss_mlkem_prog_unit(int pc, const uint8_t rho[32]) {
   static uint8_t xof[SS_SAMPLE_NTT_MAX];
+  const ss_uop *u;
+  uint8_t in[34];
+  ss_poly a;
+  if (pc < 0 || pc >= SS_PROG_LEN) return 0;
+  u = &ss_prog[pc];
+  if (u->kind != SSMLKEM_U_SAMPLE) return u->lat - SSMLKEM_LAT_SEQ;
+  memcpy(in, rho, 32);
+  in[32] = u->tail0;
+  in[33] = u->tail1;
+  ss_shake128(xof, sizeof xof, in, sizeof in);
+  return sample_unit_cycles((unsigned)(ss_mlkem_sample_ntt_stream(&a, xof, sizeof xof) / 3));
+}
+
+int ss_mlkem_prog_cycles(unsigned op, const uint8_t rho[32], uint32_t *sample_cycles, uint32_t *job_cycles) {
   int pc = start_of(op);
-  uint32_t job = 0, smp = 0;
+  uint32_t smp = 0;
+  seq_clock k = {0};
   if (pc < 0) return -1;
-  for (; pc < SS_PROG_LEN && ss_prog[pc].kind != SSMLKEM_U_RESPOND && ss_prog[pc].kind != SSMLKEM_U_END; pc++) {
-    const ss_uop *u = &ss_prog[pc];
-    uint32_t c = u->lat;
-    if (u->kind == SSMLKEM_U_SAMPLE) {
-      uint8_t in[34];
-      ss_poly a;
-      memcpy(in, rho, 32);
-      in[32] = u->tail0;
-      in[33] = u->tail1;
-      ss_shake128(xof, sizeof xof, in, sizeof in);
-      c += sample_unit_cycles((unsigned)(ss_mlkem_sample_ntt_stream(&a, xof, sizeof xof) / 3));
-      smp += c;
-    }
-    job += c; /* one unit at a time: the job is the plain sum */
+  for (; ss_prog[pc].kind != SSMLKEM_U_RESPOND; pc++) {
+    uint32_t lat;
+    if (ss_prog[pc].unit >= SSMLKEM_N_UNITS) return -1; /* a program without RESPOND */
+    lat = ss_mlkem_prog_unit(pc, rho) + SSMLKEM_LAT_SEQ;
+    if (ss_prog[pc].kind == SSMLKEM_U_SAMPLE) smp += lat;
+    (void)step(&k, &ss_prog[pc], lat);
   }
   *sample_cycles = smp;
-  *job_cycles = job;
+  *job_cycles = step(&k, &ss_prog[pc], 0); /* RESPOND's start */
   return 0;
+}
+
+/* What one micro-op touches, by name: up to three polynomial slots, and up to three word regions. Written from
+ * ssMlkemPkg's field table, not from the generator's effects(), so the two check each other. */
+typedef struct {
+  unsigned slots;                          /* a bit per slot */
+  struct {
+    unsigned sp, lo, hi, wr;               /* words lo..hi-1 of a space; wr: written */
+  } reg[3];
+  unsigned nreg;
+  unsigned ports;                          /* shared ports: bit 0 IBUF read, 1 OBUF read, 2 seed port a, 3 OBUF
+                                              write, 4 seed write */
+  unsigned flag_rd, flag_wr;               /* a bit per check flag */
+} footprint;
+
+static void word_region(footprint *f, unsigned sp, unsigned addr, unsigned n, unsigned wr, int hash) {
+  if (sp == SSMLKEM_SP_SLOT || n == 0) return;
+  f->reg[f->nreg].sp = sp;
+  f->reg[f->nreg].lo = addr;
+  f->reg[f->nreg].hi = addr + n;
+  f->reg[f->nreg++].wr = wr;
+  if (wr)
+    f->ports |= sp == SSMLKEM_SP_SEED ? 16u : 8u;
+  else if (sp == SSMLKEM_SP_SEED)
+    f->ports |= hash ? 0u : 4u; /* SsMlkemHashIo has a seed copy of its own */
+  else
+    f->ports |= sp == SSMLKEM_SP_IBUF ? 1u : 2u;
+}
+
+static footprint touches(const ss_uop *u) {
+  footprint f = {0};
+  unsigned a = 1u << (u->a_addr & 15u), b = 1u << (u->b_addr & 15u), d = 1u << (u->d_addr & 15u);
+  unsigned flag = u->flag == SSMLKEM_FL_NONE ? 0u : 1u << u->flag;
+  switch (u->kind) {
+  case SSMLKEM_U_POLY:
+    f.slots = a | d;
+    if (u->op == SSMLKEM_P_BM || u->op == SSMLKEM_P_BMACC || u->op == SSMLKEM_P_ADD || u->op == SSMLKEM_P_SUB)
+      f.slots |= b;
+    break;
+  case SSMLKEM_U_CBD:
+  case SSMLKEM_U_SAMPLE:
+    f.slots = d;
+    word_region(&f, u->a_sp, u->a_addr, 4, 0, 1);
+    break;
+  case SSMLKEM_U_HASH:
+    word_region(&f, u->a_sp, u->a_addr, u->n, 0, 1);
+    word_region(&f, u->d_sp, u->d_addr, u->b_addr, 1, 1);
+    break;
+  case SSMLKEM_U_ENCODE:
+    f.slots = a;
+    word_region(&f, u->d_sp, u->d_addr, 4u * u->op, 1, 0);
+    break;
+  case SSMLKEM_U_DECODE:
+    f.slots = d;
+    word_region(&f, u->a_sp, u->a_addr, 4u * u->op, 0, 0);
+    f.flag_wr = flag;
+    break;
+  case SSMLKEM_U_CMP:
+    word_region(&f, u->a_sp, u->a_addr, u->n, 0, 0);
+    word_region(&f, u->b_sp, u->b_addr, u->n, 0, 0);
+    f.flag_wr = flag;
+    break;
+  case SSMLKEM_U_SELECT:
+    word_region(&f, u->a_sp, u->a_addr, u->n, 0, 0);
+    word_region(&f, u->b_sp, u->b_addr, u->n, 0, 0);
+    word_region(&f, u->d_sp, u->d_addr, u->n, 1, 0);
+    f.flag_rd = flag;
+    break;
+  case SSMLKEM_U_MASK:
+    word_region(&f, u->d_sp, u->d_addr, u->n, 0, 0);
+    word_region(&f, u->d_sp, u->d_addr, u->n, 1, 0);
+    f.flag_rd = flag;
+    break;
+  case SSMLKEM_U_COPY:
+    word_region(&f, u->a_sp, u->a_addr, u->n, 0, 0);
+    word_region(&f, u->d_sp, u->d_addr, u->n, 1, 0);
+    break;
+  default:
+    break;
+  }
+  return f;
+}
+
+/* Why two micro-ops must not run at once, or NULL. */
+static const char *clash(const ss_uop *u, const ss_uop *v) {
+  footprint a = touches(u), b = touches(v);
+  if (u->unit == v->unit) return "one unit";
+  if ((a.slots & b.slots) != 0) return "one slot";
+  if ((a.ports & b.ports) != 0) return "one memory port";
+  if ((a.flag_wr & (b.flag_rd | b.flag_wr)) != 0 || (b.flag_wr & a.flag_rd) != 0) return "one check flag";
+  for (unsigned i = 0; i < a.nreg; i++)
+    for (unsigned j = 0; j < b.nreg; j++)
+      if (a.reg[i].sp == b.reg[j].sp && (a.reg[i].wr | b.reg[j].wr) != 0 && a.reg[i].lo < b.reg[j].hi &&
+          b.reg[j].lo < a.reg[i].hi)
+        return "a word one of them writes";
+  return NULL;
+}
+
+unsigned ss_mlkem_prog_hazards(unsigned op, const uint32_t *unit_cycles, unsigned drop_pc, unsigned drop_mask) {
+  static uint32_t s[SS_PROG_LEN], e[SS_PROG_LEN];
+  int first = start_of(op), pc;
+  unsigned bad = 0;
+  seq_clock k = {0};
+  if (first < 0) return 1;
+  for (pc = first; ss_prog[pc].unit < SSMLKEM_N_UNITS; pc++) {
+    ss_uop u = ss_prog[pc];
+    if ((unsigned)pc == drop_pc) u.wait_on &= (uint8_t)~drop_mask;
+    s[pc] = step(&k, &u, unit_cycles[pc - first] + SSMLKEM_LAT_SEQ);
+    e[pc] = s[pc] + unit_cycles[pc - first]; /* its done */
+    for (int q = first; q < pc; q++) {
+      const char *why = e[q] < s[pc] ? NULL : clash(&ss_prog[q], &ss_prog[pc]);
+      if (why != NULL && ++bad <= 4 && drop_mask == 0)
+        printf("PROG_HAZARD op %u: micro-ops %d and %d overlap and share %s\n", op, q, pc, why);
+    }
+  }
+  return bad;
 }
 
 static uint64_t sat(uint64_t v, uint64_t max) { return v > max ? max : v; }
 
 size_t ss_mlkem_prog_job(const uint8_t *req, size_t req_len, uint8_t *rsp) {
   uint64_t h = req_len >= WB ? get64(req) : 0, job = 0, smp = 0;
+  seq_clock k = {0};
   unsigned op = (unsigned)(h >> 24) & 0xFFu, status = SSMLKEM_ST_OK, words = SSMLKEM_RSP_WORDS_CHECK;
   if (req_len < WB || (h & 0xFFFFu) != SSMLKEM_REQ_MAGIC || ((h >> 16) & 0xFFu) != SSMLKEM_VERSION)
     status = SSMLKEM_ST_BAD_HEADER;
@@ -381,14 +530,13 @@ size_t ss_mlkem_prog_job(const uint8_t *req, size_t req_len, uint8_t *rsp) {
                  : flags[SSMLKEM_FL_DK] ? SSMLKEM_ST_DK_INVALID
                                         : SSMLKEM_ST_OK;
         memcpy(rsp + 2 * WB, obuf + 2 * WB, (size_t)(words - 2) * WB);
+        job = step(&k, &u, 0);
         responded = 1;
         continue;
       }
       extra = run_uop(pc, &u);
-      if (!responded) {
-        job += u.lat + extra;
-        if (u.kind == SSMLKEM_U_SAMPLE) smp += u.lat + extra;
-      }
+      if (!responded) (void)step(&k, &u, u.lat + extra);
+      if (u.kind == SSMLKEM_U_SAMPLE) smp += u.lat + extra;
     }
     if (!responded) fault(pc, "the program ended without RESPOND");
   }
