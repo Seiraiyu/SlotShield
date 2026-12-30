@@ -382,7 +382,7 @@ module SsDmaH2c #(
       b_err_q <= b_err_q || (i_bvalid && (i_bresp != 2'b00));
       // HEAD passes every status written well; the ERR status, always the last, isn't passed.
       if (i_bvalid && !b_err_q && (i_bresp == 2'b00) && !(st_err_q && (b_out_q == 4'd1))) begin
-        head_q <= head_q + 16'd1;
+        head_q <= head_q + ((head_q == 16'd5) ? 16'd2 : 16'd1);
       end else begin
         head_q <= head_q;
       end
