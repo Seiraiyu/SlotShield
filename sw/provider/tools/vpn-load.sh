@@ -21,7 +21,12 @@ pair() { # pair <k> <sessions>
   c=
   trap '[ -z "$c" ] || kill -KILL $c 2>/dev/null; exit 1' TERM
   s=0
+  at=$(printf ':%04X 00000000:0000' "$(sed -n 's/^rport //p' "$C$1.conf")")
   while [ $s -lt "$2" ]; do
+    # A client says goodbye when it ends, and the server then opens its port anew, a second later. A client that
+    # comes before that loses its first packet, gives up after hand-window and starts again, with a new key pair
+    i=0
+    while ! grep -q "$at" /proc/net/udp && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
     # shellcheck disable=SC2086
     env ${VPN_ENV:-} OPENSSL_CONF="${VPN_CONF:-/dev/null}" "$O" --config "$C$1.conf" > "$W/$1.log" 2>&1 &
     c=$! i=0
@@ -29,7 +34,7 @@ pair() { # pair <k> <sessions>
       sleep 0.1
       i=$((i + 1))
     done
-    sleep 0.2 # the server gets this end's last message before the end goes
+    sleep 0.2 # the server gets this end's last message, and then its goodbye, which takes a second
     kill -TERM $c 2>/dev/null
     wait $c
     c=
