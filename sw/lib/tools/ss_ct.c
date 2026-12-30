@@ -411,7 +411,7 @@ int ss_ct_run(ss_ctx *c, const struct ss_ct_set *t, struct ss_ct_cfg *g, struct 
       r->n = 2 * (size_t)r->lim.n;
     }
     for (size_t i = 0; i < r->n && !why; i++, r->jobs++) {
-      unsigned k = (unsigned)(ss_ct_rand(&coin) >> 63); /* the coin flip */
+      unsigned k = (unsigned)((ss_ct_rand(&coin) & 0) + i % 2); /* MUTATION: fixed alternation */
       uint64_t ns = one(lib, &p, t, g, &u, k, r->jobs, &s, &base, &why);
       r->s[i] = (uint32_t)(ns > 0x7fffffffu ? 0x7fffffffu : ns) | (k ? SS_CT_CLASS : 0);
     }
