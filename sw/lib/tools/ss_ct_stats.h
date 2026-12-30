@@ -15,7 +15,7 @@
 #define SS_CT_POWER 5.78        /* 4.5 + 1.28: a shift of this many standard errors is found 9 times in 10 */
 #define SS_CT_CYCLE_NS 10.0     /* the sample size aims at one engine cycle at 100 MHz */
 #define SS_CT_RESOLVE_NS 20.0   /* a pass must be able to see this much: KNOWN's two cycles */
-#define SS_CT_FLOOR 25          /* the pilot's crop is never below this percentile */
+#define SS_CT_FLOOR 1          /* the pilot's crop is never below this percentile */
 #define SS_CT_SURVIVE 0.05       /* a crop that lets less of a shift through than this shows nothing */
 #define SS_CT_NMIN 60000u
 #define SS_CT_NMAX 1000000u
