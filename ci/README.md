@@ -3231,6 +3231,16 @@ host run on Subaya. The commits are on `evidence/ss-ct-a` and, from "review 1" o
 inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
 CT.A ran on the kit. That is plan CT.B.
 
+## ss CT.B results
+
+Design 1827, plan 1831: the timing runs on the kit. The host runs on Subaya are below; the kit runs are in
+their own record under `docs/hw/runs/`. The commits are on `evidence/ss-ct-b`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (Task 1, red) | 33827 | 03bcda5 | `b90bc538528f4880bff564d7e10acb14808f63f058a54ab24055082eda12eec8` | fail, as expected (red): the five new cases |
+| `bench-build` (Task 2, red) | 33828 | 630cf78 | `f6e006571901be2767917f415be1cd5d24bf2c3081418739e087ecdcc5bee6eb` | fail, as expected (red): the seven `captures:` cases |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
