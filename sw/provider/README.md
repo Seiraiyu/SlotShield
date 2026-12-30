@@ -54,12 +54,12 @@ The counters tell a card that couldn't (`failures`, `fallbacks`, `busy`, `slow`,
 client whose key was bad (`refused`). libssl sends the same alert for both. Logs and counters never
 hold keys, seeds, ciphertexts or addresses.
 
-One operation, retries included, never waits longer than the two limits together (150 ms by default):
+One operation, retries included, keeps to the two limits together (150 ms by default):
 no new try starts with less than 65 ms left. The check at start-up may take a second. A card that is
 only busy is never marked down, except at start-up, where "ready" means that it gave a right answer.
 One exception to the limit: a signal whose handler was installed with `SA_RESTART`. The kernel then
-restarts the driver's wait itself, with its full time, so each such signal can add up to one more wait.
-Without `SA_RESTART`, the library takes the time already waited off.
+restarts the driver's wait itself, with its full time, so the limit doesn't hold: the wait can then last
+until the driver's own 1 s deadline. Without `SA_RESTART`, the library takes the time already waited off.
 
 ### Differences from OpenSSL's own ML-KEM-768
 
