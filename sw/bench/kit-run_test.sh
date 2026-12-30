@@ -64,8 +64,10 @@ for x in ss-tlsload ss-tlsload34 ss-kemcost ss-kemraw ss-prov-test slotshield-to
   fresh; mkdir "$T/proc/7"; echo $x > "$T/proc/7/comm"; run 'kit_run t 20 touch ran'
   expect "a running $x refuses the run" 1 "detail=tool_running"
 done
-fresh; mkdir "$T/proc/7"; echo nginx > "$T/proc/7/comm"; ln -s /w/ss-drv-run.x/stack/bin/nginx "$T/proc/7/exe"; run 'kit_run t 20 touch ran'
-expect "our nginx refuses the run" 1 "detail=tool_running"
+for x in nginx haproxy openvpn; do
+  fresh; mkdir "$T/proc/7"; echo $x > "$T/proc/7/comm"; ln -s "/w/ss-drv-run.x/stack/bin/$x" "$T/proc/7/exe"; run 'kit_run t 20 touch ran'
+  expect "our $x refuses the run" 1 "detail=tool_running"
+done
 fresh; mkdir "$T/proc/7"; echo nginx > "$T/proc/7/comm"; ln -s /usr/sbin/nginx "$T/proc/7/exe"; run 'kit_run t 20 true'
 expect "somebody else's nginx doesn't" 0 "result=pass"
 fresh; run "kit_run t 20 sh -c 'mkdir $T/proc/8; echo ssdma-loop > $T/proc/8/comm'"

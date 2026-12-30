@@ -458,6 +458,17 @@ expect "tls-probe: needs no driver" 0 "result=pass" "busmaster=none"
 check "tls-probe: loads none" "$(cat "$T/calls")" ""
 tls_run tls-resets "$A" "stack=$ST"
 expect "tls-resets: needs a debug driver" 1 "detail=tls_resets_needs_debug"
+# HAProxy's and OpenVPN's steps (plan 8.D)
+for x in short haproxy tunnels; do
+  tls_run tls-$x "$A" "stack=$ST"
+  expect "tls-$x: the step runs" 0 "result=pass" "tls=0"
+done
+for x in happens vpnpens; do
+  tls_run tls-$x "$A" "stack=$ST"
+  expect "tls-$x: needs a debug driver" 1 "detail=tls_${x}_needs_debug"
+  tls_run tls-$x "$A" debug "stack=$ST"
+  expect "tls-$x: no reset in the kernel log" 1 "detail=no_reset_line"
+done
 tls_run tls-resets "$A" debug "stack=$ST"
 expect "tls-resets: no reset in the kernel log" 1 "detail=no_reset_line"
 echo "$K card soft-reset: 1 so far" > "$T/card-reset"
