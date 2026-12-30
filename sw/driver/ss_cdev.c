@@ -4,9 +4,10 @@
  * ss_cdev.c: /dev/slotshield<N> (design 1765, "The char device and its UAPI"), the ring core's
  * done() callback, the MSI's threaded handler (interrupt mode, plan 6.B), and the kernel thread
  * that reaps while jobs are in flight: every poll_us in poll mode, every 10 ms in interrupt mode as
- * a watchdog for deadlines and lost MSIs. A job's struct ssc is allocated at SUBMIT, so
- * completing it never allocates; it carries the response from done() to REAP and is freed with
- * kfree_sensitive().
+ * a watchdog for deadlines and lost MSIs. In interrupt mode it keeps ticking for a second after the
+ * last job, so that a SUBMIT doesn't have to wake it (ss 7.C). A job's struct ssc is allocated at
+ * SUBMIT, so completing it never allocates; it carries the response from done() to REAP, and
+ * ss_job_free() wipes the response before it frees it.
  */
 #include <linux/delay.h>
 #include <linux/fs.h>
@@ -38,6 +39,27 @@ void ss_stop_card(struct ssd *d)
 		dev_err(&d->pdev->dev,
 			"the card did not come back from its soft reset (%d), STATUS %llx; reprogram it before loading the driver again\n",
 			rc, d->plat.rd(d, SSDMA_OFF_R_STATUS));
+}
+
+/* Wipes the response, not the whole slab object as kfree_sensitive() would (ss 7.C), and frees */
+static void ss_job_free(struct ssc *c)
+{
+	memzero_explicit(c->data, min(c->len, c->out_len));
+	kfree(c);
+}
+
+/*
+ * Under d->lock, after every call that may have run ss_cdev_done(): one wake-up for each file with
+ * jobs finished, however many (ss 7.C).
+ */
+static void ss_wake_files(struct ssd *d)
+{
+	struct ssf *f, *t;
+
+	list_for_each_entry_safe(f, t, &d->wakes, wnode) {
+		list_del_init(&f->wnode);
+		wake_up_interruptible(&f->wq);
+	}
 }
 
 /*
@@ -88,7 +110,7 @@ void ss_cdev_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u3
 	}
 	f->inflight--;
 	if (f->closed) {
-		kfree_sensitive(c);
+		ss_job_free(c);
 		if (!f->inflight)
 			kfree(f);
 		return;
@@ -97,12 +119,8 @@ void ss_cdev_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u3
 	list_add_tail(&c->node, &f->done);
 	WRITE_ONCE(f->ndone, f->ndone + 1);
 	spin_unlock(&f->qlock);
-	wake_up_interruptible(&f->wq);
-}
-
-static bool ss_has_work(struct ssd *d)
-{
-	return READ_ONCE(d->ring.inflight) && !READ_ONCE(d->dead);
+	if (list_empty(&f->wnode))
+		list_add_tail(&f->wnode, &f->d->wakes);
 }
 
 /* The MSI's work, in its thread (request_threaded_irq with no hard handler) */
@@ -120,11 +138,15 @@ irqreturn_t ss_irq_thread(int irq, void *arg)
 		ss_mark_dead(d);
 	}
 	ss_log_reset(d);
+	ss_wake_files(d);
 	ss_t1(&d->t.irq_ns, t);
 	ss_tn(d, &d->t.irqs, 1);
 	mutex_unlock(&d->lock);
 	return IRQ_HANDLED;
 }
+
+#define SS_TICK_MS 10		/* interrupt mode: the watchdog's period */
+#define SS_REST_TICKS 100	/* and the ticks without a job before it rests */
 
 /*
  * Interrupt mode, while the counters run: the kernel thread found got finished jobs. That is normal
@@ -145,9 +167,11 @@ static void ss_count_watchdog(struct ssd *d, int got)
 int ss_thread(void *arg)
 {
 	struct ssd *d = arg;
+	unsigned int quiet = 0;
+	u64 seen = 0;
 
 	while (!kthread_should_stop()) {
-		bool busy;
+		bool rest;
 		int got;
 
 		mutex_lock(&d->lock);
@@ -160,16 +184,23 @@ int ss_thread(void *arg)
 			ss_mark_dead(d);
 		}
 		ss_log_reset(d);
-		busy = !d->dead && d->ring.inflight;
+		ss_wake_files(d);
 		ss_tn(d, &d->t.ticks, 1);
-		mutex_unlock(&d->lock);
-		if (busy && d->irq)
-			wait_event_idle_timeout(d->kick, kthread_should_stop(),
-						msecs_to_jiffies(10));
-		else if (busy)
-			usleep_range(poll_us, poll_us + 10);
+		if (d->ring.inflight || d->ring.st.submitted != seen)
+			quiet = 0;
 		else
-			wait_event_idle(d->kick, kthread_should_stop() || ss_has_work(d));
+			quiet++;
+		seen = d->ring.st.submitted;
+		rest = d->dead || (d->irq ? quiet >= SS_REST_TICKS : !d->ring.inflight);
+		d->resting = rest;
+		mutex_unlock(&d->lock);
+		if (rest)
+			wait_event_idle(d->kick, kthread_should_stop() || !READ_ONCE(d->resting));
+		else if (d->irq)
+			wait_event_idle_timeout(d->kick, kthread_should_stop(),
+						msecs_to_jiffies(SS_TICK_MS));
+		else
+			usleep_range(poll_us, poll_us + 10);
 	}
 	return 0;
 }
@@ -185,6 +216,7 @@ static int ss_open(struct inode *inode, struct file *file)
 		return -ENOMEM;
 	spin_lock_init(&f->qlock);
 	INIT_LIST_HEAD(&f->done);
+	INIT_LIST_HEAD(&f->wnode);
 	init_waitqueue_head(&f->wq);
 	f->d = d;
 	mutex_lock(&d->lock);
@@ -210,6 +242,7 @@ static int ss_release(struct inode *inode, struct file *file)
 
 	mutex_lock(&d->lock);
 	list_del(&f->node);
+	list_del_init(&f->wnode);
 	f->closed = 1;
 	spin_lock(&f->qlock);
 	list_splice_init(&f->done, &drop);
@@ -218,7 +251,7 @@ static int ss_release(struct inode *inode, struct file *file)
 	free_now = !f->inflight;
 	mutex_unlock(&d->lock);
 	list_for_each_entry_safe(c, t, &drop, node)
-		kfree_sensitive(c);
+		ss_job_free(c);
 	if (free_now)
 		kfree(f);
 	kref_put(&d->kref, ss_free);
@@ -247,83 +280,113 @@ static long ss_ioctl_info(struct ssf *f, void __user *arg)
 	i.ring_errors = d->ring.st.ring_errors;
 	i.irqs = d->irqs;
 	i.mid_answer = d->ring.st.mid_answer;
+	i.irq_hold_us = d->ring.irq_hold_us;
 	mutex_unlock(&d->lock);
 	return copy_to_user(arg, &i, sizeof(i)) ? -EFAULT : 0;
 }
 
+/* One request of a SUBMIT, without d->lock: checked, copied into buf, its struct ssc allocated */
+static struct ssc *ss_take_job(const struct ss_job *j, u8 *buf)
+{
+	u32 cap = min_t(u32, j->out_len, SS_MAX_JOB_BYTES);
+	struct ssc *c;
+
+	if (j->in_len < SS_RING_MIN_JOB || j->in_len > SS_MAX_JOB_BYTES || j->in_len % 8)
+		return ERR_PTR(-EINVAL);
+	/* charged to the caller's memory cgroup */
+	c = kmalloc(struct_size(c, data, cap), GFP_KERNEL_ACCOUNT);
+	if (!c)
+		return ERR_PTR(-ENOMEM);
+	c->user_tag = j->user_tag;
+	c->out = j->out;
+	c->out_len = cap;
+	c->len = 0;
+	if (copy_from_user(buf, u64_to_user_ptr(j->in), j->in_len)) {
+		memzero_explicit(buf, SS_RING_BUF_BYTES);	/* part of it may have arrived */
+		kfree(c);
+		return ERR_PTR(-EFAULT);
+	}
+	return c;
+}
+
+/*
+ * SUBMIT in chunks of up to SS_SPARES jobs: ask for room under d->lock, copy the requests into the
+ * spares without it, then post them, with one doorbell, under it again. d->sub is held throughout,
+ * so only this SUBMIT uses the spares and the room it was told can only grow. A request that
+ * faults slowly holds up other SUBMITs, but no completion. They wait killably, not interruptibly:
+ * a signal the caller handles must not turn into an EINTR that SUBMIT never gave before.
+ */
 static long ss_ioctl_submit(struct ssf *f, void __user *arg)
 {
+	struct ssc *c[SS_SPARES];
 	struct ssd *d = f->d;
-	struct ss_job *jobs, j;
+	u32 ok = 0, room, k, i;
+	struct ss_job *jobs;
 	struct ss_submit s;
-	struct ssc *c;
-	u32 i, ok = 0, cap;
+	bool kick = false;
 	long ret = 0;
 	u64 t, tc;
-	u8 *buf;
+	int rc;
 
 	if (copy_from_user(&s, arg, sizeof(s)))
 		return -EFAULT;
 	if (s.flags || !s.n || s.n > SS_MAX_BATCH)
 		return -EINVAL;
-	/*
-	 * The job array is copied before d->lock; each payload is copied under it, straight
-	 * into its bounce buffer, so a request crosses one copy. A payload that faults slowly
-	 * therefore holds d->lock (and the poll thread) for as long as the fault takes:
-	 * accepted for 6.A, revisit if 6.C measures it.
-	 */
 	t = ss_t0(d);
 	jobs = memdup_array_user(u64_to_user_ptr(s.jobs), s.n, sizeof(*jobs));
 	if (IS_ERR(jobs))
 		return PTR_ERR(jobs);
-	mutex_lock(&d->lock);
-	for (i = 0; i < s.n; i++) {
-		if (d->dead) {
+	/* another SUBMIT may be stuck in a page fault: a process that waits for it can still be killed */
+	if (mutex_lock_killable(&d->sub)) {
+		kfree(jobs);
+		return -EINTR;
+	}
+	while (ok < s.n && !ret) {
+		mutex_lock(&d->lock);
+		if (d->dead)
 			ret = -ENODEV;
-			break;
-		}
-		j = jobs[i];
-		if (j.in_len < SS_RING_MIN_JOB || j.in_len > SS_MAX_JOB_BYTES || j.in_len % 8) {
-			ret = -EINVAL;
-			break;
-		}
 		/* the per-file cap (ss_ring.h): at it, accept nothing more until a REAP */
-		if (ss_ring_file_full(&d->ring, f->inflight, READ_ONCE(f->ndone)))
+		room = min(ss_ring_file_room(&d->ring, f->inflight, READ_ONCE(f->ndone)),
+			   ss_ring_room(&d->ring, min_t(u32, s.n - ok, SS_SPARES)));
+		mutex_unlock(&d->lock);
+		if (ret || !room)
 			break;
-		buf = ss_ring_reserve(&d->ring);
-		if (!buf)
-			break;
-		cap = min_t(u32, j.out_len, SS_MAX_JOB_BYTES);
-		/* charged to the caller's memory cgroup */
-		c = kmalloc(struct_size(c, data, cap), GFP_KERNEL_ACCOUNT);
-		if (!c) {
-			ret = -ENOMEM;
-			break;
-		}
-		c->user_tag = j.user_tag;
-		c->out = j.out;
-		c->out_len = cap;
 		tc = ss_t0(d);
-		if (copy_from_user(buf, u64_to_user_ptr(j.in), j.in_len)) {
-			ss_ring_unreserve(&d->ring);
-			kfree(c);
-			ret = -EFAULT;
-			break;
+		for (k = 0; k < room; k++) {
+			c[k] = ss_take_job(&jobs[ok + k], d->spare[k]);
+			if (IS_ERR(c[k])) {
+				ret = PTR_ERR(c[k]);
+				break;
+			}
 		}
 		ss_t1(&d->t.copy_ns, tc);
-		ret = ss_ring_commit(&d->ring, f, c, j.in_len);
-		if (ret) {
-			kfree(c);
-			break;
+		rc = 0;
+		mutex_lock(&d->lock);
+		for (i = 0; i < k; i++) {
+			rc = ss_ring_post(&d->ring, f, c[i], jobs[ok + i].in_len, &d->spare[i],
+					  &d->spare_bus[i]);
+			if (rc)
+				break;
+			f->inflight++;
 		}
-		f->inflight++;
-		ok++;
+		if (i) {
+			ss_ring_doorbell(&d->ring);
+			kick |= d->resting;
+			d->resting = false;
+		}
+		mutex_unlock(&d->lock);
+		ok += i;
+		if (rc) {	/* the card died meanwhile: what wasn't posted goes nowhere */
+			ret = rc;
+			for (; i < k; i++) {
+				memzero_explicit(d->spare[i], SS_RING_BUF_BYTES);
+				kfree(c[i]);
+			}
+		}
 	}
-	if (ok)
-		ss_ring_doorbell(&d->ring);
-	mutex_unlock(&d->lock);
+	mutex_unlock(&d->sub);
 	kfree(jobs);
-	if (ok)
+	if (kick)
 		wake_up(&d->kick);
 	ss_t1(&d->t.submit_ns, t);
 	ss_tn(d, &d->t.submits, 1);
@@ -388,7 +451,7 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 			spin_unlock(&f->qlock);
 			return n ? n : -EFAULT;
 		}
-		kfree_sensitive(c);
+		ss_job_free(c);
 	}
 	if (!n && READ_ONCE(f->d->dead))
 		return -ENODEV;
@@ -426,12 +489,13 @@ static noinline long ss_ioctl_dbg_reset(struct ssf *f)
 		if (rc < 0)
 			ss_mark_dead(d);
 		ss_log_reset(d);
+		ss_wake_files(d);
 	}
 	mutex_unlock(&d->lock);
 	return rc;
 }
 
-/* SS_IOC_DBG_TUNE, debug builds only (ss 7.C): the time counters on or off */
+/* SS_IOC_DBG_TUNE, debug builds only (ss 7.C): the hold-off, and the time counters on or off */
 static noinline long ss_ioctl_dbg_tune(struct ssf *f, void __user *arg)
 {
 	struct ssd *d = f->d;
@@ -444,7 +508,7 @@ static noinline long ss_ioctl_dbg_tune(struct ssf *f, void __user *arg)
 		return -EINVAL;
 	mutex_lock(&d->lock);
 	if (u.irq_hold_us != SS_DBG_KEEP)
-		rc = -EOPNOTSUPP;	/* no register map this driver knows has one */
+		rc = ss_ring_irq_hold(&d->ring, u.irq_hold_us);
 	if (!rc) {
 		memset(&d->t, 0, sizeof(d->t));
 		WRITE_ONCE(d->timing, u.timing);
