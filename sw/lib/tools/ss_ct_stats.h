@@ -15,21 +15,28 @@
 #define SS_CT_POWER 5.78        /* 4.5 + 1.28: a shift of this many standard errors is found 9 times in 10 */
 #define SS_CT_CYCLE_NS 10.0     /* the sample size aims at one engine cycle at 100 MHz */
 #define SS_CT_RESOLVE_NS 20.0   /* a pass must be able to see this much: KNOWN's two cycles */
+#define SS_CT_FLOOR 25          /* the pilot's crop is never below this percentile */
 #define SS_CT_NMIN 60000u
 #define SS_CT_NMAX 1000000u
 
-enum { SS_CT_ALL, SS_CT_P99, SS_CT_P90, SS_CT_VAR, SS_CT_TAIL, SS_CT_NSTAT };
+/* the mean of all jobs, below p99, below p90; the spread below p99; the share above p99; and the main
+   one, the mean below the crop the pilot picked, with the share of jobs below that crop */
+enum { SS_CT_ALL, SS_CT_P99, SS_CT_P90, SS_CT_VAR, SS_CT_TAIL, SS_CT_CROP, SS_CT_SHARE, SS_CT_NSTAT };
 
 /* What the pilot fixes, class unseen: crop limits (kept: ns <= limit) and jobs per class */
 struct ss_ct_limits {
-  uint32_t p90, p99, n;
+  uint32_t p90, p99, crop, n;
 };
 
 struct ss_ct_stats {
-  double t[SS_CT_NSTAT]; /* positive: class 1 is slower, more spread, or more often in the tail */
-  double diff, ci99;     /* mean difference below p90 and its 99% half-width, both over shrink, ns */
+  double t[SS_CT_NSTAT]; /* positive: class 1 is slower, more spread, or more often above
+                            p99, or below the crop */
+  double diff, ci99;     /* mean difference below the crop and its 99% half-width, ns; both corrected for
+                            the crop at the measured size */
   double resolve;        /* the difference found 9 times in 10, over shrink, ns */
-  double shrink;         /* how much of a real shift survives the crop at p90 */
+  double shrink;         /* how much of a 20 ns shift survives the crop */
+  double resolve_all;    /* the same as resolve for the mean of all jobs, which needs no correction */
+  double kept;           /* the share of jobs below the crop, 0 to 1 */
   double sd;             /* standard deviation of the relabelled main t (ss_ct_relabel), else 0 */
 };
 

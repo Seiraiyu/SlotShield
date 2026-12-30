@@ -53,6 +53,7 @@ int ss_ct_pilot(const uint32_t *s, size_t n, uint32_t nmin, uint32_t nmax, struc
   qsort(v, n, sizeof *v, cmp_u32);
   l->p90 = v[n * 90 / 100 - 1];
   l->p99 = v[n * 99 / 100 - 1];
+  l->crop = l->p90;
   for (size_t i = 0; i < n && v[i] <= l->p90; i++) add(&a, (double)v[i] - v[0]);
   free(v);
   m = a.s / a.n;
@@ -101,6 +102,7 @@ void ss_ct_compute(const uint32_t *s, size_t n, const struct ss_ct_limits *l, st
     o->resolve = SS_CT_POWER * se / o->shrink;
   }
   o->sd = 0;
+  o->t[SS_CT_CROP] = o->t[SS_CT_SHARE] = o->resolve_all = o->kept = 0;
 }
 
 double ss_ct_relabel(const uint32_t *s, size_t n, const struct ss_ct_limits *l, unsigned times, uint64_t seed) {

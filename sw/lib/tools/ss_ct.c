@@ -345,7 +345,7 @@ int ss_ct_load(const char *path, enum ss_ct_id *id, struct ss_ct_result *r) {
   r->seed = (uint64_t)h.seed_hi << 32 | h.seed_lo;
   r->load = h.load;
   r->clk_mhz = h.clk_mhz;
-  r->lim = (struct ss_ct_limits){h.p90, h.p99, h.n / 2};
+  r->lim = (struct ss_ct_limits){h.p90, h.p99, h.p90, h.n / 2};
   ss_ct_compute(r->s, r->n, &r->lim, &r->st);
   r->verdict = ss_ct_judge(&r->st, NULL);
   return 0;
