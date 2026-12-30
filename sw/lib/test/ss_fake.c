@@ -257,7 +257,7 @@ static int fb_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint
     if (got >= min || got == max) return (int)got;
     if (f->ring.inflight == 0 && f->qh == f->qt) return (int)got;
     if (f_now(NULL) > end) return (int)got;
-    f_delay(NULL, 10);
+    f_delay(f, 10);
   }
 }
 

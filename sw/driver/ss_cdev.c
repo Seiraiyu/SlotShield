@@ -171,7 +171,7 @@ int ss_thread(void *arg)
 	u64 seen = 0;
 
 	while (!kthread_should_stop()) {
-		bool rest;
+		bool rest, idle;
 		int got;
 
 		mutex_lock(&d->lock);
@@ -186,12 +186,13 @@ int ss_thread(void *arg)
 		ss_log_reset(d);
 		ss_wake_files(d);
 		ss_tn(d, &d->t.ticks, 1);
-		if (d->ring.inflight || d->ring.st.submitted != seen)
+		idle = ss_ring_idle(&d->ring);
+		if (!idle || d->ring.st.submitted != seen)
 			quiet = 0;
 		else
 			quiet++;
 		seen = d->ring.st.submitted;
-		rest = d->dead || (d->irq ? quiet >= SS_REST_TICKS : !d->ring.inflight);
+		rest = d->dead || (d->irq ? quiet >= SS_REST_TICKS : idle);
 		d->resting = rest;
 		mutex_unlock(&d->lock);
 		if (rest)
