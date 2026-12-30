@@ -1566,7 +1566,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_mlkem_top_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_top_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh"]
 include  = ["verif/common", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=jobs"]
@@ -1578,7 +1578,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_mlkem_top_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_top_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh"]
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh"]
 include  = ["verif/common", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=overlap"]
