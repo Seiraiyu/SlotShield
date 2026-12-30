@@ -3256,6 +3256,12 @@ their own record under `docs/hw/runs/`. The commits are on `evidence/ss-ct-b`.
 | `sw-build` (mutation floor, `evidence/ss-ct-mut-b-floor`) | 34432 | 2c7e029 | `71d46c654184b23fc3042a618cd189619044bfd11aaee89b9d63f5914ad0ff75` | fail, as it must: its named check |
 | `sw-build` (mutation share, `evidence/ss-ct-mut-b-share`) | 34430 | f9243e2 | `39f64b28728ee869cc1dfec318b76fd2ec49690a491520c20e6692666bd6bed9` | fail, as it must: its named check |
 | `sw-build` (mutation step, `evidence/ss-ct-mut-b-step`) | 34431 | 8177fe2 | `5ebee6cff54bf1fdd02c118704e26f93c6c26b9e5b3a98350284f189d4370e11` | fail, as it must: its named check |
+| `sw-build` (Task 8, the commit for the second session) | 34436 | d3b3928 | `02b40734cfc1c33a44c3c119dd302ce901794ebd2fd6f82f0f46f8dff03fe5fe` | pass |
+| `ct-harness` (Task 8, the commit for the second session) | 34438 | d3b3928 | `9034d60a263276a8c4b88fd080ad9506029a6174f9e04df96b2c433f14119cc2` | pass |
+| `bench-build` (Task 8, the commit for the second session) | 34439 | d3b3928 | `034713eca18471f1c299639b9ca3896937bc0f682477edd5842ef97986a27e99` | pass |
+| `drv-build` (Task 8, the commit for the second session) | 34441 | d3b3928 | `5b2bbbb94c43de21ffb5154d45d8e673f5712d5403b2d91742e31e10b76a719b` | pass |
+| `reuse-lint` (Task 8, the commit for the second session) | 34440 | d3b3928 | `23bff1c21ac0534555ccb4acaeecaabaeebf0c383c455eccfac621bf45d35b05` | pass |
+| `secret-scan` (Task 8, the commit for the second session) | 34437 | d3b3928 | `d4fcedf0639c2ecddd60c6336c748806a8afd4cdbde634c1eee412aab11f73cc` | pass |
 
 ## Subaya and RyuSim issues
 
