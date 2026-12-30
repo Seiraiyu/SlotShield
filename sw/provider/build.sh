@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # build.sh: build the OpenSSL provider and its tests (plan 8.A) into sw/provider/out/ (or SS_OUT).
 #   sh sw/provider/build.sh [test]
-# Always: slotshield.so (the card, through the driver), slotshield-provstat and slotshield-provcheck.
+# Always: slotshield.so (the card, through the driver), slotshield-provstat, slotshield-provcheck and
+# ss-tlsload, the TLS load client.
 # With OQS_DIR (a liboqs build tree): slotshield_swref.so, the software twin.
 # With "test": fake/slotshield.so (the same provider on the card fake) and ss-prov-test.
+# SS_LDFLAGS adds linker flags to the programs (an rpath).
 # OPENSSL_DIR is an OpenSSL 3.5 source tree with its libraries built in it; without it, the system's
 # headers and libcrypto. CC picks the compiler, SS_SAN adds flags (a sanitizer) to our own files.
 set -eu
@@ -37,9 +39,10 @@ CARD="$CORE $(objs ss_prov.o ss_prov_card.o ss_lib.o ss_mlkem768.o)"
 {
   $CC $MOD -o "$O/slotshield.so" $CARD "$O/obj/ss_prov_open.o" $OSSL_LIB -lpthread
   $CC $STRICT $INC -o "$O/slotshield-provstat" "$D/slotshield_provstat.c" "$O/obj/ss_prov_stats.o"
-  $CC $STRICT $INC $OSSL_INC -o "$O/slotshield-provcheck" "$D/slotshield_provcheck.c" $OSSL_LIB
+  $CC $STRICT $INC $OSSL_INC -o "$O/slotshield-provcheck" "$D/slotshield_provcheck.c" ${SS_LDFLAGS:-} $OSSL_LIB
+  $CC $STRICT $INC $OSSL_INC -o "$O/ss-tlsload" "$D/tools/ss_tlsload.c" ${SS_LDFLAGS:-} ${OPENSSL_DIR:+-L$OPENSSL_DIR} -lssl -lcrypto
 }
-echo "build.sh: built slotshield.so and its two tools with $CC"
+echo "build.sh: built slotshield.so, its two tools and ss-tlsload with $CC"
 
 if [ -n "${OQS_DIR:-}" ]; then
   cc_o ss_prov_swref_main.o "$D/ss_prov.c" -DSS_PROV_NAME='"slotshield_swref"'
@@ -61,10 +64,10 @@ if [ "${1:-}" = test ]; then
     # shellcheck disable=SC2086
     cc_o "${f##*/}.o" "$R/$f.c" $FI
   done
+  FAKE=$(objs ss_prov_open_fake.o ss_fake.o ss_ring.o ssdma_fake.o ssdma.o ss_mlkem_prog_exec.o ss_mlkem.o ss_fips202.o)
   # shellcheck disable=SC2086
   {
-    $CC $MOD -o "$O/fake/slotshield.so" $CARD $(objs ss_prov_open_fake.o ss_fake.o ss_ring.o ssdma_fake.o \
-      ssdma.o ss_mlkem_prog_exec.o ss_mlkem.o ss_fips202.o) $OSSL_LIB -lpthread
+    $CC $MOD -o "$O/fake/slotshield.so" $CARD $FAKE $OSSL_LIB -lpthread
     $CC $STRICT $INC $OSSL_INC $FI -rdynamic -o "$O/ss-prov-test" "$D/test/ss_prov_test.c" \
       $(objs ss_prov_stats.o ss_vectors.o ss_mlkem.o ss_fips202.o) $OSSL_LIB -lpthread
   }
