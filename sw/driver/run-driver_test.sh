@@ -394,6 +394,20 @@ expect "times: refused without debug" 1 "detail=times_needs_debug"
 run times "$A" debug
 expect "times: on a debug build" 0 "result=pass" "times=0" "times-low=0"
 check "times: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;times 200000;times-low 100000;"
+echo 4 > "$T/regs"
+run times "$A" debug
+expect "times: a v4 image" 0 "result=pass" "times=0" "hold-0=0" "times-0=0" "hold-10=0" "times-10=0" "hold-50=0" "times-50=0" "latency-4=0" "latency-4-0=0" "latency-4-50=0" "times-low-50=0"
+check "times: with every hold-off" "$(tr '\n' ';' < "$T/tool-calls")" "info;times 200000;times-low 100000;procs 4 latency 10000;hold 0;times 200000;times-low 100000;procs 4 latency 10000;hold 10;times 200000;times-low 100000;procs 4 latency 10000;hold 50;times 200000;times-low 100000;procs 4 latency 10000;"
+echo 3 > "$T/regs"
+
+# idle: a debug build only, in interrupt and in poll mode
+run idle "$A"
+expect "idle: refused without debug" 1 "detail=idle_needs_debug"
+run idle "$A" debug
+expect "idle: interrupt mode" 0 "result=pass" "idle=0"
+check "idle: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;idle 20;"
+run idle "$A" poll debug
+expect "idle: poll mode" 0 "result=pass" "idle=0"
 
 # handback: the driver, then VFIO, then the driver again
 run handback "$A"

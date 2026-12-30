@@ -24,7 +24,12 @@
 #             caller apart (ss 7.C): rate 200000 and latency 10000 in one process, then the same in 4
 #             processes (50000 and 10000 jobs each)
 #   times     (debug) info, then slotshield-tool times 200000: where the driver's time goes (ss 7.C), and
-#             times-low 100000: did the watchdog find jobs that no interrupt announced (wd_missed)?
+#             times-low 100000: did the watchdog find jobs that no interrupt announced (wd_missed)? On
+#             a v4 image also with the interrupt hold-off at 0, 10 and 50 us; the first run has 20. At each,
+#             4 processes with one job each (latency 10000) as well: a hold-off that saves the driver time
+#             makes callers sleep longer, and a longer sleep costs them more CPU time (hw run 611)
+#   idle      (debug) info, then 20 jobs, each after two quiet seconds (slotshield-tool idle 20): SUBMIT
+#             must wake the driver's resting thread (ss 7.C). Run it with poll too
 #   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
 #   kat       (engine) info, then every NIST ML-KEM-768 case and both check sets. The jobs must come
 #             back by interrupt (irq_check below), or in poll mode with none
@@ -483,6 +488,21 @@ case $MODE in
     info
     tool times times 200000 || fin fail times
     tool times-low times-low 100000 || fin fail times_low
+    if grep -q '^SSLIB_RESULT .* regs=4 ' "$OUT/tool-info.txt"; then
+      tool latency-4 procs 4 latency 10000 || fin fail latency_4
+      for us in 0 10 50; do
+        tool "hold-$us" hold "$us" || fin fail "hold_$us"
+        tool "times-$us" times 200000 || fin fail "times_$us"
+        tool "times-low-$us" times-low 100000 || fin fail "times_low_$us"
+        tool "latency-4-$us" procs 4 latency 10000 || fin fail "latency_4_$us"
+      done
+    fi
+    ;;
+  idle)
+    case " $OPTS " in *" debug "*) ;; *) fin fail idle_needs_debug ;; esac
+    lib
+    info
+    tool idle idle 20 || fin fail idle
     ;;
   handback) lib; handback ;;
   einfo) IMG=2; lib; info ;;
@@ -505,7 +525,7 @@ case $MODE in
     tool kat kat || fin fail kat_after_reset
     ;;
   *)
-    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc <commit> [poll] [debug] [seed=N]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|idle|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc <commit> [poll] [debug] [seed=N]"
     exit 2
     ;;
 esac

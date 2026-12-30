@@ -14,9 +14,12 @@
        latency N        N jobs one at a time: p50 and p99 in microseconds
                         Both also print the CPU time a job costs, in microseconds (ss 7.C): the
                         caller's in user space and in the kernel, and the driver's two threads'
+       hold US          (debug driver builds) the card's interrupt hold-off, until the driver reloads
        times N          (debug driver builds) rate N, and where the driver's time went
        times-low N      the same with latency N: one job at a time, so no later job's interrupt can
                         hide one that was missed (wd_missed)
+       idle N           (debug driver builds) N jobs, each after two quiet seconds: does SUBMIT wake
+                        the driver's resting thread, and how long does the job take?
        recover          (debug driver builds) a wedged card: jobs time out, the driver resets the
                         card, every job comes back (loopback; plan 6.C)
        reset N          (debug driver builds) N soft resets with jobs in flight: none gets another
@@ -323,11 +326,21 @@ static int hold(ss_ctx *c) {
   return ioctl(ss_fd(c), SS_IOC_DBG_HOLD) ? -errno : 0;
 }
 
-/* The driver's debug tuning (SS_IOC_DBG_TUNE); the fake has none, and says yes */
+/* The driver's debug tuning (SS_IOC_DBG_TUNE), or the hold-off on the fake's ring core */
 static int tune(ss_ctx *c, uint32_t us, uint32_t timing) {
   struct ss_dbg_tune t = {us, timing};
-  if (fk) return 0;
+  if (fk) return us == SS_DBG_KEEP ? 0 : ss_ring_irq_hold(&fk->ring, us);
   return ioctl(ss_fd(c), SS_IOC_DBG_TUNE, &t) ? -errno : 0;
+}
+
+static int m_hold(ss_ctx *c, unsigned long us) {
+  char fig[64];
+  struct ss_info i;
+  int r = tune(c, us > 1023 ? 1024 : (uint32_t)us, 0);
+  if (r) printf("hold: refused (%s): a v3 image, more than 1023 us, or not a debug build of the driver\n", strerror(-r));
+  if (!r && !fk && (ss_info(c, &i) || i.irq_hold_us != us)) r = -EIO;
+  snprintf(fig, sizeof fig, "us=%lu", us);
+  return result("hold", fig, r != 0);
 }
 
 /* times: rate, or latency when low, with the driver's counters on. Per job, in nanoseconds; the shares overlap as the UAPI says. */
@@ -353,6 +366,59 @@ static int m_times(ss_ctx *c, unsigned long n, int low) {
            (double)t.irq_ns / j, (double)t.irq_wait_ns / j, (double)t.mmio_ns / j,
            (unsigned long long)t.wd_jobs, (unsigned long long)t.wd_missed);
   return result(mode, fig, (unsigned long)(e != 0));
+}
+
+/* The kernel thread's rounds since the counters were last tuned; 0 on the fake, which has no thread */
+static uint64_t ticks(ss_ctx *c) {
+  struct ss_dbg_times t = {0};
+  if (!fk && ioctl(ss_fd(c), SS_IOC_DBG_TIMES, &t)) return 0;
+  return t.ticks;
+}
+
+/* idle: jobs that each come after two quiet seconds, when the driver's kernel thread rests (after
+   100 ticks of 10 ms or a little more; in poll mode at once). SUBMIT must wake it. In poll mode only
+   that thread finds the answer, so a lost wake-up is a job that never comes back. In interrupt mode
+   the answer comes anyway and only the watchdog would be missing, so the thread's rounds are
+   checked: none in 100 ms before the job, and some within 100 ms after it. */
+static int m_idle(ss_ctx *c, unsigned long n) {
+  static struct ss_mlkem768_op op[1];
+  static uint8_t ek[SS_EK_BYTES], ct[SS_CT_BYTES], k[32];
+  const useconds_t quiet = fk ? 1000 : 1900000, look = fk ? 1000 : 100000;
+  uint64_t *ns = calloc(n ? n : 1, sizeof *ns), s = seed, bytes = 0;
+  unsigned long errors = 0, awake = 0, unwoken = 0;
+  unsigned img = image(c);
+  char fig[256];
+  int r;
+  if (!ns || n == 0) return result("idle", "", 1);
+  if ((r = tune(c, SS_DBG_KEEP, 1))) {
+    printf("idle: refused (%s): not a debug build of the driver\n", strerror(-r));
+    return result("idle", "", 1);
+  }
+  if (img == SS_IMAGE_ENGINE && engine_ops(c, op, 1, ek, ct, k)) return result("idle", "", 1);
+  for (unsigned long i = 0; i < n && errors == 0; i++) {
+    uint64_t a, b, t0;
+    usleep(quiet);
+    a = ticks(c);
+    usleep(look);
+    b = ticks(c);
+    if (a != b) awake++; /* it didn't rest: this job tests nothing */
+    t0 = now_ns();
+    if (img == SS_IMAGE_LOOPBACK) {
+      long e = lb_window(c, 1, 1600, &s, &bytes);
+      errors += e < 0 ? 1 : (unsigned long)e;
+    } else {
+      errors += ss_mlkem768_batch(c, op, 1) != 0 || op[0].result != SS_OK;
+    }
+    ns[i] = now_ns() - t0;
+    usleep(look);
+    if (!fk && ticks(c) == b) unwoken++;
+  }
+  if (tune(c, SS_DBG_KEEP, 0)) errors++;
+  qsort(ns, n, sizeof *ns, cmp_u64);
+  snprintf(fig, sizeof fig, "jobs=%lu awake=%lu unwoken=%lu p50_us=%.1f max_us=%.1f", n, awake, unwoken, ns[n / 2] / 1e3,
+           ns[n - 1] / 1e3);
+  free(ns);
+  return result("idle", fig, errors + awake + unwoken);
 }
 
 /* recover: plan 6.C's recovery check, on a debug build of the driver. With the hold on, the card
@@ -821,8 +887,10 @@ static int run(const char *mode, const char *word) {
   else if (!strcmp(mode, "loop")) rc = m_loop(c, arg);
   else if (!strcmp(mode, "rate")) rc = m_rate(c, arg);
   else if (!strcmp(mode, "latency")) rc = m_latency(c, arg);
+  else if (!strcmp(mode, "hold")) rc = m_hold(c, arg);
   else if (!strcmp(mode, "times")) rc = m_times(c, arg, 0);
   else if (!strcmp(mode, "times-low")) rc = m_times(c, arg, 1);
+  else if (!strcmp(mode, "idle")) rc = m_idle(c, arg);
   else if (!strcmp(mode, "recover")) rc = m_recover(c);
   else if (!strcmp(mode, "reset")) rc = m_reset(c, arg);
   else if (!strcmp(mode, "kill")) rc = m_kill(c, arg);
@@ -863,7 +931,7 @@ static int m_procs(unsigned p, const char *mode, const char *arg) {
 
 static int usage(void) {
   fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F]\n"
-                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | times N | times-low N | recover | reset N | kill N | cycles N |\n"
+                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | hold US | times N | times-low N | idle N | recover | reset N | kill N | cycles N |\n"
                   "       ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
   return 2;
 }
