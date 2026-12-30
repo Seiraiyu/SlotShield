@@ -136,7 +136,7 @@ module SsDmaRegs #(
   assign o_c_ring_base = c_base_q;
   assign o_h_ring_log2 = h_log2_q;
   assign o_c_ring_log2 = c_log2_q;
-  assign o_h_tail      = h_tail_q;
+  assign o_h_tail      = h_tail_q + 16'(h_tail_q >= 16'd8);
   assign o_c_tail      = c_tail_q;
   assign o_stop        = rst_pend_q;
   assign o_clr         = clr_q;
