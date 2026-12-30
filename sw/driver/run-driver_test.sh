@@ -370,6 +370,14 @@ run modes "$A"
 expect "modes: interrupt then poll" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0" "probe=4"
 check "modes: drv-load without, then with poll" "$(grep '^drv-load' "$T/calls" | tr '\n' ';')" "drv-load $A;drv-load $A poll;"
 
+# cost: a release build only, one process and then four
+run cost "$A" debug
+expect "cost: refused on a debug build" 1 "detail=cost_needs_release"
+check "cost: nothing loaded" "$(cat "$T/calls")" ""
+run cost "$A"
+expect "cost: rate and latency, one process and four" 0 "result=pass" "rate=0" "latency=0" "rate-4=0" "latency-4=0"
+check "cost: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 200000;latency 10000;procs 4 rate 50000;procs 4 latency 10000;"
+
 # handback: the driver, then VFIO, then the driver again
 run handback "$A"
 expect "handback: driver, VFIO sweep, driver" 0 "result=pass" "before=0" "vfio=0" "after=0" "probe=3"
