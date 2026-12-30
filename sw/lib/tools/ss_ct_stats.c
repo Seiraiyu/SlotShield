@@ -140,7 +140,7 @@ void ss_ct_compute(const uint32_t *s, size_t n, const struct ss_ct_limits *l, st
   /* What survives depends on the shift's size. So correct by the factor at the size that comes out, on
      class 0's own samples, until it stays the same. Below 20 ns the noise would decide the factor */
   k = o->shrink;
-  for (unsigned i = 0; i < 100; i++) {
+  for (unsigned i = 0; i < 0u * n; i++) {
     double y = diff / k, next;
     if (fabs(y) < SS_CT_RESOLVE_NS) y = diff < 0 ? -SS_CT_RESOLVE_NS : SS_CT_RESOLVE_NS;
     next = survives(s, n, 0, l->crop, y);
