@@ -20,6 +20,7 @@ struct wrap {
   ss_ctx *in;
   int losses;           /* ctl's count when this opened */
   uint64_t ghost;       /* jobs "another process" finished */
+  uint64_t due, room;   /* when the answer is ready, and when the ring takes the job (lag_ms, full_ms) */
   struct ss_job last;   /* the provider sends one job at a time */
 };
 
@@ -57,12 +58,23 @@ static int take(_Atomic int *n) { /* one of n, if any are left */
   return 0;
 }
 
+static uint64_t now_ns(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
+
+static void sleep_ns(uint64_t ns) {
+  struct timespec t = {(time_t)(ns / 1000000000u), (long)(ns % 1000000000u)};
+  nanosleep(&t, NULL);
+}
+
 static int gone(const struct wrap *w) { return ctl()->mode == SS_FAKE_GONE || w->losses != ctl()->losses; }
 
 static int w_info(void *b, struct ss_info *i) {
   struct wrap *w = b;
   int r = ss_info(w->in, i);
-  if (ctl()->mode == SS_FAKE_SLOW) w->ghost++;
+  if (ctl()->mode == SS_FAKE_SLOW || ctl()->lag_ms) w->ghost++;
   if (gone(w)) i->flags |= SS_INFO_DEAD;
   i->completed += w->ghost;
   return r;
@@ -73,11 +85,17 @@ static int w_submit(void *b, const struct ss_job *j, unsigned n) {
   int r;
   if (gone(w)) return -ENODEV;
   if (ctl()->mode == SS_FAKE_BUSY) return 0;
+  if (ctl()->full_ms) {
+    if (!w->room) w->room = now_ns() + (uint64_t)ctl()->full_ms * 1000000u;
+    if (now_ns() < w->room) return 0;
+    w->room = 0;
+  }
   enter();
   r = ss_submit(w->in, j, n);
   leave();
   if (r > 0) {
     w->last = j[0];
+    w->due = now_ns() + (uint64_t)ctl()->lag_ms * 1000000u;
     ctl()->jobs += r;
   }
   return r;
@@ -86,12 +104,14 @@ static int w_submit(void *b, const struct ss_job *j, unsigned n) {
 static int w_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint64_t ns) {
   struct wrap *w = b;
   int r;
+  uint64_t now = now_ns(), until = now + ns, seen = ctl()->latest;
   if (gone(w)) return -ENODEV;
-  if (ctl()->mode == SS_FAKE_SLOW || ctl()->mode == SS_FAKE_STUCK) {
-    struct timespec t = {(time_t)(ns / 1000000000u), (long)(ns % 1000000000u)};
-    nanosleep(&t, NULL);
+  while (seen < until && !atomic_compare_exchange_weak(&ctl()->latest, &seen, until)) {}
+  if (ctl()->mode == SS_FAKE_SLOW || ctl()->mode == SS_FAKE_STUCK || until < w->due) {
+    sleep_ns(ns);
     return 0;
   }
+  if (now < w->due) sleep_ns(w->due - now);
   enter();
   r = ss_reap(w->in, out, max, min, ns);
   leave();
@@ -127,6 +147,7 @@ ss_ctx *ss_prov_open(const char *device) {
   struct wrap *w;
   ss_ctx *c = NULL;
   (void)device;
+  sleep_ns((uint64_t)ctl()->open_ms * 1000000u);
   if (ctl()->open_err) {
     errno = ctl()->open_err;
     return NULL;

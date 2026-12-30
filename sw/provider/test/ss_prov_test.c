@@ -328,6 +328,48 @@ static int hybrid(OSSL_LIB_CTX *client, OSSL_LIB_CTX *server) {
   return ok;
 }
 
+/* EVP calls that the handshake doesn't make but a program might. They run on stock OpenSSL first, so
+   what they expect is what OpenSSL's own ML-KEM-768 does. */
+static void api(OSSL_LIB_CTX *c, const char *who) {
+  EVP_PKEY *a = keygen(c, NULL), *b = keygen(c, NULL), *d = a ? EVP_PKEY_dup(a) : NULL, *e1 = NULL, *e2 = NULL, *pub = NULL;
+  EVP_PKEY_CTX *x = EVP_PKEY_CTX_new_from_name(c, ALG, NULL), *y;
+  OSSL_PARAM *p = NULL;
+  const OSSL_PARAM *q;
+  uint8_t ek[SS_EK_BYTES], ct[SS_CT_BYTES], s1[32], s2[32];
+  size_t n = 0, cl = 0, sl = 0;
+  printf("api calls on %s\n", who);
+  if (!a || !b || !d || !x) abort();
+  T(EVP_PKEY_eq(a, d) == 1 && EVP_PKEY_eq(a, b) == 0, "a copy matches, another key doesn't");
+  T(encaps(c, a, NULL, ct, s1) && decaps(c, d, ct, s2) && !memcmp(s1, s2, 32), "and the copy has the private key");
+  T(EVP_PKEY_paramgen_init(x) > 0 && EVP_PKEY_paramgen(x, &e1) > 0 && EVP_PKEY_paramgen(x, &e2) > 0, "empty keys");
+  T(EVP_PKEY_eq(e1, e2) == 1 && EVP_PKEY_eq(e1, a) == 0 && EVP_PKEY_eq(a, e1) == 0, "two empty keys match, an empty and a full one don't");
+  T(EVP_PKEY_get_octet_string_param(a, OSSL_PKEY_PARAM_PUB_KEY, ek, sizeof ek, &n) && n == sizeof ek, "the public key reads out");
+  T(EVP_PKEY_todata(a, EVP_PKEY_PUBLIC_KEY, &p) > 0 && (q = OSSL_PARAM_locate_const(p, OSSL_PKEY_PARAM_PUB_KEY)) &&
+        q->data_size == sizeof ek && !memcmp(q->data, ek, sizeof ek) && !OSSL_PARAM_locate_const(p, OSSL_PKEY_PARAM_PRIV_KEY),
+    "EVP_PKEY_todata: the public key alone");
+  OSSL_PARAM_free(p);
+  p = NULL;
+  T(EVP_PKEY_todata(a, EVP_PKEY_KEYPAIR, &p) > 0 && (q = OSSL_PARAM_locate_const(p, OSSL_PKEY_PARAM_PRIV_KEY)) && q->data_size == SS_DK_BYTES,
+    "and with the private key");
+  OSSL_PARAM_free(p);
+  pub = load_ek(c, ek);
+  T(pub && EVP_PKEY_eq(pub, a) == 1, "a public key matches its key pair");
+  y = EVP_PKEY_CTX_new_from_pkey(c, a, NULL);
+  T(y && EVP_PKEY_encapsulate_init(y, NULL) > 0 && EVP_PKEY_encapsulate(y, NULL, &cl, NULL, &sl) > 0 && cl == SS_CT_BYTES && sl == 32,
+    "encapsulate says its sizes");
+  sl = 0;
+  T(EVP_PKEY_decapsulate_init(y, NULL) > 0 && EVP_PKEY_decapsulate(y, NULL, &sl, ct, sizeof ct) > 0 && sl == 32, "decapsulate says its size");
+  ERR_clear_error();
+  EVP_PKEY_CTX_free(x);
+  EVP_PKEY_CTX_free(y);
+  EVP_PKEY_free(a);
+  EVP_PKEY_free(b);
+  EVP_PKEY_free(d);
+  EVP_PKEY_free(e1);
+  EVP_PKEY_free(e2);
+  EVP_PKEY_free(pub);
+}
+
 static void kat(void) {
   OSSL_LIB_CTX *c = open_ctx(""), *stock = OSSL_LIB_CTX_new();
   uint8_t short_key[SS_EK_BYTES - 1] = {0};
@@ -336,6 +378,8 @@ static void kat(void) {
   if (!c) return;
   nist(c);
   for (unsigned long i = 0; i < 1000; i++) chain(c, i);
+  api(stock, "stock OpenSSL");
+  api(c, name);
   T(!load_key(c, OSSL_PKEY_PARAM_PUB_KEY, short_key, sizeof short_key, EVP_PKEY_PUBLIC_KEY), "a short key is refused");
   ERR_clear_error();
   /* OpenSSL's hybrid must do its ML-KEM half here, and X25519 itself */
@@ -539,8 +583,106 @@ static int refuses(const char *setting) {
   return ok;
 }
 
+/* Load on a card that works mustn't take it down, whichever job meets it: the known-answer job of a new
+   context too (design 1829, "Failure policy") */
+static void fault_load(int soft, const char *policy) {
+  static const struct {
+    int full_ms, lag_ms;
+  } late[] = {{0, 30}, {0, 40}, {0, 60}, {0, 75}, {45, 75}};
+  struct snap s = snap();
+  OSSL_LIB_CTX *c;
+  EVP_PKEY *k;
+  uint64_t t0;
+
+  /* At start-up nobody waits for an answer, so the check has a second. "Ready" always means that the
+     known answer was right. */
+  ctl->lag_ms = 300;
+  c = open_ctx(policy);
+  ctl->lag_ms = 0;
+  k = c ? load_ek(c, f_ek) : NULL;
+  T(ready(k) == 1 && rose(&s, SS_N_DOWN) == 0 && one(c, k) == 1 && rose(&s, SS_N_ENCAPS) == 1, "start-up: a slow right answer is ready");
+  EVP_PKEY_free(k);
+  OSSL_LIB_CTX_free(c);
+  for (int n = 1; n <= 2; n++) {
+    s = snap();
+    ctl->op_err = EIO;
+    ctl->op_err_n = n;
+    c = open_ctx(policy);
+    k = c ? load_ek(c, f_ek) : NULL;
+    T(ready(k) == (soft || n == 1) && rose(&s, SS_N_DOWN) == n - 1 && rose(&s, SS_N_RETRY) == 1 && ctl->op_err_n == 0,
+      "start-up: one reset is retried, two are down");
+    EVP_PKEY_free(k);
+    OSSL_LIB_CTX_free(c);
+  }
+  s = snap();
+  ctl->mode = SS_FAKE_SLOW;
+  t0 = now_ms();
+  c = open_ctx(policy);
+  T(now_ms() - t0 >= 600 && now_ms() - t0 < 1500, "start-up: no answer in about a second");
+  ctl->mode = SS_FAKE_OK;
+  k = c ? load_ek(c, f_ek) : NULL;
+  T(ready(k) == soft && rose(&s, SS_N_DOWN) == 1 && one(c, k) == soft, "is down, and not ready under fail");
+  nap_ms(1100);
+  T(one(c, k) == 1 && ready(k) == 1, "until it answers a second later");
+
+  /* In service. Each slow call drops the context, so the next one starts with the known-answer job. */
+  s = snap();
+  ctl->mode = SS_FAKE_SLOW;
+  for (int i = 1; i <= 3; i++)
+    check(one(c, k) == soft && rose(&s, SS_N_SLOW) == i && rose(&s, SS_N_DOWN) == 0, "slow calls in a row: the policy, never down", (unsigned long)i);
+  T(rose(&s, SS_N_SELFTEST) == 2 && rose(&s, SS_N_FALLBACK) == 3 * soft && rose(&s, SS_N_FAILED) == 3 * !soft, "two of them met the known-answer job");
+  ctl->mode = SS_FAKE_OK;
+  T(one(c, k) == 1 && rose(&s, SS_N_ENCAPS) == 1, "and the next call uses the card at once");
+  for (int n = 1; n <= 2; n++) {
+    ctl->mode = SS_FAKE_SLOW; /* only to drop the context */
+    one(c, k);
+    ctl->mode = SS_FAKE_OK;
+    s = snap();
+    ctl->op_err = n == 1 ? EIO : ETIMEDOUT;
+    ctl->op_err_n = n;
+    T(one(c, k) == (soft || n == 1) && rose(&s, SS_N_SELFTEST) == 1 && rose(&s, SS_N_RETRY) == 1 && rose(&s, SS_N_ENCAPS) == (n == 1) &&
+          rose(&s, SS_N_DOWN) == 0,
+      "a reset on the known-answer job: one retry, then the policy, not down");
+    T(ctl->op_err_n == 0 && one(c, k) == 1, "and the next call uses the card at once");
+  }
+
+  /* A bad answer that comes late leaves little time for a new context, its check and the retry */
+  for (unsigned i = 0; i < sizeof late / sizeof *late; i++) {
+    int r;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    s = snap();
+    ctl->full_ms = late[i].full_ms;
+    ctl->lag_ms = late[i].lag_ms;
+    ctl->garble_n = 1;
+    ctl->latest = 0;
+    r = one(c, k);
+    check((r == 1 || r == soft) && rose(&s, SS_N_DOWN) == 0, "a late retry on a working card: not down", i);
+    check(ctl->latest - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec) <= 135000000u,
+          "and no wait may end after 130 ms, which leaves the last look its 20", i);
+    if (late[i].full_ms) check(ctl->opens == s.opens, "with under 65 ms left there is no new try", i);
+    ctl->full_ms = ctl->lag_ms = 0;
+    T(one(c, k) == 1, "and the next call uses the card at once");
+  }
+
+  /* A card that is down needs a right answer to come back, and is tried once a second */
+  ctl->mode = SS_FAKE_STUCK;
+  s = snap();
+  T(one(c, k) == soft && rose(&s, SS_N_DOWN) == 1, "stuck: down");
+  nap_ms(1100);
+  ctl->mode = SS_FAKE_SLOW;
+  s = snap();
+  T(one(c, k) == soft && ctl->opens == s.opens + 1 && rose(&s, SS_N_SLOW) == 1 && ready(k) == soft, "a slow try doesn't bring it back");
+  ctl->mode = SS_FAKE_OK;
+  T(one(c, k) == soft && ctl->opens == s.opens + 1, "and the next try is a second later");
+  nap_ms(1100);
+  T(one(c, k) == 1 && rose(&s, SS_N_DOWN) == 0 && ready(k) == 1, "when a right answer does");
+  EVP_PKEY_free(k);
+  OSSL_LIB_CTX_free(c);
+}
+
 static void fault_config(void) {
-  static const char *const bad[] = {"on_card_failure = maybe", "slot_wait_ms = 0", "slot_wait_ms = 5x", "answer_wait_ms = 39",
+  static const char *const bad[] = {"on_card_failure = maybe", "slot_wait_ms = 0", "slot_wait_ms = 5x", "answer_wait_ms = 69",
                                     "answer_wait_ms = -1", "require_avx2 = yes",
                                     "on_card_failure = software\nslot_wait_ms = 0"};
   char path[4096], line[4200], got[16] = {0};
@@ -562,6 +704,7 @@ static void fault(void) {
     const char *policy = soft ? "on_card_failure = software" : "on_card_failure = fail";
     fault_start(soft, policy);
     fault_run(soft, policy);
+    fault_load(soft, policy);
   }
   fault_config();
 }
@@ -772,7 +915,9 @@ static void outages(OSSL_LIB_CTX *c) {
   ctl->losses++;
   T(go(ALL) == 0, "lost under load: every thread fails");
   nap_ms(1100);
+  ctl->open_ms = 20; /* long enough for every thread to come by while one is trying */
   T(go(ALL) == 0, "still lost a second later");
+  ctl->open_ms = 0;
   T(ctl->opens == s.opens + 1, "one thread tries the card again, not each of them");
   ctl->mode = SS_FAKE_OK;
   nap_ms(1100);

@@ -6,6 +6,7 @@
 #define SS_PROV_OPEN_FAKE_H
 
 #include <stdatomic.h>
+#include <stdint.h>
 
 enum ss_fake_mode {
   SS_FAKE_OK,
@@ -20,6 +21,10 @@ struct ss_fake_ctl {
   _Atomic int mode;               /* enum ss_fake_mode */
   _Atomic int losses;             /* raise it to lose the card: contexts open now are dead for good */
   _Atomic int op_err, op_err_n;   /* the next n jobs complete with this errno */
+  _Atomic int lag_ms;             /* every answer takes this long, and other processes' jobs finish meanwhile */
+  _Atomic int full_ms;            /* the ring is full for this long before it takes a job */
+  _Atomic int open_ms;            /* opening takes this long */
+  _Atomic uint64_t latest;        /* the latest time (ns, CLOCK_MONOTONIC) any wait was allowed to last until */
   _Atomic int garble_n;           /* the next n answers have a broken header */
   _Atomic int corrupt_n;          /* the next n answers have one wrong bit in their data */
   _Atomic int opens, closes, jobs; /* counts */
