@@ -72,7 +72,9 @@
 
 **What was wrong with the check.** The 35,000 comes from design 1829, which took it from SUPERCOP's 26,306 to 31,235 cycles on recent Intel cores. Those are figures for the bare library call. Run 592 timed the whole path: OpenSSL reads the key in, our provider runs, `getrandom()` is called, and only then liboqs. So `tls-cost` now times both on the same core with the same liboqs: the bare call with `ss-kemraw`, the whole path as before. **The limit's value doesn't change.** It is held against the bare call.
 
-**This is a reading of the design, chosen after run 592 had failed.** Rule 4 says "B must reach at most 35,000 cycles", and B is the whole provider. For the bare call speak the rule's source, SUPERCOP, and the design's own table of kit figures ("liboqs within the 35,000-cycle rule"). The coxswain accepted this reading on 2026-12-30, before the bare call was timed on bc2. By the literal reading, run 592's path is 17% over the limit, and this record says so whatever slot 2b shows.
+**This is a reading of the design, chosen after run 592 had failed.** Rule 4 says "B must reach at most 35,000 cycles", and B is the whole provider. For the bare call speak the rule's source, SUPERCOP, and the design's own table of kit figures ("liboqs within the 35,000-cycle rule"). The coxswain accepted this reading on 2026-12-30, before the bare call was timed on bc2. The reasons: SUPERCOP's figures are for the bare call, the check exists to catch a slow library, and A goes through OpenSSL and our provider too. Design 1829 has a dated note with the same words. By the literal reading, run 592's path is 17% over the limit, and this record says so whatever slot 2b shows.
+
+**The difference between the two is a figure of its own:** the whole path took … cycles more than the bare call. If that is much, this record says which part is ours and could be made cheaper, because that would help A too.
 
 **How the result will be read, decided before the measurement:**
 
@@ -86,7 +88,7 @@
 
 **If the baseline stands, A is compared with B's whole path, not with the bare call,** because A goes through OpenSSL and our provider too. The new `tls-cost` run is judged by the rule below, unchanged. Run 592 stays in this record as failed, with both ways of applying the limit.
 
-**What slot 2b probably can't settle.** `net_ns` still comes from `/proc/stat`, because a normal user has no better source for the hard interrupts' time. So A's gap will probably be below zero again, and the rule will say "not shown" again. The slot settles the baseline, not the size of A's hidden cost. It can't produce a false saving while A's `host_ns` is above B's.
+**What slot 2b probably can't settle.** `net_ns` still comes from `/proc/stat`, because a normal user has no better source for the hard interrupts' time. So A's gap will probably be below zero again, and the rule will say "not shown" again. The slot settles the baseline, not the size of A's hidden cost: **the interrupts' share stays unmeasured for an ordinary user**. It can't produce a false saving while A's `host_ns` is above B's.
 
 ### CPU time per encapsulation
 
@@ -159,7 +161,7 @@ A rate that falls with more clients also ends up in `card` or `waiting`: the lin
 
 **The step's own check covers the server's core only.** If the scheduler's count stood still on one of the clients' cores, their load would read too low without an error. So the clients' load is compared across A, B and C, and doubted if it stands out.
 
-**More processes than the design allows.** Design 1829 and plan 1847 say at most 8. Twelve clients with 2 workers make 16: the clients, their parent, nginx's master and its 2 workers, besides a few shells. Four workers with 8 clients make 14. The coxswain agreed to about 15 on 2026-12-30, on a box that nobody else uses during the slot; most of them wait at any moment.
+**More processes than the design allows.** Design 1829 and plan 1847 say at most 8. Twelve clients with 2 workers make 16: the clients, their parent, nginx's master and its 2 workers, besides a few shells. Four workers with 8 clients make 14. The coxswain agreed to 16 on 2026-12-30, for slot 2b's lines with 12 clients only, on a box that nobody else uses during the slot. Most of them wait at any moment, and the free memory is logged.
 
 A's lines also give `card_used=`, the rate as a share of 7,819/s. The scheduler's count leaves out an interrupt that finds a core idle, so A's core load is a little too low.
 
@@ -169,6 +171,10 @@ A's lines also give `card_used=`, the rate as a share of 7,819/s. The scheduler'
 ## Session 3: what if something breaks?
 
 Not run yet.
+
+## For ss 9
+
+- **The CPU time of the card's hard interrupts.** An ordinary user can't measure it on bc2. A privileged counter could, for example the kernel's own interrupt times or the CPU's performance counters; that needs David.
 
 ## What this doesn't show
 
