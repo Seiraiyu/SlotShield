@@ -15,7 +15,9 @@
 #include <string.h>
 
 #include "ss_checks.h"
-#include "ss_ct_stats.h"
+#include "ss_ct.h"
+#include "ss_fake.h"
+#include "ss_fips202.h"
 #include "ss_mlkem.h"
 #include "ss_mlkem_prog_exec.h"
 #include "ss_vectors.h"
@@ -175,8 +177,178 @@ static void t_known(void) {
   T(!ss_ct_known_ok(&o, 20), "and one that wasn't detected");
 }
 
+/* ---- comparisons on the fake card ---- */
+static struct ss_ct_cfg cfg;
+static int leak_cycles;  /* the fake engine adds this to job_cycles on a rejection */
+static int wrong_key;    /* or answers a rejection with a wrong K, and a wrong count too */
+static unsigned leak_ns; /* or takes this much longer, with normal counters */
+
+/* ss_mlkem_prog_job with a memory: the pools hold few different jobs, and the model takes about 1 ms */
+static size_t model(const uint8_t *q, size_t n, uint8_t *p) {
+  static struct {
+    size_t n, m;
+    uint8_t q[SS_MAX_JOB_BYTES], p[SS_MAX_JOB_BYTES];
+  } seen[64];
+  static unsigned next;
+  unsigned i = 0;
+  while (i < 64 && !(seen[i].n == n && n > 8 && q[3] == seen[i].q[3] && memcmp(q + 8, seen[i].q + 8, n - 8) == 0)) i++;
+  if (i == 64) {
+    i = next++ % 64;
+    seen[i].m = ss_mlkem_prog_job(q, n, seen[i].p);
+    seen[i].n = n;
+    memcpy(seen[i].q, q, n);
+  }
+  memcpy(p, seen[i].p, seen[i].m);
+  memcpy(p + 4, q + 4, 4); /* the tag */
+  return seen[i].m;
+}
+
+static size_t engine(const uint8_t *q, size_t n, uint8_t *p) {
+  size_t m = model(q, n, p);
+  uint8_t kbar[32];
+  if (q[3] != SSMLKEM_OP_DECAPS || n != SSMLKEM_REQ_WORDS_DECAPS * 8u) return m;
+  ss_shake256(kbar, 32, q + 8 + SS_DK_BYTES - 32, 32 + SS_CT_BYTES); /* J(z, c), FIPS 203 Algorithm 18 */
+  if (memcmp(p + 16, kbar, 32) != 0) return m;
+  p[12] = (uint8_t)(p[12] + leak_cycles + wrong_key);
+  p[16] = (uint8_t)(p[16] ^ wrong_key);
+  cfg.synth.extra += leak_ns;
+  return m;
+}
+
+static struct ss_ct_result go(enum ss_ct_id id, void (*spoil)(struct ss_ct_set *)) {
+  struct ss_ct_set *s = malloc(sizeof *s);
+  struct ss_ct_result r;
+  struct ss_fake *f = NULL;
+  ss_ctx *c = ss_fake_open(1, 8, &f);
+  memset(&r, 0, sizeof r);
+  r.errors = 99;
+  T(s && c, "a set and a fake card");
+  if (!s || !c) return r;
+  f->card.engine = engine;
+  T(ss_ct_build(s, id, &cfg) == 0, "the inputs are built");
+  if (spoil) spoil(s);
+  ss_ct_run(c, s, &cfg, &r);
+  ss_ct_print(s, &r);
+  ss_ct_free(s);
+  free(s);
+  ss_close(c);
+  free(r.s);
+  r.s = NULL;
+  return r;
+}
+
+static void other_key(struct ss_ct_set *s) { /* class 1 under another rho, and its word to match */
+  s->word[1] += (uint64_t)3 << 32 | 3 << 8;
+}
+
+static void swap_keys(struct ss_ct_set *s) {
+  uint8_t x[SS_EK_BYTES];
+  memcpy(x, s->a[0], sizeof x);
+  memcpy(s->a[0], s->a[1], sizeof x);
+  memcpy(s->a[1], x, sizeof x);
+}
+
+static void third_key(struct ss_ct_set *s) { s->word[1] += (uint64_t)1 << 32 | 1 << 8; }
+
+static unsigned long found; /* sweep's findings */
+static unsigned long sweep(void) {
+  struct ss_fake *f = NULL;
+  ss_ctx *c = ss_fake_open(1, 8, &f);
+  unsigned long jobs = 0, bad;
+  if (!c) return 99;
+  f->card.engine = engine;
+  bad = ss_ct_sweep(c, 2, cfg.seed, &jobs, &found);
+  T(jobs == 46, "23 jobs a round");
+  ss_close(c);
+  return bad;
+}
+
+static void t_clean(const char *dir, uint64_t seed) {
+  struct ss_ct_result r, back;
+  enum ss_ct_id id;
+  char path[512];
+  ss_ct_defaults(&cfg, 1);
+  cfg.seed = seed;
+  T(sweep() == 0, "the sweep passes on a good engine");
+  cfg.out = dir;
+  r = go(SS_CT_AA, NULL);
+  T(r.errors == 0 && r.verdict == SS_CT_PASS, "aa passes");
+  snprintf(path, sizeof path, "%s/ct-aa.raw", dir);
+  T(ss_ct_load(path, &id, &back) == 0 && id == SS_CT_AA && back.n == r.n && back.seed == seed &&
+        memcmp(back.st.t, r.st.t, sizeof r.st.t) == 0,
+    "the samples read back give the same t and seed");
+  free(back.s);
+  cfg.out = NULL;
+  r = go(SS_CT_DEC, NULL);
+  T(r.errors == 0 && r.verdict == SS_CT_PASS, "dec passes");
+  r = go(SS_CT_ENC, NULL);
+  T(r.errors == 0 && r.verdict == SS_CT_PASS, "enc passes");
+  r = go(SS_CT_NEXT, NULL);
+  T(r.errors == 0 && r.verdict == SS_CT_PASS, "next passes behind one job");
+  cfg.load = 7;
+  r = go(SS_CT_NEXT, NULL);
+  T(r.errors == 0 && r.verdict == SS_CT_PASS, "next passes behind seven, as on a cluster of eight");
+  cfg.load = 1;
+  r = go(SS_CT_KNOWN, NULL);
+  T(r.errors == 0 && r.st.t[SS_CT_P90] >= SS_CT_T, "known is found, at its size");
+  r = go(SS_CT_INJECT, NULL);
+  T(r.errors == 0 && r.st.t[SS_CT_P90] >= SS_CT_T, "inject is found");
+
+  cfg.synth.burst = 300;
+  r = go(SS_CT_AA, NULL);
+  T(r.errors == 0 && r.st.sd >= 0.85 && r.st.sd <= 1.15, "bursts of noise: aa passes, and relabelling agrees");
+  cfg.synth.burst = 0;
+  cfg.synth.odd = 50;
+  r = go(SS_CT_AA, NULL);
+  T(r.errors == 0, "every second job 50 ns slower: the coin flip spreads it over both classes");
+}
+
+static void t_spoiled(uint64_t seed) {
+  struct ss_ct_result r;
+  unsigned long bad;
+  ss_ct_defaults(&cfg, 1);
+  cfg.seed = seed;
+  printf("the runs below are meant to fail, or not to pass; CHECK FAILED lines from them are expected\n");
+  leak_ns = 50;
+  T(sweep() == 0, "a delay outside the counters: the sweep can't see it");
+  r = go(SS_CT_DEC, NULL);
+  T(r.errors == 1 && r.verdict == SS_CT_REPEAT, "a delay outside the counters: dec finds it");
+  r = go(SS_CT_NEXT, NULL);
+  T(r.verdict == SS_CT_REPEAT, "a rejection that delays the job behind it: next finds it");
+  leak_ns = 0;
+  leak_cycles = 1;
+  bad = sweep();
+  T(bad > 0 && found == bad, "one cycle more in job_cycles on a rejection: the sweep reports possible leaks");
+  r = go(SS_CT_DEC, NULL);
+  T(r.errors == 1 && r.n == 0 && r.finding, "and so does dec, on the counters");
+  leak_cycles = 0;
+  wrong_key = 1;
+  bad = sweep();
+  T(bad > 0 && found == 0, "a wrong answer is an error, not a leak: sweep");
+  r = go(SS_CT_DEC, NULL);
+  T(r.errors == 1 && r.n == 0 && !r.finding, "and dec");
+  wrong_key = 0;
+  cfg.synth.sigma = 3000;
+  r = go(SS_CT_DEC, NULL);
+  T(r.errors == 0 && r.verdict == SS_CT_INCONCLUSIVE, "too much noise is inconclusive, not a pass");
+  r = go(SS_CT_AA, NULL);
+  T(r.errors == 1, "and aa then fails as a control");
+  r = go(SS_CT_KNOWN, NULL);
+  T(r.errors == 1, "a delay that drowns in noise is a missed control");
+  cfg.synth.sigma = 30;
+  for (unsigned i = SS_CT_AA; i <= SS_CT_NEXT; i++) {
+    r = go((enum ss_ct_id)i, other_key);
+    T(r.errors == 1 && r.jobs == 0 && !r.finding, "classes with different public sampling are refused");
+  }
+  r = go(SS_CT_KNOWN, swap_keys);
+  T(r.errors == 1 && r.n == 0 && !r.finding, "known with its keys swapped fails, as a setup fault");
+  r = go(SS_CT_KNOWN, third_key);
+  T(r.errors == 1 && r.n == 0, "known with a third value fails");
+}
+
 int main(int argc, char **argv) {
   const char *part = argc == 4 ? argv[1] : "";
+  uint64_t seed = argc == 4 ? strtoull(argv[3], NULL, 0) : 0;
   if (!strcmp(part, "stats")) {
     t_cycles();
     t_worked();
@@ -184,6 +356,10 @@ int main(int argc, char **argv) {
     t_null();
     t_judge();
     t_known();
+  } else if (!strcmp(part, "clean")) {
+    t_clean(argv[2], seed);
+  } else if (!strcmp(part, "spoiled")) {
+    t_spoiled(seed);
   } else {
     fprintf(stderr, "usage: ss-ct-test stats|clean|spoiled <dir> <seed>\n");
     return 2;
