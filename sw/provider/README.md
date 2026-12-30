@@ -35,6 +35,8 @@ that the card does the work is the counters: `slotshield-provstat`, and the driv
 | `ss_prov_selftest.h` | the known answer each new card context must give; written by `gen_selftest.py` from a NIST case |
 | `conf/openssl-card.cnf`, `conf/nginx.conf` | example configurations for OpenSSL and nginx |
 | `tools/ss_tlsload.c` | `ss-tlsload`, the load client: full TLS 1.3 handshakes from several processes, checking the certificate and the group in each. Its rate counts from when all processes are ready to the end of the last handshake |
+| `tools/ss_kemcost.c` | `ss-kemcost`: CPU time per encapsulation through OpenSSL, the driver's threads included, and how long one can take when signals arrive |
+| `tools/tls-serve.sh`, `tools/kit-tls.sh` | start and question an nginx; every check that runs on the kit (`run-driver.sh tls-<step>`), rehearsed on the fake card by `ci/host/tls-kit.sh` |
 | `tools/tls-gate.sh` | did the card do the work of this run? See below |
 | `tools/tls-certs.sh` | a test CA and server certificate, ECDSA P-384 |
 | `test/` | `ss-prov-test`; the fake card with faults to switch on, and `ss-fakectl`, which switches them from a shell; the interoperability clients (`go/`, `s_client.sh`, `ss_oqs_interop.c`); `bad_share.py` |
@@ -49,7 +51,8 @@ need the driver's group: `user nobody slotshield;`.
 **`tls-gate.sh` proves that the card did a run's work.** It wraps a client, and passes only if three
 counts from three places agree: the client's handshakes, all with X25519MLKEM768; the provider's encaps on
 the card, with no fallback; and the driver's own job count. The driver counts every process's jobs, so
-the card must have no other user during the run.
+the card must have no other user during the run. A run in which the driver reset the card is rejected too,
+even if the provider's retry hid it from the client.
 
 ```
 SS_GATE_STATS=<stats file> SS_GATE_SERVER=<nginx master's pid> SS_GATE_INFO="slotshield-tool info" \
