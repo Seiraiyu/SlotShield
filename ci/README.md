@@ -3199,6 +3199,8 @@ host run on Subaya. The commits are on `evidence/ss-ct-a`, the mutations' on the
 | `sw-build` (Task 1, red) | 33662 | 5a01dc3 | `41fd18f6cfb248178212a1271e03aadd5a9e2fdb2c66363f6ceb9328e3ccf66e` | fail, as expected (red): no `ss_mlkem_prog_cycles` yet |
 | `sw-build` (Task 1) | 33663 | 1bf4474 | `3e2da712954887faabd84e5a5ccbe3e2e9b5a22d569afabafc3a24687dd52668` | pass |
 | `sw-build` (Task 2, red) | 33668 | 5798d13 | `5c6331df5c26c66c737d6a2624f13eef920143a951ff3871918f8217b959b7a9` | fail, as expected (red): no `ss_ct_stats.c` yet |
+| `sw-build` (Task 2) | 33678 | 70df8ec | `f333adb768ffc9e1b8dca28d4ea5667d6aa27a8223e1b4d354ed0362f9ee7d4f` | pass |
+| `ct-harness` (Task 3, red) | 33677 | 870b0bc | `69f4a3ecd8524cfd19ec8e49c7f25ba42a4d42ba15ec5a09c8fbfe503d3eed26` | fail, as expected (red): no `ss_ct.c` yet |
 
 ## Subaya and RyuSim issues
 
