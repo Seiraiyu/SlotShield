@@ -2702,8 +2702,8 @@ Plan 1813: build 1050 on the Splash Kit. **The ML-KEM-768 engine gives the right
 | 526 | 100,000 random chains | pass, `cases=400000 checks=4100000 errors=0`, 151 s |
 | 528 | 8,000 soft resets with a job in the card, four good jobs after each | pass, `cases=32000 checks=321000 errors=0 resets=8000 hits=8000` |
 
-- **One cycle count per operation, as simulated:** keygen 6,903, encaps 9,693, decaps 14,545 (tampered ciphertexts included), ek check 405, dk check 386, with the public sampling left out.
-- **No DMAR fault, uncorrectable PCIe error or kernel fault** in any run.
+- **One cycle count per operation, as simulated:** keygen 6,903, encaps 9,693, decaps 14,545 (tampered ciphertexts included), ek check 405, dk check 386, with the public sampling left out. That is evidence of constant time, not a proof; the argument is the RTL's construction.
+- **No DMAR fault, uncorrectable PCIe error or kernel fault** in any run. Each run's guard reads the kernel log only while its script runs, so run 529 read it again for the whole time, programming included. It has two bursts of correctable link errors during programming, and no fault.
 - **The resets limit how often a hang can happen; they don't prove it never does.** 0 failures in 8,000 is a rate below about 1 in 2,700 (95% confidence), if the resets were independent, and only for this card at this temperature. For the 5,000 that hit a stuck answer, the case PR #84's review was about, it is 1 in 1,700. The argument for every card is the timing report and the netlist (`rtl/mlkem/README.md`, "The soft reset and the DMA").
 - **Not measured here:** throughput and latency. The 151 s include the host checking every answer twice. ss 6.D's `emodes` measure both.
 
