@@ -6,6 +6,7 @@
    loopback card (-EPROTO, echo) and a dead card (-ENODEV). Prints CHECK FAILED lines and
    LIB_RESULT cases=<n> checks=<m> errors=<e>; exits 1 on any failure. */
 #include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,6 +127,48 @@ static void t_waits(void) {
   ss_close(c);
 }
 
+/* The kernel backend, with this program's ioctl() in the driver's place: a REAP that a signal always
+   interrupts after 5 ms. Only a deadline fixed at the start can end that wait. */
+static struct {
+  int reaps;
+  uint64_t first, last;
+} sig;
+int ioctl(int fd, unsigned long req, ...) {
+  const struct timespec ms5 = {0, 5000000};
+  va_list ap;
+  void *arg;
+  (void)fd;
+  va_start(ap, req);
+  arg = va_arg(ap, void *);
+  va_end(ap);
+  if (req == SS_IOC_INFO) {
+    memset(arg, 0, sizeof(struct ss_info));
+    ((struct ss_info *)arg)->uapi_version = SS_UAPI_VERSION;
+    return 0;
+  }
+  if (req != SS_IOC_REAP) return -1;
+  sig.last = ((struct ss_reap *)arg)->timeout_ns;
+  if (sig.reaps++ == 0) sig.first = sig.last;
+  if (sig.last == 0 || sig.reaps == 100) return 0; /* nothing there; or give up on a wait without end */
+  nanosleep(&ms5, NULL);
+  errno = EINTR;
+  return -1;
+}
+
+static void t_signals(void) {
+  struct ss_cpl k;
+  ss_ctx *c = ss_open("/dev/null");
+  T(c != NULL, "the kernel backend opens on the stand-in ioctl");
+  if (!c) return;
+  T(ss_reap(c, &k, 1, 1, 50000000) == 0 && sig.first == 50000000, "a reap asks for the whole wait first");
+  T(sig.reaps <= 12 && sig.last == 0, "signals don't restart it: 50 ms is 50 ms, then one last look");
+  sig.reaps = 0;
+  T(ss_reap(c, &k, 1, 0, 0) == 0 && sig.reaps == 1, "a reap that doesn't wait is one call, as before");
+  sig.reaps = 0;
+  T(ss_reap(c, &k, 1, 1, SS_REAP_FOREVER) == 0 && sig.reaps == 100 && sig.last == SS_REAP_FOREVER, "and forever stays forever");
+  ss_close(c);
+}
+
 int main(int argc, char **argv) {
   ss_ctx *c;
   if (argc != 4) {
@@ -167,6 +210,7 @@ int main(int argc, char **argv) {
   t_loopback();
   t_dead();
   t_waits();
+  t_signals();
   printf("LIB_RESULT cases=%lu checks=%lu errors=%lu\n", t.cases, t.checks, t.errors);
   return t.errors || t.checks == 0;
 }
