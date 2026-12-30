@@ -295,6 +295,146 @@ class ss_mlkem_errors_test extends ss_mlkem_base_test;
   endtask
 endclass
 
+// mlkem-uvm-pairs (plan 7.B): every ordered pair of ops back to back, so each op's answer and wipe overlap
+// each op's work, itself included. The 26 jobs of WALK have each of the 25 pairs once. Round 0 has good inputs, round 1
+// inputs that fail their checks, round 2 a random mix with no gaps and no back-pressure, round 3 the
+// mix under heavy back-pressure, so answers still leave when later jobs finish.
+class ss_mlkem_pairs_test extends ss_mlkem_base_test;
+  `uvm_component_utils(ss_mlkem_pairs_test)
+  localparam int unsigned WALK [26] = '{1, 5, 5, 4, 5, 3, 5, 2, 5, 1, 4, 4, 3, 4, 2, 4, 1, 3, 3, 2, 3, 1, 2, 2, 1, 1};
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual task after_jobs();
+    bit [63:0]    w[$];
+    ss_mlkem_item rs[$];
+    int unsigned  gap = env.agent.drv.gap_pct;
+    env.agent.set_raw(1'b1);
+    for (int unsigned round = 0; round < 4; round++) begin
+      ss_mlkem_burst_seq seq = ss_mlkem_burst_seq::type_id::create("pairs");
+      env.agent.drv.gap_pct = (round == 2) ? 0 : gap;
+      rsp_vif.bp_pct        = (round == 2) ? 0 : (round == 3) ? 90 : 25;
+      foreach (WALK[i]) begin
+        good_packet(ss_kat_op_e'(WALK[i]), 32'hA000_0000 + 32 * round + i, w);
+        if (round == 1 || (round > 1 && $urandom_range(1) == 1)) spoil_packet(w);
+        seq.add(w);
+      end
+      raw_burst(seq, rs);
+      ss_check(rs.size() == 26, $sformatf("round %0d: every ordered pair of ops ran back to back", round));
+    end
+  endtask
+endclass
+
+// mlkem-uvm-rate (plan 7.B): the cycle gate, on the RTL. Requests with no gaps and answers never held back, keygen,
+// encaps and decaps in turn: the engine is never without work, so the time between answers is what a
+// job costs it. +rate_rounds=<n> rounds of three (default 8), measured from the first round's end.
+class ss_mlkem_rate_test extends ss_mlkem_base_test;
+  `uvm_component_utils(ss_mlkem_rate_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual task after_jobs();
+    ss_mlkem_burst_seq seq = ss_mlkem_burst_seq::type_id::create("rate");
+    ss_mlkem_item      rs[$];
+    bit [63:0]         w[$];
+    int unsigned       n = 8;
+    longint unsigned   cycles;
+    void'($value$plusargs("rate_rounds=%d", n));
+    env.agent.set_raw(1'b1);
+    env.agent.drv.gap_pct = 0;
+    rsp_vif.bp_pct        = 0;
+    for (int unsigned i = 0; i < 3 * (n + 1); i++) begin
+      good_packet(ss_kat_op_e'(1 + i % 3), 32'hB000_0000 + i, w);
+      seq.add(w);
+    end
+    raw_burst(seq, rs);
+    cycles = rs[3 * n + 2].t_rsp_done - rs[2].t_rsp_done;
+    $display("MLKEM_RATE jobs=%0d cycles=%0d mean_occupancy=%0d limit=%0d", 3 * n, cycles, cycles / (3 * n),
+             SS_MLKEM_OCC_LIMIT);
+    ss_check(cycles <= longint'(SS_MLKEM_OCC_LIMIT) * 3 * n,
+             $sformatf("a keygen, encaps and decaps mix takes %0d cycles a job, limit %0d", cycles / (3 * n),
+                       SS_MLKEM_OCC_LIMIT));
+  endtask
+endclass
+
+// mlkem-uvm-resets-s<k> (plan 7.B): soft resets in the middle of an overlap. A burst of four jobs is stopped by a reset at
+// a chosen moment (PLACES), then two jobs must run as if nothing had been there: right answers, on time,
+// nothing left of the dropped jobs. +resets=<n> (default 16); +reset_shard=<k> gives each shard its own keys and moments.
+class ss_mlkem_resets_test extends ss_mlkem_base_test;
+  `uvm_component_utils(ss_mlkem_resets_test)
+  localparam int unsigned N_PL = 8;
+  // What must be going on (req_vif.doing: [0] loading, [1] computing, [2] sending, [3] an input bank wiping, [4] an
+  // output bank wiping, [5] slots wiping), and how much later the reset may come.
+  localparam bit [5:0]    PLACE [N_PL] = '{6'b000001, 6'b000011, 6'b000110, 6'b001010, 6'b010010, 6'b100000, 6'b000010,
+                                           6'b000111};
+  localparam int unsigned LATER [N_PL] = '{20, 60, 40, 300, 300, 90, 4000, 20};
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual task after_jobs();
+    ss_kat_op_e   ops[4] = '{SS_KAT_KEYGEN, SS_KAT_DECAPS, SS_KAT_ENCAPS, SS_KAT_KEYGEN};
+    bit [63:0]    w[$];
+    ss_mlkem_item q, r, rs[$];
+    int unsigned  n = 16, shard = 0, hits[N_PL];
+    void'($value$plusargs("resets=%d", n));
+    void'($value$plusargs("reset_shard=%d", shard));
+    for (int unsigned i = 0; i < 1000 * shard; i++) void'($urandom);      // another stretch of the same stream
+    env.agent.set_raw(1'b1);
+    for (int unsigned i = 0; i < n; i++) begin
+      ss_mlkem_burst_seq seq  = ss_mlkem_burst_seq::type_id::create("dropped");
+      ss_mlkem_burst_seq next = ss_mlkem_burst_seq::type_id::create("next");
+      int unsigned       p = i % N_PL, t = 0, later;
+      foreach (ops[k]) begin
+        good_packet(ops[k], 32'hC000_0000 + 'h1_0000 * shard + 16 * i + k, w);
+        seq.add(w);
+      end
+      fork
+        seq.start(env.agent.sqr);
+      join_none
+      // The first packet must be in before the moment counts: every bank wipes just after a reset too.
+      while (p != 0 && !req_vif.doing[1] && t < 100_000) begin
+        @(negedge req_vif.clk);
+        t++;
+      end
+      while ((req_vif.doing & PLACE[p]) != PLACE[p] && t < 100_000) begin
+        @(negedge req_vif.clk);
+        t++;
+      end
+      ss_check(t < 100_000, $sformatf("reset %0d: the engine reached place %0d", i, p));
+      later = $urandom_range(LATER[p]);
+      for (int unsigned c = 0; c < later; c++) @(negedge req_vif.clk);
+      if ((req_vif.doing & PLACE[p]) == PLACE[p]) hits[p]++;
+      seq.stop = 1'b1;
+      env.agent.drv.soft_reset();
+      while (!seq.done) @(negedge req_vif.clk);
+      // Answers that were complete before the reset count; the rest must never come.
+      while (env.raw_rsp_fifo.try_get(r)) begin
+        env.raw_req_fifo.get(q);
+        env.cyc.check_pair(q, r);
+      end
+      env.raw_req_fifo.flush();
+      env.cyc.flush();
+      good_packet(SS_KAT_ENCAPS, 32'hD000_0000 + 'h1_0000 * shard + i, w);
+      next.add(w);
+      good_packet(SS_KAT_KEYGEN, 32'hD100_0000 + 'h1_0000 * shard + i, w);
+      next.add(w);
+      raw_burst(next, rs);
+      ss_check(rs[0].tag == next.items[0].words[0][63:32] && rs[1].tag == next.items[1].words[0][63:32],
+               $sformatf("reset %0d: the next answers are the next jobs'", i));
+    end
+    foreach (hits[p]) begin
+      $display("MLKEM_RESETS place=%0d inside=%06b hits=%0d", p, PLACE[p], hits[p]);
+      ss_check(hits[p] > 0, $sformatf("a reset hit place %0d", p));
+    end
+  endtask
+endclass
+
 // mlkem-uvm-ni (design 1738, layer 3): twin pairs through ss_mlkem_ni_tb's two engines; every port
 // handshake must match on every cycle (the bench counts mismatches in ni_errors).
 class ss_mlkem_ni_test extends ss_mlkem_base_test;

@@ -13,7 +13,7 @@
 // the engine's (engine A's in ss_mlkem_ni_tb), rsp_if twin B's (0 and 0 in ss_mlkem_uvm_tb).
 // role_writes is the same engine's ss_mlkem_role_check count, carried the same way: how many cycles
 // with a slot write the checker looked at, so a test can tell a clean run from a blind checker. overlaps
-// counts the cycles with two or more units busy, and inside says what the engine is doing now
+// counts the cycles with two or more units busy, and doing says what the engine is doing now
 // (ss_mlkem_checks.svh), so the reset test can say what its resets hit.
 interface ss_mlkem_axis_if (input logic clk, input logic rst_n);
   logic        tvalid;
