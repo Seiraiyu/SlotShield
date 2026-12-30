@@ -1,6 +1,61 @@
 # sw/provider
 
-The OpenSSL 3 provider that offloads ML-KEM-768 to the card (ss 8). X25519
-stays in OpenSSL's software on the CPU, and ML-KEM's random seeds come from
-`getrandom()` and travel in each job descriptor: the card has no random source.
-Apache-2.0, like OpenSSL 3. Empty until then.
+The OpenSSL 3 provider that sends ML-KEM-768 to the card (design 1829, plan 8.A). Apache-2.0.
+
+OpenSSL's default provider does the X25519MLKEM768 key exchange and asks libcrypto for its
+ML-KEM-768 half. `slotshield.so` answers that request, so nginx and other programs need no change.
+X25519 stays on the CPU. ML-KEM's seeds come from `getrandom()` and travel in each job, because the
+card has no random source.
+
+**A production server wants `on_card_failure = software`.** The default, `fail`, fails the handshake
+when the card can't do it, so that a benchmark never measures the CPU by accident.
+
+**A missing or broken `slotshield.so` puts ML-KEM on the CPU without a word.** OpenSSL carries on when
+it can't load a provider, even with `config_diagnostics = 1`, and nothing of ours is loaded then to
+object. (Once loaded, our provider never drops out: with a bad setting, or with no card under `fail`,
+it stays and refuses every operation. A card that turns up later is used once it passes the image
+and known-answer checks.)
+
+So **run `slotshield-provcheck` from the service's start step**, such as systemd's `ExecStartPre=`, with
+the server's `OPENSSL_CONF` and the same OpenSSL libraries. It exits 1 unless OpenSSL's own lookup of
+ML-KEM-768 returns our provider and it is ready. It looks once, before the start. **Under
+`on_card_failure = software` it also passes with no card**, because the CPU will do the work: its "ok"
+means the server will run as configured, not that the card is in use. Afterwards the proof
+that the card does the work is the counters: `slotshield-provstat`, and the driver's own count.
+
+| Path | Holds |
+|------|-------|
+| `ss_prov.c` | entry point, settings, teardown |
+| `ss_prov_keymgmt.c`, `ss_prov_kem.c` | ML-KEM-768 keys; encapsulate and decapsulate |
+| `ss_prov_card.c` | jobs on the card through libslotshield, one context per thread; retries, time limits and the failure policy |
+| `ss_prov_soft.c` | `on_card_failure = software`: OpenSSL's own ML-KEM with the same seeds |
+| `ss_prov_swref.c` | `slotshield_swref.so`, the software twin: liboqs in the card's place, ss 9's CPU baseline |
+| `ss_prov_stats.c`, `slotshield_provstat.c` | the counters, and `slotshield-provstat <file>`, which prints them |
+| `slotshield_provcheck.c` | `slotshield-provcheck`: exits 0 only if ML-KEM-768 goes to a provider that is ready |
+| `ss_prov_selftest.h` | the known answer each new card context must give; written by `gen_selftest.py` from a NIST case |
+| `conf/openssl-card.cnf` | an example OpenSSL configuration |
+| `test/` | `ss-prov-test`, and the fake card with faults to switch on |
+
+### Settings
+
+They go in the provider's section of the OpenSSL configuration (`conf/openssl-card.cnf`). With a bad
+value the provider refuses every operation.
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `on_card_failure` | `fail` | `fail` or `software` |
+| `slot_wait_ms` | 50 | how long a job may wait for a free slot (1 to 10000) |
+| `answer_wait_ms` | 100 | how long it may wait for its answer (40 to 10000; the last 20 are a look at whether the card still works) |
+| `device` | `/dev/slotshield0` | the driver's device node |
+| `stats` | none | a file for the counters, shared by all processes and never reset |
+| `require_avx2` | 0 | software twin only: refuse every operation on a CPU without AVX2 |
+
+The counters tell a card that couldn't (`failures`, `fallbacks`, `busy`, `slow`, `downs`) from a
+client whose key was bad (`refused`). libssl sends the same alert for both. Logs and counters never
+hold keys, seeds, ciphertexts or addresses.
+
+### Build and test
+
+`OPENSSL_DIR=<built OpenSSL 3.5 tree> sh sw/provider/build.sh [test]`, with `OQS_DIR=<liboqs build
+tree>` for the twin. On Subaya: `ci/run prov-kat` and `ci/run prov-secrets`; `ci/host/prov-deps.sh`
+fetches OpenSSL 3.5.10 and liboqs 0.17.0 by checksum.
