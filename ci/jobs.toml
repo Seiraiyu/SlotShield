@@ -1275,6 +1275,17 @@ sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma
 include  = ["verif/common"]
 plusargs = ["+test=reset"]
 
+# A 1,600-byte job behind a port as slow as PF_PCIE (ss 7.C): cycles per job, with a bar.
+[job."dma-plain-rate"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "15m"
+top      = "ss_dma_tb"
+tb       = "verif/dma/tb/ss_dma_tb.sv"
+sources  = ["verif/common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv"]
+include  = ["verif/common"]
+plusargs = ["+test=rate", "+max_cycles=500"]
+
 # rollover runs about 26-29 min (1529-1746 s: sims 19262, 22945, 23039) and peaks at 11.7 GiB (sim
 # 23039), so 15m would cancel it in every nightly check. 45m: the coxswain's call under plan 1672 Task 9
 # Step 2 (PR #48 review). The test itself is not shrunk.

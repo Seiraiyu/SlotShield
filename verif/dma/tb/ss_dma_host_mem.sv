@@ -7,8 +7,10 @@
 //   - reads returned in order, up to 8 bursts accepted ahead;
 //   - per-4 KiB-page permissions: any beat outside a page the test allowed is a failure (the
 //     simulation twin of bc2's IOMMU), and pages marked err_rd / err_wr answer SLVERR;
+//   - port model (ss 7.C, set_port): a fixed read latency that overlapping reads share, and a limit on
+//     the reads accepted ahead, as PF_PCIE has. Off (0, 8 reads) unless a test sets it;
 //   - DMA rules: a write into a ring region must be a one-beat status write at slot offset 0x10
-//     with strobe 0x0F, issued only after every earlier burst of its write ID has had its B.
+//     with strobe 0x0F, issued only after every write into that descriptor's own buffer has had its B.
 //   - corrupt: flips bit 0 of the third H2C data beat it returns (neg-dma-plain-corrupt).
 // Every failure is counted in ss_tb_pkg (CHECK FAILED), so the run goes red.
 `include "ss_tb_defs.svh"
@@ -62,7 +64,13 @@ module ss_dma_host_mem #(
   int unsigned     data_beats = 0;
   longint unsigned ring_lo [2];
   longint unsigned ring_hi [2];
-  int unsigned     out_w [16];          // per write ID: bursts accepted whose B is not yet taken
+  int unsigned     lat_fix = 0;         // set_port: cycles from a read's AR to its first beat, at least
+  int unsigned     rd_max = 8;          // set_port: reads accepted and not finished
+  longint unsigned now = 0;             // cycles, for lat_fix
+  longint unsigned rq_due [$];          // per accepted read: when its first beat may come
+  longint unsigned r_due;
+  longint unsigned ow_addr [$];         // writes accepted whose B is not yet taken, oldest first
+  int unsigned     ow_id [$];
 
   longint unsigned rq_addr [$];
   int unsigned     rq_len [$];
@@ -128,6 +136,18 @@ module ss_dma_host_mem #(
     stall_pct = stall;
     lat_max   = lat;
   endfunction
+  function automatic void set_port(int unsigned lat, int unsigned reads);
+    lat_fix = lat;
+    rd_max  = reads;
+  endfunction
+  // A status write at a: is a write into that slot's own buffer still without its B?
+  function automatic bit early_status(longint unsigned a);
+    longint unsigned lo, len;
+    lo  = mem[((a & ~64'h1F) - BASE) >> 3];
+    len = mem[((a & ~64'h1F) + 8 - BASE) >> 3] & 64'hFFFF_FFFF;
+    foreach (ow_addr[i]) if ((ow_addr[i] >= lo) && (ow_addr[i] < lo + len)) return 1'b1;
+    return 1'b0;
+  endfunction
   function automatic void set_corrupt(bit on);
     corrupt = on;
   endfunction
@@ -142,6 +162,7 @@ module ss_dma_host_mem #(
   endfunction
 
   always @(posedge clk) begin
+    now++;
     if (!rst_n) begin
       arready <= 1'b0;
       rvalid  <= 1'b0;
@@ -157,6 +178,7 @@ module ss_dma_host_mem #(
       rq_addr.delete();
       rq_len.delete();
       rq_id.delete();
+      rq_due.delete();
       wq_addr.delete();
       wq_len.delete();
       wq_id.delete();
@@ -166,15 +188,16 @@ module ss_dma_host_mem #(
       r_act  = 1'b0;
       w_beat = 0;
       w_err  = 1'b0;
-      for (int i = 0; i < 16; i++) out_w[i] = 0;
+      ow_addr.delete();
+      ow_id.delete();
     end else begin
       // ── AR ──
       if (arvalid && arready) begin
         rq_addr.push_back(araddr);
         rq_len.push_back(arlen);
         rq_id.push_back(arid);
+        rq_due.push_back(now + 64'(lat_fix));
       end
-      arready <= (rq_addr.size() < 8) && go();
 
       // ── R ──
       if (rvalid && rready) begin
@@ -182,17 +205,19 @@ module ss_dma_host_mem #(
         r_addr += 8;
         if (r_beat > r_len) r_act = 1'b0;
       end
+      arready <= ((rq_addr.size() + (r_act ? 1 : 0)) < rd_max) && go();
       if (!r_act && (rq_addr.size() > 0)) begin
         r_addr = rq_addr.pop_front();
         r_len  = rq_len.pop_front();
         r_id   = rq_id.pop_front();
+        r_due  = rq_due.pop_front();
         r_beat = 0;
         r_act  = 1'b1;
         r_wait = (lat_max == 0) ? 0 : (rnd() % (lat_max + 1));
       end
       if (rvalid && !rready) begin
         // Held (AXI4 A3.2.1): nothing changes.
-      end else if (r_act && (r_wait == 0) && go()) begin
+      end else if (r_act && (r_wait == 0) && (now >= r_due) && go()) begin
         logic [63:0] d;
         rvalid <= 1'b1;
         rid    <= ID_W'(r_id);
@@ -221,10 +246,11 @@ module ss_dma_host_mem #(
       // ── AW ──
       if (awvalid && awready) begin
         if (is_ring(awaddr)) begin
-          if (out_w[awid] != 0) bad($sformatf("status write at %h before the data's B (id %0d)", awaddr, awid));
+          if (early_status(awaddr)) bad($sformatf("status write at %h before its data's B (id %0d)", awaddr, awid));
           if ((awlen != 0) || (awaddr[4:0] != 5'h10)) bad($sformatf("status write shape: %h len %0d", awaddr, awlen));
         end
-        out_w[awid]++;
+        ow_addr.push_back(awaddr);
+        ow_id.push_back(awid);
         wq_addr.push_back(awaddr);
         wq_len.push_back(awlen);
         wq_id.push_back(awid);
@@ -265,7 +291,13 @@ module ss_dma_host_mem #(
 
       // ── B ──
       if (bvalid && bready) begin
-        out_w[bid]--;
+        foreach (ow_id[i]) begin
+          if (ow_id[i] == bid) begin
+            ow_id.delete(i);
+            ow_addr.delete(i);
+            break;
+          end
+        end
         void'(bq_id.pop_front());
         void'(bq_err.pop_front());
         void'(bq_wait.pop_front());
