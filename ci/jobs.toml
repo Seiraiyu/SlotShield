@@ -2375,3 +2375,15 @@ include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=slow", "+jobs=36"]
 
+
+[job."cluster-ni"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_cluster_ni_tb"
+tb       = "verif/cluster/tb/ss_cluster_ni_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+ni_keys=4"]
