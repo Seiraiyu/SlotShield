@@ -617,7 +617,7 @@ static void t_idle(void) {
   struct ss_cpl c;
   struct ss_job j;
   uint8_t *req, *st;
-  uint32_t keep, zero = 0;
+  uint32_t keep, sl, zero = 0;
   if (ss_fake_init(&f, 0, 2, SEC)) {
     T(0, "the fake starts");
     return;
@@ -626,8 +626,9 @@ static void t_idle(void) {
   fill(in, sizeof in);
   j = job(1, in, sizeof in, out, sizeof out);
   T(ss_fake_submit(&f, &j, 1) == 1 && !ss_ring_idle(&f.ring), "idle: not with a job on the card");
-  req = f.buf[0][0];
-  st = (uint8_t *)f.mem.desc[0] + 16; /* slot 0's status word: not there yet */
+  sl = (f.ring.h_tail - 1) & 3; /* the job's slot: the image probe has used the first one */
+  req = f.buf[0][sl];
+  st = (uint8_t *)f.mem.desc[0] + sl * 32 + 16; /* the slot's status word: not there yet */
   memcpy(&keep, st, 4);
   memcpy(st, &zero, 4);
   T(ss_fake_reap(&f, &c, 1) == 1 && c.err == 0 && f.ring.inflight == 0, "idle: the answer comes first");
