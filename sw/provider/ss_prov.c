@@ -89,9 +89,9 @@ static int settings(struct ss_prov *p, OSSL_FUNC_core_get_params_fn *get) {
     if (!strcmp(v, "1")) p->require_avx2 = 1;
     else if (strcmp(v, "0")) return bad("require_avx2", v);
   }
-  /* the answer wait's last 20 ms are ss_prov_card.c's look at the card, so it can't be much less */
+  /* ss_prov_card.c starts no job with under 65 ms left: 45 for a full ring, 20 to look at the card */
   return get_ms("slot_wait_ms", setting(p->core, get, "slot_wait_ms"), 1, &p->slot_wait_ns) &&
-         get_ms("answer_wait_ms", setting(p->core, get, "answer_wait_ms"), 40, &p->answer_wait_ns) &&
+         get_ms("answer_wait_ms", setting(p->core, get, "answer_wait_ms"), 70, &p->answer_wait_ns) &&
          get_path("device", setting(p->core, get, "device"), p->device) &&
          get_path("stats", setting(p->core, get, "stats"), p->stats);
 }

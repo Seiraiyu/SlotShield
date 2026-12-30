@@ -40,7 +40,8 @@ static int k_has(const void *vk, int sel) {
 static int k_match(const void *va, const void *vb, int sel) {
   const struct ss_key *a = va, *b = vb;
   if (!(sel & OSSL_KEYMGMT_SELECT_KEYPAIR)) return 1;
-  return a->pub && b->pub && memcmp(a->ek, b->ek, SS_EK_BYTES) == 0;
+  if (!a->pub || !b->pub) return a->pub == b->pub; /* two empty keys match, as in OpenSSL */
+  return memcmp(a->ek, b->ek, SS_EK_BYTES) == 0;
 }
 
 static int set_dk(struct ss_key *k, const uint8_t *dk) {
