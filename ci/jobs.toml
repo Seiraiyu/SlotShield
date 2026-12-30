@@ -1871,6 +1871,13 @@ sets    = ["nightly"]
 timeout = "30m"
 command = "sh ci/host/tls-kit.sh"
 
+# The bench script's steps for HAProxy and OpenVPN, rehearsed as tls-kit does (plan 8.D).
+[job."tls-kit-apps"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "30m"
+command = "sh ci/host/tls-kit.sh apps"
+
 # HAProxy and OpenVPN with the provider on the card fake (plan 8.D).
 [job."tls-apps"]
 lane    = "host"

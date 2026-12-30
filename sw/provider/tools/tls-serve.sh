@@ -83,7 +83,8 @@ up_openvpn() { # one server per pair, all children of one shell, which is $SERVE
 }
 ready_openvpn() { [ "$(grep -c 'link local (bound)' "$R/logs/error.log" 2>/dev/null)" -ge "${PAIRS:-4}" ]; }
 vpn() {
-  VPN_ENV=${VPN_ENV:-${SRV_ENV:-}} ${C_ON:-} sh "$S/bin/vpn-load.sh" "$S/bin/openvpn" "$R/conf/openvpn-client-" "${PAIRS:-4}" "$@"
+  # shellcheck disable=SC2086
+  VPN_ENV=${SRV_ENV:-} VPN_CONF=${VPN_CONF:-} ${C_ON:-} sh "$S/bin/vpn-load.sh" "$S/bin/openvpn" "$R/conf/openvpn-client-" "${PAIRS:-4}" "$@"
 }
 reload() {
   case ${APP:-nginx} in
@@ -123,8 +124,12 @@ check_start() {
   # shellcheck disable=SC2086
   env ${SRV_ENV:-} OPENSSL_CONF="$R/conf/openssl.cnf" "$S/bin/slotshield-provcheck" 2> "$CONF_CHECK"
 }
-gate() {
-  SS_GATE_STATS=$STATS SS_GATE_SERVER=$SERVER SS_GATE_INFO=$INFO SS_GATE_DEV=${GATE_DEV:-/dev/slotshield0} \
+gate() { # the gate is another process, which can't call vpn
+  if [ "$1" = vpn ]; then
+    shift
+    set -- ${C_ON:-} sh "$S/bin/vpn-load.sh" "$S/bin/openvpn" "$R/conf/openvpn-client-" "${PAIRS:-4}" "$@"
+  fi
+  VPN_ENV=${SRV_ENV:-} VPN_CONF=${VPN_CONF:-} SS_GATE_OPS=${SS_GATE_OPS:-} SS_GATE_STATS=$STATS SS_GATE_SERVER=$SERVER SS_GATE_INFO=$INFO SS_GATE_DEV=${GATE_DEV:-/dev/slotshield0} \
     sh "$S/bin/tls-gate.sh" "$@"
 }
 load() { "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" "$@"; }

@@ -42,7 +42,7 @@
 #             as its input "stack" (suya hw run --input host:<run>:stack). stack= is the sha256 of the
 #             archive's SHA256SUMS, which ci/host/tls-stack.sh prints. slotshield-tool comes from the archive,
 #             so nothing is built here but the module. tls-probe doesn't load the driver. tls-resets and
-#             tls-limit need debug. tls-ubuntu needs deb=, the package it fetches
+#             tls-limit need debug, tls-happens and tls-vpnpens too. tls-ubuntu needs deb=, the package it fetches
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
 # when it ends (an exit trap, and one for SIGTERM, which is the guard's time limit, SIGINT and SIGHUP),
 # but for two cases that leave it loaded: SIGKILL, and a tool stuck in the driver (state D). It fails on any
@@ -221,7 +221,7 @@ fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
   # a soft reset nobody asked for fails the run; ereset and the like must have logged their own
   case $MODE in
     recover | reload | tls-gone) ;;
-    ereset | tls-resets | tls-limit) if [ "$v" = pass ] && [ "$CARDRESET" -eq 0 ]; then v=fail why=no_reset_line; fi ;;
+    ereset | tls-resets | tls-limit | tls-happens | tls-vpnpens) if [ "$v" = pass ] && [ "$CARDRESET" -eq 0 ]; then v=fail why=no_reset_line; fi ;;
     *) if [ "$v" = pass ] && [ "$CARDRESET" -gt 0 ]; then v=fail why=card_reset; fi ;;
   esac
   case $MODE in ct-* | tls-*) captures ;; esac
@@ -504,7 +504,7 @@ tls() { # tls <step>: ss 8.C's checks (kit-tls.sh) with the card, the driver and
   OPTS=$opts # the helper's drv-load knows only these
   if [ -z "$st" ]; then fin fail tls_needs_stack; fi
   case $1 in
-    resets | limit) case $OPTS in *debug*) ;; *) fin fail "tls_$1_needs_debug" ;; esac ;;
+    resets | limit | happens | vpnpens) case $OPTS in *debug*) ;; *) fin fail "tls_$1_needs_debug" ;; esac ;;
     ubuntu) if [ -z "$deb" ]; then fin fail tls_ubuntu_needs_deb; fi ;;
   esac
   IMG=2
@@ -558,7 +558,8 @@ case $MODE in
   ct-c) ct next ;;
   ct-dec) ct dec ;;
   ct-enc) ct enc ;;
-  tls-probe | tls-nist | tls-hands | tls-ubuntu | tls-load | tls-cost | tls-sleep | tls-kills | tls-reloads | tls-resets | tls-gone | tls-limit)
+  tls-probe | tls-nist | tls-hands | tls-ubuntu | tls-load | tls-cost | tls-sleep | tls-kills | tls-reloads | tls-resets | tls-gone | tls-limit | \
+    tls-short | tls-haproxy | tls-tunnels | tls-happens | tls-vpnpens)
     tls "${MODE#tls-}" ;;
   ereset)
     case " $OPTS " in *" debug "*) ;; *) fin fail ereset_needs_debug ;; esac

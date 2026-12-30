@@ -18,6 +18,12 @@
 #   resets   (debug driver) 100 card resets under load, with both policies
 #   gone     the card taken away under load and brought back, with both policies; and nginx started without it
 #   limit    (debug driver) how long a held card can hold up one operation, when signals arrive too
+#   short    HAProxy with 8 threads, and OpenVPN with the card at both ends: do many threads of one process, and two
+#            programs at once, work on the real driver? (plan 8.D, build 1050; no resets)
+#   haproxy  8 threads through the gate, 20 reloads under load, and up to 256 new threads at once
+#   tunnels  OpenVPN: 100 sessions with one renegotiation each, then the same with the card at both ends
+#   happens  (debug driver) `resets` and `gone` for HAProxy
+#   vpnpens  (debug driver) the same for OpenVPN
 # KIT_S is the unpacked archive, KIT_TOOL the command for slotshield-tool, KIT_HELPER the root helper's,
 # KIT_KERNEL the command that prints the kernel log since the driver was loaded, KIT_LOST the pattern of the
 # driver's lines about a card that must not be used again.
@@ -68,7 +74,7 @@ part() { # part <n>: n of the 10,000, scaled down with KIT_N, but at least 20
 }
 field() { sed -n "s/.* $1=\([^ ]*\).*/\1/p" "$2" | tail -n 1; }
 driver() { sh -c "$INFO" 2>/dev/null | sed -n "s/.*$1 \([0-9]*\).*/\1/p" | head -n 1; }
-start() { up "$@" || { is "nginx starts" no yes; logs; return 1; }; }
+start() { up "$@" || { is "${APP:-nginx} starts" no yes; logs; return 1; }; }
 logs() { tail -n 20 "$R/logs/error.log" 2>/dev/null; }
 nap() { # nap <least ms> <most ms>
   sleep "$(awk -v a="$1" -v b="$2" -v s="$(od -An -N4 -tu4 /dev/urandom)" 'BEGIN { srand(s); printf "%.3f", (a + rand() * (b - a)) / 1000 }')"
@@ -384,27 +390,27 @@ kills() {
   clean kills
 }
 reloads() {
-  WORKERS=4
+  WORKERS=4 want=4 said='signal 1 (SIGHUP) received'
+  if [ "${APP:-nginx}" = haproxy ]; then want=1 said='Reloading HAProxy'; fi
   start fail "$MODULE" || return
   load -n 50 -P 4 > /dev/null
   mark
   busy 3 reloads || return
   k=0
   while [ $k -lt 20 ]; do
-    # shellcheck disable=SC2086
-    env $SRV_ENV OPENSSL_CONF="$R/conf/openssl.cnf" "$S/bin/nginx" -p "$R" -e logs/error.log -c conf/nginx.conf -s reload > "$W/reload" 2>&1 ||
+    reload > "$W/reload" 2>&1 ||
       { is "reload $k" failed ok; cat "$W/reload"; }
     k=$((k + 1))
     nap 200 500
   done
   calm
   i=0
-  while [ "$(workers | wc -l)" != 4 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  while [ "$(workers | wc -l)" != $want ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   note "reloads=$k handshakes=$DONE failed=$LOST slowest_us=$SLOWEST moved=\"$(rose)\""
   worked reloads
   is "faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
-  is "nginx reloaded each time" "$(grep -c 'signal 1 (SIGHUP) received' "$R/logs/error.log")" 20
-  is "only the new workers are left" "$(workers | wc -l)" 4
+  is "the server reloaded each time" "$(grep -c "$said" "$R/logs/error.log")" 20
+  is "only the new workers are left" "$(workers | wc -l)" $want
   clean reloads
 }
 resets() {
@@ -540,6 +546,115 @@ limit() { # the provider's promise is 150 ms for one operation, retries included
   clean limit
 }
 
+# --- HAProxy and OpenVPN (plan 8.D) -----------------------------------------------------------------------
+BOTH="encaps keygens decaps"
+threads() { # threads <n>: that many new threads at once, at the default time limits
+  THREADS=$1
+  start fail "$MODULE" || return
+  mark
+  $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n $(($1 * 8)) -P 32 > "$W/cold" 2>&1
+  is "$1 threads: ss-tlsload" $? 0
+  note "threads=$1 per_s=$(field per_s "$W/cold") p99_us=$(field p99_us "$W/cold") max_us=$(field max_us "$W/cold") moved=\"$(rose encaps selftests fallbacks retries busy slow failures downs)\""
+  is "$1 threads: faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
+  down
+  THREADS=8
+}
+haproxy() {
+  APP=haproxy
+  start fail "$MODULE" || return
+  through "HAProxy, 8 threads" "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$FULL" -P 4
+  down
+  reloads
+  down
+  for n in ${KIT_THREADS:-64 256}; do threads "$n"; done
+}
+tunnel() { # tunnel <what> <sessions>: with one renegotiation each
+  through "$1" vpn "$2" 1
+  is "$1: new sessions and renegotiations" "$(sed -n 's/.* sessions=\([0-9]*\) renegotiations=\([0-9]*\) .*/\1 \2/p' "$W/gate")" "$2 $2"
+}
+tunnels() {
+  APP=openvpn
+  start fail "$MODULE" || return
+  tunnel "OpenVPN, the card at the servers" "$(part 100)"
+  is "the servers log each handshake" "$(grep -c 'Control Channel: .*key agreement: X25519MLKEM768' "$R/logs/error.log")" $((2 * $(part 100)))
+  VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS=$BOTH
+  tunnel "OpenVPN, the card at both ends" "$(part 100)"
+  VPN_CONF='' SS_GATE_OPS=''
+}
+short() {
+  APP=haproxy
+  start fail "$MODULE" || return
+  through "HAProxy, 8 threads" "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$FULL" -P 4
+  down
+  APP=openvpn
+  start fail "$MODULE" || return
+  VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS=$BOTH
+  tunnel "OpenVPN, the card at both ends" 20
+  VPN_CONF='' SS_GATE_OPS=''
+  note "a normal user can make a chroot here: $(unshare -r true 2>/dev/null && echo yes || echo no)"
+}
+happens() {
+  APP=haproxy
+  resets
+  if [ $BAD = 0 ]; then gone; fi
+}
+vpn_busy() { # vpn_busy <sessions> <s>: in the background, each handshake within so many seconds
+  ( VPN_WAIT=$2 vpn "$1" 1 > "$W/vpn" 2>&1 ) &
+  LOADER=$!
+}
+vpn_done() { # LIVE: was it still running when we came?
+  LIVE=no
+  if kill -0 $LOADER 2>/dev/null; then LIVE=yes; fi
+  wait $LOADER
+  LOADER=
+  DONE=$(field handshakes "$W/vpn") LOST=$(field failed "$W/vpn")
+}
+vpnpens() {
+  : "${KIT_KERNEL:?}" "${KIT_LOST:?}"
+  APP=openvpn
+  few=$(part 40)
+  for policy in fail software; do
+    # A handshake now and then hardly ever meets a reset. So another program keeps the card busy beside OpenVPN,
+    # with counters of its own, and the resets hit whatever is on the card
+    start $policy "$MODULE" || return
+    sed "s|$STATS|$W/beside.stats|; s/^on_card_failure = fail/on_card_failure = software/" "$R/conf/openssl.cnf" > "$W/beside.cnf"
+    mark
+    r=$(driver resets)
+    # shellcheck disable=SC2086
+    $C_ON env $SRV_ENV OPENSSL_CONF="$W/beside.cnf" "$S/bin/ss-kemcost" -e slotshield -n 10000000 > "$W/beside" 2>&1 &
+    BG=$!
+    vpn_busy "$few" 10
+    sleep 1
+    $KIT_TOOL nudge "$(part 100)" > "$W/nudge" 2>&1
+    is "$policy: slotshield-tool nudge" $? 0
+    # shellcheck disable=SC2046
+    kill $BG $(kids $BG) 2>/dev/null
+    wait $BG 2>/dev/null
+    BG=
+    vpn_done
+    note "policy=$policy resets=$(($(driver resets) - r)) handshakes=$DONE failed=$LOST moved=\"$(rose)\""
+    is "$policy: sessions under the resets" "$([ "${DONE:-0}" -gt 0 ] && echo yes)" yes
+    if [ $policy = fail ]; then most "fail: handshakes lost, one per failure at most" "$LOST" "$(($(count failures) - m_failures))"
+    else is "software: no handshake lost" "$LOST" 0; fi
+    tunnel "$policy: after the resets" 20
+
+    vpn_busy "$few" 3
+    sleep 3
+    $HELPER remove > "$W/helper" 2>&1
+    is "$policy: the card is taken away under load" $? 0
+    vpn_done
+    is "$policy: the sessions ran on" $LIVE yes
+    note "policy=$policy without_card handshakes=$DONE failed=$LOST moved=\"$(rose)\""
+    if [ $policy = software ]; then is "software: none lost, not even at the moment itself" "$LOST" 0; fi
+    VPN_WAIT=3 vpn 4 0 > "$W/without" 2>&1
+    is "$policy: handshakes without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 4)
+    is "$policy: the servers are still there" "$(workers | wc -l)" 4
+    back "$policy" || return
+    tunnel "$policy: the same servers with the card back" 20
+    down
+  done
+}
+
 split
 mkdir -p "$R/conf" "$R/certs" "$R/html" "$R/logs"
 if [ "$STEP" != probe ]; then
@@ -547,7 +662,7 @@ if [ "$STEP" != probe ]; then
   echo "SlotShield: X25519MLKEM768" > "$R/html/index.html"
 fi
 case $STEP in
-  probe | nist | hands | ubuntu | cost | kills | reloads | resets | gone | limit) $STEP ;;
+  probe | nist | hands | ubuntu | cost | kills | reloads | resets | gone | limit | short | haproxy | tunnels | happens | vpnpens) $STEP ;;
   load) rates ;;
   sleep) sleep_cost ;;
   *) echo "kit-tls.sh: no step $STEP"; exit 2 ;;
