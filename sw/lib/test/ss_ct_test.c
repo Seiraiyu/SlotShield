@@ -160,13 +160,14 @@ static void t_null(void) {
 
 /* bc2's kind of noise (run 571): 58% of the jobs near 192 us in two narrow peaks, 42% 89 us later.
    A job's group is drawn apart from its class, so nothing here depends on the class but `shift` ns
-   and `move`, by which class 1 is slow more often */
+   and `move`, by which class 1 is slow more often: jobs of the second peak if positive, of the first if
+   negative */
 static void two_groups(uint32_t *s, unsigned n, double shift, double move, uint64_t *r) {
   for (unsigned i = 0; i < n; i++) {
     unsigned k = (unsigned)(ss_ct_rand(r) >> 63);
     double u = (double)(ss_ct_rand(r) >> 11) * 0x1p-53, v = 192200 + 300 * gauss(r);
     if (u >= 0.40) v = 196200 + 300 * gauss(r);
-    if (u >= 0.58 - (k ? move : 0)) v = 281600 + 7600 * gauss(r);
+    if (u >= 0.58 - (k && move > 0 ? move : 0) || (k && u < -move)) v = 281600 + 7600 * gauss(r);
     s[i] = (uint32_t)(v + (k ? shift : 0)) | (k ? SS_CT_CLASS : 0);
   }
 }
@@ -201,10 +202,14 @@ static void t_groups(void) {
   T(near(sum[0], 20, 1.5) && near(sum[1], 100, 1.5), "shifts of 20 and 100 ns come back at their size");
   T(in >= 388, "inside the 99% interval about 99 times in 100");
   T(o.resolve < 60 && o.resolve_all > 500, "fine below the crop, coarse over all jobs, and both are said");
+  /* a leak that shifts neither group but makes class 1 slow more often. The crop lies between the fast
+     group's two peaks, so which statistic sees it depends on the peak the jobs come from */
+  two_groups(s, 60000, 0, -0.03, &r);
+  ss_ct_compute(s, 60000, &l, &o);
+  T(fabs(o.t[SS_CT_CROP]) < SS_CT_T && o.t[SS_CT_SHARE] <= -SS_CT_T, "jobs that move from below the crop to the slow group: the share finds it");
   two_groups(s, 60000, 0, 0.03, &r);
   ss_ct_compute(s, 60000, &l, &o);
-  T(fabs(o.t[SS_CT_CROP]) < SS_CT_T, "a leak that only moves jobs to the slow group doesn't shift the fast one");
-  T(o.t[SS_CT_SHARE] <= -SS_CT_T, "the share below the crop finds it");
+  T(fabs(o.t[SS_CT_SHARE]) < SS_CT_T && o.t[SS_CT_ALL] >= SS_CT_T, "jobs that move from above the crop: the mean of all jobs finds it");
   /* a big shift against a narrow noise: the correction for 20 ns alone overstates it by half and more */
   for (unsigned i = 0; i < 60000; i++) {
     unsigned k = i & 1;
