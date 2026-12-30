@@ -33,7 +33,7 @@ step() { # step <step> [setting...]
   shift
   : > "$W/helper-calls"
   env KIT_KERNEL="cat $W/kernel" KIT_LOST='slotshield .*: the card did not come back' KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_HELPER="sh $W/helper" KIT_DEV="$W/device" KIT_MODULE="$FAKE" \
-    KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2= KIT_CYCLES=10000000 KIT_NGINX="$S/bin/nginx" "$@" \
+    KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2= KIT_CYCLES=10000000 KIT_SLACK_MS=1000 KIT_NGINX="$S/bin/nginx" "$@" \
     sh "$ROOT/sw/provider/tools/kit-tls.sh" "$s" > "$W/$s.txt" 2>&1
 }
 BAD=
@@ -67,6 +67,27 @@ red "a side C that has our provider" load "side C: our provider isn't in it" KIT
 red "a load that doesn't run" kills "kills: the load runs" KIT_LOAD=false
 red "the same with the card taken away" gone "fail: the load runs" KIT_LOAD=false
 if [ -s "$W/helper-calls" ]; then echo "RED: the card was taken away without a load"; BAD="$BAD red-unloaded"; fi
+cat > "$W/halts" <<END
+#!/bin/sh
+[ -e "$W/halted" ] && exit 1 # one round, and then no more
+: > "$W/halted"
+exec "$S/bin/ss-tlsload" "\$@"
+END
+chmod +x "$W/halts"
+red "a load that stops halfway" kills "kills: the load ran to the end" KIT_LOAD="$W/halts"
+# a cancelled run: SIGINT reaches everything but the shell's background jobs, which ignore it
+held() { grep -lz "^$CTL\$" /proc/[0-9]*/cmdline 2>/dev/null | while read -r x; do tr '\0' ' ' < "$x"; echo; done | grep -c ' hold $'; }
+: > "$W/helper-calls"
+KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_DEV="$W/device" KIT_MODULE="$FAKE" KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2='' \
+  setsid env --default-signal=INT sh "$ROOT/sw/provider/tools/kit-tls.sh" limit > "$W/int.txt" 2>&1 &
+x=$!
+i=0
+while [ "$(held)" = 0 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+if [ $i = 300 ]; then echo "RED: the card was never held"; BAD="$BAD red-hold"; fi
+kill -INT -$x
+wait $x
+if [ "$(held)" != 0 ]; then echo "RED: a cancelled run left the program that holds the card"; BAD="$BAD red-cancel"; else echo "red: a cancelled run leaves nothing behind"; fi
+ctl new
 : > "$W/no-bind"
 red "a card that can't be bound again" gone "fail: the card is back"
 if grep -q 'policy=software' "$W/gone.txt"; then echo "RED: it went on after that"; BAD="$BAD red-went-on"; fi

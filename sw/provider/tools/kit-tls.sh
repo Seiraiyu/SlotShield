@@ -244,6 +244,10 @@ rates() {
         s1=$(jiffies "$S_CPU") c1=$(jiffies "$C_CPUS")
         r=$(field per_s "$W/rate")
         c=$(percent "$c0" "$c1")
+        # the cores' load says something only if it was taken while the client ran, on every side
+        d=$(awk -v a="${s0#* }" -v b="${s1#* }" -v t="$(getconf CLK_TCK)" -v s="$(field seconds "$W/rate")" \
+          'BEGIN { d = ((b - a) / t - s) * 1000; printf "%.0f", d < 0 ? -d : d }')
+        most "side $side, $WORKERS workers, $p clients: ms between the client's time and the window of the cores' load" "$d" "${KIT_SLACK_MS:-500}"
         v=$(percent "$s0" "$s1")
         # What sets the rate? "clients": more of them still change it, or their cores are full. "server": its
         # core is full. "waiting": neither, so the workers wait, on side A for the card
