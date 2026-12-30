@@ -649,7 +649,13 @@ static void fault_load(int soft, const char *policy) {
     T(one(c, k) == 1, "and the next call uses the card at once");
   }
 
-  /* A bad answer that comes late leaves little time for a new context, its check and the retry */
+  /* A bad answer that comes late leaves little time for a new context, its check and the retry. A
+     fresh provider, so that nothing above can have left its card down. */
+  EVP_PKEY_free(k);
+  OSSL_LIB_CTX_free(c);
+  c = open_ctx(policy);
+  k = c ? load_ek(c, f_ek) : NULL;
+  T(one(c, k) == 1, "a fresh provider for the late retries");
   for (unsigned i = 0; i < sizeof late / sizeof *late; i++) {
     int r, ms = 0;
     /* a busy test host can only make this later, so one try of three within the limit is enough: a
@@ -663,12 +669,13 @@ static void fault_load(int soft, const char *policy) {
       ctl->garble_n = 1;
       ctl->latest = 0;
       r = one(c, k);
-      ms = (int)((ctl->latest - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec)) / 1000000u);
+      ms = (int)(((int64_t)ctl->latest - (int64_t)ts.tv_sec * 1000000000 - ts.tv_nsec) / 1000000);
       check((r == 1 || r == soft) && rose(&s, SS_N_DOWN) == 0, "a late retry on a working card: not down", i);
       if (late[i].full_ms) check(ctl->opens == s.opens, "with under 65 ms left there is no new try", i);
       ctl->garble_n = 0;
       ctl->full_ms = ctl->lag_ms = 0;
       T(one(c, k) == 1, "and the next call uses the card at once");
+      check(ms > 0, "the late job did wait", i);
       if (ms < 135) break;
       printf("late case %u, try %d: a wait could end after %d ms\n", i, try + 1, ms);
     }

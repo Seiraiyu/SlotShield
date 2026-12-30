@@ -53,7 +53,9 @@ mutant() {
     "slow calls in a row: the policy, never down" &
   mutant every-thread-retries procs ss_prov_card.c 's/    again = now_ns() + DOWN_NS;/    again = down;/' \
     "one thread tries the card again, not each of them" &
+  mutant tries-with-no-time-left fault ss_prov_card.c 's/return now_ns() + RING_NS + PROBE_NS <= b->end;/return b->end != 0;/' \
+    "and no wait may end after 130 ms" &
   wait
 } | tee "$W/all"
-[ "$(grep -c '^ok ' "$W/all")" = 8 ] || { out fail "a mutant got through"; exit 1; }
+[ "$(grep -c '^ok ' "$W/all")" = 9 ] || { out fail "a mutant got through"; exit 1; }
 out pass
