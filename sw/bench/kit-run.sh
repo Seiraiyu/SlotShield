@@ -43,7 +43,7 @@ kit_aer() {
 
 # is a bench tool running, or an nginx from our archive? Somebody else's nginx may run
 kit_tools() {
-  grep -qxE 'ssmlkem-kat|ssdma-loop|ss-(tlsload(34)?|kemcost|prov-test)|slotshield-tool|tlsgo' "$KIT_PROC"/[0-9]*/comm 2> /dev/null ||
+  grep -qxE 'ssmlkem-kat|ssdma-loop|ss-(tlsload(34)?|kem(cost|raw)|prov-test)|slotshield-tool|tlsgo' "$KIT_PROC"/[0-9]*/comm 2> /dev/null ||
     readlink "$KIT_PROC"/[0-9]*/exe 2> /dev/null | grep -q 'stack/bin/nginx'
 }
 

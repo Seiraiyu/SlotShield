@@ -28,12 +28,13 @@ esac
 END
 K='bc2 kernel: slotshield 0000:85:00.0:'
 echo "$K slotshield0: SSPC v3, engine image, 256 slots, interrupt mode" > "$W/kernel"
+if grep -qw avx2 /proc/cpuinfo; then LIBPATH=x86_64; else LIBPATH=c; fi # which code liboqs should choose here
 step() { # step <step> [setting...]
   s=$1
   shift
   : > "$W/helper-calls"
   env KIT_KERNEL="cat $W/kernel" KIT_LOST='slotshield .*: the card did not come back' KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_HELPER="sh $W/helper" KIT_DEV="$W/device" KIT_MODULE="$FAKE" \
-    KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2= KIT_CYCLES=10000000 KIT_SLACK_MS=1000 KIT_NGINX="$S/bin/nginx" "$@" \
+    KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2= KIT_CYCLES=10000000 KIT_SLACK_MS=1000 KIT_PATH=$LIBPATH KIT_NGINX="$S/bin/nginx" "$@" \
     sh "$ROOT/sw/provider/tools/kit-tls.sh" "$s" > "$W/$s.txt" 2>&1
 }
 BAD=
@@ -97,6 +98,8 @@ echo "$K the card did not come back from its soft reset (-110), STATUS 2" >> "$W
 red "a card that got stuck when it was taken away" gone "fail: the driver let go of the card cleanly"
 if grep -q 'rescan\|drv-bind' "$W/helper-calls"; then echo "RED: a stuck card was bound again"; BAD="$BAD red-rebound"; fi
 sh "$W/helper" drv-bind
+red "a baseline that isn't fast enough" cost "liboqs's cycles per bare encapsulation" KIT_CYCLES=1000
+red "a baseline without its AVX2 code" cost "the code that liboqs chose" KIT_PATH=other
 step cost KIT_MAX_KHZ=99000000
 grep -q ' side=B .*clock=low' "$W/cost.txt" || { echo "RED: a clock far below the core's fastest isn't flagged"; BAD="$BAD red-clock"; }
 if grep ' side=A .* cycles=' "$W/cost.txt"; then echo "RED: a cycle count for the card's side"; BAD="$BAD red-cycles"; fi

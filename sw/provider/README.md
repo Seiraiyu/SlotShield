@@ -35,6 +35,7 @@ that the card does the work is the counters: `slotshield-provstat`, and the driv
 | `ss_prov_selftest.h` | the known answer each new card context must give; written by `gen_selftest.py` from a NIST case |
 | `conf/openssl-card.cnf`, `conf/nginx.conf` | example configurations for OpenSSL and nginx |
 | `tools/ss_tlsload.c` | `ss-tlsload`, the load client: full TLS 1.3 handshakes from several processes, checking the certificate and the group in each. Its rate counts from when all processes are ready to the end of the last handshake |
+| `tools/ss_kemraw.c` | `ss-kemraw`: the bare liboqs call in cycles, without OpenSSL or our provider, from the same library file as the software twin |
 | `tools/ss_kemcost.c` | `ss-kemcost`: CPU time per encapsulation through OpenSSL, the driver's threads included, and how long one can take when signals arrive |
 | `tools/tls-serve.sh`, `tools/kit-tls.sh` | start and question an nginx; every check that runs on the kit (`run-driver.sh tls-<step>`), rehearsed on the fake card by `ci/host/tls-kit.sh` |
 | `tools/tls-gate.sh` | did the card do the work of this run? See below |

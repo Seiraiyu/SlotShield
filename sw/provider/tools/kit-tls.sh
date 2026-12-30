@@ -306,7 +306,16 @@ cost() {
         is "side $side, $p at a time, round $round" $? 0
         clock $side "${at##*[ ,]}" | sed "s/^/KITTLS step=cost side=$side round=$round/"
         grep -q '^KEMCOST_RESULT' "$W/cost" || tail -n 5 "$W/cost"
-        if [ $side$p = B1 ]; then most "liboqs's cycles per encapsulation, round $round" "$(field cycles "$W/cost")" "${KIT_CYCLES:-35000}"; fi
+        # The limit comes from SUPERCOP's figures for the bare library call (design 1829), so it is held against
+        # that call. The KITTLS line above has the cycles of the whole path: OpenSSL, our provider, getrandom()
+        if [ $side$p = B1 ]; then
+          $at "$S/bin/ss-kemraw" -n $n > "$W/raw" 2>&1
+          is "the bare liboqs call, round $round" $? 0
+          sed -n "s/^KEMRAW_RESULT/KITTLS step=cost side=raw round=$round/p" "$W/raw"
+          grep -q '^KEMRAW_RESULT' "$W/raw" || tail -n 5 "$W/raw"
+          is "the code that liboqs chose, round $round" "$(field path "$W/raw")" "${KIT_PATH:-x86_64}"
+          most "liboqs's cycles per bare encapsulation, round $round" "$(field cycles "$W/raw")" "${KIT_CYCLES:-35000}"
+        fi
         if [ $side = A ] && [ -z "$SRV_ENV" ]; then is "both of the driver's threads were counted" "$(field threads "$W/cost")" 2; fi
       done
     done

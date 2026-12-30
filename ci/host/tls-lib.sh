@@ -29,7 +29,7 @@ tls_setup() {
   cp "$D/nginx/objs/nginx" "$D/ossl/apps/openssl" "$B/slotshield-provstat" "$B/slotshield-provcheck" "$B/ss-tlsload" "$B/ss-kemcost" \
     "$ROOT/sw/provider/tools/tls-gate.sh" "$ROOT/sw/provider/tools/tls-certs.sh" "$S/bin/"
   cp "$D/ossl/libssl.so.3" "$D/ossl/libcrypto.so.3" "$B/slotshield.so" "$S/lib/"
-  [ -z "${OQS_DIR:-}" ] || cp "$B/slotshield_swref.so" "$S/lib/"
+  [ -z "${OQS_DIR:-}" ] || { cp "$B/slotshield_swref.so" "$S/lib/" && cp "$B/ss-kemraw" "$S/bin/"; }
   cp "$ROOT/sw/provider/conf/"* "$S/conf/"
   OPENSSL=$S/bin/openssl sh "$S/bin/tls-certs.sh" "$R/certs" localhost > "$W/certs.log" 2>&1 ||
     { cat "$W/certs.log"; die fail "no certificates"; }

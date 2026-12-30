@@ -60,7 +60,7 @@ expect "a loaded driver refuses the run" 1 "detail=driver_loaded"
 if [ -e "$T/run/ran" ]; then echo "FAIL the command ran beside the driver"; fails=$((fails + 1)); fi
 fresh; mkdir "$T/proc/7"; echo ssmlkem-kat > "$T/proc/7/comm"; run 'kit_run t 20 touch ran'
 expect "a running bench tool refuses the run" 1 "detail=tool_running"
-for x in ss-tlsload ss-tlsload34 ss-kemcost ss-prov-test slotshield-tool tlsgo; do
+for x in ss-tlsload ss-tlsload34 ss-kemcost ss-kemraw ss-prov-test slotshield-tool tlsgo; do
   fresh; mkdir "$T/proc/7"; echo $x > "$T/proc/7/comm"; run 'kit_run t 20 touch ran'
   expect "a running $x refuses the run" 1 "detail=tool_running"
 done
