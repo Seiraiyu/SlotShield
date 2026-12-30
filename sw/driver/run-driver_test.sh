@@ -21,8 +21,16 @@ cat > "$T/bin/helper" <<'EOF'
 echo "$*" >> "$FAKE/calls"
 probed() { cat "$FAKE/probe-line" >> "$FAKE/probes.txt"; }
 case $1 in
-  drv-load) [ ! -e "$FAKE/fail-load" ] || exit 1; [ -e "$FAKE/vfio" ] || probed; echo "loaded $2" ;;
-  drv-unload) # a line in unload-<n> joins the kernel log at the n-th unload
+  drv-load)
+    if [ -e "$FAKE/hang-load" ]; then # as root's insmod: the bench user's SIGTERM doesn't reach it
+      trap '' TERM
+      sleep 4
+      mkdir -p "$FAKE/sys/module/slotshield"
+    fi
+    [ ! -e "$FAKE/fail-load" ] || exit 1; [ -e "$FAKE/vfio" ] || probed; echo "loaded $2" ;;
+  drv-unload)
+    if [ -d "$FAKE/sys/module/slotshield" ]; then rmdir "$FAKE/sys/module/slotshield"; fi
+    # a line in unload-<n> joins the kernel log at the n-th unload
     rm -f "$FAKE/bound"
     n=$(grep -c '^drv-unload' "$FAKE/calls")
     if [ -e "$FAKE/unload-$n" ]; then cat "$FAKE/unload-$n" >> "$FAKE/kernel.txt"; fi
@@ -63,6 +71,10 @@ case $m in
       echo "SSLIB_RESULT mode=loop errors=1"
       exit "$(cat "$FAKE/busy-rc")"
     fi
+    if [ -e "$FAKE/hang-loop" ]; then # only its own SIGTERM ends it, and it says so
+      trap 'echo tool-ended >> "$FAKE/calls"; exit 143' TERM
+      sleep 20
+    fi
     echo "SSLIB_RESULT mode=loop bytes=1 errors=0" ;;
   *) echo "SSLIB_RESULT mode=$m errors=0" ;;
 esac
@@ -96,7 +108,7 @@ run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every comman
     SSDRV_MAKEKO="$T/bin/makeko" SSDRV_KO="$T/slotshield.ko" SSDRV_BUILDLIB=true \
     SSDRV_TOOL="$T/bin/tool" SSDRV_LOOPBACK="$T/bin/loopback" SSDRV_DEV=/dev/null \
     SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 SSDRV_JWAIT=0 SSDRV_SYS="$T/sys" \
-    sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
+    ${LIMIT:+timeout -k 30 "$LIMIT"} sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
   LAST=$(grep '^SSDRV_RESULT' "$T/out.txt" | tail -n 1)
 }
 expect() { # expect <name> <exit status> <text the verdict line must hold>...
@@ -377,19 +389,67 @@ expect "a short commit is refused" 1 "detail=bad_commit"
 run frobnicate "$A"
 check "an unknown mode: usage, exit 2" "$RC" 2
 
+# a time limit: the driver may not stay loaded. dash runs its trap only once the foreground tool has
+# returned. It does, because timeout signals the whole process group: "tool-ended" comes first
+: > "$T/hang-loop"
+mkdir -p "$T/sys/module"
+LIMIT=2 run loop "$A"
+expect "a time limit: the run ends with a verdict" 124 "result=fail" "detail=timeout" "busmaster=off"
+check "a time limit: the tool is ended, then the driver unloaded" "$(tail -n 3 "$T/calls" | tr '\n' ' ')" "tool-ended drv-unload lnk "
+rm "$T/hang-loop"
+: > "$T/hang-load"
+LIMIT=2 run info "$A"
+expect "a time limit during drv-load: a verdict" 124 "result=fail" "detail=timeout"
+check "a time limit during drv-load: the driver is unloaded" "$(tail -n 2 "$T/calls" | tr '\n' ' ')" "drv-unload lnk "
+rm "$T/hang-load"
+
 # fetch-run.sh: a local repository stands in for GitHub
 R=$T/repo
 git init -q "$R"
 git -C "$R" config uploadpack.allowAnySHA1InWant true
 mkdir -p "$R/sw/driver"
-printf '#!/bin/sh\necho "ran $* out=$SSDRV_OUT"\n' > "$R/sw/driver/run-driver.sh"
+mkdir -p "$R/sw/bench"
+printf '#!/bin/sh\necho "ran $* out=$SSDRV_OUT"\ncat "$FAKE/probe-line" >> "$FAKE/kit-log"\n[ ! -e "$FAKE/fail-run" ] || exit 1\n[ ! -e "$FAKE/hang-run" ] || sleep 20\n' \
+  > "$R/sw/driver/run-driver.sh"
+cp "$D/../bench/kit-run.sh" "$R/sw/bench/"
 git -C "$R" add -A
 git -C "$R" -c user.name=t -c user.email=t@t commit -q -m one
 C=$(git -C "$R" rev-parse HEAD)
 mkdir -p "$T/fr"
-out=$(cd "$T/fr" && SSDRV_REPO=$R sh -c ". '$D/fetch-run.sh'; ss_fetch_run info $C poll" 2>&1)
-check "fetch-run: runs that commit's run-driver.sh, captures in the run's out/" "$out" "ran info $C poll out=$T/fr/out"
-out=$(cd "$T/fr" && SSDRV_REPO=$R sh -c ". '$D/fetch-run.sh'; ss_fetch_run info $A" 2>&1)
+# The guard's own fakes: the card's sysfs above, and a kernel log that starts with the boot, as the
+# guard demands. It holds an old probe line; each run adds its own, the only one the guard may keep
+printf '%s\n' '2026-12-28T09:00:00-0500 bc2 kernel: Linux version 7.0.0' "$probe" > "$T/kit-log"
+fetch() { # fetch <arguments>: ss_fetch_run in $T/fr
+  out=$(cd "$T/fr" && FAKE=$T SSDRV_REPO=$R KIT_SYS=$T/sys KIT_PROC=$T/proc KIT_JOURNAL="$T/bin/kitlog" \
+    sh -c '. "$0"; ss_fetch_run "$@"' "$D/fetch-run.sh" "$@" 2>&1)
+  RC=$?
+  LAST=$(printf '%s\n' "$out" | tail -n 1)
+  printf '%s\n' "$out" > "$T/out.txt"
+}
+printf '#!/bin/sh\ncat "$FAKE/kit-log"\n' > "$T/bin/kitlog"
+chmod +x "$T/bin/kitlog"
+fetch 60 info "$C" poll
+check "fetch-run: runs that commit's run-driver.sh, captures in the run's out/" \
+  "$(grep '^ran' "$T/out.txt")" "ran info $C poll out=$T/fr/out"
+expect "fetch-run: the guard's verdict is the last line" 0 "KIT_RESULT step=info result=pass rc=0"
+check "fetch-run: the guard's kernel log is in the run's out/" "$(grep -c 'SSPC v3' "$T/fr/out/kit-info-kernel.txt")" 1
+: > "$T/fail-run"
+fetch 60 info "$C"
+expect "fetch-run: a failed run fails" 1 "KIT_RESULT step=info result=fail rc=1" "detail=command"
+rm "$T/fail-run"
+: > "$T/hang-run"
+fetch 1 info "$C"
+expect "fetch-run: a run past its limit fails" 1 "KIT_RESULT step=info result=fail rc=124" "detail=timeout"
+rm "$T/hang-run"
+mkdir -p "$T/sys/module/slotshield"
+fetch 60 info "$C"
+expect "fetch-run: a driver still loaded: nothing runs" 1 "KIT_RESULT step=info result=fail" "detail=driver_loaded"
+check "fetch-run: a driver still loaded: run-driver.sh didn't start" "$(grep -c '^ran' "$T/out.txt")" 0
+rmdir "$T/sys/module/slotshield"
+fetch info "$C"
+expect "fetch-run: no time limit is refused" 1 "SSDRV_RESULT" "result=fail detail=no_limit"
+check "fetch-run: the text a run sends fits Subaya's 4096 characters" "$(($(wc -m < "$D/fetch-run.sh") < 3700))" 1
+fetch 60 info "$A"
 case $out in
   *"SSDRV_RESULT mode=info result=fail detail=fetch"*) echo "ok   fetch-run: a commit the repository lacks fails" ;;
   *) echo "FAIL fetch-run: a commit the repository lacks: $out"; fails=$((fails + 1)) ;;
