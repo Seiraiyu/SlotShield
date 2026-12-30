@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 The SlotShield authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# ci/host/prov-deps.sh <directory> [oqs] [nginx] [oqsclient] [go]: fetch and build what ss 8's host jobs
+# ci/host/prov-deps.sh <directory> [oqs] [nginx] [oqsclient] [go] [haproxy] [openvpn]: fetch and build what ss 8's host jobs
 # link against or talk to, unmodified and side by side:
 #   always     OpenSSL 3.5.10's libraries in <directory>/ossl
 #   oqs        liboqs 0.17.0 (ML-KEM-768 only) in <directory>/oqs/b
@@ -10,9 +10,12 @@
 #   oqsclient  the interop client that shares no ML-KEM with us: OpenSSL 3.4.8 in <directory>/ossl34 and
 #              oqs-provider 0.12.0 as <directory>/oqsprov/b/lib/oqsprovider.so, on liboqs 0.16.0
 #   go         Go 1.27.5's toolchain in <directory>/go
+#   haproxy    HAProxy 3.4.11 as <directory>/haproxy/haproxy
+#   openvpn    OpenVPN 2.7.10 as <directory>/openvpn/src/openvpn/openvpn, and libcap-ng 1.0, which it needs, as
+#              <directory>/capng/lib/libcap-ng.so.0
 # Each archive must have the sha256 pinned here (design 1829, "Versions and installation"). Each, and
-# cmake (cmake.lock), has a row in THIRD_PARTY.md; none is shipped. nginx and `openssl` look for their
-# libraries in ../lib beside themselves (ci/host/tls-stack.sh lays them out so). Exits 1 on failure.
+# cmake (cmake.lock), has a row in THIRD_PARTY.md; none is shipped. nginx, `openssl`, HAProxy and
+# OpenVPN look for their libraries in ../lib beside themselves (ci/host/tls-stack.sh lays them out so). Exits 1 on failure.
 set -u
 W=$1
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -47,6 +50,32 @@ nginx() { # after ossl: it links OpenSSL's libraries
   # LD_RUN_PATH, not an option: nginx puts its options in a C string, which $ORIGIN's escaping breaks
   ./configure --with-http_ssl_module --without-http_rewrite_module --without-http_gzip_module \
     --with-cc-opt="-I$W/ossl/include" --with-ld-opt="-L$W/ossl" &&
+    LD_RUN_PATH='$ORIGIN/../lib' make -j"$J"
+}
+haproxy() { # after ossl. No PCRE, zlib, Lua or system libcrypt: nothing here needs them
+  get haproxy 1aa2b702e4a8a9ee59840cfc93ee267df0184b8d8405807c54795ef91972efb7 \
+    https://www.haproxy.org/download/3.4/src/haproxy-3.4.11.tar.gz || return 1
+  cd "$W/haproxy" || return 1
+  echo "HAProxy 3.4.11 source tree: $(find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -d' ' -f1)"
+  # shellcheck disable=SC2016 # make and the linker expand $ORIGIN
+  make -j"$J" TARGET=linux-glibc USE_OPENSSL=1 USE_LIBCRYPT= USE_CRYPT_H= SSL_INC="$W/ossl/include" SSL_LIB="$W/ossl" \
+    LDFLAGS='-Wl,-rpath,\$$ORIGIN/../lib'
+}
+capng() { # its archive has no configure, and the lane no autotools: its two source files, compiled as they are
+  get capng c6d1d1bff16023846300bf73b6b06339a1c0753a9c0557500bc3d71e7764f865 \
+    https://github.com/stevegrubb/libcap-ng/archive/refs/tags/v1.0.tar.gz || return 1
+  cd "$W/capng" && mkdir lib && : > src/config.h || return 1
+  for h in PTHREAD_H SYSCALL_H LINUX_SECUREBITS_H LINUX_MAGIC_H SYS_XATTR_H SYS_VFS_H SYS_STATFS_H; do echo "#define HAVE_$h 1" >> src/config.h; done
+  cc -O2 -fPIC -shared -D_GNU_SOURCE -Isrc -Wl,-soname,libcap-ng.so.0 -o lib/libcap-ng.so.0 src/cap-ng.c src/lookup_table.c -lpthread &&
+    ln -s libcap-ng.so.0 lib/libcap-ng.so
+}
+openvpn() { # after ossl and capng. No compression, no kernel offload, no plugins
+  get openvpn 0584613ade97a5ab67bf3e7b99feaaf6a70d50f8a2600a66cc32ed2458d64d63 \
+    https://swupdate.openvpn.org/community/releases/openvpn-2.7.10.tar.gz || return 1
+  cd "$W/openvpn" || return 1
+  echo "OpenVPN 2.7.10 source tree: $(find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -d' ' -f1)"
+  OPENSSL_CFLAGS="-I$W/ossl/include" OPENSSL_LIBS="-L$W/ossl -lssl -lcrypto" LIBCAPNG_CFLAGS="-I$W/capng/src" LIBCAPNG_LIBS="-L$W/capng/lib -lcap-ng" \
+    ./configure --disable-lzo --disable-lz4 --disable-dco --disable-plugins --disable-unit-tests &&
     LD_RUN_PATH='$ORIGIN/../lib' make -j"$J"
 }
 liboqs() { # liboqs <name> <sha256> <url>: ML-KEM-768 only
@@ -92,8 +121,13 @@ WANT=$*
 mkdir -p "$W" || exit 1
 STEPS=ossl
 if has oqs || has oqsclient; then venv > "$W/venv.log" 2>&1 || { cat "$W/venv.log"; exit 1; }; fi
-{ step ossl && if has nginx; then step nginx; fi; } &
-if has nginx; then STEPS="$STEPS nginx"; fi
+{ step ossl && {
+  if has nginx; then step nginx & fi
+  if has haproxy; then step haproxy & fi
+  if has openvpn; then { step capng && step openvpn; } & fi
+  wait; }; } &
+for s in nginx haproxy; do if has $s; then STEPS="$STEPS $s"; fi; done
+if has openvpn; then STEPS="$STEPS capng openvpn"; fi
 if has oqs; then STEPS="$STEPS oqs"; step oqs & fi
 if has oqsclient; then
   STEPS="$STEPS ossl34 oqs16 oqsprov"
@@ -108,5 +142,5 @@ for s in $STEPS; do
     *) BAD=1; echo "prov-deps.sh: $s failed:"; tail -n 30 "$W/$s.log" 2>/dev/null || echo "(not started)" ;;
   esac
 done
-if has nginx; then grep 'source tree' "$W/nginx.log"; fi
+for s in nginx haproxy openvpn; do if has $s; then grep 'source tree:' "$W/$s.log"; fi; done
 [ -z "$BAD" ]
