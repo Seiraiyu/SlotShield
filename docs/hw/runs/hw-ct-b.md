@@ -29,7 +29,8 @@ interval of [-7.2, 2.3] ns. A difference of 10.7 ns would have been found there;
 second is always the same job. Does the second one's answer come back sooner or later depending on the first one's secret? A server that
 handles many users would care, because one user could time their own job and learn about another's.
 
-**We can't answer that to 20 ns.** We saw no sign of it, but a delay below about 44 ns could be there and we wouldn't have found it.
+**We can't answer that to 20 ns.** We saw no sign of it. But a delay of up to about 44 ns in the fastest quarter of the pairs, or of several hundred ns in
+the others, could be there and we might not have found it.
 
 **The exact cycle counts don't fill this gap:**
 - **The sweep says nothing about it.** It has one job on the card at a time.
