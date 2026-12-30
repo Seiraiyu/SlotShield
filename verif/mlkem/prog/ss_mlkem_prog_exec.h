@@ -14,6 +14,12 @@
  * packet to rsp, which must hold SSMLKEM_RSP_WORDS_KEYGEN words, and returns its length in bytes. */
 size_t ss_mlkem_prog_job(const uint8_t *req, size_t req_len, uint8_t *rsp);
 
+/* The cycles a good job of op takes, from public data alone: op and the matrix seed rho (32 bytes; not
+ * read for EKCHECK and DKCHECK). They are the counters the engine must put in its answer. This is the
+ * one place that knows them: a later engine whose schedule differs changes what is behind it, not its
+ * callers (design 1827). 0, or -1 for an unknown op. */
+int ss_mlkem_prog_cycles(unsigned op, const uint8_t rho[32], uint32_t *sample_cycles, uint32_t *job_cycles);
+
 /* The index of the first micro-op of this kind (SSMLKEM_U_*) in op's program, or -1. */
 int ss_mlkem_prog_find(unsigned kind, unsigned op);
 

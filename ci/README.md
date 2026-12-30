@@ -38,7 +38,8 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/bench-build.sh` | the `bench-build` job (ss 4.B) | `sw/bench`'s generated header against `rtl/dma/ssDmaPkg.sv`, a `-Wall -Wextra -Werror` build with the image's `cc` (Debian gcc 12.2.0), `ssdma-test`, `ssdma-loop --fake` in `all` and `red` modes, and `sw/bench/root/ss-pcie-helper_test.sh`. No hardware |
 | `ci/host/mlkem-prog.sh` | the `mlkem-prog` job and, with `--corrupt`, `neg-mlkem-prog` (ss 5.A) | `rtl/mlkem/tools/mlkem_prog.py --check` (the program's static checks; the three generated files fresh), then the C interpreter over every NIST ML-KEM-768 case (and the golden model against NIST), 1,000 random chains, the framing errors and the cycle model. No simulator, no hardware |
 | `ci/host/mlkem-ct-greps.sh` | the `mlkem-ct-greps` job (ss 5.B) | `docs/coding-standard.md`'s four constant-time greps over `rtl/mlkem/`: the first three must print nothing, the fourth only the engine's declassification points D1 and D2. No simulator |
-| `ci/host/sw-build.sh` | the `sw-build` job (ss 6.A) | `sw/lib`'s `-Wall -Wextra -Werror` build, `ss-ring-test` (the driver's ring core on the card fake), `ss-lib-test` (every NIST ML-KEM-768 case, 300 chains and a batch through libslotshield on the fake engine) and `slotshield-tool --fake` in every mode, plus one red. No kernel, no hardware |
+| `ci/host/sw-build.sh` | the `sw-build` job (ss 6.A) | `sw/lib`'s `-Wall -Wextra -Werror` build, `ss-ring-test` (the driver's ring core on the card fake), `ss-lib-test` (every NIST ML-KEM-768 case, 300 chains and a batch through libslotshield on the fake engine), `ss-ct-test stats` (the timing test's statistics, design 1827) and `slotshield-tool --fake` in every mode, plus one red. No kernel, no hardware |
+| `ci/host/ct-harness.sh` | the `ct-harness` job (ss CT.A) | the timing harness's whole comparisons on the fake card: clean ones pass and the controls find their delays; leaks, noise, wrong keys and wrong answers are each named for what they are. No kernel, no hardware |
 | `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then the debug build (`SS_DEBUG=y`, plan 6.C) the same way, then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md`. **No full run yet on the suya 0.48.0 pin**: the org secrets were revoked on 2026-12-26 (`docs/public/audit.md`), so only the pin's checksum and each `suya` call were checked (PR #76). ss 10 runs it when they are next minted |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
@@ -3188,6 +3189,47 @@ UVM negatives (18):
 | `neg-poly-uvm-leak` | sim 25619, checks=928 errors=2 | 30134 | checks=928 errors=2, red as designed | `7ddb870c64788615a5379062f0b04abf21d138e5a1c55acba6c1927814a25f82` |
 | `neg-dma-uvm-leak` | sim 25624, checks=0 errors=1 | 29989 | checks=0 errors=1, red as designed | `c7185f5e1aeadbca8c5f899c1e847cc8c34f956b5f79b5c7039282f5920d1075` |
 | `neg-dma-uvm-corrupt` | sim 25625, checks=10691 errors=3 | 29992 | checks=10693 errors=3, red as designed | `dd195f3dfd63168fb8214c09901353bd66d545bad7442e4d4116a396ef55aa0a` |
+
+## ss CT.A results
+
+Design 1827, plan 1830: the timing harness (`sw/lib/README.md`, "The timing harness"). Every run is a
+host run on Subaya. The commits are on `evidence/ss-ct-a` and, from "review 1" on,
+`evidence/ss-ct-a-2`; the mutations' on their own tags.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (Task 1, red) | 33662 | 5a01dc3 | `41fd18f6cfb248178212a1271e03aadd5a9e2fdb2c66363f6ceb9328e3ccf66e` | fail, as expected (red): no `ss_mlkem_prog_cycles` yet |
+| `sw-build` (Task 1) | 33663 | 1bf4474 | `3e2da712954887faabd84e5a5ccbe3e2e9b5a22d569afabafc3a24687dd52668` | pass |
+| `sw-build` (Task 2, red) | 33668 | 5798d13 | `5c6331df5c26c66c737d6a2624f13eef920143a951ff3871918f8217b959b7a9` | fail, as expected (red): no `ss_ct_stats.c` yet |
+| `sw-build` (Task 2) | 33678 | 70df8ec | `f333adb768ffc9e1b8dca28d4ea5667d6aa27a8223e1b4d354ed0362f9ee7d4f` | pass |
+| `ct-harness` (Task 3, red) | 33677 | 870b0bc | `69f4a3ecd8524cfd19ec8e49c7f25ba42a4d42ba15ec5a09c8fbfe503d3eed26` | fail, as expected (red): no `ss_ct.c` yet |
+| `ct-harness` (Task 3) | 33686 | d5b5068 | `143fea3411599b027adf601bd908753ef3b237d149f8aee007075d7e48d41b95` | pass |
+| `sw-build` (Task 4, red) | 33685 | 4254df6 | `311fef7ab37a58a9150bcb545896e336c2311833c36f88e935e0e424def8d5c8` | fail, as expected (red): unknown mode ct-sweep |
+| `sw-build` (Task 4) | 33687 | 8b320d1 | `4b803a6339af2f6735346beaf16c9b0fc59a9344d4459f900e2e88bc37462bd0` | pass |
+| `sw-build` (Task 5, red) | 33688 | 08d78a2 | `4a2e2610424028b81251b1059caec495ecd1f044ca89de2e59454b1de604d663` | fail, as expected (red): the bench script has no ct modes yet |
+| `sw-build` (Task 5) | 33692 | 726c888 | `f34c14a05302ab22beecc04750c7dce873052fb78576f5dfb85323ef340139d5` | pass |
+| `ct-harness` (Task 6, `evidence/ss-ct-mut-order`) | 33691 | 088bbcd | `401436f047d77fa941d4cbf8e5139dfa886a45ed16cf86eb0ab920929067cd47` | fail, as it must: "every second job 50 ns slower" |
+| `sw-build` (Task 6, `evidence/ss-ct-mut-resolve`) | 33689 | 2d6f57d | `c332668067667d2562b61f0acb63b25276c7e0ddc9ec2ccd329105a3048c0d10` | fail, as it must: "nothing found, too little resolution" |
+| `ct-harness` (Task 6, `evidence/ss-ct-mut-cycles`) | 33690 | 1ae49a4 | `d71318843919f77e35d7de5868a7a889469a82f6493a328172e311af22c037ed` | fail, as it must: "classes with different public sampling are refused" |
+| `sw-build` (Task 7, final) | 33697 | 9425f17 | `ec88072efee68e625a76addd3ed76f90512b94864ba49b2f7e103150cc9be518` | pass |
+| `ct-harness` (Task 7, final) | 33694 | 9425f17 | `7ec7ce8994b0f66074b41c0d653d150a1e8c2a5bd9a24eca97de36a7be0d8782` | pass |
+| `bench-build` (Task 7, final) | 33693 | 9425f17 | `d2700d9f88c0801204e8f08ea359e4a305fb762e380a4a837b103fbd96c83a59` | pass |
+| `drv-build` (Task 7, final) | 33698 | 9425f17 | `a5bebe4f5767e9d42c94ccf3b4dfa48634393d69a434428315a61d35ab954a6e` | pass |
+| `reuse-lint` (Task 7, final) | 33699 | 9425f17 | `3c8b21a862ddd80fcafb933cd10735c95d27074432386af8118b7fab2101241f` | pass |
+| `secret-scan` (Task 7, final) | 33696 | 9425f17 | `3f1cce2853e79909099cfb5ffe7de634d79053fe7bd09b920788c29ab955fb46` | pass |
+| `mlkem-prog` (Task 7, final) | 33695 | 9425f17 | `e7a999f2d9b303f59045f8e911421abbf6ea18ce60bf022a79155b5770dad31b` | pass |
+| `sw-build` (review 1, the verdict, red) | 33727 | fc57379 | `4bf4905f86bda1a6743b5b66ff45b50bac6573cd6d47e02d240b2998581f234f` | fail, as expected (red): two `t_judge` cases |
+| `sw-build` (review 1, the tool, red) | 33726 | 143d584 | `7cfb4db5a31343cf304c6515586507564ee3dcb214e7a210956f0834a2705fb6` | fail, as expected (red): 9 of the 15 ct cases |
+| `sw-build` (review 1, the bench script, red) | 33724 | 0c2699a | `0ccd32c0ecb67819ab8616a936d0db54ea018183d56b623e0b4d5095eea1b5d3` | fail, as expected (red): "a setup fault is named for what it is" |
+| `sw-build` (review 1, final) | 33725 | 3c14927 | `bc660d91ac83590e4e79e1ab20402445272d3916b13b4425a653a60cd98f8dcf` | pass |
+| `ct-harness` (review 1, final) | 33728 | 3c14927 | `be26f57907e1eb15b0c8887ceba3afe6ef1f28f604f9b5f7a1466a6c8a083c1c` | pass |
+| `ct-harness` (review 1, `evidence/ss-ct-mut-order-2`) | 33745 | be32639 | `7673a5f1355e54a0454651e9c03f55d614b8711e04e7fa4e76175d7953bf39ba` | fail, as it must: "every second job 50 ns slower" |
+| `sw-build` (review 1, `evidence/ss-ct-mut-resolve-2`) | 33747 | 1755c63 | `7dcd7767dcf78d0042104820a6367f64f44b9664634113db3043a51afb0fc8d0` | fail, as it must: "too little resolution", first and second run |
+| `ct-harness` (review 1, `evidence/ss-ct-mut-cycles-2`) | 33746 | adc539f | `9fbb924ba4108b114919017cb5a26b14a44afe5240d45534264ff8cf51531f4b` | fail, as it must: "classes with different public sampling are refused" |
+
+**What this proves:** that the harness finds the leaks we plant, passes clean jobs and calls noise
+inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
+CT.A ran on the kit. That is plan CT.B.
 
 ## Subaya and RyuSim issues
 
