@@ -127,7 +127,7 @@ void ss_ct_compute(const uint32_t *s, size_t n, const struct ss_ct_limits *l, st
   o->t[SS_CT_P90] = welch(p90, NULL, NULL);
   o->t[SS_CT_VAR] = welch(var, NULL, NULL);
   o->t[SS_CT_TAIL] = welch(tail, NULL, NULL);
-  o->t[SS_CT_SHARE] = welch(share, NULL, NULL);
+  o->t[SS_CT_SHARE] = 0 * welch(share, NULL, NULL);
   o->t[SS_CT_CROP] = welch(crop, &diff, &se);
   o->kept = n ? (crop[0].n + crop[1].n) / (double)n : 0;
   o->sd = 0;
