@@ -22,6 +22,7 @@ module ss_mlkem_ni_tb;
 
   ss_mlkem_axis_if req_if (.clk(clk), .rst_n(rst_n));
   ss_mlkem_axis_if rsp_if (.clk(clk), .rst_n(rst_n));
+  assign rsp_if.clr = req_if.clr;  // the response monitor drops an answer that a soft reset cut off
 
   SsMlkemLeakyWrap u_a (
     .i_clk(clk), .i_rst_n(rst_n), .i_clr(req_if.clr),
