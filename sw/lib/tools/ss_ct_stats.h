@@ -42,7 +42,7 @@ void ss_ct_compute(const uint32_t *s, size_t n, const struct ss_ct_limits *l, st
 double ss_ct_relabel(const uint32_t *s, size_t n, const struct ss_ct_limits *l, unsigned times, uint64_t seed);
 /* One run (second NULL): PASS, INCONCLUSIVE, or REPEAT when anything was detected. With its one
    repeat: LEAK if the same statistic was detected in both with the same sign, else INCONCLUSIVE.
-   A comparison with a detection never passes. */
+   A comparison with a detection in either run never passes, and the order of the runs doesn't matter. */
 enum ss_ct_verdict ss_ct_judge(const struct ss_ct_stats *first, const struct ss_ct_stats *second);
 /* KNOWN's duty: found, and at its true size to within its own 99% interval. At the planned sample size
    that is about 4.5 ns of 20, tight enough that leaving out the correction for the crop (about -30%)

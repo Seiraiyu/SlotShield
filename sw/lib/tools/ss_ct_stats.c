@@ -119,13 +119,14 @@ double ss_ct_relabel(const uint32_t *s, size_t n, const struct ss_ct_limits *l, 
 }
 
 enum ss_ct_verdict ss_ct_judge(const struct ss_ct_stats *first, const struct ss_ct_stats *second) {
-  int found = 0;
+  int found = 0; /* in either run: the order of the two must not matter */
   for (int i = 0; i < SS_CT_NSTAT; i++) {
-    if (fabs(first->t[i]) < SS_CT_T) continue;
-    found = 1;
-    if (second && fabs(second->t[i]) >= SS_CT_T && (first->t[i] > 0) == (second->t[i] > 0)) return SS_CT_LEAK;
+    int f = fabs(first->t[i]) >= SS_CT_T, s = second && fabs(second->t[i]) >= SS_CT_T;
+    if (f && s && (first->t[i] > 0) == (second->t[i] > 0)) return SS_CT_LEAK;
+    found |= f || s;
   }
   if (found) return second ? SS_CT_INCONCLUSIVE : SS_CT_REPEAT;
+  if (second && second->resolve > SS_CT_RESOLVE_NS) return SS_CT_INCONCLUSIVE;
   return first->resolve <= SS_CT_RESOLVE_NS ? SS_CT_PASS : SS_CT_INCONCLUSIVE;
 }
 
