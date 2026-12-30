@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
 // ssDmaPkg: constants shared by the ss 4 scatter-gather DMA (design 1670, "Register map" and
-// "Descriptor and ring format"; design 1765 for v3's interrupt registers): the descriptor layout,
+// "Descriptor and ring format"; design 1765 for v3's interrupt registers; design 1828 for v4's
+// interrupt hold-off and ERR_STARVED): the descriptor layout,
 // status bits, error codes, register word indices, AXI IDs, and the burst-size rule. The UVM
 // register model (plan 4.A, gate part) and the host tool (plan 4.B) take their offsets from here.
 `default_nettype none
@@ -32,6 +33,7 @@ package ssDmaPkg;
   localparam bit [7:0] ERR_FETCH  = 8'd3;   // error response on the descriptor read
   localparam bit [7:0] ERR_DATA   = 8'd4;   // error response on a data read or write
   localparam bit [7:0] ERR_STATUS = 8'd5;   // error response on the status write
+  localparam bit [7:0] ERR_STARVED = 8'd6;  // C2H finished a burst with zeros: its data never came (v4)
 
   // BAR0 word indices (byte offset / 8). Channel blocks: H2C at 0x100, C2H at 0x200.
   localparam bit [8:0] R_ID      = 9'h000;  // 0x000
@@ -42,6 +44,9 @@ package ssDmaPkg;
   localparam bit [8:0] R_CYCLES  = 9'h006;  // 0x030
   localparam bit [8:0] R_IRQ_EN   = 9'h007;  // 0x038 (v3, ss 6.B)
   localparam bit [8:0] R_IRQ_PEND = 9'h008;  // 0x040 (v3, ss 6.B)
+  localparam bit [8:0] R_IRQ_HOLD = 9'h009;  // 0x048 (v4, ss 7.C): [9:0] microseconds
+  // v4 also covers 0x300-0x3FF for the engine dispatcher (design 1828, "Registers"). ss 7.D adds
+  // it: ENG_COUNT at 0x300 is 0 when the image has no such block, as every unlisted offset reads.
   localparam bit [5:0] R_H2C_BLK = 6'h04;   // index[8:3] of 0x100-0x13F
   localparam bit [5:0] R_C2H_BLK = 6'h08;   // index[8:3] of 0x200-0x23F
   localparam bit [2:0] C_BASE    = 3'd0;    // +0x00 RING_BASE
@@ -54,7 +59,7 @@ package ssDmaPkg;
   // IRQ_EN and IRQ_PEND bits (v3, ss 6.B; design 1765, "Completion interrupts in the DMA").
   localparam bit [1:0] IRQ_C2H  = 2'b01;    // [0] C2H wrote a status with EOP
   localparam bit [1:0] IRQ_HALT = 2'b10;    // [1] a channel halted
-  localparam bit [63:0] ID_VALUE = 64'h5353_5043_0000_0003;  // "SSPC", version 3 (IRQ_EN, IRQ_PEND)
+  localparam bit [63:0] ID_VALUE = 64'h5353_5043_0000_0004;  // "SSPC", version 4 (IRQ_HOLD)
 
   // Beats in the next burst: the beats left, capped at MAX_BURST_BEATS and at the 4 KiB boundary
   // (AXI4 forbids crossing it). addr_w is the address's bits [11:3]. Public inputs only.

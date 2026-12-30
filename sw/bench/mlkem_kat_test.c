@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   if (open_fake(&r, &f, ss_mlkem_prog_job)) return 2;
-  T(kat_setup(&r) == 0 && r.id == 0x5353504300000003ull, "setup reads SSPC v3");
+  T(kat_setup(&r) == 0 && r.id == 0x5353504300000004ull, "setup reads SSPC v4");
   T(kat_nist(&r, argv[1]) == 0 && r.errors == 0 && r.cases == KAT_NIST_CASES, "every NIST case passes");
   T(kat_chains(&r, 20, 1) == 0 && r.errors == 0 && r.cases == KAT_NIST_CASES + 80, "20 chains pass");
   T(kat_red(&r, 1) == 0 && r.errors == 0, "the red run passes on a good card");

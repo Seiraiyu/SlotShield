@@ -72,7 +72,8 @@ static void t_id(void) {
   T(ss_ring_id_version(0x5353504300000002ull) == 2, "ID SSPC v2 accepted");
   T(ss_ring_id_version(0x5353504300000003ull) == 3, "ID SSPC v3 accepted (plan 6.B)");
   T(ss_ring_id_version(0x5353504300000001ull) < 0, "ID SSPC v1 refused");
-  T(ss_ring_id_version(0x5353504300000004ull) < 0, "ID SSPC v4 refused");
+  T(ss_ring_id_version(0x5353504300000004ull) == 4, "ID SSPC v4 accepted (plan 7.C)");
+  T(ss_ring_id_version(0x5353504300000005ull) < 0, "ID SSPC v5 refused");
   T(ss_ring_id_version(0) < 0 && ss_ring_id_version(~0ull) < 0, "0 and all-ones refused");
 }
 
@@ -556,7 +557,7 @@ static void t_straggler(void) {
 }
 
 /* plan 6.B Task 13: IRQ_EN, the NAPI-style handler (reap, clear IRQ_PEND, read back, reap) and the
-   halt rule, on the v3 fake. f.card.msi counts the MSIs the card would send. */
+   halt rule, on the v4 fake. f.card.msi counts the MSIs the card would send. */
 static void t_irq(void) {
   static uint8_t in[3][64], out[3][64];
   struct ss_job j[3] = {job(1, in[0], 64, out[0], 64), job(2, in[1], 64, out[1], 64), job(3, in[2], 64, out[2], 64)};
@@ -568,7 +569,7 @@ static void t_irq(void) {
     return;
   }
   for (int k = 0; k < 3; k++) fill(in[k], 64);
-  T(f.ring.version == 3, "irq: the fake is a v3 card");
+  T(f.ring.version == 4, "irq: the fake is a v4 card");
   T(ss_ring_irq_enable(&f.ring, SSDMA_IRQ_C2H | SSDMA_IRQ_HALT) == 0, "irq: enabled");
   T(f.card.irq_en == 3 && f.card.irq_pend == 0, "irq: IRQ_EN written; what the image probe left in IRQ_PEND cleared");
   msi = f.card.msi;

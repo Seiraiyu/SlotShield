@@ -61,7 +61,7 @@ class ss_mlkem_sys_base_test extends ss_base_test;
     env.dmae.mem.set_timing(20, 10);   // 20% stalls, 0-10 cycles of read latency
     wait (env.host.vif.rst_n === 1'b1);
     env.host.cycles(4);
-    env.host.expect_reg(env.host.rm.id, 64'h5353_5043_0000_0003, "BAR0 ID reads SSPC v3");
+    env.host.expect_reg(env.host.rm.id, 64'h5353_5043_0000_0004, "BAR0 ID reads SSPC v4");
     env.host.init(4, 4);
     env.sb.jobs_restart();
     env.drv.go();

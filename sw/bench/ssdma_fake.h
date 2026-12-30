@@ -45,8 +45,10 @@ struct ssdma_fake {
   int stale;   /* knob: a soft reset leaves the answers waiting for C2H in the FIFO (PR #84, finding 1) */
   int hang;    /* knob: a soft reset with an answer waiting never finishes: CTRL[8] reads 1 for good */
   int hung;    /* hang has struck */
-  int version;      /* 2 or 3 (ssdma_fake_init: 3) */
+  int version;      /* 2, 3 or 4 (ssdma_fake_init: 4) */
   uint64_t irq_en, irq_pend;
+  uint64_t irq_hold; /* v4's IRQ_HOLD: kept and read back; the fake has no time, so it holds nothing off */
+  uint64_t rds;      /* register reads so far */
   int irq_line;     /* |(IRQ_PEND & IRQ_EN) after the last change */
   uint64_t msi, msi_seen;
   uint64_t link;    /* knob: what LINK reads (the shell's i_link and i_irq_hw) */

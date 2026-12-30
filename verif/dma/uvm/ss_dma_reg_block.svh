@@ -9,7 +9,7 @@
 // the bench's i_irq_hw (0 unless +irq_hw=).
 class ss_dma_reg_block extends uvm_reg_block;
   `uvm_object_utils(ss_dma_reg_block)
-  ss_dma_reg        id, scratch, link, ctrl, status, cycles, irq_en, irq_pend;
+  ss_dma_reg        id, scratch, link, ctrl, status, cycles, irq_en, irq_pend, irq_hold;
   uvm_reg_field     h_en, c_en, rst, h_busy, c_busy, h_halt, c_halt;
   ss_dma_chan_block h2c, c2h;
 
@@ -49,6 +49,8 @@ class ss_dma_reg_block extends uvm_reg_block;
     unused   = irq_en.add("en", 2, 0, "RW", 0, 0);
     irq_pend = mk("irq_pend", ssDmaPkg::R_IRQ_PEND);
     unused   = irq_pend.add("pend", 2, 0, "W1C", 1, 0);
+    irq_hold = mk("irq_hold", ssDmaPkg::R_IRQ_HOLD);
+    unused   = irq_hold.add("us", 10, 0, "RW", 0, 0);
     h2c = ss_dma_chan_block::type_id::create("h2c");
     h2c.configure(this);
     h2c.build();

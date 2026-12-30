@@ -181,18 +181,35 @@ module ss_dma_twin #(
       ss_tb_pkg::tb_fail("soft reset with the DMA port busy");
     end
 
-  // ss 6.B (design 1765, "When the card fires"): o_irq is high for one cycle exactly on each rising
-  // edge of |(IRQ_PEND & IRQ_EN), and never two cycles running. The registers are named through the
+  // ss 6.B (design 1765, "When the card fires"): with IRQ_HOLD 0, o_irq is high for one cycle exactly
+  // on each rising edge of |(IRQ_PEND & IRQ_EN), and never two cycles running. With IRQ_HOLD set (v4,
+  // ss 7.C) an edge inside the hold-off is owed: irq_m below is the rule written a second way, from
+  // cycle numbers instead of the RTL's counters. The registers are named through the
   // hierarchy because they are the property's definition; dma-irq checks them from BAR0.
   logic irq_lvl;
   logic irq_lvl_q;
+  logic irq_m;                     // what o_irq must be
+  bit   irq_owed = 1'b0;
+  longint unsigned irq_t = 0;      // now
+  longint unsigned irq_next = 0;   // the first cycle the next interrupt may go
   assign irq_lvl = |(u_dut.u_regs.irq_pend_q & u_dut.u_regs.irq_en_q);
+  assign irq_m   = irq_lvl && (!irq_lvl_q || irq_owed) && (irq_t >= irq_next);
   always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) irq_lvl_q <= 1'b0;
-    else irq_lvl_q <= irq_lvl;
+    if (!rst_n) begin
+      irq_lvl_q <= 1'b0;
+      irq_owed  <= 1'b0;
+      irq_next  <= 0;
+      irq_t     <= 0;
+    end else begin
+      irq_t     <= irq_t + 1;
+      irq_lvl_q <= irq_lvl;
+      irq_owed  <= irq_lvl && (!irq_lvl_q || irq_owed) && !irq_m;
+      if (clr) irq_next <= 0;
+      else if (irq_m) irq_next <= irq_t + 1 + 64'(u_dut.u_regs.irq_hold_q) * 100;
+    end
   end
-  a_irq_edge: assert property (@(posedge clk) disable iff (!rst_n) irq == (irq_lvl && !irq_lvl_q))
-    else begin $error("o_irq is not the rising edge of IRQ_PEND & IRQ_EN"); `SS_CHECK(0, "o_irq on the edge only") end
+  a_irq_edge: assert property (@(posedge clk) disable iff (!rst_n) irq == irq_m)
+    else begin $error("o_irq is not on the rising edge of IRQ_PEND & IRQ_EN, or not held off"); `SS_CHECK(0, "o_irq on the edge only") end
   a_irq_pulse: assert property (@(posedge clk) disable iff (!rst_n) irq |=> !irq)
     else begin $error("o_irq high two cycles running"); `SS_CHECK(0, "o_irq is one cycle") end
 

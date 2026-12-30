@@ -5,13 +5,15 @@
 // whose address translation maps AXI addresses straight to host bus addresses), and one stream pair
 // to the user logic: H2C out, C2H in. o_clr is the soft reset, for the user logic's own state.
 // o_irq (ss 6.B) is the completion interrupt; the shell turns it into an MSI (fpga/pcie/SsPcieIrq.sv).
-// Everything runs on one clock (the 100 MHz AXI clock in SsPcieTop).
+// Everything runs on one clock (the 100 MHz AXI clock in SsPcieTop); CLK_MHZ says how fast it is, for
+// IRQ_HOLD's microseconds (ss 7.C).
 `default_nettype none
 module SsDmaTop #(
   parameter int unsigned BAR_ADDR_W = 32,   // PF_PCIE's AXI master address width (CORES.md)
   parameter int unsigned BAR_ID_W   = 4,
   parameter int unsigned DMA_ADDR_W = 32,   // PF_PCIE's AXI slave address width (plan 4.A Task 1)
-  parameter int unsigned DMA_ID_W   = 4
+  parameter int unsigned DMA_ID_W   = 4,
+  parameter int unsigned CLK_MHZ    = 100
 ) (
   input  var logic                  i_clk,
   input  var logic                  i_rst_n,
@@ -160,7 +162,7 @@ module SsDmaTop #(
 
   assign o_clr = clr;
 
-  SsDmaRegs #(.ADDR_W(BAR_ADDR_W), .ID_W(BAR_ID_W), .DMA_ADDR_W(DMA_ADDR_W)) u_regs (
+  SsDmaRegs #(.ADDR_W(BAR_ADDR_W), .ID_W(BAR_ID_W), .DMA_ADDR_W(DMA_ADDR_W), .CLK_MHZ(CLK_MHZ)) u_regs (
     .i_clk(i_clk), .i_rst_n(i_rst_n),
     .i_awvalid(i_s_awvalid), .o_awready(o_s_awready), .i_awid(i_s_awid), .i_awaddr(i_s_awaddr),
     .i_awlen(i_s_awlen), .i_awsize(i_s_awsize), .i_awburst(i_s_awburst),
