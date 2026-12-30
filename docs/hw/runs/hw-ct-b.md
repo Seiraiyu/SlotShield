@@ -111,10 +111,18 @@ added, and the tool's own code judged them, 1,000 times per shift:
 
 **What each statistic sees when jobs move between the groups.** The crop lies between the fast group's two peaks. The share below
 it sees jobs leave the first peak for the slow group. It doesn't see jobs leave the second. The mean of all jobs does, if
-about 1 job in 100 moves.
+about 1 in 100 of all jobs moves, which is about 1 in 19 of the jobs in that peak.
+
+**The figure for all jobs is an average.** A delay that affects only some jobs counts only with their share. The
+independent review of d3b3928 added delays to one group of run 571's samples: 700 ns on the fast jobs above the crop
+(19% of all) was noticed 25% of the time, 1,000 ns 68%; on the slow group (42%), 300 ns 58% and 500 ns always. A
+separate trial of ours with 300 runs per case gave 23%, 73%, 58% and 100%. Neither program is in the repo.
 
 **This doesn't turn run 571 into a pass.** The crop was found by looking at these samples, so it needs new
 rules and new samples.
+
+**Which commit the host runs used:** neither the logs nor `suya sim report` name the commit of the jobs at d3b3928 (runs 34436 to
+34441), so the ledger in `ci/README.md`, filled from `ci/run`'s own `result.json`, is the only record of it.
 
 **To repeat it:** `sh sw/lib/build.sh`, fetch the run (`suya hw fetch 571`), then
 `sw/lib/out/ss-ct-study ct-aa.raw shape`, `... crops` and `... size 20 1000`. The coin flips are seeded, so the figures come
