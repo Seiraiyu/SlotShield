@@ -62,7 +62,7 @@ up_haproxy() { # exec: $! must be haproxy, not a shell whose end would leave it 
   cp /dev/null "$R/logs/out"
 }
 ready_haproxy() { [ "$(loaded)" -gt 0 ]; }
-loaded() { grep -c 'Loading success' "$R/logs/error.log"; } # one line for the start and one per reload
+loaded() { cat "$R/logs/error.log" 2>/dev/null | grep -c 'Loading success'; } # one line for the start and one per reload
 up_openvpn() { # one server per pair, all children of one shell, which is $SERVER
   k=0
   while [ $k -lt "${PAIRS:-4}" ]; do
@@ -81,7 +81,10 @@ up_openvpn() { # one server per pair, all children of one shell, which is $SERVE
     done
     wait ) > "$R/logs/out" 2>&1 &
 }
-ready_openvpn() { [ "$(grep -c 'link local (bound)' "$R/logs/error.log" 2>/dev/null)" -ge "${PAIRS:-4}" ]; }
+ready_openvpn() { # its log may not be there yet, and then grep counts nothing at all
+  n=$(grep -c 'link local (bound)' "$R/logs/error.log" 2>/dev/null)
+  [ "${n:-0}" -ge "${PAIRS:-4}" ]
+}
 vpn() {
   # shellcheck disable=SC2086
   VPN_ENV=${SRV_ENV:-} VPN_CONF=${VPN_CONF:-} ${C_ON:-} sh "$S/bin/vpn-load.sh" "$S/bin/openvpn" "$R/conf/openvpn-client-" "${PAIRS:-4}" "$@"
