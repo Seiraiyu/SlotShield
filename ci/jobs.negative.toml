@@ -676,3 +676,17 @@ tb       = "verif/mlkem/tb/ss_mlkem_clr_tb.sv"
 sources  = ["verif/common", "rtl/dma/ssDmaPkg.sv", "rtl/dma/SsDmaFifo.sv", "rtl/dma/SsDmaC2h.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemFrame.sv", "rtl/mlkem/SsMlkemClrGate.sv"]
 include  = ["verif/common"]
 plusargs = ["+test=all", "+nogate=1"]
+
+# ss 7.A: one expected word is wrong, so the cluster probe's bench must fail.
+[job."neg-cluster-probe-flip"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "30m"
+expect     = "fail"
+expect_log = "answer words are wrong"
+top      = "ss_cluster_probe_tb"
+tb       = "verif/mlkem/tb/ss_cluster_probe_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "fpga/cluster-probe"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+flip=1"]

@@ -1371,6 +1371,17 @@ sources       = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", 
 command       = "sh flow/async.sh"
 artifact_glob = "out/async.tar.gz"
 
+# ss 7.A (design 1828): the cluster probe. Throwaway: plan 7.D deletes fpga/cluster-probe and these jobs.
+[job."cluster-probe-tb"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "30m"
+top      = "ss_cluster_probe_tb"
+tb       = "verif/mlkem/tb/ss_cluster_probe_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "fpga/cluster-probe"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+
 # ss 4.C (plan 1726 Task 9a): the pcie-diag image, the loopback image plus a UART status line
 # (fpga/pcie-diag/README.md). Same sources as pcie-regen, plus fpga/bringup/rtl for SsUartTx.
 # Built for the R3 diagnosis; programmed only on the coxswain's go.
