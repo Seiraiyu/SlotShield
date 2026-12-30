@@ -29,7 +29,7 @@ interface ss_mlkem_axis_if (input logic clk, input logic rst_n);
   int unsigned     wipe_owed = 0;
   int unsigned     role_writes = 0;
   int unsigned     overlaps = 0;
-  logic [5:0]      inside = '0;
+  logic [5:0]      doing = '0;
   logic        fire;
   logic [63:0] fire_data;
   logic        fire_last;

@@ -39,7 +39,7 @@ module ss_mlkem_uvm_tb;
   end
   always @(a_writes) req_if.role_writes = a_writes;
   always @(a_overlap) req_if.overlaps = a_overlap;
-  always @(a_inside) req_if.inside = a_inside;
+  always @(a_inside) req_if.doing = a_inside;
 
   // A hard stop past the UVM phase timeout (40M cycles).
   ss_tb_watchdog #(.MAX_CYCLES(50_000_000)) u_wd (.i_clk(clk));
