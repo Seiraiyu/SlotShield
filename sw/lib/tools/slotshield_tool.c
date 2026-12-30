@@ -7,16 +7,23 @@
        info             the driver's view of the card
        kat              every NIST ML-KEM-768 case and both check sets (engine)
        chains N         N random chains against the golden model (engine)
+       statuses         every engine status from bad raw jobs, then good jobs (engine; plan 6.D)
        loop MIB         MIB of random loopback packets, 8 B to 4 KiB, every byte compared (loopback)
        rate N           N jobs as fast as they go: 1600-byte echoes (loopback) or encaps (engine)
        latency N        N jobs one at a time: p50 and p99 in microseconds
        recover          (debug driver builds) a wedged card: jobs time out, the driver resets the
                         card, every job comes back (loopback; plan 6.C)
+       reset N          (debug driver builds) N soft resets with jobs in flight: none gets another
+                        job's answer, and the jobs after each reset are good (engine; plan 6.D)
+       kill N           N clients killed with jobs in flight: the next client's jobs are good, and
+                        the driver never resets the card (engine; plan 6.D)
+       cycles N         the engine's own job_cycles over N x 24 golden jobs, per operation (engine)
        procs P MODE ARG MODE in P processes at once, each with its own context
 
    Ends with: SSLIB_RESULT mode=<mode> <figures> errors=<n>; exit 0 only with errors=0.
    rate and latency record numbers with no bar: the targets are ss 9's. */
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +36,7 @@
 #include "ss_checks.h"
 #include "ss_fake.h"
 #include "ss_mlkem.h"
+#include "ssmlkem_job.h"
 
 #define WIN 64u
 #define SEC 1000000000ull
@@ -137,6 +145,14 @@ static int m_chains(ss_ctx *c, unsigned long n) {
   ss_check_chains(c, n, seed, &t);
   snprintf(fig, sizeof fig, "chains=%lu checks=%lu", t.cases, t.checks);
   return result("chains", fig, t.errors);
+}
+
+static int m_statuses(ss_ctx *c) {
+  struct ss_tally t = {0, 0, 0};
+  char fig[96];
+  ss_check_statuses(c, seed, &t);
+  snprintf(fig, sizeof fig, "checks=%lu", t.checks);
+  return result("statuses", fig, t.errors);
 }
 
 static int m_loop(ss_ctx *c, unsigned long mib) {
@@ -312,6 +328,306 @@ static int m_recover(ss_ctx *c) {
   return result("recover", fig, errors);
 }
 
+/* ---- plan 6.D: engine jobs with known answers, for reset, kill and cycles ---- */
+#define GOLD 24u        /* 8 each of keygen, encaps and decaps */
+#define LOAD 64u        /* jobs in flight when the card is reset or the client dies */
+#define MAXJ (2 * LOAD + GOLD)
+#define REQ_MAX (SSMLKEM_REQ_WORDS_DECAPS * 8u)
+#define RSP_MAX (SSMLKEM_RSP_WORDS_KEYGEN * 8u)
+
+struct gold {
+  unsigned op;
+  uint32_t in_len, len;
+  uint8_t req[REQ_MAX], pay[RSP_MAX]; /* the request; the response from byte 16 */
+};
+static struct gold gold[GOLD];
+
+/* The golden model works out every answer before the card is asked anything */
+static void gold_init(void) {
+  static uint8_t ek[SS_EK_BYTES], dk[SS_DK_BYTES], ct[SS_CT_BYTES], k[32], r[96];
+  uint64_t s = seed ? seed : 1;
+  for (unsigned i = 0; i < GOLD; i++) {
+    struct gold *g = &gold[i];
+    uint8_t *p = g->req + 8;
+    for (unsigned b = 0; b < sizeof r; b += 8) {
+      uint64_t v = xs(&s);
+      memcpy(r + b, &v, 8);
+    }
+    ss_mlkem768_keygen_internal(ek, dk, r, r + 32);
+    ss_mlkem768_encaps_internal(k, ct, ek, r + 64);
+    g->op = SS_OP_KEYGEN + i % 3;
+    if (g->op == SS_OP_KEYGEN) {
+      memcpy(p, r, 64);
+      memcpy(g->pay, ek, sizeof ek);
+      memcpy(g->pay + sizeof ek, dk, sizeof dk);
+      g->in_len = SSMLKEM_REQ_WORDS_KEYGEN * 8u;
+      g->len = SSMLKEM_RSP_WORDS_KEYGEN * 8u;
+    } else if (g->op == SS_OP_ENCAPS) {
+      memcpy(p, ek, sizeof ek);
+      memcpy(p + sizeof ek, r + 64, 32);
+      memcpy(g->pay, ct, sizeof ct);
+      memcpy(g->pay + sizeof ct, k, 32);
+      g->in_len = SSMLKEM_REQ_WORDS_ENCAPS * 8u;
+      g->len = SSMLKEM_RSP_WORDS_ENCAPS * 8u;
+    } else {
+      memcpy(p, dk, sizeof dk);
+      memcpy(p + sizeof dk, ct, sizeof ct);
+      memcpy(g->pay, k, 32);
+      g->in_len = SSMLKEM_REQ_WORDS_DECAPS * 8u;
+      g->len = SSMLKEM_RSP_WORDS_DECAPS * 8u;
+    }
+    g->req[0] = SSMLKEM_REQ_MAGIC & 0xff;
+    g->req[1] = SSMLKEM_REQ_MAGIC >> 8;
+    g->req[2] = SSMLKEM_VERSION;
+    g->req[3] = (uint8_t)g->op;
+  }
+}
+
+/* One round's jobs. Job x's user_tag is base + x and picks its golden job; base never repeats, so a completion of an earlier round's job names no job of this one. */
+struct round {
+  uint64_t base;
+  unsigned sent, got, late, ok, eio; /* jobs from late on may not fail */
+  unsigned long errors;
+  int keygens; /* only the 8 keygens: their long answers are where a reset can cut one short */
+  uint8_t seen[MAXJ];
+  const struct gold *g[MAXJ];
+  uint8_t in[MAXJ][REQ_MAX], out[MAXJ][RSP_MAX];
+};
+static struct round rd;
+
+static void round_start(void) {
+  rd.base += rd.sent;
+  rd.sent = rd.got = rd.ok = rd.eio = 0;
+  rd.late = MAXJ;
+  rd.keygens = 0;
+  memset(rd.seen, 0, sizeof rd.seen);
+}
+
+static void round_bad(const char *what, unsigned x, const struct ss_cpl *p) {
+  if (rd.errors++ < 10)
+    printf("CHECK FAILED %s (job %llu+%u: tag %llu err %d len %u)\n", what, (unsigned long long)rd.base, x,
+           (unsigned long long)p->user_tag, p->err, p->len);
+}
+
+/* A completion: this round's job, once, with exactly its own answer, or EIO where that is allowed */
+static void round_take(const struct ss_cpl *p) {
+  uint64_t x = p->user_tag - rd.base;
+  const struct gold *g;
+  const uint8_t *o;
+  if (x >= rd.sent || rd.seen[x]) {
+    round_bad("a completion no job of this round is waiting for", (unsigned)x, p);
+    return;
+  }
+  rd.seen[x] = 1;
+  rd.got++;
+  o = rd.out[x];
+  g = rd.g[x];
+  if (p->err == EIO && x < rd.late) {
+    rd.eio++;
+  } else if (p->err) {
+    round_bad("a job failed", (unsigned)x, p);
+  } else if (p->len != g->len || o[0] != (SSMLKEM_RSP_MAGIC & 0xff) || o[1] != SSMLKEM_RSP_MAGIC >> 8 ||
+             o[3] != g->op || memcmp(o + 4, rd.in[x] + 4, 4) != 0 || o[8] != SSMLKEM_ST_OK ||
+             memcmp(o + 16, g->pay, g->len - 16) != 0) {
+    round_bad("not this job's answer", (unsigned)x, p);
+  } else {
+    rd.ok++;
+  }
+}
+
+/* Reaps until want jobs of the round are back. 0, or -1 (counted) on an error or after 10 s */
+static int round_reap(ss_ctx *c, unsigned want) {
+  struct ss_cpl p[MAXJ];
+  uint64_t end = now_ns() + 10 * SEC;
+  while (rd.got < want) {
+    int r = ss_reap(c, p, want - rd.got, 1, SEC);
+    if (r < 0 || (r == 0 && now_ns() > end)) {
+      printf("CHECK FAILED reap: %s, %u of %u jobs back\n", r < 0 ? strerror(-r) : "timed out", rd.got, want);
+      rd.errors++;
+      return -1;
+    }
+    for (int i = 0; i < r; i++) round_take(&p[i]);
+  }
+  return 0;
+}
+
+static int round_send(ss_ctx *c, unsigned n) {
+  struct ss_job j[MAXJ];
+  unsigned done = 0;
+  uint64_t end = now_ns() + 10 * SEC;
+  for (unsigned i = 0; i < n; i++) {
+    unsigned x = rd.sent + i;
+    uint64_t t = rd.base + x;
+    const struct gold *g = &gold[rd.keygens ? t % (GOLD / 3) * 3 : t % GOLD];
+    rd.g[x] = g;
+    memcpy(rd.in[x], g->req, g->in_len);
+    for (unsigned b = 0; b < 4; b++) rd.in[x][4 + b] = (uint8_t)(t >> (8 * b));
+    memset(rd.out[x], 0, RSP_MAX);
+    j[i] = (struct ss_job){t, (uintptr_t)rd.in[x], (uintptr_t)rd.out[x], g->in_len, RSP_MAX};
+  }
+  while (done < n) {
+    int r = ss_submit(c, j + done, n - done);
+    if (r < 0 || (r == 0 && now_ns() > end)) {
+      printf("CHECK FAILED submit: %s\n", r < 0 ? strerror(-r) : "the rings stayed full");
+      rd.errors++;
+      return -1;
+    }
+    done += (unsigned)r;
+    rd.sent += (unsigned)r;
+  }
+  return 0;
+}
+
+static void spin_ns(uint64_t ns) {
+  uint64_t end = now_ns() + ns;
+  while (now_ns() < end) {
+  }
+}
+
+static int engine_only(ss_ctx *c, const char *mode) {
+  if (image(c) == SS_IMAGE_ENGINE) return 0;
+  printf("%s: the card is not the engine image\n", mode);
+  return -1;
+}
+
+/* The driver's debug reset (SS_IOC_DBG_RESET), or the same on the fake's ring core */
+static int dbg_reset(ss_ctx *c) {
+  if (fk) return ss_ring_dbg_reset(&fk->ring);
+  return ioctl(ss_fd(c), SS_IOC_DBG_RESET) ? -errno : 0;
+}
+
+/* reset: n times, 64 jobs go in (all keygens three times in four, for their long answers), up to 48 come back and are replaced, and within 200 us, while the
+   engine works, the driver is told to recover. 24 more jobs follow at once. Every job must come back
+   exactly once. One in flight at the reset may fail EIO; any other must carry its own golden answer,
+   so a stale or mixed answer shows. The driver must count exactly n resets: an answer from before a
+   reset that its tag check refused would add one. On a card, at least 1 reset in 50 must have cut an
+   answer short (plan 6.D Task 19 works out about 1 in 27). */
+static int m_reset(ss_ctx *c, unsigned long n) {
+  struct ss_info a, b;
+  uint64_t s = seed ? seed : 1;
+  unsigned long hit = 0, ok = 0, eio = 0, i;
+  char fig[192];
+  int r;
+  if (n == 0 || engine_only(c, "reset") || ss_info(c, &a)) return result("reset", "", 1);
+  gold_init();
+  for (i = 0; i < n && rd.errors == 0; i++) {
+    unsigned k = (unsigned)(xs(&s) % 49);
+    round_start();
+    rd.keygens = i % 4 != 3;
+    if (round_send(c, LOAD) || round_reap(c, k) || round_send(c, k)) break;
+    spin_ns(xs(&s) % 200000);
+    if ((r = dbg_reset(c)) != 0) {
+      printf("CHECK FAILED reset: %s%s\n", strerror(-r), r == -ENOTTY ? ": not a debug build of the driver" : "");
+      rd.errors++;
+      break;
+    }
+    rd.late = rd.sent;
+    rd.keygens = 0;
+    if (round_send(c, GOLD) || round_reap(c, rd.sent)) break;
+    hit += rd.eio > 0;
+    ok += rd.ok;
+    eio += rd.eio;
+  }
+  if (hit * 10 < n * 9) {
+    printf("CHECK FAILED only %lu of %lu resets found a job in flight\n", hit, n);
+    rd.errors++;
+  }
+  if (ss_info(c, &b) == 0 && !fk && (b.mid_answer - a.mid_answer) * 50 < n) {
+    printf("CHECK FAILED only %llu of %lu resets cut an answer short\n", (unsigned long long)(b.mid_answer - a.mid_answer), n);
+    rd.errors++;
+  }
+  if (ss_info(c, &b) || b.resets - a.resets != n || b.ring_errors - a.ring_errors != n ||
+      b.timeouts != a.timeouts || b.inflight != 0 || b.flags != 0) {
+    printf("CHECK FAILED the driver's counters: %llu resets, %llu ring errors, %llu timeouts, %u in flight, flags %u\n",
+           (unsigned long long)(b.resets - a.resets), (unsigned long long)(b.ring_errors - a.ring_errors),
+           (unsigned long long)(b.timeouts - a.timeouts), b.inflight, b.flags);
+    rd.errors++;
+  }
+  snprintf(fig, sizeof fig, "resets=%lu with_jobs_in_flight=%lu mid_answer=%llu ok=%lu eio=%lu", i, hit,
+           (unsigned long long)(b.mid_answer - a.mid_answer), ok, eio);
+  return result("reset", fig, rd.errors);
+}
+
+/* kill: n times, a child process with its own open file puts 64 jobs on the card and is killed with
+   SIGKILL up to 4 ms later. The driver must let its jobs finish and drop them: the 24 jobs this
+   process sends next get their own answers, nothing stays in flight, and no reset happens. */
+static int m_kill(ss_ctx *c, unsigned long n) {
+  struct ss_info a, b;
+  uint64_t s = seed ? seed : 1, end;
+  unsigned long live = 0, i;
+  char fig[96];
+  if (n == 0 || engine_only(c, "kill") || ss_info(c, &a)) return result("kill", "", 1);
+  gold_init();
+  fflush(stdout);
+  for (i = 0; i < n && rd.errors == 0; i++) {
+    int p[2], st = 0;
+    char go = 0;
+    pid_t pid;
+    if (pipe(p)) break;
+    if ((pid = fork()) == 0) {
+      ss_ctx *k = open_ctx();
+      round_start();
+      rd.base += 1000003; /* other golden jobs than the parent's next ones: a mix-up shows */
+      if (!k || round_send(k, LOAD) || write(p[1], "x", 1) != 1) _exit(1);
+      for (;;) pause();
+    }
+    close(p[1]);
+    if (pid < 0 || read(p[0], &go, 1) != 1) {
+      printf("CHECK FAILED the child put no jobs on the card\n");
+      rd.errors++;
+    }
+    close(p[0]);
+    if (pid < 0) break;
+    spin_ns(xs(&s) % 4000000);
+    if (ss_info(c, &b) == 0) live += b.inflight > 0;
+    kill(pid, SIGKILL);
+    if (waitpid(pid, &st, 0) != pid || !WIFSIGNALED(st)) rd.errors++;
+    round_start();
+    rd.late = 0;
+    if (round_send(c, GOLD) || round_reap(c, GOLD)) break;
+  }
+  end = now_ns() + 2 * SEC;
+  while (ss_info(c, &b) == 0 && b.inflight != 0 && now_ns() < end) spin_ns(100000);
+  /* the fake card is in-process, so only a real one shows the child's jobs */
+  if (!fk && live * 10 < n * 9) {
+    printf("CHECK FAILED only %lu of %lu clients died with jobs in flight\n", live, n);
+    rd.errors++;
+  }
+  if (i != n || b.inflight != 0 || b.resets != a.resets || b.timeouts != a.timeouts || b.flags != 0 ||
+      b.completed - a.completed != b.submitted - a.submitted) {
+    printf("CHECK FAILED after %lu kills: %llu resets, %llu timeouts, %u in flight, %llu submitted, %llu completed\n", i,
+           (unsigned long long)(b.resets - a.resets), (unsigned long long)(b.timeouts - a.timeouts), b.inflight,
+           (unsigned long long)(b.submitted - a.submitted), (unsigned long long)(b.completed - a.completed));
+    rd.errors++;
+  }
+  snprintf(fig, sizeof fig, "kills=%lu with_jobs_in_flight=%lu", i, live);
+  return result("kill", fig, rd.errors);
+}
+
+/* cycles: n times each golden job alone, and the engine's own job_cycles from the response's second
+   word (bits 63:32), lowest and highest per operation. At 100 MHz, 100 cycles are 1 us. */
+static int m_cycles(ss_ctx *c, unsigned long n) {
+  uint32_t lo[4] = {~0u, ~0u, ~0u, ~0u}, hi[4] = {0};
+  char fig[160];
+  if (n == 0 || engine_only(c, "cycles")) return result("cycles", "", 1);
+  gold_init();
+  for (unsigned long i = 0; i < n * GOLD && rd.errors == 0; i++) {
+    const uint8_t *o = rd.out[0];
+    uint32_t v;
+    unsigned op;
+    round_start();
+    rd.late = 0;
+    if (round_send(c, 1) || round_reap(c, 1)) break;
+    op = gold[rd.base % GOLD].op;
+    v = (uint32_t)o[12] | (uint32_t)o[13] << 8 | (uint32_t)o[14] << 16 | (uint32_t)o[15] << 24;
+    if (v < lo[op]) lo[op] = v;
+    if (v > hi[op]) hi[op] = v;
+  }
+  snprintf(fig, sizeof fig, "jobs=%lu keygen=%u..%u encaps=%u..%u decaps=%u..%u", n * GOLD, lo[1], hi[1], lo[2], hi[2],
+           lo[3], hi[3]);
+  return result("cycles", fig, rd.errors);
+}
+
 static int run(const char *mode, unsigned long arg) {
   ss_ctx *c = open_ctx();
   int rc;
@@ -319,10 +635,14 @@ static int run(const char *mode, unsigned long arg) {
   if (!strcmp(mode, "info")) rc = m_info(c);
   else if (!strcmp(mode, "kat")) rc = m_kat(c);
   else if (!strcmp(mode, "chains")) rc = m_chains(c, arg);
+  else if (!strcmp(mode, "statuses")) rc = m_statuses(c);
   else if (!strcmp(mode, "loop")) rc = m_loop(c, arg);
   else if (!strcmp(mode, "rate")) rc = m_rate(c, arg);
   else if (!strcmp(mode, "latency")) rc = m_latency(c, arg);
   else if (!strcmp(mode, "recover")) rc = m_recover(c);
+  else if (!strcmp(mode, "reset")) rc = m_reset(c, arg);
+  else if (!strcmp(mode, "kill")) rc = m_kill(c, arg);
+  else if (!strcmp(mode, "cycles")) rc = m_cycles(c, arg);
   else {
     printf("unknown mode %s\n", mode);
     rc = 2;
@@ -353,7 +673,7 @@ static int m_procs(unsigned p, const char *mode, unsigned long arg) {
 
 static int usage(void) {
   fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N]\n"
-                  "       info | kat | chains N | loop MIB | rate N | latency N | recover | procs P MODE [ARG]\n");
+                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | recover | reset N | kill N | cycles N | procs P MODE [ARG]\n");
   return 2;
 }
 

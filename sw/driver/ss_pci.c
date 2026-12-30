@@ -69,6 +69,52 @@ static void ss_delay(void *ctx, unsigned int us)
 	usleep_range(us, us * 2);
 }
 
+/*
+ * Ends the card's DMA (plan 6.D Task 20). Clearing the bus-master bit stops new requests, but
+ * pci_clear_master() doesn't read back, and a config write's completion may overtake writes
+ * the card sent before it. pci_wait_for_pending_transaction() starts with a config read,
+ * whose completion may not (relaxed and ID-based ordering are off, ss_strict_order()), and
+ * then waits for the card's outstanding reads. After it the buffers can be wiped or freed.
+ * Sleeps, up to 0.7 s if the card is gone.
+ */
+static void ss_dma_off(void *ctx)
+{
+	struct ssd *d = ctx;
+
+	pci_clear_master(d->pdev);
+	if (!pci_wait_for_pending_transaction(d->pdev))
+		dev_warn(&d->pdev->dev, "the card still shows a read pending, or is gone\n");
+}
+
+/*
+ * Lets the card do DMA: ss_ring_init() calls it once the soft reset has finished (plan 6.D Task
+ * 20). A card an earlier load left stuck may still hold a write to memory that load has freed.
+ * With the bus-master bit off it can't send it; if its soft reset then times out, probe fails and
+ * the bit was never on. One case is left: the PCIe guide lets PF_PCIE accept a write before
+ * sending it, so the reset could finish with the write still inside PF_PCIE. So reprogram a stuck
+ * card, don't reload the driver on it. Nothing in probe needs the bit earlier: MMIO doesn't, and
+ * the MSI comes after ss_ring_init().
+ */
+static void ss_dma_on(void *ctx)
+{
+	struct ssd *d = ctx;
+
+	pci_set_master(d->pdev);
+}
+
+/*
+ * No relaxed or ID-based ordering from the card (plan 6.D Task 20). The kernel leaves relaxed
+ * ordering on, and Microchip's PCIe guide doesn't say if PF_PCIE ever asks for it. We need strict
+ * order twice: a response must be in memory before the status that announces it, and ss_dma_off()'s
+ * read must push every write ahead of it.
+ */
+static void ss_strict_order(struct pci_dev *pdev)
+{
+	pcie_capability_clear_word(pdev, PCI_EXP_DEVCTL, PCI_EXP_DEVCTL_RELAX_EN);
+	pcie_capability_clear_word(pdev, PCI_EXP_DEVCTL2,
+				   PCI_EXP_DEVCTL2_IDO_REQ_EN | PCI_EXP_DEVCTL2_IDO_CMP_EN);
+}
+
 static void ss_free_dma(struct ssd *d)
 {
 	struct device *dev = &d->pdev->dev;
@@ -229,6 +275,8 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	ret = pci_enable_device(pdev);
 	if (ret)
 		goto err_free;
+	/* off until the soft reset has finished (ss_dma_on()), whoever had the card before */
+	pci_clear_master(pdev);
 	ret = pci_request_region(pdev, 0, KBUILD_MODNAME);
 	if (ret)
 		goto err_disable;
@@ -258,7 +306,7 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	ret = dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(32));
 	if (ret)
 		goto err_unmap;
-	pci_set_master(pdev);
+	ss_strict_order(pdev);
 	ret = ss_alloc_dma(d);
 	if (ret)
 		goto err_dma;
@@ -269,12 +317,16 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	d->plat.now_ns = ss_now;
 	d->plat.delay_us = ss_delay;
 	d->plat.done = ss_cdev_done;
+	d->plat.dma_off = ss_dma_off;
+	d->plat.dma_on = ss_dma_on;
 	mutex_lock(&d->lock);
 	ret = ss_ring_init(&d->ring, &d->plat, &d->mem, d->jobs, ring_log2,
 			   (u64)job_timeout_ms * NSEC_PER_MSEC);
 	if (ret) {
 		mutex_unlock(&d->lock);
-		dev_err(&pdev->dev, "the card did not start: %d\n", ret);
+		dev_err(&pdev->dev,
+			"the card did not start: %d, STATUS %llx; reprogram it before loading the driver again\n",
+			ret, ss_mmio_rd(d, SSDMA_OFF_R_STATUS));
 		goto err_dma;
 	}
 	ret = ss_ring_probe_image(&d->ring);
@@ -316,7 +368,9 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		 d->ring.version, ss_image_name(d->image), d->ring.n,
 		 d->irq ? "interrupt" : "poll");
 #ifdef SS_DEBUG
-	dev_info(&pdev->dev, "%s: debug build: SS_IOC_DBG_HOLD is available\n", d->name);
+	dev_info(&pdev->dev,
+		 "%s: debug build: SS_IOC_DBG_HOLD and SS_IOC_DBG_RESET are available\n",
+		 d->name);
 #endif
 	return 0;
 
@@ -327,10 +381,10 @@ err_irq:
 	ida_free(&ss_ida, d->index);
 err_ring:
 	mutex_lock(&d->lock);
-	ss_ring_shutdown(&d->ring, -ENODEV);
+	ss_stop_card(d);
 	mutex_unlock(&d->lock);
 err_dma:
-	pci_clear_master(pdev);		/* no bus mastering before the memory goes */
+	ss_dma_off(d);			/* no DMA once the memory goes */
 	ss_free_dma(d);
 err_unmap:
 	pci_iounmap(pdev, d->bar);
@@ -354,7 +408,7 @@ static void ss_remove(struct pci_dev *pdev)
 	mutex_unlock(&d->lock);
 	ss_irq_off(d);			/* waits for a running handler, which sees dead */
 	mutex_lock(&d->lock);
-	pci_clear_master(pdev);		/* even if the reset timed out, the card can't DMA now */
+	ss_dma_off(d);			/* already so since ss_mark_dead(); cheap to repeat */
 	ss_free_dma(d);
 	mutex_unlock(&d->lock);
 	pci_iounmap(pdev, d->bar);

@@ -2447,6 +2447,148 @@ got a 502 and was retried as 26241 after the run list showed no run at that comm
 What isn't proven here: ML-KEM through the driver on the card (6.D), and the root cause of the
 all-ones BAR0 after vfio-pci's release (a finding for ss 9, `docs/hw/runs/hw-339-356.md`).
 
+## ss 6.D results
+
+Plan 1779 (design 1765): ML-KEM-768 through the Linux driver. **A user program's keygen, encaps and
+decaps now go through libslotshield, our driver and the engine on the card, and come back right.** The
+bench record, with every capture's sha256, is
+[`docs/hw/runs/hw-532-563.md`](../docs/hw/runs/hw-532-563.md).
+
+The bench runs (Subaya hardware runs on bc2, build 1050, nobody at the bench):
+
+| Bench run | What | Commit | Result |
+|---|---|---|---|
+| 533, 545 | `build` (Task 11) | 752bc01, 7160c6d | pass |
+| 543 | `info` (Task 11) | 752bc01 | **fail** `detail=info_fields`: the script expected the loopback image. Fixed by the new mode `einfo`; the card and the driver were right |
+| 547, 549, 563 | `einfo`: interrupts, poll, and interrupts again at the end (Tasks 11, 19) | 7160c6d | pass |
+| 551 | every NIST case (Task 12) | 7160c6d | pass, `cases=167 checks=295 errors=0`, one interrupt per job |
+| 553 | 100,000 random chains in 8 processes (Task 13) | 7160c6d | pass, `errors=0` |
+| 555 | every engine status (Task 14) | 7160c6d | pass, `checks=12 errors=0` |
+| 557 | rate and latency (Task 15) | 7160c6d | pass, figures below |
+| 559, 561 | 100 killed clients and 10,000 resets with jobs in flight, interrupts and poll (Task 19) | 7160c6d | pass, `errors=0` in both; 372 and 382 resets cut an answer in half |
+
+**One engine at 100 MHz, encaps, measured:**
+
+| | Interrupts | Poll |
+|---|---|---|
+| Rate | 7,819/s | 7,799/s |
+| Latency p50, p99 | 139.3 µs, 234.5 µs | 147.7 µs, 149.9 µs |
+| Added to the engine's 118.3 µs, one job at a time | 21.0 µs | 29.4 µs |
+| Added per job at full load | 9.6 µs | 10.0 µs |
+
+- About 8.2 µs of the full-load figure is the engine's own handling of its words. The driver and PCIe
+  add about 1.5 and 1.8 µs.
+- **This doesn't meet the contest's targets, and one engine can't.** An equal mix comes to about 7,400
+  ops/s (calculated) against 100,000. A decaps needs 167 µs in the engine alone, against 150. ss 7 owns
+  both; its inputs, and the unexplained p99 with interrupts, are in the record.
+
+The host checks (`ci/run`, Subaya's host lane). Each mutation is a commit of its own on an
+`evidence/ss-6d-mut-*` tag, never merged. The branch's own commits stay reachable from
+`evidence/ss-6d`. The runs are in the order of the work, not of their numbers:
+
+| Check | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (Task 1, red) | 26423 | ce65f1f | `2ed4b12c9677963123739c3fb2d0fa0edea881ca94a36d0bafd096aa7e5122f8` | fail, as expected (red) |
+| `sw-build` (Task 2) | 26424 | aad164c | `a2aad4513a5b794d68c6fdc83572802943882e2d9b29a11a565f8c04affd01df` | pass |
+| `sw-build` (Task 3) | 26425 | df2ee9d | `12cef8885622b4056374394e4b5b0494eda1bbaa351e07b67501460257aa5b31` | pass |
+| `sw-build` (Task 4, red) | 26426 | dc5b868 | `0f513cce5a18507e22b651f0d3ed56d06f430e5c417735a162767a04c18128aa` | fail, as expected (red) |
+| `sw-build` (Task 5) | 26427 | ac833ab | `aa02cc3c2f0890eae41833bbab707b52af81759653a5593e21dad744f68829f5` | pass |
+| mutation `badop`: the fake engine answers a bad op as a bad header (`evidence/ss-6d-mut-badop`) | 26428 | 3f9168d | `b38bb80a6c3c3376ebe61ec9f37697d08ea00bb0f5c2d174b11573f758ece264` | fail, as required |
+| mutation `image`: the script no longer checks which image is on the card (`evidence/ss-6d-mut-image`) | 26429 | aa45a4a | `c483c231e885855b1d82115f7a618199ccc39a57470461a058c55c19a7fcd734` | fail, as required |
+| `sw-build` (Task 7) | 26430 | ac833ab | `744c829cb6805314f8589354fd09271ef7dc7eb9cfacd76906efebe76da2307c` | pass |
+| `reuse-lint` (Task 7) | 26431 | ac833ab | `9c11addcdb86f7e8990f3846ba15b2938e353d2f196090e45822d9bae9e02be6` | pass |
+| `drv-build` (Task 7) | 26432 | ac833ab | `32c24d352e064ac0a71e130bba5a1dabf193dfba5bd7281754c0ebdeaf7f846d` | pass |
+| `sw-build` (Task 18, red) | 30809 | c701b37 | `9d1ff289fd4b9ebc210e6a506d60935c6779157c9bae99f6d87544fcf6ef197e` | fail, as expected (red) |
+| mutation `noreset`: the debug reset does nothing (`evidence/ss-6d-mut-noreset`) | 30807 | 30a2452 | `c7f8be3595e5f88332998ed02f053bdb7e8ba950625631e841a7df691cbb0906` | fail, as required |
+| mutation `nogen`: the ring core accepts an answer from before the reset (`evidence/ss-6d-mut-nogen`) | 30808 | 3a5d0bd | `0d36f716bea083da8e7b000fff0930015ec14d03432de6dbc5cd4989d23060d3` | fail, as required |
+| `drv-build` (Task 18) | 30805 | 30a2452 | `0457c48c5ba5c8c0d7ccf75ebff1c34196e3af7cc619630d097fce0e78319dde` | fail: a missing include in `ss_cdev.c`, the same file as in c2c041c; fixed in cf8c371 |
+| `sw-build` (Task 18) | 30810 | c2c041c | `72a5fa5141d36ea55842b188991652328c6347ad13484b8e478c016b8b5e9ff3` | pass |
+| `drv-build` (Task 18) | 30816 | cf8c371 | `b57a2236c0152415b3a76d28a6b8aebec4f3becafcce5241efb0ab8f0309b807` | fail: checkpatch, a long line; fixed in f841c76 |
+| `sw-build` (Task 18) | 30817 | cf8c371 | `cfe7547851880accb07b4a5b3a103f2680dd28c846f607553481d79280c03a2c` | pass |
+| `bench-build` (Task 18) | 30818 | cf8c371 | `04676ed8144b0e9289344f4ef6361abbe86eae209380b7f327963b0984f5b131` | pass |
+| `reuse-lint` (Task 18) | 30819 | cf8c371 | `860f4e2e3e22f8c84385e7703f43d6dd5efde8093e9def12dcad9ad3f5a2e48b` | pass |
+| `sw-build` (Task 18) | 30837 | f841c76 | `4032b20862fe174273355b103c7894219875a87a9084234ece29b9255d17976d` | pass |
+| `drv-build` (Task 18) | 30838 | f841c76 | `2df52fd47a354e3d65f22847bad1fc4cddd9d3bdd88b1f092219b72063ad76da` | pass |
+| `bench-build` (Task 18) | 30835 | f841c76 | `9fadfba798b66c2e6035530d1be20a48c39132f3c82f5fb57081d8df08c0e379` | pass |
+| `reuse-lint` (Task 18) | 30836 | f841c76 | `2b61951fc129f0bfb9d82fcd3a877ee50adbe8c301fca4ab132d5234292a064c` | pass |
+| `sw-build` (Task 20, red) | 30911 | ff2c856 | `decab928508431ab1c27faa69a41ac8faa7018c9159a1573bfd18a4ca30bf3c1` | fail, as expected (red) |
+| mutation `dmalate`: the card's DMA ends after the wipe (`evidence/ss-6d-mut-dmalate`) | 30912 | b449fff | `9e949e28670438d2ea7c040fee33aff56379418901bcd7304dc8a86ed886df29` | fail, as required |
+| `sw-build` (Task 20) | 30910 | fc7847e | `7f793b221a2d3c84e2eb3ecf9f2388250468406bd4f4b46bf29391a4fc98b9df` | pass |
+| `drv-build` (Task 20) | 30907 | fc7847e | `001aa30f8655dc37e6b0a51ea852c1c5775617bf1b76ec41a19187b534f453d8` | fail: checkpatch, long lines |
+| `bench-build` (Task 20) | 30909 | fc7847e | `5f2e189b04ba2f0d53ee885a935ffe5d9018c52764f36dd5f0a2bb2611da1161` | pass |
+| `reuse-lint` (Task 20) | 30908 | fc7847e | `cc7f73964944d8e434eb580d87c18d82e381a09375f222db040c3b722857bdbd` | pass |
+| `sw-build` (Task 20) | 30919 | f0a26ae | `cbcd525a99d73b64856a39245ccabcb3e634f3ffe53da2e5e1578ac67193a742` | pass |
+| `drv-build` (Task 20) | 30918 | f0a26ae | `f961cf58cb47fb068453dd182a36ff7c35e489a9a7c064f00cc40c92fa757697` | fail: checkpatch, long lines; fixed in 6a4e711 |
+| `bench-build` (Task 20) | 30916 | f0a26ae | `7e65e49a2f4f77ea6e78f40afbf570e9fae022fd2487a4e8656f8375a9fbbc38` | pass |
+| `reuse-lint` (Task 20) | 30917 | f0a26ae | `0fcdbf9fd785d9967a5aba0f0931e14047596dddc377768741628d055b18f3c8` | pass |
+| `sw-build` (Task 20) | 30961 | 6a4e711 | `75bf46f7398fc286c32cfdc72d9a9d365056f2dd3f326c275e97a219fb2d7588` | pass |
+| `drv-build` (Task 20) | 30960 | 6a4e711 | `f986be415c1aa59756db51f19f9bfcc2f81143b92ffb6bdaed536e9c07d498fd` | pass |
+| `bench-build` (Task 20) | 30959 | 6a4e711 | `3171a9b5766b6472dc59b66526f911ec4a5bf6d29afa8192fa63653b35256cf2` | pass |
+| `reuse-lint` (Task 20) | 30958 | 6a4e711 | `94ad3bb1c08e7507f2b40b5b2a72841b64dd94881745e3697e5d92b2b2c521c5` | pass |
+| `sw-build` (Task 20, the next load, red) | 30978 | 4467be2 | `15e95c38048724092c2d4049ee73c83622ff314df42ec5215a7dc077ef816bd2` | fail, as expected (red) |
+| mutation `dmaearly`: bus mastering on before the soft reset (`evidence/ss-6d-mut-dmaearly`) | 30980 | 9e308e2 | `2c1a77d3403e7fe16da939a0c517d1efc246ec40e0e6e3f98ac300d159a50d06` | fail, as required |
+| `sw-build` (Task 20, the next load) | 30982 | cb75b33 | `9b552441a8d8f9643f4a6f855858a6fe181abc8a60629fe727573dfbccee2b34` | pass |
+| `drv-build` (Task 20, the next load) | 30979 | cb75b33 | `6d2a95ddd9c68c57a398f4f43ac830c429ef6ab8de60618cc7772dc07d30098d` | pass |
+| `bench-build` (Task 20, the next load) | 30977 | cb75b33 | `9145ae86a4c5e1b742ed9bbddebfcac2ccca8415cda63312c9bf26e7a63d9bd3` | pass |
+| `reuse-lint` (Task 20, the next load) | 30981 | cb75b33 | `d4242d565f9512188ca4c77184e53bbe1d5c6fc6239c446654f84a24d4ff1061` | pass |
+| `sw-build` (Task 20, review: the script, red) | 31026 | 8df455a | `327954f2d960921875e52515e8e029add004d33f4f107f6164e2b6171105c087` | fail, as expected (red) |
+| `sw-build` (Task 20, review: the ring core, red) | 31027 | e6b839a | `f8dc8e84831c27e8b3efd423c7b87366dcce7415909bbfc180fa59c18c473766` | fail, as expected (red) |
+| `sw-build` (Task 20, review) | 31021 | f90bf8e | `2ffb885d7364e90b95d877eb5977c9d256ac73d86fbdbd8c9b17ebe8a963c6f9` | pass |
+| `drv-build` (Task 20, review) | 31024 | f90bf8e | `69759b5fc7fa7412a18a7aae303cc51cdd5ce6cbdc0fb6575d20071c611163d6` | fail: the new check for debug handlers counted wrongly; fixed in 8a25498 |
+| `bench-build` (Task 20, review) | 31025 | f90bf8e | `9d16dd76c426bddedb681f5aa759b5a528e28104576e6216d3f1626e28d4251a` | pass |
+| `reuse-lint` (Task 20, review) | 31022 | f90bf8e | `a61f5b53c0456dac1a7b6b44d36c1ccfe1f3bff1b51667b7d942f660c82292f1` | pass |
+| mutation `dbgsym`: a debug handler in the release build (`evidence/ss-6d-mut-dbgsym`) | 31023 | 00b5f46 | `726412bca2ca467c34ea31485c9688d6c15d7fb58aeb3cba033a96e095cf204b` | fail, as required |
+| `sw-build` (Task 20, review) | 31030 | 8a25498 | `270cae22f7b2fd961d1ddeeb138e429be516d74da1512a179541a995754d72bb` | pass |
+| `drv-build` (Task 20, review) | 31028 | 8a25498 | `71717c62c98b2f4ae9e44de3957cc02062b305f0751c80d12099520ae096e89b` | pass |
+| `bench-build` (Task 20, review) | 31031 | 8a25498 | `e55dce07c2b1333fe2ebd845f3d6547b2d15a11123a0b8d1d7d3c879498c5223` | pass |
+| `reuse-lint` (Task 20, review) | 31029 | 8a25498 | `d9918dc1e6906cd37e790ee5fa0816177114b9ba564b86c928e5d5ab3be00f25` | pass |
+| mutation `dbgsym-2`: the same against the corrected check (`evidence/ss-6d-mut-dbgsym-2`) | 31032 | 8087812 | `f0ea1010ac964235a5d063cef8c577d346657571b00a06fdd304c60b7094aa9a` | fail, as required |
+| `sw-build` (Task 20, review) | 31038 | b369355 | `1df2f2100df897c72a4fc72f23a8afa89e32374db62b42e1bd96c58c7903260a` | pass |
+| `drv-build` (Task 20, review) | 31039 | b369355 | `d0cc063e9f361cabad5622bcb00b25b21a4b257e05add45c7c8b415689bcf848` | pass |
+| `bench-build` (Task 20, review) | 31036 | b369355 | `3b42f696b657954747d07a74803d77d021368e90adba607e8861e48ca132a6ef` | pass |
+| `reuse-lint` (Task 20, review) | 31037 | b369355 | `1077cc207985db364419e6ee3e3ec10d574e1e5e7667353b3657e0459b569e5e` | pass |
+| `sw-build` (Task 20, a comment) | 31044 | edbb43e | `bf932fad76b45c87b8eb033a4caf0294381149c90d68daf058057442f26749c3` | pass |
+| `drv-build` (Task 20, a comment) | 31045 | edbb43e | `baad8965481b5b27b8e658919b6375cc9b68730013edc932ce0cf339dc18ee19` | pass |
+| `bench-build` (Task 20, a comment) | 31042 | edbb43e | `71b472cf2bcc241de834d5e5f1ab8219cfc01624548931e99aed339f649681f7` | pass |
+| `reuse-lint` (Task 20, a comment) | 31043 | edbb43e | `4366bb195ca4c1fd80a834b4a1f94a209b449375473245024300bd07f38bc395` | pass |
+| `sw-build` (Task 20, a probe line per bind, red) | 31050 | 5e9bb90 | `69373872b1c477a4d705c42264ac86f075e185b9e940397c147693acc11c359b` | fail, as expected (red) |
+| `sw-build` (Task 20, a probe line per bind) | 31049 | 7f2120a | `e6f1673ae16bd8ae01a3b434a77343059f1010909efd79ed80ed79ee56192acf` | pass |
+| `drv-build` (Task 20, a probe line per bind) | 31046 | 7f2120a | `7060e0b6ea1171bcac0ee3f27d8aa9997f36359bfff221b338c7371291188c94` | pass |
+| `bench-build` (Task 20, a probe line per bind) | 31048 | 7f2120a | `91b5bf9deb95c1454b165b20e04a37f08f0b29b5868bce3c662eb397b1f83376` | pass |
+| `reuse-lint` (Task 20, a probe line per bind) | 31047 | 7f2120a | `fabca72f79ca69ecf09122ad51dfe6f4e24af5bddcf7298fd38975f2ea6c9a0f` | pass |
+| `sw-build` (main merged, PR #86) | 31474 | 7ab4067 | `14a9149bf1620be3d3b6c51cd1b50946aedc352dab1414ad22c7af3212c5f481` | pass |
+| `drv-build` (main merged, PR #86) | 31471 | 7ab4067 | `473257f38dfed763c13fb9b2a5c4b6b041517e56bf82f1ea537b6d224b8c4a27` | pass |
+| `bench-build` (main merged, PR #86) | 31470 | 7ab4067 | `72006cfa810ee7f0c978f3c1176b90954791271456668876b911346284d45fff` | pass |
+| `reuse-lint` (main merged, PR #86) | 31469 | 7ab4067 | `7d74b89d9048d8e300ce1f3f5e78145aa3f7609425c319d327af67fbceeb6aa9` | pass |
+| `sw-build` (main merged, PR #84) | 32081 | a7daf9b | `05aac43b28e37d79aa78bb021aa7bf063946004651734465d443ac75000c3ed9` | pass |
+| `drv-build` (main merged, PR #84) | 32079 | a7daf9b | `0f1fc37e4ab0e5c06098d50011c927588df8b1aacc81e65a461688bd8d371789` | pass |
+| `bench-build` (main merged, PR #84) | 32082 | a7daf9b | `38521346f8fea7c328e46b1712f621d92c2103cfa5c01197c1533c0fc0257bf7` | pass |
+| `reuse-lint` (main merged, PR #84) | 32080 | a7daf9b | `e617efaa0c75695bf75ced8571a422801c0289e756ce619bb5c8c575980f3f7e` | pass |
+| `sw-build` (Task 21, red) | 32704 | 1be2882 | `2fea43dede7f859777a6e7f1006165123a2ba86f7fdc31e202599de11f6bcf1e` | fail, as expected (red) |
+| `sw-build` (Task 21, PR #87 merged) | 32723 | 752bc01 | `778a41b0f56a3cdcd1701417be50d5e279104ce2de521e5d5410c5cbc00f1009` | pass |
+| `drv-build` (Task 21, PR #87 merged) | 32721 | 752bc01 | `f6952d1c6ceb0c5c249744bfa93a9cc56eeb1da9183070528a449645f7178abe` | pass |
+| `bench-build` (Task 21, PR #87 merged) | 32722 | 752bc01 | `ae39bacb43e9e0a7a77ee66bbe86d61afbcab4120c40ab2fa17541298d3e4d46` | pass |
+| `reuse-lint` (Task 21, PR #87 merged) | 32720 | 752bc01 | `9ac44cc7aea2205a2bdcb4665438d0ea107ff08351cf31f501fac506d1a6c19c` | pass |
+| `sw-build` (Task 11, red) | 33494 | 8a44f95 | `3c2625710f392edb5105f3f4a9bae14ba1863f5372299366e34ab26bddcf1af6` | fail, as expected (red) |
+| `sw-build` (Task 11, `einfo`) | 33500 | 7160c6d | `45305bbaf5c9fc8cb6833b8daa8df1f2985ced359aec408b90a5508fc8de2038` | pass |
+| `drv-build` (Task 11, `einfo`) | 33498 | 7160c6d | `73d7dca55b2302e7f32b81bd990bf826cea60c51ca0e633a4728eab1819c6c21` | pass |
+| `bench-build` (Task 11, `einfo`) | 33497 | 7160c6d | `18a753ff69c01af504fc5408ff353771a6ab3bd261d49d804798a0e15948c532` | pass |
+| `reuse-lint` (Task 11, `einfo`) | 33499 | 7160c6d | `3a9c391920b7d2ce0cdd202e88e6e234de646f8b940c65eacfb9ca5511cb50f7` | pass |
+
+**What the mutations say.** All seven fail the check written for them. `dbgsym` ran twice, because the
+check it tests was corrected in between. The tag `evidence/ss-6d-mut-dmaearly` doesn't name its run: it
+is 30980.
+
+**Friction found.**
+- Subaya refuses a script step over 4,096 characters, and the guard and the driver's bootstrap are
+  longer together. `fetch-run.sh` therefore takes the guard from the commit it fetches.
+- Subaya's console folds repeated lines ("the last 1 line(s) repeated 5 more times"), so counts must
+  come from the captures.
+
+**What isn't proven here:** the OpenSSL provider, `getrandom()` seeding and TLS are ss 8's. Final
+throughput, power and energy per handshake are ss 9's. A card that doesn't come back from its reset has
+never been seen, only modelled: `sw/driver/README.md`, "Known limits".
+
 ## ss 5.C results
 
 Plan 1785, the engine behind the DMA. Nothing in this section ran on a card. Plan 5.D did that: "ss 5.D results".

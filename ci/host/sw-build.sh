@@ -60,12 +60,16 @@ done <<EOF
 engine info
 engine kat
 engine chains 50
+engine statuses
 loopback loop 32
 loopback rate 20000
 engine rate 200
 loopback latency 2000
 loopback recover
 engine latency 50
+engine cycles 30
+engine reset 20
+engine kill 5
 engine procs 4 chains 20
 EOF
 # The red: a loopback card cannot do ML-KEM, so kat has to fail, through the result line and the exit

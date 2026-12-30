@@ -3,8 +3,8 @@
 /* ss-ring-test: the ring core (sw/driver/ss_ring.c) against the card fake (plan 6.A Task 11). The ID
    check and its one reset on all ones (plan 6.C Task 20), the image probe, loopback stress at several
    ring sizes (16-bit index rollover at log2 1), a full ring, bad lengths, the engine hook, deadlines,
-   the debug hold (plan 6.C), ring errors (a foreign tag, an H2C halt), truncation, wiping, and
-   shutdown. Prints each failed check and RING_RESULT checks=<n> errors=<m>; exits 1 on any failure. */
+   the debug hold (plan 6.C), a reset with jobs in flight (plan 6.D), ring errors (a foreign tag, an H2C halt), truncation, wiping,
+   shutdown, and a card whose reset never finishes (plan 6.D). Prints each failed check and RING_RESULT checks=<n> errors=<m>; exits 1 on any failure. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -336,6 +336,62 @@ static void t_hold(void) {
   ss_fake_free(&f);
 }
 
+/* Plan 6.D: a reset with jobs in flight. The jobs fail EIO, and an answer from before the reset that
+   turns up in the slot a later job uses is refused: the tag's generation tells them apart. */
+static void t_dbg_reset(void) {
+  static uint8_t in[3][64], out[3][64], old[64];
+  struct ss_job j[3];
+  struct ss_cpl c[3];
+  struct ss_fake f;
+  uint32_t st = (uint32_t)(SSDMA_ST_DONE | SSDMA_ST_EOP) | 64u;
+  int n;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  for (unsigned i = 0; i < 3; i++) {
+    fill(in[i], 64);
+    j[i] = job(i, in[i], 64, out[i], 64);
+  }
+  f.card.stall = 1;
+  T(ss_ring_dbg_reset(&f.ring) == 0 && f.ring.h_tail == 0, "a reset with nothing in flight: the rings are at slot 0");
+  T(ss_fake_submit(&f, j, 2) == 2, "2 jobs go in");
+  memcpy(old, f.buf[0][0], 64); /* slot 0's packet as posted: a loopback card's answer to it */
+  T(ss_ring_dbg_reset(&f.ring) == 0, "the reset succeeds");
+  n = ss_fake_reap(&f, c, 3);
+  T(n == 2 && c[0].err == EIO && c[1].err == EIO, "both jobs in flight fail EIO");
+  T(f.ring.st.resets == 2 && f.ring.st.ring_errors == 2 && f.ring.st.timeouts == 0 && f.ring.inflight == 0,
+    "counted as ring errors, nothing left in flight");
+  T(wiped(&f), "the reset wiped every buffer");
+  T(ss_fake_submit(&f, j + 2, 1) == 1, "the next job takes slot 0 again");
+  memcpy(f.buf[1][0], old, 64); /* the stale answer lands in the first C2H buffer */
+  memcpy(f.mem.desc[1] + 16, &st, 4); /* its status word: DONE, EOP, 64 bytes */
+  memset(out[2], 0, 64);
+  n = ss_fake_reap(&f, c, 3);
+  T(n == 1 && c[0].user_tag == 2 && c[0].err == EIO, "the stale answer is refused: the later job fails, not lies");
+  T(memcmp(out[2], (uint8_t[64]){0}, 64) == 0, "and none of its bytes reach the later job");
+  T(f.ring.st.resets == 3 && f.ring.st.ring_errors == 3, "it counts as one more ring error");
+  T(f.ring.st.mid_answer == 0, "no reset so far cut an answer short");
+  T(ss_fake_submit(&f, j, 2) == 2, "2 more jobs");
+  memcpy(f.buf[1][0], in[0], 64); /* the first answer is complete, not yet reaped */
+  memcpy(f.mem.desc[1] + 16, &st, 4);
+  T(ss_ring_dbg_reset(&f.ring) == 0 && f.ring.st.mid_answer == 0, "a finished answer isn't one cut short");
+  (void)ss_fake_reap(&f, c, 3);
+  T(ss_fake_submit(&f, j, 2) == 2, "2 more jobs");
+  memcpy(f.buf[1][0], in[0], 64);
+  memcpy(f.mem.desc[1] + 16, &st, 4);
+  memcpy(f.buf[1][1], in[1], 32); /* the second is half written, with no status */
+  T(ss_ring_dbg_reset(&f.ring) == 0 && f.ring.st.mid_answer == 1, "a half-written answer is counted");
+  T(wiped(&f), "and wiped");
+  (void)ss_fake_reap(&f, c, 3);
+  f.card.stall = 0;
+  T(one(&f, in[1], 64, out[1], 64, c) == 0 && c[0].err == 0 && memcmp(out[1], in[1], 64) == 0,
+    "the next job is good");
+  ss_ring_shutdown(&f.ring, -ENODEV);
+  T(ss_ring_dbg_reset(&f.ring) == -ENODEV, "a dead ring refuses it");
+  ss_fake_free(&f);
+}
+
 static void t_ring_errors(void) {
   static uint8_t in[64], out[64];
   struct ss_fake f;
@@ -367,11 +423,135 @@ static void t_shutdown(void) {
   }
   f.card.stall = 1;
   T(ss_fake_submit(&f, j, 2) == 2, "2 jobs go in");
-  ss_ring_shutdown(&f.ring, -ENODEV);
+  T(ss_ring_shutdown(&f.ring, -ENODEV) == 0, "shutdown says the reset finished");
   T(ss_fake_reap(&f, c, 2) == 2 && c[0].err == ENODEV && c[1].err == ENODEV, "shutdown fails them ENODEV");
   T(ss_ring_reserve(&f.ring) == NULL && ss_ring_reap(&f.ring) == -ENODEV, "a dead ring takes nothing");
   T(ss_fake_submit(&f, j, 1) == -ENODEV && ss_fake_reap(&f, c, 1) == -ENODEV, "SUBMIT and REAP say ENODEV");
   T(wiped(&f), "shutdown wiped every buffer");
+  T(f.dma_offs == 1, "and ended the card's DMA");
+  ss_fake_free(&f);
+}
+
+/* Plan 6.D Task 20: a card whose soft reset never finishes. It can write until its DMA is off, so that
+   has to come before the wipe: here its last answer lands just before. */
+static void t_stuck(void) {
+  static uint8_t in[2][64], out[2][64];
+  struct ss_job j[2] = {job(1, in[0], 64, out[0], 64), job(2, in[1], 64, out[1], 64)};
+  struct ss_cpl c[4];
+  struct ss_fake f;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  fill(in[0], 64);
+  fill(in[1], 64);
+  f.card.stall = 1;
+  T(ss_fake_submit(&f, j, 2) == 2, "stuck: 2 jobs go in");
+  f.card.stuck = 1;
+  f.late = 1;
+  T(ss_ring_dbg_reset(&f.ring) == -ETIMEDOUT && f.ring.dead, "stuck: the reset times out, the ring is dead");
+  T(ss_ring_shutdown(&f.ring, -ENODEV) == -ETIMEDOUT, /* as the driver does at once (ss_mark_dead) */
+    "stuck: shutdown says the reset never finished");
+  T(f.dma_offs == 1, "stuck: the card's DMA was ended, once");
+  T(wiped(&f), "stuck: every buffer is zero, the card's last write included");
+  T(ss_fake_reap(&f, c, 4) == 2 && c[0].err == EIO && c[1].err == EIO && c[0].user_tag != c[1].user_tag,
+    "stuck: each job came back once, with an error");
+  T(ss_fake_reap(&f, c, 4) == -ENODEV, "stuck: and nothing after that");
+  ss_fake_free(&f);
+}
+
+/* Plan 6.D Task 20: the next load. The card is still stuck from an earlier load and holds a write to
+   memory that load has freed. It must not get to send it: the reset never finishes, so its DMA must
+   never be turned on. */
+static void t_stuck_load(void) {
+  static uint8_t old[64];
+  struct ss_fake f;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  T(f.dma_ons == 1 && f.on_quiet, "load: DMA goes on once, after the reset and before the channels");
+  ss_fake_free(&f);
+  memset(old, 0, sizeof old);
+  if (ss_fake_setup(&f, 0, 3)) {
+    T(0, "the fake sets up");
+    return;
+  }
+  f.card.stuck = 1;
+  f.held = old;
+  T(ss_fake_start(&f, 3, SEC) == -ETIMEDOUT && f.ring.dead, "stuck load: the reset times out, the load fails");
+  T(f.dma_ons == 0, "stuck load: the card's DMA was never turned on");
+  T(memcmp(old, (uint8_t[64]){0}, 64) == 0, "stuck load: the earlier load's memory is untouched");
+  ss_fake_free(&f);
+}
+
+/* Plan 6.D Task 20, rev-6d's finding 1: a card that fails its reset at unload must say so, or nobody
+   knows to reprogram it. And a CTRL that reads all ones, in the reset at load, in a recovery and at
+   unload. */
+static void t_unload_fails(void) {
+  static uint8_t in[64], out[64];
+  struct ss_job j = job(1, in, 64, out, 64);
+  struct ss_cpl c;
+  struct ss_fake f;
+  for (int ones = 0; ones < 2; ones++) {
+    int want = ones ? -ENODEV : -ETIMEDOUT;
+    if (ss_fake_init(&f, 0, 3, SEC)) {
+      T(0, "the fake starts");
+      return;
+    }
+    f.card.stall = 1;
+    T(ss_fake_submit(&f, &j, 1) == 1, "unload: a job goes in");
+    if (ones) f.card.ones = 1;
+    else f.card.stuck = 1;
+    f.late = 1;
+    T(ss_ring_shutdown(&f.ring, -ENODEV) == want, ones ? "unload: all ones is reported" : "unload: a timeout is reported");
+    T(f.dma_offs == 1 && wiped(&f), "unload: its DMA ended, then every buffer was wiped");
+    T(ss_fake_reap(&f, &c, 1) == 1 && c.err == ENODEV, "unload: the job failed ENODEV");
+    ss_fake_free(&f);
+  }
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  f.card.ones = 1;
+  T(ss_ring_dbg_reset(&f.ring) == -ENODEV && f.ring.dead, "all ones in a recovery: the ring is dead");
+  T(ss_ring_shutdown(&f.ring, -ENODEV) == -ENODEV, "all ones in a recovery: shutdown still says so");
+  ss_fake_free(&f);
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  f.card.ones = 1;
+  T(ss_ring_irq(&f.ring) == -ENODEV && f.ring.dead, "all ones in the interrupt handler: the ring is dead");
+  T(ss_ring_shutdown(&f.ring, -ENODEV) == -ENODEV, "all ones in the interrupt handler: shutdown says so");
+  ss_fake_free(&f);
+  if (ss_fake_setup(&f, 0, 3)) {
+    T(0, "the fake sets up");
+    return;
+  }
+  f.card.ones = 1;
+  T(ss_fake_start(&f, 3, SEC) == -ENODEV && f.ring.dead && f.dma_ons == 0,
+    "all ones at load: the load fails, DMA was never on");
+  ss_fake_free(&f);
+}
+
+/* Plan 6.D Task 20: a reset that finishes while PF_PCIE still holds an answer. Given time to send it,
+   it lands before the wipe (a recovery) and before the DMA ends (an unload). */
+static void t_straggler(void) {
+  struct ss_cpl c;
+  struct ss_fake f;
+  if (ss_fake_init(&f, 0, 3, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  f.straggler = 1;
+  T(ss_ring_dbg_reset(&f.ring) == 0, "straggler: the recovery works");
+  T(wiped(&f), "straggler: the late answer was wiped");
+  T(ss_fake_reap(&f, &c, 1) == 0 && f.ring.st.ring_errors == 1 && f.ring.st.resets == 1,
+    "straggler: its late status caused no second ring error");
+  f.straggler = 1;
+  T(ss_ring_shutdown(&f.ring, -ENODEV) == 0, "straggler: the shutdown works");
+  T(f.straggler == 0 && wiped(&f), "straggler: nothing left inside when the DMA ended, and it was wiped");
   ss_fake_free(&f);
 }
 
@@ -435,8 +615,13 @@ int main(void) {
   t_engine();
   t_timeout();
   t_hold();
+  t_dbg_reset();
   t_ring_errors();
   t_shutdown();
+  t_stuck();
+  t_stuck_load();
+  t_unload_fails();
+  t_straggler();
   t_irq();
   printf("RING_RESULT checks=%u errors=%u\n", checks, fails);
   return fails || checks == 0;

@@ -18,6 +18,14 @@ struct fake_job { /* the driver's struct ssc, in miniature */
   uint32_t out_len;
 };
 
+/* An answer the soft reset left inside PF_PCIE reaches memory, with its status, in C2H slot 0 */
+static void f_land(struct ss_fake *f) {
+  uint32_t st = (uint32_t)SSDMA_ST_DONE | (uint32_t)SSDMA_ST_EOP | 64u;
+  memset(f->buf[1][0], 0xA5, 64);
+  memcpy(f->mem.desc[1] + 0x10, &st, sizeof st);
+  f->straggler = 0;
+}
+
 static uint64_t f_rd(void *ctx, u32 off) {
   struct ss_fake *f = ctx;
   return f->dev.rd(f->dev.ctx, off);
@@ -25,7 +33,13 @@ static uint64_t f_rd(void *ctx, u32 off) {
 
 static void f_wr(void *ctx, u32 off, u64 v) {
   struct ss_fake *f = ctx;
+  if (off == SSDMA_OFF_R_CTRL && (v & 0x100u)) {
+    f->resets++;
+    if (f->straggler) f->straggler = 2;
+  }
   f->dev.wr(f->dev.ctx, off, v);
+  /* nobody waited for it: it lands once the rings are set up again */
+  if (off == SSDMA_OFF_R_CTRL && !(v & 0x100u) && f->straggler == 2) f_land(f);
 }
 
 static u64 f_now(void *ctx) {
@@ -36,9 +50,10 @@ static u64 f_now(void *ctx) {
 }
 
 static void f_delay(void *ctx, unsigned int us) {
+  struct ss_fake *f = ctx;
   struct timespec t = {0, (long)us * 1000};
-  (void)ctx;
   nanosleep(&t, NULL);
+  if (f->straggler == 2 && us >= SS_RING_DRAIN_US) f_land(f);
 }
 
 static int f_push(struct ss_fake *f, struct ss_cpl c) {
@@ -74,9 +89,27 @@ static void f_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u
   if (f_push(f, c)) abort(); /* out of memory in a test */
 }
 
-int ss_fake_init(struct ss_fake *f, int engine, unsigned log2, uint64_t timeout_ns) {
+/* The driver turns bus mastering off and flushes. Until then a stuck card can still write. */
+static void f_dma_off(void *ctx) {
+  struct ss_fake *f = ctx;
+  if (f->late) memset(f->buf[1][0], 0xA5, 64);
+  f->late = 0;
+  f->card.en = 0;
+  f->dma_offs++;
+}
+
+/* The driver turns bus mastering on. What a stuck card still held goes out at once. */
+static void f_dma_on(void *ctx) {
+  struct ss_fake *f = ctx;
+  if (f->held) memset(f->held, 0xA5, 64);
+  f->held = NULL;
+  f->on_quiet = f->resets > 0 && !(f->dev.rd(f->dev.ctx, SSDMA_OFF_R_CTRL) & 0x103u);
+  f->dma_ons++;
+}
+
+int ss_fake_setup(struct ss_fake *f, int engine, unsigned log2) {
   size_t n = (size_t)1 << log2, dpage = (n * 32 + 4095) & ~(size_t)4095, arena, off;
-  int ch, rc;
+  int ch;
   memset(f, 0, sizeof *f);
   if (log2 < 1 || log2 > 12) return -EINVAL;
   arena = 2 * dpage + 2 * n * SS_RING_BUF_BYTES;
@@ -102,13 +135,23 @@ int ss_fake_init(struct ss_fake *f, int engine, unsigned log2, uint64_t timeout_
     f->mem.buf[ch] = f->buf[ch];
     f->mem.buf_bus[ch] = f->bus[ch];
   }
-  f->plat = (struct ss_ring_plat){f, f_rd, f_wr, f_now, f_delay, f_done};
+  f->plat = (struct ss_ring_plat){f, f_rd, f_wr, f_now, f_delay, f_done, f_dma_off, f_dma_on};
+  return 0;
+}
+
+int ss_fake_start(struct ss_fake *f, unsigned log2, uint64_t timeout_ns) {
+  int rc;
   rc = ss_ring_init(&f->ring, &f->plat, &f->mem, f->jobs, log2, timeout_ns);
   if (rc) return rc;
   rc = ss_ring_probe_image(&f->ring);
   if (rc < 0) return rc;
   f->image = rc;
   return 0;
+}
+
+int ss_fake_init(struct ss_fake *f, int engine, unsigned log2, uint64_t timeout_ns) {
+  int rc = ss_fake_setup(f, engine, log2);
+  return rc ? rc : ss_fake_start(f, log2, timeout_ns);
 }
 
 void ss_fake_free(struct ss_fake *f) {
@@ -186,6 +229,7 @@ static int fb_info(void *b, struct ss_info *i) {
   i->timeouts = f->ring.st.timeouts;
   i->resets = f->ring.st.resets;
   i->ring_errors = f->ring.st.ring_errors;
+  i->mid_answer = f->ring.st.mid_answer;
   return 0;
 }
 

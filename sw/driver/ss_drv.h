@@ -38,6 +38,7 @@ struct ssd {
 	struct task_struct *thread;
 	int irq;			/* the MSI's Linux irq, or 0 in poll mode (plan 6.B) */
 	u64 irqs;			/* MSIs handled, under lock */
+	u64 resets_logged;		/* ring.st.resets when last logged, under lock */
 	struct miscdevice misc;
 	char name[24];
 	int index;
@@ -66,6 +67,7 @@ struct ssc {
 
 extern const struct file_operations ss_fops;
 void ss_cdev_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len);
+void ss_stop_card(struct ssd *d);
 void ss_mark_dead(struct ssd *d);
 void ss_free(struct kref *kref);
 int ss_thread(void *arg);

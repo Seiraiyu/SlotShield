@@ -98,6 +98,11 @@ int main(int argc, char **argv) {
     ss_check_chains(c, strtoul(argv[2], NULL, 0), strtoull(argv[3], NULL, 0), &t);
     ss_check_batch(c, 100, strtoull(argv[3], NULL, 0) + 1, &t);
     t_raw(c);
+    {
+      unsigned long before = t.checks, errors = t.errors;
+      ss_check_statuses(c, strtoull(argv[3], NULL, 0) + 3, &t);
+      T(t.checks - before == 12 && t.errors == errors, "every engine status comes back, and good jobs follow");
+    }
     ss_close(c);
   }
   /* A ring of 8, smaller than a batch window of 64: the per-file cap stops SUBMIT, and the
@@ -106,6 +111,15 @@ int main(int argc, char **argv) {
   T(c != NULL, "a small engine context opens");
   if (c) {
     ss_check_batch(c, 100, strtoull(argv[3], NULL, 0) + 2, &t);
+    ss_close(c);
+  }
+  c = ss_fake_open(0, 4, NULL);
+  T(c != NULL, "a loopback context opens for the statuses check");
+  if (c) {
+    struct ss_tally lb = {0, 0, 0};
+    printf("statuses on a loopback card: each CHECK FAILED line below is expected\n");
+    ss_check_statuses(c, 1, &lb);
+    T(lb.errors == lb.checks && lb.checks == 12, "on a loopback card every statuses check fails");
     ss_close(c);
   }
   t_loopback();

@@ -11,7 +11,9 @@
 #   build     build slotshield.ko against bc2's running kernel, and sw/lib, as the bench user; nothing
 #             is loaded. bc2 has the kernel's Module.symvers, so modpost must be silent
 #   info      load and bind: the link must be 5GT/s x4, /dev/slotshield0 group slotshield mode 0660,
-#             and slotshield-tool info must show the loopback image, register map v3 and the mode
+#             and slotshield-tool info must show the loopback image, register map v3 and the driver
+#             mode. Every mode below starts with these checks, the engine modes with the engine image
+#   einfo     (engine image; plan 6.D) info on the engine image
 #   loop      info, then 10 GiB of random loopback packets (slotshield-tool loop 10240)
 #   procs     info, then 8 processes of 1.25 GiB each (procs 8 loop 1280)
 #   recover   (debug) info, then slotshield-tool recover, then loop 1024
@@ -19,15 +21,27 @@
 #             bind and info cycles; then loop 1024
 #   modes     rate 200000 and latency 10000 in interrupt mode, with the MSI count, then in poll mode
 #   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
+#   kat       (engine) info, then every NIST ML-KEM-768 case and both check sets. The jobs must come
+#             back by interrupt (irq_check below), or in poll mode with none
+#   chains    (engine) info, then 100,000 random chains against the golden model in 8 processes
+#   statuses  (engine) info, then every engine status from bad raw jobs, and good jobs after them
+#   emodes    (engine) rate 20000 (encaps) and latency 2000 in interrupt mode, with the MSI count,
+#             then in poll mode
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
-# when it ends, whatever happened (an exit trap), and fails on any DMAR fault, or a kernel oops, BUG,
-# WARN or signature refusal, in the run's window of the kernel log. Every mode but build must also
-# find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log the bench user can't
-# read fails the run rather than passing it with nothing seen (PR #74's review). id_reset and
-# id_reset_fail count probe's one reset of a card whose BAR0 ID read all ones (Task 20): done, and
-# refused or failed; they are reported, not judged.
+# when it ends, whatever happened (an exit trap, and one for the guard's time limit). It fails on any
+# DMAR fault, kernel oops, BUG, WARN or signature refusal in its part of the kernel log. Every mode
+# but build must also find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log
+# the bench user can't read fails the run rather than passing it with nothing seen (PR #74's review).
+# id_reset and id_reset_fail count probe's one reset of a card whose BAR0 ID read all ones (Task 20):
+# done, and refused or failed; they are reported, not judged.
+# While loaded, lspci must show BusMaster+ and RlxdOrd-; after every unload, BusMaster- (busmaster=off;
+# none when nothing was loaded).
+# Before every load the card's IOMMU group must translate (iommu=DMA or DMA-FQ): it is the backstop
+# for a write the card still holds from an earlier load (plan 6.D Task 20).
+# When the driver says the card was lost (card_lost counts the lines) the run fails, and doesn't load,
+# bind or start VFIO again: reprogram the card first.
 # The last line is SSDRV_RESULT mode=<m> result=pass|fail <fields> [detail=<why>]; exit 0 only on pass.
-# Captures in $SSDRV_OUT (default out/): build.txt, lib.txt, load.txt, lspci.txt, tool-<name>.txt,
+# Captures in $SSDRV_OUT (default out/): build.txt, lib.txt, load.txt, lspci.txt, lspci-unloaded.txt, tool-<name>.txt,
 # interrupts.txt, reload.txt, vfio-sweep.txt, kernel.txt. Its test (run-driver_test.sh) replaces the
 # commands through the SSDRV_* variables; on the bench they are all unset.
 set -u
@@ -47,7 +61,12 @@ LOOPBACK=${SSDRV_LOOPBACK:-sh sw/bench/run-loopback.sh}
 DEVNODE=${SSDRV_DEV:-/dev/slotshield0}
 NODEPERM=${SSDRV_NODEPERM:-660 slotshield}
 IRQS=${SSDRV_INTERRUPTS:-/proc/interrupts}
+IMG=1 # the image info expects: 1 loopback, 2 engine (SS_IMAGE_*)
 SETTLE=${SSDRV_SETTLE:-2}
+JWAIT=${SSDRV_JWAIT:-1} # seconds for the journal to catch up with the kernel
+SYS=${SSDRV_SYS:-/sys}
+WARN='WARNING: (CPU|at |[^ ]+:[0-9]+ at )' # before 7.0, and 7.0's two forms (__warn, kernel/panic.c)
+LOST='slotshield .*: the card (did not come back|stopped answering|still shows a read pending|did not start|did not answer)'
 T0=$(date '+%Y-%m-%d %H:%M:%S')
 FIELDS=
 LOADED=
@@ -55,6 +74,11 @@ BG=
 BAD=0
 DMAR=0
 PROBE=0
+BUSMASTER=none
+IOMMU=
+LOADS=0
+BOUND=     # set by a bind (a load, reload's rescan) until the kernel log has shown its probe line
+PROBE_AT=0 # PROBE before that bind
 mkdir -p "$OUT"
 
 add() { FIELDS="$FIELDS $*"; }
@@ -68,31 +92,87 @@ unload() { # stop our background tool, then the module: on every way out
   if [ -n "$LOADED" ]; then
     $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1 || add unload=fail
     LOADED=
+    # the card may not master the bus once its driver is gone (plan 6.D Task 20)
+    $SUDO "$H" lnk > "$OUT/lspci-unloaded.txt" 2>&1 || true
+    if ! grep -q 'Control:.*BusMaster-' "$OUT/lspci-unloaded.txt"; then BUSMASTER=on
+    elif [ "$BUSMASTER" = none ]; then BUSMASTER=off; fi
   fi
 }
 trap unload EXIT
+# The guard's time limit (sw/bench/kit-run.sh) is a SIGTERM, on which dash runs no exit trap: without
+# this the driver would stay loaded. dash runs the trap once the foreground command returns, and
+# timeout signals the whole process group, so the tool returns too. One stuck in the driver (state D)
+# doesn't: then the driver stays loaded. Stop and report. The module can be there before LOADED says so.
+trap 'if [ -e "$SYS/module/slotshield" ]; then LOADED=1; fi; fin fail timeout' TERM
 
 kernel() { # the run window's kernel lines that matter, and the count of bad ones
   $JOURNAL --since "$T0" 2>&1 |
-    grep -E 'slotshield|DMAR|AER|BUG:|Oops|WARNING: CPU|Call Trace|general protection|Key was rejected|module verification' \
+    grep -E "slotshield|DMAR|AER|BUG:|Oops|$WARN|Call Trace|general protection|Key was rejected|module verification" \
     > "$OUT/kernel.txt" || true
-  BAD=$(grep -cE 'BUG:|Oops|WARNING: CPU|Call Trace|general protection|Key was rejected|module verification' "$OUT/kernel.txt" || true)
+  BAD=$(grep -cE "BUG:|Oops|$WARN|Call Trace|general protection|Key was rejected|module verification" "$OUT/kernel.txt" || true)
   DMAR=$(grep -cE 'DMAR: \[(DMA (Read|Write)|INTR-REMAP)' "$OUT/kernel.txt" || true)
   PROBE=$(grep -cE 'slotshield[0-9]+: SSPC v3,' "$OUT/kernel.txt" || true)
   # probe's one reset when BAR0's ID read all ones (plan 6.C Task 20): done (rc 0), and refused or failed
   IDRESET=$(grep -c 'function reset: 0;' "$OUT/kernel.txt" || true)
   IDRESET_FAIL=$(grep -cE 'function reset: -[0-9]+;' "$OUT/kernel.txt" || true)
-  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE id_reset=$IDRESET id_reset_fail=$IDRESET_FAIL"
+  # the driver's own soft resets (rate-limited lines: SS_IOC_INFO has the count)
+  CARDRESET=$(grep -c 'card soft-reset:' "$OUT/kernel.txt" || true)
+  CARDLOST=$(grep -cE "$LOST" "$OUT/kernel.txt" || true)
+}
+
+card_ok() { # before the card is used again: the kernel log must not say it was lost
+  sleep "$JWAIT"
+  kernel
+  if [ "$CARDLOST" -gt 0 ]; then fin fail card_lost; fi
+  if ! probed; then fin fail no_probe_line; fi
+  BOUND=
+  PROBE_AT=$PROBE
+}
+
+probed() { # the last bind added its probe line. A log that can't be read shows no lost card either.
+           # Growth, not a count: a healthy load adds two (insmod, then drv-bind), or one after VFIO
+  [ -z "$BOUND" ] || [ "$PROBE" -gt "$PROBE_AT" ]
+}
+
+iommu() { # the card's IOMMU group must translate. type is the group's default domain, so it says
+          # the same when vfio-pci has the card
+  t=
+  n=0
+  for d in "$SYS"/bus/pci/devices/*; do
+    [ -r "$d/vendor" ] || continue
+    if [ "$(cat "$d/vendor")" = 0x11aa ] && [ "$(cat "$d/device")" = 0x1556 ] &&
+       [ "$(cat "$d/class")" = 0x108000 ]; then
+      n=$((n + 1))
+      t=$(cat "$d/iommu_group/type" 2> /dev/null || true)
+    fi
+  done
+  if [ "$n" -ne 1 ]; then t=; fi
+  if [ "${t:-none}" != "$IOMMU" ]; then
+    IOMMU=${t:-none}
+    add "iommu=$(echo "$IOMMU" | tr ' ' :)"
+  fi
+  case $IOMMU in DMA | DMA-FQ) ;; *) fin fail iommu ;; esac
 }
 
 fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
+  trap '' TERM # the verdict is on its way: 30 s until the guard's SIGKILL
   v=$1
   why=${2:-}
   unload
+  if [ "$LOADS" -gt 0 ]; then sleep "$JWAIT"; fi
   kernel
+  add "kernel_bad=$BAD dmar=$DMAR probe=$PROBE id_reset=$IDRESET id_reset_fail=$IDRESET_FAIL card_reset_lines=$CARDRESET card_lost=$CARDLOST busmaster=$BUSMASTER"
+  if [ "$v" = pass ] && [ "$CARDLOST" -gt 0 ]; then v=fail why=card_lost; fi
   if [ "$v" = pass ] && [ "$BAD" -gt 0 ]; then v=fail why=kernel_log; fi
   if [ "$v" = pass ] && [ "$DMAR" -gt 0 ]; then v=fail why=dmar; fi
-  if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$PROBE" -eq 0 ]; then v=fail why=no_probe_line; fi
+  if [ "$v" = pass ] && [ "$MODE" != build ] && { [ "$PROBE" -eq 0 ] || ! probed; }; then v=fail why=no_probe_line; fi
+  if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$BUSMASTER" != off ]; then v=fail why=busmaster; fi
+  # a soft reset nobody asked for fails the run; ereset must have logged its own
+  case $MODE in
+    recover | reload) ;;
+    ereset) if [ "$v" = pass ] && [ "$CARDRESET" -eq 0 ]; then v=fail why=no_reset_line; fi ;;
+    *) if [ "$v" = pass ] && [ "$CARDRESET" -gt 0 ]; then v=fail why=card_reset; fi ;;
+  esac
   echo "SSDRV_RESULT mode=$MODE result=$v$FIELDS${why:+ detail=$why}"
   if [ "$v" = pass ]; then exit 0; fi
   exit 1
@@ -146,12 +226,16 @@ node() { # wait for the device node: group slotshield, mode 0660
 
 load() { # drv-load from $SHA with $OPTS, then drv-bind
   $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1 || true
+  card_ok
+  iommu
+  BOUND=1
   # shellcheck disable=SC2086
   if ! $SUDO "$H" drv-load "$SHA" $OPTS >> "$OUT/load.txt" 2>&1; then
     cat "$OUT/load.txt"
     fin fail drv_load
   fi
   LOADED=1
+  LOADS=$((LOADS + 1))
   if ! $SUDO "$H" drv-bind >> "$OUT/load.txt" 2>&1; then
     cat "$OUT/load.txt"
     fin fail drv_bind
@@ -166,13 +250,35 @@ info() { # load, then the link and the driver's view of the card
   width=$(sed -n 's/.*LnkSta:.*Width \(x[0-9]*\).*/\1/p' "$OUT/lspci.txt" | head -n 1)
   add "speed=${speed:-none} width=${width:-none}"
   if [ "$speed" != 5GT/s ] || [ "$width" != x4 ]; then fin fail link; fi
+  # both must hold while the driver runs, or the check after the unload would say nothing
+  grep -q 'Control:.*BusMaster+' "$OUT/lspci.txt" || fin fail busmaster_off_while_loaded
+  grep -q 'RlxdOrd-' "$OUT/lspci.txt" || fin fail relaxed_ordering
   tool info info || fin fail info
   want=2
   case " $OPTS " in *" poll "*) want=1 ;; esac
   case $(grep '^SSLIB_RESULT' "$OUT/tool-info.txt") in
-    *" image=1 regs=3 "*" drvmode=$want errors=0") ;;
+    *" image=$IMG regs=3 "*" drvmode=$want errors=0") ;;
     *) fin fail info_fields ;;
   esac
+}
+
+count() { # count <completed|irqs> <file>: a counter of the driver's, from slotshield-tool info
+  sed -n "s/^submitted.* $1 \([0-9]*\).*/\1/p" "$OUT/$2"
+}
+
+irq_check() { # irq_check <name>: did the jobs since info come back by interrupt?
+  # The driver's thread also reaps every 10 ms, so with a dead interrupt every answer is right, only
+  # late. At most one interrupt a job; fewer when completions share one, but at least one for two
+  # jobs. Counted from info on: a load can start with one the bridge still held (hw run 543's record)
+  tool info-after info || fin fail info_after
+  j=$(($(count completed tool-info-after.txt) - $(count completed tool-info.txt)))
+  m=$(($(count irqs tool-info-after.txt) - $(count irqs tool-info.txt)))
+  add "$1_jobs=$j $1_irqs=$m"
+  case " $OPTS " in
+    *" poll "*) lo=0 hi=0 ;;
+    *) lo=$(((j + 1) / 2)) hi=$j ;;
+  esac
+  if [ "$j" -le 0 ] || [ "$m" -lt "$lo" ] || [ "$m" -gt "$hi" ]; then fin fail interrupts; fi
 }
 
 irqs() { # the MSI count of slotshield's vector, summed over the CPUs
@@ -196,6 +302,8 @@ reload() {
   add "busy=$brc"
   if [ "$brc" -eq 0 ]; then fin fail busy_loop_finished; fi
   if [ "$brc" -eq 124 ]; then fin fail busy_loop_hung; fi
+  card_ok
+  BOUND=1 # the rescan binds the driver again
   $SUDO "$H" rescan >> "$OUT/reload.txt" 2>&1 || fin fail rescan
   i=0
   until $SUDO "$H" lnk > /dev/null 2>&1; do
@@ -220,26 +328,27 @@ reload() {
   tool loop loop 1024 || fin fail loop_after_reload
 }
 
-modes() {
+modes() { # modes <rate jobs> <latency jobs>
   OPTS=
   info
   a=$(irqs)
-  tool rate-irq rate 200000 || fin fail rate_irq
+  tool rate-irq rate "$1" || fin fail rate_irq
   b=$(irqs)
   grep -E 'CPU|slotshield' "$IRQS" > "$OUT/interrupts.txt" || true
   add "msi_during_rate=$((b - a))"
-  tool latency-irq latency 10000 || fin fail latency_irq
+  tool latency-irq latency "$2" || fin fail latency_irq
   unload
   OPTS=poll
   info
-  tool rate-poll rate 200000 || fin fail rate_poll
-  tool latency-poll latency 10000 || fin fail latency_poll
+  tool rate-poll rate "$1" || fin fail rate_poll
+  tool latency-poll latency "$2" || fin fail latency_poll
 }
 
 handback() {
   info
   tool before loop 256 || fin fail loop_before
   unload
+  card_ok
   if ! $LOOPBACK sweep 1 > "$OUT/vfio-sweep.txt" 2>&1; then
     cat "$OUT/vfio-sweep.txt"
     fin fail vfio_sweep
@@ -273,10 +382,24 @@ case $MODE in
     tool loop loop 1024 || fin fail loop_after_recover
     ;;
   reload) lib; reload ;;
-  modes) lib; modes ;;
+  modes) lib; modes 200000 10000 ;;
   handback) lib; handback ;;
+  einfo) IMG=2; lib; info ;;
+  kat) IMG=2; lib; info; tool kat kat || fin fail kat; irq_check kat ;;
+  chains) IMG=2; lib; info; tool chains procs 8 chains 12500 || fin fail chains ;;
+  statuses) IMG=2; lib; info; tool statuses statuses || fin fail statuses ;;
+  emodes) IMG=2; lib; modes 20000 2000; tool cycles cycles 200 || fin fail cycles ;;
+  ereset)
+    case " $OPTS " in *" debug "*) ;; *) fin fail ereset_needs_debug ;; esac
+    IMG=2
+    lib
+    info
+    tool kill kill 100 || fin fail kill
+    tool reset reset 10000 || fin fail reset
+    tool kat kat || fin fail kat_after_reset
+    ;;
   *)
-    echo "usage: run-driver.sh build|info|loop|procs|recover|reload|modes|handback <commit> [poll] [debug]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes|ereset <commit> [poll] [debug]"
     exit 2
     ;;
 esac

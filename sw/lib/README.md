@@ -16,9 +16,17 @@ One context per thread. Build: `sh sw/lib/build.sh` (writes `out/`). On Subaya: 
 |------|-------|
 | `slotshield.h` | the public API |
 | `test/` | the card fake behind the driver's real ring core (`ss_fake.c`), `ss-ring-test`, `ss-lib-test` |
-| `tools/` | `slotshield-tool` (info, kat, chains, loop, rate, latency, procs, recover) and the checks it shares with `ss-lib-test` |
+| `tools/` | `slotshield-tool` (info, kat, chains, statuses, loop, rate, latency, cycles, procs, recover, reset, kill) and the checks it shares with `ss-lib-test` |
 
-`slotshield-tool --fake engine kat` runs every NIST ML-KEM-768 case on ss 5's engine program in C;
-plan 6.D runs `slotshield-tool kat` against the card. `recover` (plan 6.C) needs the driver's debug
-build: it turns on `SS_IOC_DBG_HOLD`, submits jobs in batches of at most `SS_MAX_BATCH`, and checks
-that those in flight time out, the card resets once and the rest complete.
+`slotshield-tool --fake engine kat` runs every NIST ML-KEM-768 case on ss 5's engine program in C.
+Without `--fake` the same command uses the card, as plan 6.D did (`docs/hw/runs/hw-532-563.md`).
+
+The modes that test errors and recovery:
+
+| Mode | Checks | Needs |
+|---|---|---|
+| `statuses` | each bad job gets its engine status, and the good jobs after it are right | engine image |
+| `cycles N` | the answers of N rounds of jobs, and prints the engine's own cycle count per operation | engine image |
+| `kill N` | a client killed with jobs on the card harms nobody: the next client's jobs are right, none are left over and the card isn't reset | engine image |
+| `reset N` | after each of N resets at a random moment, the jobs in flight end with `EIO` and the next ones are right. Fails if too few resets found a job, or a half-written answer | engine image, debug driver |
+| `recover` | with completions held (`SS_IOC_DBG_HOLD`), the jobs in flight time out, the card resets once and the rest complete | loopback image, debug driver |

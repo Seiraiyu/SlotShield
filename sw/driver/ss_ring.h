@@ -20,6 +20,7 @@
 #define SS_RING_BUF_BYTES 4096u	/* a bounce buffer; every request and response fits */
 #define SS_RING_MIN_JOB 8u
 #define SS_RING_RESET_US 100000u	/* the longest a soft reset may take */
+#define SS_RING_DRAIN_US 1000u	/* after a soft reset: PF_PCIE sends what it still holds */
 #define SS_RING_PROBE_US 100000u	/* the longest the image probe waits */
 
 /* What ss_ring_probe_image() found: the same numbers as SS_IMAGE_* in uapi/slotshield.h */
@@ -53,6 +54,17 @@ struct ss_ring_plat {
 	 * as done() returns. done() must not call back into the core.
 	 */
 	void (*done)(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len);
+	/*
+	 * Ends the card's DMA for good, whatever state it is in: when it returns, nothing the card
+	 * sent can still reach memory. May sleep. ss_ring_shutdown() calls it before it wipes.
+	 */
+	void (*dma_off)(void *ctx);
+	/*
+	 * Lets the card do DMA. ss_ring_init() calls it once, when the soft reset has finished and
+	 * before it enables the channels. The caller must not allow DMA earlier: a card an earlier
+	 * load left stuck may still hold a write to that load's memory, which is long freed.
+	 */
+	void (*dma_on)(void *ctx);
 };
 
 /* [0] H2C, [1] C2H. desc: 2^log2 descriptors of 32 bytes, 4 KiB aligned; buf: 2^log2 buffers of
@@ -71,6 +83,7 @@ struct ss_ring_stats {
 	u64 timeouts;
 	u64 resets;
 	u64 ring_errors;
+	u64 mid_answer;			/* resets that cut an answer's C2H write short */
 };
 
 struct ss_ring {
@@ -88,6 +101,7 @@ struct ss_ring {
 	int version;			/* the register map's: 2 or 3 */
 	u32 irq_mask;			/* IRQ_EN while interrupts are on (v3), else 0 */
 	int dead;			/* no MMIO from now on */
+	int stop_rc;			/* -ETIMEDOUT or -ENODEV once the card was lost, else 0 */
 	int probe_kind;			/* ss_ring_probe_image()'s answer, -1 while waiting */
 	int hold;			/* debug hold: no C2H TAIL writes until the next reset */
 	struct ss_ring_stats st;
@@ -112,7 +126,10 @@ struct ss_id_check {
 int ss_ring_id_check(u64 (*rd)(void *ctx, u32 off), int (*reset)(void *ctx), void *ctx,
 		     struct ss_id_check *c);
 
-/* Checks the ID, soft-resets the card, sets up both rings and enables both channels. */
+/*
+ * Checks the ID, soft-resets the card, turns its DMA on (dma_on), sets up both rings and enables
+ * both channels. If the reset doesn't finish it fails, and DMA was never on.
+ */
 int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 		 const struct ss_ring_mem *m, struct ss_ring_job *jobs,
 		 unsigned int log2, u64 timeout_ns);
@@ -151,10 +168,12 @@ int ss_ring_reap(struct ss_ring *r);
 /* Sends one op-0 job and waits: SS_RING_IMAGE_* or a negative errno. Call once, after init. */
 int ss_ring_probe_image(struct ss_ring *r);
 
-/* Stops the card (soft reset), fails every job in flight with err, wipes every buffer, and marks
- * the ring dead. After it, the memory may be freed.
+/* Stops the card (soft reset), ends its DMA (dma_off), fails every job in flight with err, wipes
+ * every buffer, and marks the ring dead. After it, the memory may be freed. May sleep.
+ * Returns 0 if the soft reset finished, now or before. Otherwise -ETIMEDOUT (it never did) or
+ * -ENODEV (the card read all ones): the card must be reprogrammed before the next load.
  */
-void ss_ring_shutdown(struct ss_ring *r, int err);
+int ss_ring_shutdown(struct ss_ring *r, int err);
 
 /*
  * Interrupts (register map v3, plan 6.B). irq_enable clears IRQ_PEND and writes IRQ_EN = mask
@@ -178,5 +197,12 @@ int ss_ring_irq(struct ss_ring *r);
  * as it does from a wedged card. The reset clears the hold.
  */
 void ss_ring_dbg_hold(struct ss_ring *r);
+
+/*
+ * A ring error on demand (plan 6.D; reached only through debug builds' SS_IOC_DBG_RESET): the ring
+ * recovers now, exactly as from a real one, so a test can land the soft reset while the engine is
+ * working. Every job in flight fails EIO. 0, or a negative errno once the card is dead.
+ */
+int ss_ring_dbg_reset(struct ss_ring *r);
 
 #endif

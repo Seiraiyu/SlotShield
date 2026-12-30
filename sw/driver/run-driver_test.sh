@@ -12,22 +12,44 @@ fails=0
 A=0123456789abcdef0123456789abcdef01234567
 mkdir -p "$T/bin" "$T/run"
 
+# The driver's probe line, as on the kit: insmod (drv-load) and the rescan bind the card at once and
+# drv-bind probes it again, so a load prints two. After a VFIO run vfio-pci still has the card, and
+# insmod's line is missing. The lines go to probes.txt; "journal" shows the first <n> of them when
+# there is a file quiet holding <n>: a log that stops being readable.
 cat > "$T/bin/helper" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$FAKE/calls"
+probed() { cat "$FAKE/probe-line" >> "$FAKE/probes.txt"; }
 case $1 in
-  drv-load) [ ! -e "$FAKE/fail-load" ] || exit 1; echo "loaded $2" ;;
-  drv-unload) echo unloaded ;;
-  drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; echo "bdf=0000:85:00.0 driver=slotshield" ;;
-  lnk) cat "$FAKE/lspci.txt" ;;
-  remove) echo "removed 0000:85:00.0" ;;
-  rescan) echo rescanned ;;
+  drv-load)
+    if [ -e "$FAKE/hang-load" ]; then # as root's insmod: the bench user's SIGTERM doesn't reach it
+      trap '' TERM
+      sleep 4
+      mkdir -p "$FAKE/sys/module/slotshield"
+    fi
+    [ ! -e "$FAKE/fail-load" ] || exit 1; [ -e "$FAKE/vfio" ] || probed; echo "loaded $2" ;;
+  drv-unload)
+    if [ -d "$FAKE/sys/module/slotshield" ]; then rmdir "$FAKE/sys/module/slotshield"; fi
+    # a line in unload-<n> joins the kernel log at the n-th unload
+    rm -f "$FAKE/bound"
+    n=$(grep -c '^drv-unload' "$FAKE/calls")
+    if [ -e "$FAKE/unload-$n" ]; then cat "$FAKE/unload-$n" >> "$FAKE/kernel.txt"; fi
+    echo unloaded ;;
+  drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; : > "$FAKE/bound"; rm -f "$FAKE/vfio"; probed; echo "bdf=0000:85:00.0 driver=slotshield" ;;
+  lnk)
+    if [ -e "$FAKE/bound" ] || [ -e "$FAKE/bm-stuck" ]; then cat "$FAKE/lspci.txt"
+    else sed 's/BusMaster+/BusMaster-/' "$FAKE/lspci.txt"; fi ;;
+  remove) # as unload-<n>: a line in at-remove joins the kernel log now
+    if [ -e "$FAKE/at-remove" ]; then cat "$FAKE/at-remove" >> "$FAKE/kernel.txt"; fi
+    echo "removed 0000:85:00.0" ;;
+  rescan) probed; echo rescanned ;;
   *) exit 1 ;;
 esac
 EOF
 cat > "$T/bin/journal" <<'EOF'
 #!/bin/sh
 cat "$FAKE/kernel.txt"
+if [ -e "$FAKE/quiet" ]; then head -n "$(cat "$FAKE/quiet")" "$FAKE/probes.txt"; else cat "$FAKE/probes.txt"; fi
 EOF
 cat > "$T/bin/tool" <<'EOF'
 #!/bin/sh
@@ -40,12 +62,25 @@ case $m in
     dm=2
     if grep '^drv-load' "$FAKE/calls" | tail -n 1 | grep -q poll; then dm=1; fi
     if [ -e "$FAKE/wrong-mode" ]; then dm=9; fi
-    echo "SSLIB_RESULT mode=info image=1 regs=3 slots=256 drvmode=$dm errors=0" ;;
+    im=1
+    if [ -e "$FAKE/engine" ]; then im=2; fi
+    # the driver's counters: probe's job, and after a kat the 167 jobs more in kat-count
+    n="1 0"
+    if grep -q '^kat' "$FAKE/tool-calls"; then
+      if [ "$dm" = 2 ]; then n="168 167"; else n="168 0"; fi
+      if [ -e "$FAKE/kat-count" ]; then n=$(cat "$FAKE/kat-count"); fi
+    fi
+    echo "submitted ${n% *}, completed ${n% *}, timeouts 0, resets 0, ring errors 0, irqs ${n#* }"
+    echo "SSLIB_RESULT mode=info image=$im regs=3 slots=256 drvmode=$dm errors=0" ;;
   loop)
     if [ "$2" = 100000 ]; then
       sleep 1
       echo "SSLIB_RESULT mode=loop errors=1"
       exit "$(cat "$FAKE/busy-rc")"
+    fi
+    if [ -e "$FAKE/hang-loop" ]; then # only its own SIGTERM ends it, and it says so
+      trap 'echo tool-ended >> "$FAKE/calls"; exit 143' TERM
+      sleep 20
     fi
     echo "SSLIB_RESULT mode=loop bytes=1 errors=0" ;;
   *) echo "SSLIB_RESULT mode=$m errors=0" ;;
@@ -59,24 +94,28 @@ EOF
 cat > "$T/bin/loopback" <<'EOF'
 #!/bin/sh
 echo "loopback $*" >> "$FAKE/calls"
+: > "$FAKE/vfio"
 echo "SSBENCH_RESULT mode=$1 result=pass"
 EOF
 chmod +x "$T/bin/helper" "$T/bin/journal" "$T/bin/tool" "$T/bin/makeko" "$T/bin/loopback"
 
-lspci_file() { # <speed> <width>
+lspci_file() { # <speed> <width> [RlxdOrd+]
   printf '85:00.0 Encryption controller [1080]: Device [11aa:1556]\n' > "$T/lspci.txt"
+  printf '\tControl: I/O- Mem+ BusMaster+ SpecCycle-\n\t\t\t%s ExtTag+ PhantFunc- AuxPwr- NoSnoop+\n' "${3:-RlxdOrd-}" >> "$T/lspci.txt"
   printf '\t\tLnkSta:\tSpeed %s, Width %s\n' "$1" "$2" >> "$T/lspci.txt"
 }
 run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every command replaced
   rm -rf "$T/run/out"
   : > "$T/calls"
   : > "$T/tool-calls"
+  : > "$T/probes.txt"
+  rm -f "$T/vfio"
   RC=0
   (cd "$T/run" && FAKE=$T SSDRV_SUDO= SSDRV_HELPER="$T/bin/helper" SSDRV_JOURNAL="$T/bin/journal" \
     SSDRV_MAKEKO="$T/bin/makeko" SSDRV_KO="$T/slotshield.ko" SSDRV_BUILDLIB=true \
     SSDRV_TOOL="$T/bin/tool" SSDRV_LOOPBACK="$T/bin/loopback" SSDRV_DEV=/dev/null \
-    SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 \
-    sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
+    SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 SSDRV_JWAIT=0 SSDRV_SYS="$T/sys" \
+    ${LIMIT:+timeout -k 30 "$LIMIT"} sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
   LAST=$(grep '^SSDRV_RESULT' "$T/out.txt" | tail -n 1)
 }
 expect() { # expect <name> <exit status> <text the verdict line must hold>...
@@ -101,15 +140,22 @@ check() { # check <name> <got> <want>
 }
 
 probe='2026-12-28T10:00:00-0500 bc2 kernel: slotshield 0000:85:00.0: slotshield0: SSPC v3, loopback image, 256 slots, interrupt mode'
-echo "$probe" > "$T/kernel.txt"
+echo "$probe" > "$T/probe-line"
+: > "$T/kernel.txt"
 : > "$T/make.txt"
 echo 1 > "$T/busy-rc"
 lspci_file 5GT/s x4
+P=$T/sys/bus/pci/devices/0000:85:00.0
+mkdir -p "$P/iommu_group"
+echo 0x11aa > "$P/vendor"
+echo 0x1556 > "$P/device"
+echo 0x108000 > "$P/class"
+echo DMA-FQ > "$P/iommu_group/type"
 printf '           CPU0       CPU1\n 150:          7          3  IR-PCI-MSI-524288-edge      slotshield0\n' > "$T/interrupts"
 
 # build: the module against the running kernel and the library, as the bench user
 run build "$A"
-expect "build: the module and the library" 0 "result=pass" "ko_bytes=3"
+expect "build: the module and the library" 0 "result=pass" "ko_bytes=3" "busmaster=none"
 echo "WARNING: modpost: missing MODULE_DESCRIPTION() in slotshield.o" > "$T/make.txt"
 run build "$A"
 expect "build: a modpost warning fails it" 1 "detail=module_warnings"
@@ -117,8 +163,8 @@ expect "build: a modpost warning fails it" 1 "detail=module_warnings"
 
 # info: load, bind, the link, the tool's view; always unloaded at the end
 run info "$A"
-expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=1 id_reset=0 id_reset_fail=0"
-check "info: unload, load, bind, lnk, then unload at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload "
+expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=2 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off"
+check "info: unload, load, bind, lnk, then unload and lnk at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload lnk "
 check "info: drv-load gets the commit and no words" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
 run info "$A" poll
 expect "info poll: poll mode" 0 "result=pass"
@@ -126,40 +172,141 @@ check "info poll: drv-load gets poll" "$(grep '^drv-load' "$T/calls")" "drv-load
 : > "$T/wrong-mode"
 run info "$A"
 expect "info: the wrong driver mode fails it" 1 "detail=info_fields"
-check "info: unloaded even on a failure" "$(tail -n 1 "$T/calls")" "drv-unload"
+check "info: unloaded even on a failure" "$(tail -n 2 "$T/calls" | tr '\n' ' ')" "drv-unload lnk "
 rm "$T/wrong-mode"
 lspci_file 2.5GT/s x4
 run info "$A"
 expect "info: a Gen1 link fails it" 1 "detail=link" "speed=2.5GT/s"
+lspci_file 5GT/s x4 RlxdOrd+
+run info "$A"
+expect "info: relaxed ordering left on fails it" 1 "detail=relaxed_ordering"
 lspci_file 5GT/s x4
+: > "$T/bm-stuck"
+run info "$A"
+expect "info: bus mastering still on after the unload fails it" 1 "detail=busmaster" "busmaster=on"
+rm "$T/bm-stuck"
 : > "$T/fail-bind"
 run info "$A"
 expect "info: a failed bind fails it" 1 "detail=drv_bind"
-check "info: unloaded after the failed bind" "$(tail -n 1 "$T/calls")" "drv-unload"
+check "info: unloaded after the failed bind" "$(tail -n 2 "$T/calls" | tr '\n' ' ')" "drv-unload lnk "
 rm "$T/fail-bind"
 : > "$T/fail-load"
 run info "$A"
-expect "info: a refused load fails it" 1 "detail=drv_load"
+expect "info: a refused load fails it" 1 "detail=drv_load" "busmaster=none"
 check "info: nothing to unload after a refused load" "$(grep -c '^drv-unload' "$T/calls")" 1
 rm "$T/fail-load"
 echo '2026-12-28T10:00:01-0500 bc2 kernel: BUG: kernel NULL pointer dereference, address: 0000000000000008' >> "$T/kernel.txt"
 run info "$A"
 expect "info: a BUG in the kernel log fails it" 1 "detail=kernel_log" "kernel_bad=1"
-echo "$probe" > "$T/kernel.txt"
+: > "$T/kernel.txt"
 echo '2026-12-28T10:00:01-0500 bc2 kernel: DMAR: [DMA Write NO_PASID] Request device [85:00.0] fault addr 0x10000000 [fault reason 0x05] PTE Write access is not set' >> "$T/kernel.txt"
 run info "$A"
 expect "info: a DMAR fault fails it" 1 "detail=dmar" "dmar=1"
+echo 0 > "$T/quiet"
 : > "$T/kernel.txt"
 run info "$A"
+rm "$T/quiet"
 expect "info: no probe line in the kernel log (an unreadable journal) fails it" 1 "detail=no_probe_line" "probe=0"
 run build "$A"
 expect "build: needs no probe line" 0 "result=pass" "probe=0"
 echo '2026-12-28T10:00:00-0500 bc2 kernel: slotshield 0000:85:00.0: BAR0 ID read ffffffffffffffff; function reset: 0; reread: 5353504300000003' > "$T/kernel.txt"
-echo "$probe" >> "$T/kernel.txt"
 echo '2026-12-28T10:00:02-0500 bc2 kernel: slotshield 0000:85:00.0: BAR0 ID read ffffffffffffffff; function reset: -25; not read again' >> "$T/kernel.txt"
 run info "$A"
-expect "info: probe's ID resets are counted, done and refused" 0 "result=pass" "probe=1 id_reset=1 id_reset_fail=1"
-echo "$probe" > "$T/kernel.txt"
+expect "info: probe's ID resets are counted, done and refused" 0 "result=pass" "probe=2 id_reset=1 id_reset_fail=1"
+: > "$T/kernel.txt"
+
+# a WARN: older kernels say "WARNING: CPU", 7.0 "WARNING: file:line at func, CPU#n", or without the file
+for w in 'WARNING: CPU: 3 PID: 1 at mm/slub.c:1 kfree+0x1/0x2' \
+  'WARNING: mm/slub.c:6700 at free_large_kmalloc+0x5a/0x80, CPU#3: insmod/4242' \
+  'WARNING: at free_large_kmalloc+0x5a/0x80, CPU#3: insmod/4242'; do
+  echo "2026-12-28T10:00:01-0500 bc2 kernel: $w" > "$T/kernel.txt"
+  run info "$A"
+  expect "info: '$w' fails it" 1 "detail=kernel_log" "kernel_bad=1"
+done
+: > "$T/kernel.txt"
+
+# the IOMMU must translate for the card before the driver may load (plan 6.D Task 20)
+run info "$A"
+expect "iommu: DMA-FQ goes on" 0 "result=pass" "iommu=DMA-FQ"
+echo DMA > "$P/iommu_group/type"
+run info "$A"
+expect "iommu: DMA goes on" 0 "result=pass" "iommu=DMA"
+iommu_bad() { # iommu_bad <name> <the field's value>
+  run info "$A"
+  expect "iommu: $1 fails it" 1 "detail=iommu" "iommu=$2" "busmaster=none"
+  check "iommu: $1: nothing loaded" "$(grep -c '^drv-load\|^drv-bind' "$T/calls")" 0
+}
+echo identity > "$P/iommu_group/type"
+iommu_bad identity identity
+echo unknown > "$P/iommu_group/type"
+iommu_bad "an unknown type" unknown
+rm "$P/iommu_group/type"
+iommu_bad "a missing type" none
+mkdir "$P/iommu_group/type" # there, but it can't be read (the test may run as root)
+iommu_bad "an unreadable type" none
+rmdir "$P/iommu_group/type"
+echo DMA-FQ > "$P/iommu_group/type"
+echo 0x1557 > "$P/device"
+iommu_bad "no card" none
+echo 0x1556 > "$P/device"
+
+# a card that was lost: the run fails, and never loads again (rev-6d's finding 1). Each line as
+# the driver prints it, written at the n-th unload; the first is the one before the first load.
+K='2026-12-29T10:00:01-0500 bc2 kernel: slotshield 0000:85:00.0:'
+stuck='the card did not come back from its soft reset (-110), STATUS 2; reprogram it before loading the driver again'
+lost() { # lost <what> <the unload it comes at> <loads allowed> <mode> [words]
+  what=$1 at=$2 loads=$3
+  shift 3
+  echo "$K $line" > "$T/unload-$at"
+  run "$1" "$A" ${2:+"$2"}
+  rm "$T/unload-$at"
+  : > "$T/kernel.txt"
+  expect "$1: $what fails it" 1 "detail=card_lost" "card_lost=1"
+  check "$1: $what: no load after it" "$(grep -c '^drv-load' "$T/calls")" "$loads"
+}
+for line in "$stuck" 'the card stopped answering; jobs fail with ENODEV' \
+  'the card still shows a read pending, or is gone' \
+  'the card did not start: -110, STATUS 2; reprogram it before loading the driver again'; do
+  lost "'${line%%[;,(]*}' at the unload" 2 1 info
+done
+line=$stuck
+lost "a reset that failed at the unload before the first load" 1 0 info
+lost "a reset that failed at an unload" 2 1 modes
+lost "a reset that failed at an unload" 2 1 handback
+check "handback: no VFIO sweep on a lost card" "$(grep -c '^loopback' "$T/calls")" 0
+lost "a reset that failed at the first cycle" 2 1 reload
+lost "a reset that failed at the third cycle" 6 3 reload
+echo "$K $stuck" > "$T/at-remove"
+run reload "$A"
+rm "$T/at-remove"
+expect "reload: a reset that failed at the remove fails it" 1 "detail=card_lost"
+check "reload: a reset that failed at the remove: no rescan, no rebind" "$(grep -c '^rescan\|^drv-bind' "$T/calls")" 1
+: > "$T/kernel.txt"
+# a journal that can't be read, or stops being readable: nothing would show a lost card, so every bind
+# must add a probe line before the card is used again (rev-6d, second round)
+quiet() { # quiet <probe lines the journal shows> <loads allowed> <mode>
+  echo "$1" > "$T/quiet"
+  run "$3" "$A"
+  rm "$T/quiet"
+  expect "$3: a journal that stops after $1 probe lines fails it" 1 "detail=no_probe_line" "probe=$1"
+  check "$3: a journal that stops after $1 probe lines: the loads" "$(grep -c '^drv-load' "$T/calls")" "$2"
+}
+quiet 0 1 modes
+quiet 2 2 modes # the second load is the last: caught at the end of the run
+quiet 0 1 handback
+check "handback: no VFIO sweep without the load's probe line" "$(grep -c '^loopback' "$T/calls")" 0
+quiet 2 2 handback
+quiet 2 1 reload # stops at the rescan
+quiet 4 2 reload # at the first cycle
+quiet 10 5 reload
+quiet 22 11 reload # at the last cycle
+: > "$T/kernel.txt"
+
+# run-driver.sh knows a lost card by the driver's wording, so the driver must still say each of these
+for p in $(sed -n "s/^LOST='.*the card (\(.*\))'$/\1/p" "$D/run-driver.sh" | tr ' |' '_ '); do
+  p="the card $(echo "$p" | tr _ ' ')"
+  check "the driver prints '$p'" "$(cat "$D"/ss_cdev.c "$D"/ss_pci.c | grep -q "\"$p" && echo yes)" yes
+done
 
 # loop and procs
 run loop "$A"
@@ -184,7 +331,7 @@ check "recover: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;recov
 
 # reload: removed under a running loop, rescanned, rebound, 10 cycles, then a loop
 run reload "$A"
-expect "reload: removed under load, rebound, 10 cycles, a loop" 0 "result=pass" "busy=1" "cycles=10" "loop=0"
+expect "reload: removed under load, rebound, 10 cycles, a loop" 0 "result=pass" "busy=1" "cycles=10" "loop=0" "probe=24"
 check "reload: 11 loads" "$(grep -c '^drv-load' "$T/calls")" 11
 check "reload: remove, then rescan" "$(grep -E '^(remove|rescan)' "$T/calls" | tr '\n' ' ')" "remove rescan "
 echo 0 > "$T/busy-rc"
@@ -194,14 +341,78 @@ echo 1 > "$T/busy-rc"
 
 # modes: interrupt mode, then poll mode
 run modes "$A"
-expect "modes: interrupt then poll" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0"
+expect "modes: interrupt then poll" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0" "probe=4"
 check "modes: drv-load without, then with poll" "$(grep '^drv-load' "$T/calls" | tr '\n' ';')" "drv-load $A;drv-load $A poll;"
 
 # handback: the driver, then VFIO, then the driver again
 run handback "$A"
-expect "handback: driver, VFIO sweep, driver" 0 "result=pass" "before=0" "vfio=0" "after=0"
+expect "handback: driver, VFIO sweep, driver" 0 "result=pass" "before=0" "vfio=0" "after=0" "probe=3"
 check "handback: the order of calls" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" \
-  "drv-unload drv-load drv-bind lnk drv-unload loopback drv-unload drv-load drv-bind lnk drv-unload "
+  "drv-unload drv-load drv-bind lnk drv-unload lnk loopback drv-unload drv-load drv-bind lnk drv-unload lnk "
+
+# the engine image's modes (plan 6.D): each needs the engine, and the loopback modes refuse it
+: > "$T/engine"
+run kat "$A"
+expect "kat: the engine image, every NIST case" 0 "result=pass" "info=0" "kat=0"
+check "kat: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;kat;info;"
+# The thread's 10 ms backstop finishes every job even if no interrupt ever comes, so kat counts them
+expect "kat: an interrupt per job" 0 "kat_jobs=167" "kat_irqs=167"
+kat_count() { # <name> <exit> <completed> <irqs> [words]: a kat whose last info shows these counters
+  echo "$3 $4" > "$T/kat-count"
+  run kat "$A" ${5:-}
+  if [ "$2" = 0 ]; then expect "$1" 0 "result=pass"; else expect "$1" 1 "detail=interrupts" "kat=0"; fi
+  rm "$T/kat-count"
+}
+kat_count "kat: no interrupt at all fails it" 1 168 0
+kat_count "kat: one interrupt, then none, fails it" 1 168 1
+kat_count "kat: under one interrupt for two jobs fails it" 1 168 83
+kat_count "kat: some completions share an interrupt" 0 168 84
+kat_count "kat: more interrupts than jobs fails it" 1 168 169
+kat_count "kat: no jobs counted fails it" 1 1 0
+kat_count "kat: poll mode, no interrupts" 0 168 0 poll
+kat_count "kat: an interrupt in poll mode fails it" 1 168 1 poll
+run einfo "$A"
+expect "einfo: the engine image, interrupts" 0 "result=pass" "info=0"
+check "einfo: info only" "$(tr '\n' ';' < "$T/tool-calls")" "info;"
+run einfo "$A" poll
+expect "einfo: the engine image, poll" 0 "result=pass" "info=0"
+run chains "$A"
+expect "chains: 8 processes" 0 "result=pass" "chains=0"
+check "chains: 100,000 chains in 8 processes" "$(tail -n 1 "$T/tool-calls")" "procs 8 chains 12500"
+run statuses "$A"
+expect "statuses: the engine's statuses" 0 "result=pass" "statuses=0"
+check "statuses: the tool's call" "$(tail -n 1 "$T/tool-calls")" "statuses"
+lost "a reset that failed at an unload" 2 1 emodes
+run emodes "$A"
+expect "emodes: interrupt then poll on the engine" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0"
+check "emodes: engine-sized runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 20000;latency 2000;info;rate 20000;latency 2000;cycles 200;"
+# ereset: jobs in flight when a client dies or the card is reset (plan 6.D Task 18)
+cp "$T/kernel.txt" "$T/kernel.keep"
+run ereset "$A"
+expect "ereset: refused without debug" 1 "detail=ereset_needs_debug"
+check "ereset: nothing loaded" "$(cat "$T/calls")" ""
+run ereset "$A" debug
+expect "ereset: no reset line in the kernel log fails it" 1 "detail=no_reset_line" "card_reset_lines=0"
+echo '2026-12-29T10:00:01-0500 bc2 kernel: slotshield 0000:85:00.0: card soft-reset: 1 resets, 1 ring errors, 0 timeouts, 0 mid-answer' >> "$T/kernel.txt"
+run ereset "$A" debug
+expect "ereset: on a debug build, with its reset lines" 0 "result=pass" "kill=0" "reset=0" "kat=0" "card_reset_lines=1"
+check "ereset: kills, resets, then every KAT" "$(tr '\n' ';' < "$T/tool-calls")" "info;kill 100;reset 10000;kat;"
+: > "$T/fail-kat"
+run ereset "$A" debug
+expect "ereset: a bad KAT after the resets fails it" 1 "detail=kat_after_reset"
+rm "$T/fail-kat"
+run statuses "$A"
+expect "statuses: a card reset nobody asked for fails it" 1 "detail=card_reset" "statuses=0"
+mv "$T/kernel.keep" "$T/kernel.txt"
+run info "$A"
+expect "info: the engine image where loopback is expected fails it" 1 "detail=info_fields"
+rm "$T/engine"
+run kat "$A"
+expect "kat: the loopback image fails it" 1 "detail=info_fields"
+run einfo "$A"
+expect "einfo: the loopback image fails it" 1 "detail=info_fields"
+run kat "$A"
+check "kat: no KAT on the wrong image" "$(grep -c '^kat' "$T/tool-calls")" 0
 
 # bad input
 run info abc
@@ -209,19 +420,67 @@ expect "a short commit is refused" 1 "detail=bad_commit"
 run frobnicate "$A"
 check "an unknown mode: usage, exit 2" "$RC" 2
 
+# a time limit: the driver may not stay loaded. dash runs its trap only once the foreground tool has
+# returned. It does, because timeout signals the whole process group: "tool-ended" comes first
+: > "$T/hang-loop"
+mkdir -p "$T/sys/module"
+LIMIT=2 run loop "$A"
+expect "a time limit: the run ends with a verdict" 124 "result=fail" "detail=timeout" "busmaster=off"
+check "a time limit: the tool is ended, then the driver unloaded" "$(tail -n 3 "$T/calls" | tr '\n' ' ')" "tool-ended drv-unload lnk "
+rm "$T/hang-loop"
+: > "$T/hang-load"
+LIMIT=2 run info "$A"
+expect "a time limit during drv-load: a verdict" 124 "result=fail" "detail=timeout"
+check "a time limit during drv-load: the driver is unloaded" "$(tail -n 2 "$T/calls" | tr '\n' ' ')" "drv-unload lnk "
+rm "$T/hang-load"
+
 # fetch-run.sh: a local repository stands in for GitHub
 R=$T/repo
 git init -q "$R"
 git -C "$R" config uploadpack.allowAnySHA1InWant true
 mkdir -p "$R/sw/driver"
-printf '#!/bin/sh\necho "ran $* out=$SSDRV_OUT"\n' > "$R/sw/driver/run-driver.sh"
+mkdir -p "$R/sw/bench"
+printf '#!/bin/sh\necho "ran $* out=$SSDRV_OUT"\ncat "$FAKE/probe-line" >> "$FAKE/kit-log"\n[ ! -e "$FAKE/fail-run" ] || exit 1\n[ ! -e "$FAKE/hang-run" ] || sleep 20\n' \
+  > "$R/sw/driver/run-driver.sh"
+cp "$D/../bench/kit-run.sh" "$R/sw/bench/"
 git -C "$R" add -A
 git -C "$R" -c user.name=t -c user.email=t@t commit -q -m one
 C=$(git -C "$R" rev-parse HEAD)
 mkdir -p "$T/fr"
-out=$(cd "$T/fr" && SSDRV_REPO=$R sh -c ". '$D/fetch-run.sh'; ss_fetch_run info $C poll" 2>&1)
-check "fetch-run: runs that commit's run-driver.sh, captures in the run's out/" "$out" "ran info $C poll out=$T/fr/out"
-out=$(cd "$T/fr" && SSDRV_REPO=$R sh -c ". '$D/fetch-run.sh'; ss_fetch_run info $A" 2>&1)
+# The guard's own fakes: the card's sysfs above, and a kernel log that starts with the boot, as the
+# guard demands. It holds an old probe line; each run adds its own, the only one the guard may keep
+printf '%s\n' '2026-12-28T09:00:00-0500 bc2 kernel: Linux version 7.0.0' "$probe" > "$T/kit-log"
+fetch() { # fetch <arguments>: ss_fetch_run in $T/fr
+  out=$(cd "$T/fr" && FAKE=$T SSDRV_REPO=$R KIT_SYS=$T/sys KIT_PROC=$T/proc KIT_JOURNAL="$T/bin/kitlog" \
+    sh -c '. "$0"; ss_fetch_run "$@"' "$D/fetch-run.sh" "$@" 2>&1)
+  RC=$?
+  LAST=$(printf '%s\n' "$out" | tail -n 1)
+  printf '%s\n' "$out" > "$T/out.txt"
+}
+printf '#!/bin/sh\ncat "$FAKE/kit-log"\n' > "$T/bin/kitlog"
+chmod +x "$T/bin/kitlog"
+fetch 60 info "$C" poll
+check "fetch-run: runs that commit's run-driver.sh, captures in the run's out/" \
+  "$(grep '^ran' "$T/out.txt")" "ran info $C poll out=$T/fr/out"
+expect "fetch-run: the guard's verdict is the last line" 0 "KIT_RESULT step=info result=pass rc=0"
+check "fetch-run: the guard's kernel log is in the run's out/" "$(grep -c 'SSPC v3' "$T/fr/out/kit-info-kernel.txt")" 1
+: > "$T/fail-run"
+fetch 60 info "$C"
+expect "fetch-run: a failed run fails" 1 "KIT_RESULT step=info result=fail rc=1" "detail=command"
+rm "$T/fail-run"
+: > "$T/hang-run"
+fetch 1 info "$C"
+expect "fetch-run: a run past its limit fails" 1 "KIT_RESULT step=info result=fail rc=124" "detail=timeout"
+rm "$T/hang-run"
+mkdir -p "$T/sys/module/slotshield"
+fetch 60 info "$C"
+expect "fetch-run: a driver still loaded: nothing runs" 1 "KIT_RESULT step=info result=fail" "detail=driver_loaded"
+check "fetch-run: a driver still loaded: run-driver.sh didn't start" "$(grep -c '^ran' "$T/out.txt")" 0
+rmdir "$T/sys/module/slotshield"
+fetch info "$C"
+expect "fetch-run: no time limit is refused" 1 "SSDRV_RESULT" "result=fail detail=no_limit"
+check "fetch-run: the text a run sends fits Subaya's 4096 characters" "$(($(wc -m < "$D/fetch-run.sh") < 3700))" 1
+fetch 60 info "$A"
 case $out in
   *"SSDRV_RESULT mode=info result=fail detail=fetch"*) echo "ok   fetch-run: a commit the repository lacks fails" ;;
   *) echo "FAIL fetch-run: a commit the repository lacks: $out"; fails=$((fails + 1)) ;;

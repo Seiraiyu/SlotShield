@@ -144,36 +144,78 @@ static void ss_fail_all(struct ss_ring *r, int err)
 	r->inflight = 0;
 }
 
+/* The card doesn't answer or didn't finish its soft reset: dead; ss_ring_shutdown() says why */
+static int ss_ring_lost(struct ss_ring *r, int rc)
+{
+	r->dead = 1;
+	r->stop_rc = rc;
+	return rc;
+}
+
 /*
- * Soft reset, then both rings from scratch: every buffer wiped, every C2H buffer posted, both
- * channels enabled. A card that doesn't come back is marked dead.
+ * Soft reset, and wait for it: from then on our DMA starts nothing new. PF_PCIE may still hold a
+ * write, though: Microchip's guide lets it accept one before sending it, and send a register
+ * read's completion first. So wait SS_RING_DRAIN_US more for it to send what it holds, then read
+ * once more, which pushes writes already on the link into memory. The guide gives no bound for
+ * that, so the wait makes a later write very unlikely, not impossible (plan 6.D Task 20, point 4).
+ * It helps a recovery, before the wipe, and the unload, before bus mastering ends. It doesn't help
+ * the load: bus mastering is still off there, so PF_PCIE should send nothing while we wait.
+ * A card that doesn't come back is marked dead but may still write to memory; its owner then calls
+ * ss_ring_shutdown(), which ends its DMA and wipes, or, if ss_ring_init() failed, ends the DMA and
+ * frees.
  */
-static int ss_ring_start(struct ss_ring *r)
+static int ss_ring_quiesce(struct ss_ring *r)
 {
 	u64 end, ctrl;
+
+	ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_RESET);
+	end = ss_now(r) + (u64)SS_RING_RESET_US * 1000;
+	for (;;) {
+		ctrl = ss_rd(r, SSDMA_OFF_R_CTRL);
+		if (ctrl == ~0ull)	/* the link is down or the card was reprogrammed */
+			return ss_ring_lost(r, -ENODEV);
+		if (!(ctrl & SS_CTRL_RESET))
+			break;
+		if (ss_now(r) > end)
+			return ss_ring_lost(r, -ETIMEDOUT);
+		r->p->delay_us(r->p->ctx, 10);
+	}
+	r->p->delay_us(r->p->ctx, SS_RING_DRAIN_US);
+	if (ss_rd(r, SSDMA_OFF_R_CTRL) == ~0ull)
+		return ss_ring_lost(r, -ENODEV);
+	return 0;
+}
+
+/*
+ * After ss_ring_quiesce() and before the wipe: did the reset cut an answer short? Every posted C2H
+ * buffer was wiped, and an answer's first word is never 0, so the first buffer with no status yet
+ * holds something only if the card was part way through writing an answer to it.
+ */
+static int ss_ring_mid_answer(const struct ss_ring *r)
+{
+	u32 i, s;
+
+	for (i = 0; i < r->n; i++) {
+		s = ss_slot(r, (u16)(r->c_head + i));
+		if (!(ss_ld32(ss_desc(r, 1, s) + SS_DESC_STATUS) & (SSDMA_ST_DONE | SSDMA_ST_ERR)))
+			return ss_get32(r->m.buf[1][s]) != 0;
+	}
+	return 0;
+}
+
+/*
+ * On a quiet card, both rings from scratch: every buffer wiped, every C2H buffer posted, both
+ * channels enabled. The wipe comes after the soft reset, never before: until then the card can
+ * still write an answer into a buffer already wiped.
+ */
+static void ss_ring_fill(struct ss_ring *r)
+{
 	u32 i;
 	int ch;
 
 	for (ch = 0; ch < 2; ch++)
 		memset(r->m.desc[ch], 0, (size_t)r->n * SSDMA_DESC_BYTES);
 	ss_wipe_all(r);
-	ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_RESET);
-	end = ss_now(r) + (u64)SS_RING_RESET_US * 1000;
-	for (;;) {
-		ctrl = ss_rd(r, SSDMA_OFF_R_CTRL);
-		if (ctrl == ~0ull) {
-			/* all ones: the link is down or the card was reprogrammed */
-			r->dead = 1;
-			return -ENODEV;
-		}
-		if (!(ctrl & SS_CTRL_RESET))
-			break;
-		if (ss_now(r) > end) {
-			r->dead = 1;
-			return -ETIMEDOUT;
-		}
-		r->p->delay_us(r->p->ctx, 10);
-	}
 	ss_wr(r, SSDMA_OFF_R_H2C_BLK + SSDMA_OFF_C_BASE, r->m.desc_bus[0]);
 	ss_wr(r, SSDMA_OFF_R_H2C_BLK + SSDMA_OFF_C_LOG2, r->log2);
 	ss_wr(r, SSDMA_OFF_R_C2H_BLK + SSDMA_OFF_C_BASE, r->m.desc_bus[1]);
@@ -191,13 +233,14 @@ static int ss_ring_start(struct ss_ring *r)
 	ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_EN);
 	r->hold = 0;
 	ss_wr(r, SS_C2H_TAIL, r->c_tail);
-	return 0;
 }
 
 int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 		 const struct ss_ring_mem *m, struct ss_ring_job *jobs,
 		 unsigned int log2, u64 timeout_ns)
 {
+	int rc;
+
 	memset(r, 0, sizeof(*r));
 	if (log2 < 1 || log2 > 12)
 		return -EINVAL;
@@ -214,7 +257,13 @@ int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 		r->dead = 1;
 		return -ENODEV;
 	}
-	return ss_ring_start(r);
+	rc = ss_ring_quiesce(r);
+	if (rc)
+		return rc;
+	/* only now: a card stuck since an earlier load must not finish its write to that memory */
+	r->p->dma_on(r->p->ctx);
+	ss_ring_fill(r);
+	return 0;
 }
 
 u8 *ss_ring_reserve(struct ss_ring *r)
@@ -275,11 +324,19 @@ static void ss_job_settle(struct ss_ring_job *j)
 /* A ring error or a passed deadline: fail everything in flight, reset, start again */
 static int ss_ring_recover(struct ss_ring *r, int why)
 {
+	int rc;
+
 	if (why == -EIO)
 		r->st.ring_errors++;
 	r->st.resets++;
 	ss_fail_all(r, why);
-	return ss_ring_start(r);
+	rc = ss_ring_quiesce(r);
+	if (rc)
+		return rc;
+	if (ss_ring_mid_answer(r))
+		r->st.mid_answer++;
+	ss_ring_fill(r);
+	return 0;
 }
 
 static int ss_any_expired(const struct ss_ring *r)
@@ -406,11 +463,8 @@ int ss_ring_irq(struct ss_ring *r)
 	if (got < 0)
 		return got;
 	pend = ss_rd(r, SSDMA_OFF_R_IRQ_PEND);
-	if (pend == ~0ull) {
-		/* all ones: the link is down or the card was reprogrammed */
-		r->dead = 1;
-		return -ENODEV;
-	}
+	if (pend == ~0ull)	/* the link is down or the card was reprogrammed */
+		return ss_ring_lost(r, -ENODEV);
 	if (pend) {
 		ss_wr(r, SSDMA_OFF_R_IRQ_PEND, pend);
 		(void)ss_rd(r, SSDMA_OFF_R_IRQ_PEND);	/* flushes the posted clear */
@@ -461,27 +515,26 @@ int ss_ring_probe_image(struct ss_ring *r)
 	return r->probe_kind;
 }
 
-void ss_ring_shutdown(struct ss_ring *r, int err)
+int ss_ring_shutdown(struct ss_ring *r, int err)
 {
-	u64 end, ctrl;
-
-	if (!r->dead) {
-		/* the soft reset stops both channels at a burst boundary: no DMA after it */
-		ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_RESET);
-		end = ss_now(r) + (u64)SS_RING_RESET_US * 1000;
-		for (;;) {
-			ctrl = ss_rd(r, SSDMA_OFF_R_CTRL);
-			if (ctrl == ~0ull || !(ctrl & SS_CTRL_RESET) || ss_now(r) > end)
-				break;
-			r->p->delay_us(r->p->ctx, 10);
-		}
-	}
+	if (!r->dead)
+		ss_ring_quiesce(r);	/* a failure is in stop_rc */
+	/* a card that never finished its reset can still write: end that before the wipe */
+	r->p->dma_off(r->p->ctx);
 	ss_fail_all(r, err);
 	ss_wipe_all(r);
 	r->dead = 1;
+	return r->stop_rc;
 }
 
 void ss_ring_dbg_hold(struct ss_ring *r)
 {
 	r->hold = 1;
+}
+
+int ss_ring_dbg_reset(struct ss_ring *r)
+{
+	if (r->dead)
+		return -ENODEV;
+	return ss_ring_recover(r, -EIO);
 }

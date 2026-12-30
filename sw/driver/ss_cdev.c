@@ -17,6 +17,7 @@
 #include <linux/uaccess.h>
 
 #include "ss_drv.h"
+#include "ssdma_regs.h"
 #include "uapi/slotshield.h"
 
 static unsigned int poll_us = 5;
@@ -24,17 +25,52 @@ module_param(poll_us, uint, 0444);
 MODULE_PARM_DESC(poll_us,
 		 "poll mode: microseconds between reaps while jobs are in flight (default 5)");
 
-/* Under d->lock: the card stops, every job in flight fails ENODEV, every waiter wakes */
+/*
+ * Under d->lock: ss_ring_shutdown(), and an error line if the card didn't finish its soft reset,
+ * here or in a recovery before. That line is the operator's cue to reprogram the card before the
+ * next load (plan 6.D Task 20); run-driver.sh looks for it.
+ */
+void ss_stop_card(struct ssd *d)
+{
+	int rc = ss_ring_shutdown(&d->ring, -ENODEV);
+
+	if (rc)
+		dev_err(&d->pdev->dev,
+			"the card did not come back from its soft reset (%d), STATUS %llx; reprogram it before loading the driver again\n",
+			rc, d->plat.rd(d, SSDMA_OFF_R_STATUS));
+}
+
+/*
+ * Under d->lock: the card stops, its DMA ends, every job in flight fails ENODEV, every waiter
+ * wakes. It sleeps, so call it only from process context (the thread, the MSI's thread, an
+ * ioctl, remove).
+ */
 void ss_mark_dead(struct ssd *d)
 {
 	struct ssf *f;
 
 	if (d->dead)
 		return;
-	ss_ring_shutdown(&d->ring, -ENODEV);
+	ss_stop_card(d);
 	WRITE_ONCE(d->dead, 1);
 	list_for_each_entry(f, &d->files, node)
 		wake_up_interruptible(&f->wq);
+}
+
+/*
+ * Under d->lock, after anything that may have recovered the ring: says so in the kernel log (plan
+ * 6.D). Rate-limited: a card that resets in a loop must not flood it; SS_IOC_INFO has the counts.
+ */
+static void ss_log_reset(struct ssd *d)
+{
+	const struct ss_ring_stats *st = &d->ring.st;
+
+	if (st->resets == d->resets_logged)
+		return;
+	d->resets_logged = st->resets;
+	dev_warn_ratelimited(&d->pdev->dev,
+			     "card soft-reset: %llu resets, %llu ring errors, %llu timeouts, %llu mid-answer\n",
+			     st->resets, st->ring_errors, st->timeouts, st->mid_answer);
 }
 
 /* The ring core's done(), under d->lock */
@@ -81,6 +117,7 @@ irqreturn_t ss_irq_thread(int irq, void *arg)
 			"the card stopped answering; jobs fail with ENODEV\n");
 		ss_mark_dead(d);
 	}
+	ss_log_reset(d);
 	mutex_unlock(&d->lock);
 	return IRQ_HANDLED;
 }
@@ -98,6 +135,7 @@ int ss_thread(void *arg)
 				"the card stopped answering; jobs fail with ENODEV\n");
 			ss_mark_dead(d);
 		}
+		ss_log_reset(d);
 		busy = !d->dead && d->ring.inflight;
 		mutex_unlock(&d->lock);
 		if (busy && d->irq)
@@ -183,6 +221,7 @@ static long ss_ioctl_info(struct ssf *f, void __user *arg)
 	i.resets = d->ring.st.resets;
 	i.ring_errors = d->ring.st.ring_errors;
 	i.irqs = d->irqs;
+	i.mid_answer = d->ring.st.mid_answer;
 	mutex_unlock(&d->lock);
 	return copy_to_user(arg, &i, sizeof(i)) ? -EFAULT : 0;
 }
@@ -325,8 +364,11 @@ static long ss_ioctl_reap(struct ssf *f, void __user *arg)
 }
 
 #ifdef SS_DEBUG
-/* SS_IOC_DBG_HOLD, debug builds only (plan 6.C): the recovery test's wedged card */
-static long ss_ioctl_dbg_hold(struct ssf *f)
+/*
+ * SS_IOC_DBG_HOLD, debug builds only (plan 6.C): the recovery test's wedged card. noinline
+ * keeps the symbol, which drv-build looks for (none in a release build).
+ */
+static noinline long ss_ioctl_dbg_hold(struct ssf *f)
 {
 	struct ssd *d = f->d;
 	long rc = 0;
@@ -336,6 +378,23 @@ static long ss_ioctl_dbg_hold(struct ssf *f)
 		rc = -ENODEV;
 	else
 		ss_ring_dbg_hold(&d->ring);
+	mutex_unlock(&d->lock);
+	return rc;
+}
+
+/* SS_IOC_DBG_RESET, debug builds only (plan 6.D): a ring error on demand, with jobs in flight */
+static noinline long ss_ioctl_dbg_reset(struct ssf *f)
+{
+	struct ssd *d = f->d;
+	long rc = -ENODEV;
+
+	mutex_lock(&d->lock);
+	if (!d->dead) {
+		rc = ss_ring_dbg_reset(&d->ring);
+		if (rc < 0)
+			ss_mark_dead(d);
+		ss_log_reset(d);
+	}
 	mutex_unlock(&d->lock);
 	return rc;
 }
@@ -356,6 +415,8 @@ static long ss_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 #ifdef SS_DEBUG
 	case SS_IOC_DBG_HOLD:
 		return ss_ioctl_dbg_hold(f);
+	case SS_IOC_DBG_RESET:
+		return ss_ioctl_dbg_reset(f);
 #endif
 	default:
 		return -ENOTTY;
