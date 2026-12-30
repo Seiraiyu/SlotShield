@@ -484,7 +484,7 @@ module SsDmaC2h #(
       end
       last_q  <= last_q || (s_take && (s_final != 3'd0));
       b_err_q <= b_err_q || (i_bvalid && k_st && (i_bresp != 2'b00));
-      head_q  <= (i_bvalid && k_st && !k_err && !b_err_q && (i_bresp == 2'b00)) ? (head_q + 16'd1) : head_q;
+      head_q  <= (i_bvalid && k_st && !k_err && !b_err_q && (i_bresp == 2'b00)) ? (head_q + ((head_q == 16'd5) ? 16'd2 : 16'd1)) : head_q;
       if (i_bvalid && k_st && !b_err_q && (i_bresp != 2'b00)) begin
         err_q     <= ERR_STATUS;
         err_idx_q <= head_q;
