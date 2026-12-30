@@ -19,7 +19,7 @@
 #   gone     the card taken away under load and brought back, with both policies; and nginx started without it
 #   limit    (debug driver) how long a held card can hold up one operation, when signals arrive too
 #   short    HAProxy with 8 threads, and OpenVPN with the card at both ends: do many threads of one process, and two
-#            programs at once, work on the real driver? (plan 8.D, build 1050; no resets)
+#            programs at once, work on the real driver? And what a chroot without the device looks like (plan 8.D; no resets)
 #   haproxy  8 threads through the gate, 20 reloads under load, and up to 256 new threads at once
 #   tunnels  OpenVPN: 100 sessions with one renegotiation each, then the same with the card at both ends
 #   happens  (debug driver) `resets` and `gone` for HAProxy
@@ -591,7 +591,27 @@ short() {
   VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS=$BOTH
   tunnel "OpenVPN, the card at both ends" 20
   VPN_CONF='' SS_GATE_OPS=''
-  note "a normal user can make a chroot here: $(unshare -r true 2>/dev/null && echo yes || echo no)"
+  down
+  for APP in haproxy openvpn; do hidden || return; done
+}
+hidden() { # what a chroot does to the device: it was there at the start, and a thread's first handshake can't find it.
+           # A chroot needs root here, so the device's name is a link that goes away (the real chroot: tls-apps)
+  ln -sf "$GATE_DEV" "$W/node"
+  SET="device = $W/node"
+  start fail "$MODULE" || { SET=; return 1; }
+  SET=
+  check_start
+  is "$APP, the device's name is there at the start: slotshield-provcheck" $? 0
+  rm "$W/node"
+  if [ $APP = haproxy ]; then set -- load -n 4; else set -- vpn 4 0; fi
+  VPN_WAIT=3 "$@" > "$W/hidden" 2>&1
+  is "$APP, then it is gone: handshakes" "$(field handshakes "$W/hidden")" 0
+  is "$APP: its log says why" "$(grep -o 'card down (No such file or directory)' "$R/logs/error.log" | head -n 1)" "card down (No such file or directory)"
+  ln -s "$GATE_DEV" "$W/node"
+  sleep 1.5 # the provider looks again once a second
+  "$@" > "$W/hidden" 2>&1
+  is "$APP, and back again: failed" "$(field failed "$W/hidden")" 0
+  down
 }
 happens() {
   APP=haproxy
