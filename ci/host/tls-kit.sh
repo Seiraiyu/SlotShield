@@ -5,14 +5,18 @@
 # ci/host/tls-kit.sh: the bench script's rehearsal (plan 8.C). Every step of sw/provider/tools/kit-tls.sh
 # runs here on the card fake with smaller counts, so that a kit session isn't the first time its lines are
 # run. ss-fakectl stands in for slotshield-tool, and a script for the root helper. Then the runs that must
-# fail. What it can't rehearse: speeds, AVX2, Ubuntu's nginx, the driver's threads, and a signal that
+# fail. `tls-kit.sh apps` does it for the HAProxy and OpenVPN steps (plan 8.D).
+# What it can't rehearse: speeds, AVX2, Ubuntu's nginx, the driver's threads, and a signal that
 # restarts a system call. Subaya host lane, nightly.
-# Ends with one line: REPO_CHECK name=tls-kit result=pass|fail|error
+# Ends with one line: REPO_CHECK name=tls-kit[-apps] result=pass|fail|error
 set -u
-JOB=tls-kit
+JOB=tls-kit${1:+-$1}
 . "$(dirname "$0")/tls-lib.sh"
-tls_setup oqs nginx oqsclient go
-clients
+if [ "${1:-}" = apps ]; then tls_setup nginx haproxy openvpn
+else
+  tls_setup oqs nginx oqsclient go
+  clients
+fi
 cp "$B/ss-prov-test" "$S/bin/"
 ctl new
 : > "$W/device"
@@ -37,18 +41,6 @@ step() { # step <step> [setting...]
     KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2= KIT_CYCLES=10000000 KIT_SLACK_MS=1000 KIT_PATH=$LIBPATH KIT_NGINX="$S/bin/nginx" "$@" \
     sh "$ROOT/sw/provider/tools/kit-tls.sh" "$s" > "$W/$s.txt" 2>&1
 }
-BAD=
-for x in nist hands ubuntu load cost sleep kills reloads resets gone limit; do
-  step $x || BAD="$BAD $x"
-  cat "$W/$x.txt"
-  at "$x"
-done
-step probe # this machine may lack AVX2 and be older than the bench host; nothing else may be wrong
-cat "$W/probe.txt"
-if grep '^CHECK FAILED' "$W/probe.txt" | grep -qv 'AVX2'; then BAD="$BAD probe"; fi
-grep -q '^KITTLS_RESULT step=probe' "$W/probe.txt" || BAD="$BAD probe"
-# an error of the shell or of awk in the bench script, such as sums on a number that isn't one, must not hide in a pass
-if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
 red() { # red <what> <step> <the check that must fail> [setting...]
   w=$1 x=$2 c=$3
   shift 3
@@ -60,6 +52,38 @@ cat > "$W/deaf" <<END
 #!/bin/sh
 echo "inflight 0"; echo "submitted 5, completed 5, timeouts 0, resets 0"
 END
+BAD=
+if [ "${1:-}" = apps ]; then
+  # the fake is so slow that eight new threads at once can use up the default 100 ms, which the kit's card can't. And
+  # 256 threads need 512 jobs, over a second
+  sed -i 's/^answer_wait_ms = 100/answer_wait_ms = 10000/' "$S/conf/openssl-card.cnf"
+  grep -q '^answer_wait_ms = 10000' "$S/conf/openssl-card.cnf" || die error "no answer_wait_ms to raise"
+  for x in short haproxy tunnels happens vpnpens; do
+    step $x KIT_THREADS="16 256" || BAD="$BAD $x"
+    cat "$W/$x.txt"
+    at "$x"
+  done
+  # an error of the shell or of awk in the bench script must not hide in a pass
+  if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
+  red "jobs that the driver never saw" tunnels "OpenVPN, the card at the servers: the gate" KIT_TOOL="sh $W/deaf"
+  red "fewer clients than threads, so no burst" haproxy "16 threads: at least 63% of them" KIT_THREADS=16 KIT_CLIENTS=8
+  red "no provider, so the CPU did it" short "HAProxy, 8 threads: the gate" KIT_MODULE="$W/no.so"
+  red "a card that never went away" vpnpens "fail: handshakes without the card" KIT_HELPER=true
+  [ -z "$BAD" ] || die fail "$(echo $BAD)"
+  out pass
+  exit
+fi
+for x in nist hands ubuntu load cost sleep kills reloads resets gone limit; do
+  step $x || BAD="$BAD $x"
+  cat "$W/$x.txt"
+  at "$x"
+done
+step probe # this machine may lack AVX2 and be older than the bench host; nothing else may be wrong
+cat "$W/probe.txt"
+if grep '^CHECK FAILED' "$W/probe.txt" | grep -qv 'AVX2'; then BAD="$BAD probe"; fi
+grep -q '^KITTLS_RESULT step=probe' "$W/probe.txt" || BAD="$BAD probe"
+# an error of the shell or of awk in the bench script, such as sums on a number that isn't one, must not hide in a pass
+if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
 red "jobs that the driver never saw" nist "the driver's submitted jobs" KIT_TOOL="sh $W/deaf"
 red "a card that never went away" gone "fail: handshakes without the card" KIT_HELPER=true
 red "a nudge that did nothing" resets "fail: some jobs were on the card" KIT_TOOL="sh $W/deaf"
