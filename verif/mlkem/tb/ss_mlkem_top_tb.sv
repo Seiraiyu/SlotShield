@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
-// ss_mlkem_top_tb: whole jobs through SsMlkemTop without UVM, against the golden model (plan 5.B Task
-// 11). It is quick to build and doesn't depend on RyuSim's UVM support, which kept the UVM bench from
-// running the engine until 2.4.3 and hid the role F fault that sim 28866 found. The UVM KAT runs are
-// still the gate. ss_mlkem_role_check watches the polynomial slots' ports.
-//   +test=jobs   two rounds, each from a new random key: KEYGEN, ENCAPS, DECAPS, DECAPS with one
-//                ciphertext bit flipped. Checked: every output byte, the header, the status and the
-//                packet's length. Two rounds, because a unit's idle outputs keep the last job's values.
-// tready is low one cycle in four.
+// ss_mlkem_top_tb: whole jobs through SsMlkemTop without UVM, against the golden model. It is quick to
+// build, it has a waveform, and it doesn't depend on RyuSim's UVM support. The UVM KAT runs are still the gate.
+//   +test=jobs     two rounds, each from a new random key: KEYGEN, ENCAPS, DECAPS, DECAPS with one
+//                  ciphertext bit flipped, each sent when the answer before it is in. Checked: every output byte, the
+//                  header, the status and the packet's length.
+//   +test=overlap  the same eight jobs, sent as fast as the engine takes them (plan 7.B).
+// tready is low one cycle in four. The ownership and wipe checks watch (ss_mlkem_checks.svh).
 `include "ss_tb_defs.svh"
+`include "ss_mlkem_checks.svh"
 
 module ss_mlkem_top_tb;
   import ss_tb_pkg::*;
@@ -24,9 +24,20 @@ module ss_mlkem_top_tb;
   logic [63:0] tdata = '0;
   logic        rvalid, rready = 1'b0, rlast;
   logic [63:0] rdata;
-  bit [63:0]   rsp[$];
+  bit [63:0]   rsp[$];                    // every answer's words, one behind the other
   int unsigned n_rsp = 0;                // answers complete
   bit [31:0]   tag = 32'h7000_0000;
+  bit          wait_each = 1'b1;          // +test=jobs
+
+  // What the next answers must be, in order.
+  typedef struct {
+    string             what;
+    bit [31:0]         tag;
+    bit [7:0]          op;
+    bit [8*MAXB-1:0]   exp;
+    int unsigned       nexp;
+  } want_t;
+  want_t wants[$];
 
   always #5 clk = ~clk;
   ss_tb_watchdog #(.MAX_CYCLES(1_000_000)) u_wd (.i_clk(clk));
@@ -36,20 +47,7 @@ module ss_mlkem_top_tb;
     .i_tvalid(tvalid), .o_tready(tready), .i_tdata_sec(tdata), .i_tlast(tlast),
     .o_tvalid(rvalid), .i_tready(rready), .o_tdata_sec(rdata), .o_tlast(rlast)
   );
-  int unsigned role_writes;
-  ss_mlkem_role_check u_role (
-    .clk(clk), .rst_n(u_top.rst_e_n_q), .kind(u_top.u_eng.uop.kind), .op(u_top.u_eng.uop.op),
-    .sel_f(u_top.u_eng.u_pf.i_sel_f), .sel_g(u_top.u_eng.u_pf.i_sel_g), .sel_d(u_top.u_eng.u_pf.i_sel_d),
-    .f_ra_a(u_top.u_eng.u_pf.i_f_rd_addr_a), .f_ra_b(u_top.u_eng.u_pf.i_f_rd_addr_b),
-    .g_ra_a(u_top.u_eng.u_pf.i_g_rd_addr_a),
-    .d_ra_a(u_top.u_eng.u_pf.i_d_rd_addr_a), .d_ra_b(u_top.u_eng.u_pf.i_d_rd_addr_b),
-    .f_we(u_top.u_eng.u_pf.i_f_wr_en), .d_we_a(u_top.u_eng.u_pf.i_d_wr_en_a), .d_we_b(u_top.u_eng.u_pf.i_d_wr_en_b),
-    .f_wr_a({u_top.u_eng.u_pf.i_f_wr_addr_a, u_top.u_eng.u_pf.i_f_wr_data_a_sec}),
-    .f_wr_b({u_top.u_eng.u_pf.i_f_wr_addr_b, u_top.u_eng.u_pf.i_f_wr_data_b_sec}),
-    .d_wr_a({u_top.u_eng.u_pf.i_d_wr_addr_a, u_top.u_eng.u_pf.i_d_wr_data_a_sec}),
-    .d_wr_b({u_top.u_eng.u_pf.i_d_wr_addr_b, u_top.u_eng.u_pf.i_d_wr_data_b_sec}),
-    .o_writes(role_writes)
-  );
+  `SS_MLKEM_CHECKS(a, u_top, 1'b0, 1'b0)
 
   always @(negedge clk) rready = ($urandom_range(3) != 0);
   always @(posedge clk) if (rst_n && rvalid && rready) begin
@@ -57,12 +55,17 @@ module ss_mlkem_top_tb;
     if (rlast) n_rsp = n_rsp + 1;
   end
 
-  // One job: the request's nreq payload bytes in, the answer's nexp bytes out.
+  // One job: the request's nreq payload bytes in, and the answer's nexp bytes to expect.
   task automatic job(input string what, input bit [7:0] op, input bit [8*MAXB-1:0] req, input int unsigned nreq,
                      input bit [8*MAXB-1:0] exp, input int unsigned nexp);
-    int unsigned bad = 0, first = 0, was = n_rsp;
-    rsp.delete();
+    want_t w;
     tag = tag + 1;
+    w.what = what;
+    w.tag  = tag;
+    w.op   = op;
+    w.exp  = exp;
+    w.nexp = nexp;
+    wants.push_back(w);
     for (int unsigned i = 0; i <= nreq / 8; i++) begin
       tvalid = 1'b1;
       tdata  = (i == 0) ? {tag, op, ssMlkemPkg::VERSION, ssMlkemPkg::REQ_MAGIC} : req[64*(i-1) +: 64];
@@ -73,18 +76,34 @@ module ss_mlkem_top_tb;
     end
     tvalid = 1'b0;
     tlast  = 1'b0;
-    while (n_rsp == was) @(negedge clk);
-    `SS_CHECK_EQ(rsp.size(), 2 + nexp / 8, {what, ": words in the answer"});
-    `SS_CHECK_EQ(rsp[0], {tag, op, ssMlkemPkg::VERSION, ssMlkemPkg::RSP_MAGIC}, {what, ": header"});
-    `SS_CHECK_EQ(rsp[1][7:0], ssMlkemPkg::ST_OK, {what, ": status"});
-    for (int unsigned i = 0; i < nexp; i++) begin
-      if (rsp[2 + i/8][8*(i%8) +: 8] != exp[8*i +: 8]) begin
-        if (bad == 0) first = i;
-        bad = bad + 1;
+    if (wait_each) check_answers(1);
+  endtask
+
+  // The next n answers.
+  int unsigned n_seen = 0;
+  task automatic check_answers(input int unsigned n);
+    for (int unsigned a = 0; a < n; a++) begin
+      want_t       w;
+      bit [63:0]   x;
+      int unsigned bad = 0, first = 0;
+      while (n_rsp == n_seen) @(negedge clk);
+      n_seen = n_seen + 1;
+      w = wants.pop_front();
+      x = rsp.pop_front();
+      `SS_CHECK_EQ(x, {w.tag, w.op, ssMlkemPkg::VERSION, ssMlkemPkg::RSP_MAGIC}, {w.what, ": header"});
+      x = rsp.pop_front();
+      `SS_CHECK_EQ(x[7:0], ssMlkemPkg::ST_OK, {w.what, ": status"});
+      $display("TOP_JOB %s job_cycles=%0d sample_cycles=%0d", w.what, x[63:32], x[31:8]);
+      for (int unsigned i = 0; i < w.nexp / 8; i++) begin
+        x = rsp.pop_front();
+        if (x != w.exp[64*i +: 64]) begin
+          if (bad == 0) first = i;
+          bad = bad + 1;
+        end
       end
+      `SS_CHECK(bad == 0, $sformatf("%s: %0d of %0d output words differ from the golden model, first at %0d",
+                                    w.what, bad, w.nexp / 8, first));
     end
-    `SS_CHECK(bad == 0, $sformatf("%s: %0d of %0d output bytes differ from the golden model, first at %0d",
-                                  what, bad, nexp, first));
   endtask
 
   function automatic bit [255:0] rand32();
@@ -101,6 +120,7 @@ module ss_mlkem_top_tb;
     bit [8*CTB-1:0]   ct;
     if (!$value$plusargs("test=%s", test)) test = "jobs";
     tb_start("ss_mlkem_top_tb", test);
+    wait_each = (test != "overlap");
     `SS_CHECK_EQ(ss_golden_selftest(), SS_GOLDEN_MAGIC, "golden model linked");
     repeat (3) @(negedge clk);
     rst_n = 1'b1;
@@ -116,7 +136,12 @@ module ss_mlkem_top_tb;
       ss_golden_mlkem768_decaps(dk, ct, kbad);
       job($sformatf("round %0d tampered decaps", r), 8'd3, (8*MAXB)'({ct, dk}), DKB + CTB, (8*MAXB)'(kbad), 32);
     end
-    `SS_CHECK(role_writes > 32'd10000, "the role checker watched the slot writes");
+    if (!wait_each) check_answers(8);
+    repeat (600) @(negedge clk);          // the last wipes
+    `SS_CHECK_EQ(rsp.size(), 0, "no word more than the answers have");
+    `SS_CHECK(a_writes > 32'd10000, "the role checker watched the slot writes");
+    `SS_CHECK(a_overlap > 32'd5000, "units ran side by side");
+    `SS_CHECK_EQ(a_wipes, a_owed, "every owed wipe is done");
     tb_done();
   end
 endmodule
