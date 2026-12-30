@@ -4,7 +4,7 @@
 # run-driver.sh: the ss 6 driver's bench script (design 1765, "Host access on bc2" and "Testing
 # approach"; plan 6.C). A Subaya bench run on bc2 starts it through fetch-run.sh, in a fresh
 # checkout of the commit under test:
-#   run-driver.sh <mode> <commit> [poll] [debug] [seed=N]
+#   run-driver.sh <mode> <commit> [poll] [debug] [seed=N] [stack=<sha256>] [deb=<version>:<sha256>]
 # The module is built, signed and loaded only by the root helper's drv-load, from <commit> (design
 # 1765, "Module signing"); libslotshield and slotshield-tool are built here, as the bench user.
 # Modes:
@@ -48,11 +48,16 @@
 #             time in which some task on bc2 waited for a CPU, of the comparison's seconds. Every exit prints SSDRV_CAPTURE name=<n> bytes=<b> sha256=<h> for each file
 #             a judgement needs: Subaya only warns when an upload fails, so compare them with what
 #             suya hw fetch returns
+#   tls-<step> (engine; plan 8.C) sw/provider/tools/kit-tls.sh <step> with the archive that the run was given
+#             as its input "stack" (suya hw run --input host:<run>:stack). stack= is the sha256 of the
+#             archive's SHA256SUMS, which ci/host/tls-stack.sh prints. slotshield-tool comes from the archive,
+#             so nothing is built here but the module. tls-probe doesn't load the driver. tls-resets and
+#             tls-limit need debug. tls-ubuntu needs deb=, the package it fetches
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
 # when it ends (an exit trap, and one for SIGTERM, which is the guard's time limit, SIGINT and SIGHUP),
 # but for two cases that leave it loaded: SIGKILL, and a tool stuck in the driver (state D). It fails on any
 # DMAR fault, kernel oops, BUG, WARN or signature refusal in its part of the kernel log. Every mode
-# but build must also find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log
+# but build and tls-probe must also find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log
 # the bench user can't read fails the run rather than passing it with nothing seen (PR #74's review).
 # id_reset and id_reset_fail count probe's one reset of a card whose BAR0 ID read all ones (Task 20):
 # done, and refused or failed; they are reported, not judged.
@@ -79,6 +84,7 @@ MAKEKO=${SSDRV_MAKEKO:-make -C sw/driver}
 KO=${SSDRV_KO:-sw/driver/slotshield.ko}
 BUILDLIB=${SSDRV_BUILDLIB:-sh sw/lib/build.sh}
 TOOL=${SSDRV_TOOL:-sw/lib/out/slotshield-tool}
+KITTLS=${SSDRV_KITTLS:-sh sw/provider/tools/kit-tls.sh}
 LOOPBACK=${SSDRV_LOOPBACK:-sh sw/bench/run-loopback.sh}
 DEVNODE=${SSDRV_DEV:-/dev/slotshield0}
 NODEPERM=${SSDRV_NODEPERM:-660 slotshield}
@@ -101,10 +107,31 @@ BUSMASTER=none
 IOMMU=
 LOADS=0
 BOUND=     # set by a bind (a load, reload's rescan) until the kernel log has shown its probe line
+OFF=       # the card was not on the bus after an unload
 PROBE_AT=0 # PROBE before that bind
 mkdir -p "$OUT"
 
 add() { FIELDS="$FIELDS $*"; }
+
+on_bus() { # is our card in sysfs?
+  for d in "$SYS"/bus/pci/devices/*; do
+    [ -r "$d/vendor" ] || continue
+    if [ "$(cat "$d/vendor")" = 0x11aa ] && [ "$(cat "$d/device")" = 0x1556 ]; then return 0; fi
+  done
+  return 1
+}
+restore() { # a step that took the card off the bus ended before it was back. The driver is gone, so a
+            # rescan makes nobody touch the card; still, one that the kernel log calls lost stays off
+  if on_bus; then return; fi
+  sleep "$JWAIT"
+  kernel
+  if [ "$CARDLOST" -eq 0 ] && [ "$PROBE" -gt 0 ]; then
+    r=0
+    $SUDO "$H" rescan >> "$OUT/load.txt" 2>&1 || r=$?
+    add "rescan=$r"
+  fi
+  if ! on_bus; then OFF=1; add card=off_the_bus; fi
+}
 
 unload() { # stop our background tool, then the module: on every way out
   if [ -n "$BG" ]; then
@@ -113,8 +140,9 @@ unload() { # stop our background tool, then the module: on every way out
     BG=
   fi
   if [ -n "$LOADED" ]; then
-    $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1 || add unload=fail
+    if $SUDO "$H" drv-unload >> "$OUT/load.txt" 2>&1; then restore; else add unload=fail; fi
     LOADED=
+    if [ -n "$OFF" ]; then return; fi
     # the card may not master the bus once its driver is gone (plan 6.D Task 20)
     $SUDO "$H" lnk > "$OUT/lspci-unloaded.txt" 2>&1 || true
     if ! grep -q 'Control:.*BusMaster-' "$OUT/lspci-unloaded.txt"; then BUSMASTER=on
@@ -157,6 +185,11 @@ card_ok() { # before the card is used again: the kernel log must not say it was 
   PROBE_AT=$PROBE
 }
 
+unloaded_mode() { # the modes that never load the driver
+  case $MODE in build | tls-probe) return 0 ;; esac
+  return 1
+}
+
 probed() { # the last bind added its probe line. A log that can't be read shows no lost card either.
            # Growth, not a count: a healthy load adds two (insmod, then drv-bind), or one after VFIO
   [ -z "$BOUND" ] || [ "$PROBE" -gt "$PROBE_AT" ]
@@ -193,15 +226,15 @@ fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
   if [ "$v" = pass ] && [ "$CARDLOST" -gt 0 ]; then v=fail why=card_lost; fi
   if [ "$v" = pass ] && [ "$BAD" -gt 0 ]; then v=fail why=kernel_log; fi
   if [ "$v" = pass ] && [ "$DMAR" -gt 0 ]; then v=fail why=dmar; fi
-  if [ "$v" = pass ] && [ "$MODE" != build ] && { [ "$PROBE" -eq 0 ] || ! probed; }; then v=fail why=no_probe_line; fi
-  if [ "$v" = pass ] && [ "$MODE" != build ] && [ "$BUSMASTER" != off ]; then v=fail why=busmaster; fi
-  # a soft reset nobody asked for fails the run; ereset must have logged its own
+  if [ "$v" = pass ] && ! unloaded_mode && { [ "$PROBE" -eq 0 ] || ! probed; }; then v=fail why=no_probe_line; fi
+  if [ "$v" = pass ] && ! unloaded_mode && [ "$BUSMASTER" != off ]; then v=fail why=busmaster; fi
+  # a soft reset nobody asked for fails the run; ereset and the like must have logged their own
   case $MODE in
-    recover | reload) ;;
-    ereset) if [ "$v" = pass ] && [ "$CARDRESET" -eq 0 ]; then v=fail why=no_reset_line; fi ;;
+    recover | reload | tls-gone) ;;
+    ereset | tls-resets | tls-limit) if [ "$v" = pass ] && [ "$CARDRESET" -eq 0 ]; then v=fail why=no_reset_line; fi ;;
     *) if [ "$v" = pass ] && [ "$CARDRESET" -gt 0 ]; then v=fail why=card_reset; fi ;;
   esac
-  case $MODE in ct-*) ct_captures ;; esac
+  case $MODE in ct-* | tls-*) captures ;; esac
   echo "SSDRV_RESULT mode=$MODE result=$v$FIELDS${why:+ detail=$why}"
   if [ "$v" = pass ]; then exit 0; fi
   exit 1
@@ -394,9 +427,9 @@ ct_fail() { # neither a possible leak in the engine nor a setup fault may read a
   fin fail "ct_$1"
 }
 
-ct_captures() { # one line per file a judgement needs. fin calls it, so a run that fails or detects
+captures() { # one line per file a judgement needs. fin calls it, so a run that fails or detects
                 # something prints them too: those samples matter most
-  for f in "$OUT"/ct-* "$OUT"/tool-ct-*; do
+  for f in "$OUT"/ct-* "$OUT"/tool-ct-* "$OUT"/tls-*; do
     [ -f "$f" ] || continue
     echo "SSDRV_CAPTURE name=${f##*/} bytes=$(wc -c < "$f" | tr -d ' ') sha256=$(sha256sum < "$f" | cut -d' ' -f1)"
   done
@@ -449,6 +482,57 @@ ct() { # ct <comparison>...: ss CT's timing runs. Jobs must come back by interru
   irq_check ct
 }
 
+stack() { # the archive, as Subaya staged it (packed or not), into ./stack, and every file by its checksum
+  i=${SUBAYA_INPUTS:-_inputs}/stack
+  mkdir -p stack
+  a=$(find "$i" -name '*.tar.gz' 2> /dev/null | head -n 1)
+  if [ -n "$a" ]; then tar xzf "$a" -C stack || fin fail stack_unpack
+  else
+    a=$(find "$i" -name SHA256SUMS 2> /dev/null | head -n 1)
+    if [ -z "$a" ]; then
+      echo "no archive in $i; the run was given:"
+      ls -lR "${i%/stack}" 2>&1 | head -n 40
+      fin fail no_stack
+    fi
+    cp -R "${a%/*}/." stack && chmod +x stack/bin/* || fin fail stack_copy
+  fi
+  if [ "$(sha256sum < stack/SHA256SUMS | cut -d' ' -f1)" != "$1" ]; then fin fail stack_sums; fi
+  (cd stack && sha256sum --quiet -c SHA256SUMS) || fin fail stack_files
+  add "stack=$(echo "$1" | cut -c1-12)"
+}
+
+tls() { # tls <step>: ss 8.C's checks (kit-tls.sh) with the card, the driver and the archive in place
+  st='' deb='' opts=''
+  for w in $OPTS; do
+    case $w in
+      stack=*) st=${w#stack=} ;;
+      deb=*) deb=${w#deb=} ;;
+      debug | poll) opts="$opts $w" ;;
+      *) fin fail tls_option ;;
+    esac
+  done
+  OPTS=$opts # the helper's drv-load knows only these
+  if [ -z "$st" ]; then fin fail tls_needs_stack; fi
+  case $1 in
+    resets | limit) case $OPTS in *debug*) ;; *) fin fail "tls_$1_needs_debug" ;; esac ;;
+    ubuntu) if [ -z "$deb" ]; then fin fail tls_ubuntu_needs_deb; fi ;;
+  esac
+  IMG=2
+  stack "$st"
+  TOOL=${SSDRV_TOOL:-$PWD/stack/bin/slotshield-tool}
+  if [ "$1" != probe ]; then info; fi
+  rc=0
+  KIT_S=$PWD/stack KIT_TOOL="$TOOL --dev $DEVNODE" KIT_HELPER="$SUDO $H" KIT_DEV=$DEVNODE NGINX_DEB=$deb \
+    KIT_KERNEL="$JOURNAL --since '$T0'" KIT_LOST=$LOST \
+    $KITTLS "$1" > "$OUT/tls-$1.txt" 2>&1 || rc=$?
+  cat "$OUT/tls-$1.txt"
+  add "tls=$rc $(sed -n 's/^KITTLS_RESULT .*\(checks=.*\)/\1/p' "$OUT/tls-$1.txt")"
+  if [ "$rc" -ne 0 ]; then fin fail "tls_$1"; fi
+  if [ "$1" = probe ]; then return; fi
+  # the log's last look (fin) still needs the probe line of the driver that is loaded now
+  tool info-after info || fin fail info_after
+}
+
 case $SHA in
   *[!0-9a-f]* | '')
     echo "SSDRV_RESULT mode=$MODE result=fail detail=bad_commit"
@@ -491,7 +575,7 @@ case $MODE in
     if grep -q '^SSLIB_RESULT .* regs=4 ' "$OUT/tool-info.txt"; then
       tool latency-4 procs 4 latency 10000 || fin fail latency_4
       for us in 0 10 50; do
-        tool "hold-$us" hold "$us" || fin fail "hold_$us"
+        tool "hold-$us" holdoff "$us" || fin fail "hold_$us"
         tool "times-$us" times 200000 || fin fail "times_$us"
         tool "times-low-$us" times-low 100000 || fin fail "times_low_$us"
         tool "latency-4-$us" procs 4 latency 10000 || fin fail "latency_4_$us"
@@ -515,6 +599,8 @@ case $MODE in
   ct-c) ct next ;;
   ct-dec) ct dec ;;
   ct-enc) ct enc ;;
+  tls-probe | tls-nist | tls-hands | tls-ubuntu | tls-load | tls-cost | tls-sleep | tls-kills | tls-reloads | tls-resets | tls-gone | tls-limit)
+    tls "${MODE#tls-}" ;;
   ereset)
     case " $OPTS " in *" debug "*) ;; *) fin fail ereset_needs_debug ;; esac
     IMG=2
@@ -525,7 +611,7 @@ case $MODE in
     tool kat kat || fin fail kat_after_reset
     ;;
   *)
-    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|idle|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc <commit> [poll] [debug] [seed=N]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|idle|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc|tls-<step> <commit> [poll] [debug] [seed=N] [stack=...] [deb=...]"
     exit 2
     ;;
 esac

@@ -1058,7 +1058,8 @@ int main(int argc, char **argv) {
     return 2;
   }
   so = argv[2], name = argv[3], vectors = argv[4], dir = argv[5];
-  snprintf(path, sizeof path, "%s/ctl", dir);
+  if (getenv("SS_FAKE_CTL")) snprintf(path, sizeof path, "%s", getenv("SS_FAKE_CTL")); /* the caller wants the counts */
+  else snprintf(path, sizeof path, "%s/ctl", dir);
   if ((fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600)) < 0 || ftruncate(fd, sizeof *ctl)) abort();
   ctl = mmap(NULL, sizeof *ctl, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
   close(fd);

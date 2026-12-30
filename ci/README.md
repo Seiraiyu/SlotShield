@@ -43,7 +43,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then the debug build (`SS_DEBUG=y`, plan 6.C) the same way, then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
 | `ci/host/prov.sh`, `prov-deps.sh`, `cmake.lock` | the `prov-kat` and `prov-secrets` jobs (ss 8.A) | builds OpenSSL 3.5.10 and, for `prov-kat`, liboqs 0.17.0, both checked by sha256; then `sw/provider` with `-Werror` and `ss-prov-test` on the fake card |
 | `ci/host/prov-mutants.sh` | the `prov-mutants` job (manual; ss 8.A) | breaks ten rules of the provider's design one at a time; `ss-prov-test` must catch each |
-| `ci/host/tls-lib.sh`, `tls-smoke.sh`, `tls-stack.sh`, `tls-interop.sh`, `tls-negative.sh` | the `tls-*` jobs (ss 8.B) | unmodified nginx 1.30.9 serves X25519MLKEM768 through the provider on the card fake, and `sw/provider/tools/tls-gate.sh` compares the client's, the provider's and the card's counts. `tls-lib.sh` builds and starts it for the others |
+| `ci/host/tls-lib.sh`, `tls-smoke.sh`, `tls-stack.sh`, `tls-interop.sh`, `tls-negative.sh`, `tls-kit.sh` | the `tls-*` jobs (ss 8.B, 8.C) | unmodified nginx 1.30.9 serves X25519MLKEM768 through the provider on the card fake, and `sw/provider/tools/tls-gate.sh` compares the client's, the provider's and the card's counts. `tls-lib.sh` builds it for the others. `tls-kit.sh` rehearses every step of the bench script, `sw/provider/tools/kit-tls.sh`, on the card fake |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md`. **No full run yet on the suya 0.48.0 pin**: the org secrets were revoked on 2026-12-26 (`docs/public/audit.md`), so only the pin's checksum and each `suya` call were checked (PR #76). ss 10 runs it when they are next minted |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
@@ -3602,6 +3602,48 @@ host run on Subaya. The commits are on `evidence/ss-ct-a` and, from "review 1" o
 inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
 CT.A ran on the kit. That is plan CT.B.
 
+## ss 8.C results
+
+Design 1829, plan 1847: the provider and nginx on the real card. The kit runs, 580 to 648, are in
+[`docs/hw/runs/hw-ss-8c.md`](../docs/hw/runs/hw-ss-8c.md). The host runs on Subaya are below: the archives that
+the kit runs used, the rehearsals of `kit-tls.sh` on the fake card, every failed run, and the final set.
+The kit scripts' commits are on `evidence/ss-8c-kit` and `-2` to `-5`; the final set's is on `evidence/ss-8c-runs`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `tls-stack` (archive, sessions 0 and 1) | 35099 | 4fd4a6b | `95f544bba7716219fed085180839349550672150469b7e5fcead595fa9a14743` | pass |
+| `tls-kit` (rehearsal) | 35098 | 4fd4a6b | `376329a8828ca7f4c94180773419182a7871725873d606604fbcde5d0663b459` | pass |
+| `tls-kit` (review, red) | 35139 | e95f7d9 | `303a543006fc813f24d328dbf80efd431a6cc62afa7d4a97fd5f83d356310ca9` | fail, as expected: cases added for the review of 4fd4a6b show its faults. Fixed in 06e1883 |
+| `sw-build` (review, red) | 35140 | e95f7d9 | `a93a8a267d484714788bb7ce595db3e64a8df466475c08534c3ca9d09acf4f5f` | fail, as expected: `run-driver_test.sh`, the same review |
+| `tls-kit` (rehearsal) | 35142 | 06e1883 | `8f6451da61ad12bc2bcd8858fa7ba8624b5ae9b1966b378e61f82bdb70f9af39` | pass |
+| `tls-stack` (archive, runs 592 and 594) | 35146 | 06e1883 | `2bf2c16f8ddc5bb351b20cc1ca19ea0206683402e41dd29508d17afd8ff1f8a9` | pass |
+| `tls-kit` (red) | 35187 | 9c6a5bb | `811e29bd558982090374a9248e41b137e3b3972ab59a59847fd7d1c5f702a863` | fail, as expected: three more faults of `kit-tls.sh` shown first (`load`, `red-kills`, `red-cancel`). Fixed in 99d5f7d |
+| `tls-kit` (rehearsal) | 35190 | 99d5f7d | `00be7ad394e4ca1a7f09fc243cd10016ebcd9b7465c5d5c83a08bf3e28c7a621` | pass |
+| `tls-stack` (archive, runs 601 and 603) | 35209 | d34b5ee | `2ee316f615046dd76abf7d3bfbc6115b882e8c619276b0b605d499cfa6abecb7` | pass |
+| `tls-kit` (rehearsal) | 35232 | d933ff3 | `c723daa6abfbacae6d695ac5a4767f087d1c16ebbe168ac5ccd9ed3ee534db85` | pass |
+| `tls-kit` (red) | 35298 | 5c2bf77 | `1e6faf2f5ee48e4cc8fac5511f89ce2a188f1917f1b338fece866c7d1c6966b7` | fail: an apostrophe ended the test's own awk program. Fixed in 3f62b5f; no file that runs on the kit changed |
+| `tls-stack` (archive, runs 611 and 635 to 647) | 35300 | 5c2bf77 | `298ad3a193fffad959bbf6f84b0844af49f950d311c229da509bef7b7daef91d` | pass |
+| `tls-kit` (rehearsal) | 35322 | 3f62b5f | `d0d79ae67d56c17b4ff7d1770ea7411f1184127bf6657140a9a1221a8ef276bb` | pass |
+| `tls-interop` (final, first try) | 35876 | ea8b5c5 | `ea022a60d53721c7d68001b1d8937244d0f53327cb32d6c508a45a5d248a7d53` | fail: the compiler crashed (`gcc` 12, "internal compiler error: Segmentation fault", on the unmodified `crypto/ec/ec_key.c` of OpenSSL) before any of our checks ran. Cause not known. Rerun once |
+| `tls-kit` (final) | 35874 | ea8b5c5 | `13ddf036261943cb3381527f06091d1912b1f01b8bfe250aebf3b00312c3eda6` | pass |
+| `tls-stack` (final) | 35875 | ea8b5c5 | `11fffe2e22f6f61d2a2d61795c46c9635fae928da879783c9f78b07391f5f96a` | pass |
+| `tls-interop` (final) | 35950 | ea8b5c5 | `11a0dc30b21855d45683181702e0d82e7cce57998886339d4330323b0caca2bf` | pass |
+| `tls-negative` (final) | 35873 | ea8b5c5 | `89c0c35da848957c66842b8bd6ab81577997fdec26ce6211dd9427de3ab68e98` | pass |
+| `tls-smoke` (final) | 35883 | ea8b5c5 | `355478727122e15e8ea3d348b2c7efd00edd7cf3ddbe94049f70c87ae2ea31ba` | pass |
+| `prov-kat` (final) | 35888 | ea8b5c5 | `5bef41c9052403cc5b8743ee3d6d5cc028dc8061450e194fbd231d400d3d4d58` | pass |
+| `prov-secrets` (final) | 35890 | ea8b5c5 | `e6cec4bc99b61bc4a531603c28f2cf4fb82683796407b650f3438ebc53ed4a1f` | pass |
+| `prov-mutants` (final) | 35892 | ea8b5c5 | `1158e879766e75c1038a181ba4931ec6bf83f9b3bcb8426b014698d0b5ecdd49` | pass |
+| `sw-build` (final) | 35895 | ea8b5c5 | `be48376d2cbe6279984820d7ccfc9b7c791a744f9940cb3154cf200919aecd0b` | pass |
+| `drv-build` (final) | 35898 | ea8b5c5 | `19308c3e26abeab47704cb9829a243d0d11329b575362fb0641aeebbde2e6f81` | pass |
+| `bench-build` (final) | 35901 | ea8b5c5 | `4bdef93be62d4ce7990d6b9f8bd48d86815ef8c9fcd32e2ed982071fbf45cb94` | pass |
+| `ct-harness` (final) | 35900 | ea8b5c5 | `5cbc9e7afab1f6df48d863526a8056b7ebfbec293794bf74403ae497442a37c0` | pass |
+| `disclosure-check` (final) | 35903 | ea8b5c5 | `de5e09d3a207c233e508a7a5341f351e1321a09ee0c988180af1ac97b6deffd0` | pass |
+| `reuse-lint` (final) | 35946 | ea8b5c5 | `f047912c6cb486f683c437cfd3bb0624bea329b08e0125dd58f30acfc8e0e14f` | pass |
+| `secret-scan` (final) | 35947 | ea8b5c5 | `2e23102bd1a1903ab3023ba7811d758bfe1cb2fcd06bb2ed4f7ace6d047dbf5a` | pass |
+
+`tls-kit` is new and `nightly`. It runs every step of `kit-tls.sh` against the fake card, and cases that must
+fail. **It says nothing about the real card's speed:** the kit's record does.
+
 ## ss 8.B results
 
 Design 1829, plan 1840: unmodified nginx 1.30.9 serving X25519MLKEM768 through the provider on the fake
@@ -3674,9 +3716,18 @@ The commits are on `evidence/ss-8a-runs-2`; the red `prov-kat` commit is off the
 | `reuse-lint` (review, final) | 34770 | b810a1f | `b05af3a80ce99d1cee72e2fdc97382b8336749eef8f7e78cb9cb66b873b2e35c` | pass |
 | `secret-scan` (review, final) | 34773 | b810a1f | `7af4bb28a9c1cf9bbfa7ad30c517bb26b78c4b5b127507c45d0e777e1e08ac43` | pass |
 
-Three earlier runs failed on faults of the tests' fake card, not of the provider: `prov-secrets` 34506 and
+Five earlier runs failed on faults of the tests' fake card, not of the provider. Two of them crashed (below). The other three: `prov-secrets` 34506 and
 34583 (its own computing used up the time limit) and `prov-mutants` 34721 (its ring was full again for
 every new context). The tests were fixed, and every job ran again.
+
+**Two runs were missing from this ledger** (added with ss 8.C): `prov-kat` 34501 (log sha256
+`9369b76a8a604213b80c00ba4306894fdc2544a72a366959514365f952d954d8`) and `prov-secrets` 34504
+(`8125177f2796cf854dddaa83430c250bf271d86a2b2ab3d89ba9b1c27990f713`), both at ef9585e, a commit with tests that
+had to fail on the old provider. They failed, but **the test program also crashed.** The fault was in the card
+fake (`w_reap` in `ss_prov_open_fake.c`): told to spoil an answer that was empty, it changed a byte 4 GiB past
+the buffer. AddressSanitizer in run 34504 names that function and address. Fixed in 632ad13. The fake is built only into the test
+module, never into the provider that a server loads. Run 34776 repeated the red tests on the same old provider
+sources with the fixed fake: 40 failed checks in `fault`, as expected, and no crash.
 
 **OpenSSL ignores a provider that won't load.** A draft of the provider refused to load without a card,
 and OpenSSL 3.5.10 carried on with its own ML-KEM on the CPU, `config_diagnostics = 1` or not (draft

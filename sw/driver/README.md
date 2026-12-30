@@ -72,7 +72,7 @@ the card:
 - `SS_IOC_DBG_RESET`: the driver treats the card as faulty at once. It resets the card, ends the jobs
   in flight with `EIO` and carries on (`slotshield-tool reset`);
 - `SS_IOC_DBG_TUNE`: sets the interrupt hold-off, and zeroes the time counters and turns them on or off
-  (`slotshield-tool hold`, `times`, `times-low`, `idle`);
+  (`slotshield-tool holdoff`, `times`, `times-low`, `idle`);
 - `SS_IOC_DBG_TIMES`: reads those counters: time in SUBMIT, copying, the interrupt handler, waiting for
   the lock, and register reads; the watchdog thread's rounds, and the jobs it found before an interrupt did.
 
@@ -98,6 +98,15 @@ or a tool is stuck inside the kernel (state D) and can't be ended. The next run 
 | `emodes` | engine | encaps rate and latency with interrupts, then with polling, and the engine's cycles |
 | `ereset` (needs `debug`) | engine | 100 clients killed and 10,000 resets, all with jobs in flight, then `kat` |
 | `ct-a`, `ct-b`, `ct-c`, `ct-dec`, `ct-enc` (refuse `poll` and `debug`) | engine | the timing harness (`../lib/README.md`): its own checks; decaps and encaps; the job behind another one. `seed=N` picks the coin flips and secrets; repeat a detection with another one. `result=pass` says the run worked: what a comparison found is in `<cmp>_verdict=`. Each capture's size and sha256 are printed: compare them with what `suya hw fetch` returns (`../bench/kit-captures.sh`), because a failed upload is only a warning. The host's load is printed beside each verdict. The rules for the real runs: `../../docs/hw/ct-rules.md` |
+| `tls-<step>` (needs `stack=<sha256>` and the run's input `stack`; `tls-resets` and `tls-limit` need `debug`) | engine | nginx and the OpenSSL provider on the card (`../provider/tools/kit-tls.sh` lists the steps) |
+
+`tls-gone` takes the card off the PCIe bus. If a run ends before the card is back (`rescan=0` in its result
+line), `run-driver.sh` has already brought it back, once the driver was unloaded. Two cases are left for a person:
+
+| What you see | What to do |
+|---|---|
+| the next preflight says `detail=no_card`, and the kernel log has no line that the card `did not come back`, `did not start` or `stopped answering` (the run was killed before it could clean up) | check that the driver is unloaded, then `sudo -n /usr/local/sbin/ss-pcie-helper rescan` and a preflight |
+| `card=off_the_bus card_lost=1`, or one of those lines in the kernel log | don't rescan and don't load the driver: reprogram the card first |
 
 `info` fails on the engine image and `einfo` on the loopback image, on purpose. The engine runs are in
 `docs/hw/runs/hw-532-563.md`.

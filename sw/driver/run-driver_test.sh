@@ -37,12 +37,16 @@ case $1 in
     echo unloaded ;;
   drv-bind) [ ! -e "$FAKE/fail-bind" ] || exit 1; : > "$FAKE/bound"; rm -f "$FAKE/vfio"; probed; echo "bdf=0000:85:00.0 driver=slotshield" ;;
   lnk)
+    [ ! -e "$FAKE/off" ] || exit 1
     if [ -e "$FAKE/bound" ] || [ -e "$FAKE/bm-stuck" ]; then cat "$FAKE/lspci.txt"
     else sed 's/BusMaster+/BusMaster-/' "$FAKE/lspci.txt"; fi ;;
   remove) # as unload-<n>: a line in at-remove joins the kernel log now
     if [ -e "$FAKE/at-remove" ]; then cat "$FAKE/at-remove" >> "$FAKE/kernel.txt"; fi
+    if [ -e "$FAKE/left-off" ]; then mv "$FAKE/sys/bus/pci/devices/0000:85:00.0" "$FAKE/off"; fi
     echo "removed 0000:85:00.0" ;;
-  rescan) probed; echo rescanned ;;
+  rescan)
+    if [ -e "$FAKE/off" ]; then mv "$FAKE/off" "$FAKE/sys/bus/pci/devices/0000:85:00.0"; else probed; fi # no driver, no probe
+    echo rescanned ;;
   *) exit 1 ;;
 esac
 EOF
@@ -122,7 +126,17 @@ echo "loopback $*" >> "$FAKE/calls"
 : > "$FAKE/vfio"
 echo "SSBENCH_RESULT mode=$1 result=pass"
 EOF
-chmod +x "$T/bin/helper" "$T/bin/journal" "$T/bin/tool" "$T/bin/makeko" "$T/bin/loopback"
+cat > "$T/bin/kittls" <<'EOF'
+#!/bin/sh
+# kit-tls.sh: what it was given, and the driver's line if it reset the card
+echo "$1 s=$(cat "$KIT_S/bin/x") tool=$(basename "${KIT_TOOL%% *}") ${KIT_TOOL#* } deb=$NGINX_DEB" >> "$FAKE/kittls-calls"
+if [ -e "$FAKE/card-reset" ]; then cat "$FAKE/card-reset" >> "$FAKE/kernel.txt"; fi
+if [ -e "$FAKE/left-off" ]; then $KIT_HELPER remove > /dev/null; fi
+if [ "$1" = gone ]; then sh -c "$KIT_KERNEL" | grep -cE "$KIT_LOST" > "$FAKE/kittls-lost"; fi
+if [ -e "$FAKE/fail-kittls" ]; then echo "KITTLS_RESULT step=$1 result=fail checks=9 errors=1"; exit 1; fi
+echo "KITTLS_RESULT step=$1 result=pass checks=9 errors=0"
+EOF
+chmod +x "$T/bin/kittls" "$T/bin/helper" "$T/bin/journal" "$T/bin/tool" "$T/bin/makeko" "$T/bin/loopback"
 
 lspci_file() { # <speed> <width> [RlxdOrd+]
   printf '85:00.0 Encryption controller [1080]: Device [11aa:1556]\n' > "$T/lspci.txt"
@@ -139,7 +153,7 @@ run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every comman
   RC=0
   (cd "$T/run" && FAKE=$T SSDRV_SUDO= SSDRV_HELPER="$T/bin/helper" SSDRV_JOURNAL="$T/bin/journal" \
     SSDRV_MAKEKO="$T/bin/makeko" SSDRV_KO="$T/slotshield.ko" SSDRV_BUILDLIB=true \
-    SSDRV_TOOL="$T/bin/tool" SSDRV_LOOPBACK="$T/bin/loopback" SSDRV_DEV=/dev/null \
+    SSDRV_TOOL="$T/bin/tool" SSDRV_LOOPBACK="$T/bin/loopback" SSDRV_KITTLS="$T/bin/kittls" SUBAYA_INPUTS="$T/inputs" SSDRV_DEV=/dev/null \
     SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 SSDRV_JWAIT=0 SSDRV_SYS="$T/sys" SSDRV_PROC="$T/proc" \
     ${LIMIT:+env --default-signal=INT,HUP timeout -s "${SIG:-TERM}" -k 30 "$LIMIT"} sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
   LAST=$(grep '^SSDRV_RESULT' "$T/out.txt" | tail -n 1)
@@ -397,7 +411,7 @@ check "times: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;times 2
 echo 4 > "$T/regs"
 run times "$A" debug
 expect "times: a v4 image" 0 "result=pass" "times=0" "hold-0=0" "times-0=0" "hold-10=0" "times-10=0" "hold-50=0" "times-50=0" "latency-4=0" "latency-4-0=0" "latency-4-50=0" "times-low-50=0"
-check "times: with every hold-off" "$(tr '\n' ';' < "$T/tool-calls")" "info;times 200000;times-low 100000;procs 4 latency 10000;hold 0;times 200000;times-low 100000;procs 4 latency 10000;hold 10;times 200000;times-low 100000;procs 4 latency 10000;hold 50;times 200000;times-low 100000;procs 4 latency 10000;"
+check "times: with every hold-off" "$(tr '\n' ';' < "$T/tool-calls")" "info;times 200000;times-low 100000;procs 4 latency 10000;holdoff 0;times 200000;times-low 100000;procs 4 latency 10000;holdoff 10;times 200000;times-low 100000;procs 4 latency 10000;holdoff 50;times 200000;times-low 100000;procs 4 latency 10000;"
 echo 3 > "$T/regs"
 
 # idle: a debug build only, in interrupt and in poll mode
@@ -451,6 +465,75 @@ lost "a reset that failed at an unload" 2 1 emodes
 run emodes "$A"
 expect "emodes: interrupt then poll on the engine" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0"
 check "emodes: engine-sized runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 20000;latency 2000;info;rate 20000;latency 2000;cycles 200;"
+# tls-<step> (plan 8.C): the archive from the run's input, then kit-tls.sh with the card in place
+K='2026-12-30T10:00:01-0500 bc2 kernel: slotshield 0000:85:00.0:'
+mkdir -p "$T/stk/bin" "$T/inputs/stack"
+echo archive > "$T/stk/bin/x"
+(cd "$T/stk" && sha256sum bin/x > SHA256SUMS && tar czf "$T/inputs/stack/tls-stack.tar.gz" .)
+ST=$(sha256sum < "$T/stk/SHA256SUMS" | cut -d' ' -f1)
+tls_run() { rm -rf "$T/kittls-calls" "$T/run/stack"; run "$@"; }
+tls_run tls-kills "$A" "stack=$ST"
+expect "tls-kills: the archive, the engine, the step" 0 "result=pass" "stack=$(echo "$ST" | cut -c1-12)" "tls=0 checks=9 errors=0"
+check "tls-kills: what the step gets" "$(cat "$T/kittls-calls")" "kills s=archive tool=tool --dev /dev/null deb="
+check "tls-kills: the helper sees no stack" "$(grep -c stack "$T/calls")" 0
+check "tls-kills: a hash of its log" "$(grep -c '^SSDRV_CAPTURE name=tls-kills.txt ' "$T/out.txt")" 1
+: > "$T/fail-kittls"
+tls_run tls-kills "$A" "stack=$ST"
+expect "tls-kills: a failed step fails it" 1 "detail=tls_kills" "errors=1" "busmaster=off"
+rm "$T/fail-kittls"
+tls_run tls-kills "$A" "stack=$(echo x | sha256sum | cut -d' ' -f1)"
+expect "tls-kills: another archive than the one named" 1 "detail=stack_sums"
+check "tls-kills: nothing loaded for it" "$(cat "$T/calls")" ""
+tls_run tls-kills "$A"
+expect "tls-kills: no hash" 1 "detail=tls_needs_stack"
+tls_run tls-kills "$A" "stack=$ST" seed=1
+expect "tls-kills: an option it doesn't know" 1 "detail=tls_option"
+tls_run tls-ubuntu "$A" "stack=$ST"
+expect "tls-ubuntu: needs the package's name" 1 "detail=tls_ubuntu_needs_deb"
+tls_run tls-ubuntu "$A" "stack=$ST" deb=1.28.3-2:abc
+check "tls-ubuntu: and passes it on" "$(cat "$T/kittls-calls")" "ubuntu s=archive tool=tool --dev /dev/null deb=1.28.3-2:abc"
+tls_run tls-probe "$A" "stack=$ST"
+expect "tls-probe: needs no driver" 0 "result=pass" "busmaster=none"
+check "tls-probe: loads none" "$(cat "$T/calls")" ""
+tls_run tls-resets "$A" "stack=$ST"
+expect "tls-resets: needs a debug driver" 1 "detail=tls_resets_needs_debug"
+tls_run tls-resets "$A" debug "stack=$ST"
+expect "tls-resets: no reset in the kernel log" 1 "detail=no_reset_line"
+echo "$K card soft-reset: 1 so far" > "$T/card-reset"
+tls_run tls-resets "$A" debug "stack=$ST"
+expect "tls-resets: with its resets in the kernel log" 0 "result=pass" "card_reset_lines=1"
+: > "$T/kernel.txt"
+tls_run tls-kills "$A" "stack=$ST"
+expect "tls-kills: a reset nobody asked for" 1 "detail=card_reset"
+: > "$T/kernel.txt"
+tls_run tls-gone "$A" "stack=$ST"
+expect "tls-gone: taking the card away may reset it" 0 "result=pass"
+rm "$T/card-reset"
+: > "$T/kernel.txt"
+check "tls-gone: the step can look for a lost card" "$(cat "$T/kittls-lost")" 0
+: > "$T/left-off"
+: > "$T/fail-kittls"
+tls_run tls-gone "$A" "stack=$ST"
+expect "tls-gone: ended with the card off the bus" 1 "detail=tls_gone" "rescan=0" "busmaster=off"
+check "tls-gone: the card comes back only when the driver is gone" "$(tail -n 4 "$T/calls" | cut -d' ' -f1 | tr '\n' ' ')" "remove drv-unload rescan lnk "
+echo "$K the card did not come back from its soft reset (-110), STATUS 2; reprogram it" > "$T/at-remove"
+tls_run tls-gone "$A" "stack=$ST"
+expect "tls-gone: a stuck card stays off the bus" 1 "card_lost=1" "card=off_the_bus" "busmaster=none"
+check "tls-gone: no rescan for it" "$(grep -c '^rescan' "$T/calls")" 0
+check "tls-gone: and the step sees why" "$(cat "$T/kittls-lost")" 1
+rm "$T/at-remove" "$T/left-off" "$T/fail-kittls"
+if [ -e "$T/off" ]; then mv "$T/off" "$P"; fi
+: > "$T/kernel.txt"
+rm "$T/inputs/stack/tls-stack.tar.gz" # Subaya might hand it over unpacked
+cp -R "$T/stk" "$T/inputs/stack/tls-stack"
+tls_run tls-kills "$A" "stack=$ST"
+expect "tls-kills: the archive unpacked" 0 "result=pass"
+echo changed > "$T/inputs/stack/tls-stack/bin/x"
+tls_run tls-kills "$A" "stack=$ST"
+expect "tls-kills: a file that changed" 1 "detail=stack_files"
+rm -r "$T/inputs/stack/tls-stack"
+tls_run tls-kills "$A" "stack=$ST"
+expect "tls-kills: no archive" 1 "detail=no_stack"
 # ct-a, ct-b, ct-c: the timing harness (design 1827)
 captures() { # the names in the capture lines, which must come before the verdict
   sed '/^SSDRV_RESULT/,$d' "$T/out.txt" | sed -n 's/^SSDRV_CAPTURE name=\([^ ]*\) .*/\1/p' | tr '\n' ' '

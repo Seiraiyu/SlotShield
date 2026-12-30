@@ -4,9 +4,8 @@
 #
 # ci/host/tls-lib.sh: what the tls-* host jobs share (plan 8.B). Sourced after `set -u` and JOB=<name>.
 #   tls_setup <what prov-deps.sh builds...>   build everything, lay out $S, make certificates
-#   up <fail|software> <module> [setting]     start nginx with that provider and fresh counters
-#   down                                      stop it
-#   gate <client...>                          run a client through tls-gate.sh
+#   clients                                   the other TLS clients, into $S (needs oqsclient and go)
+# and, from sw/provider/tools/tls-serve.sh, which the bench uses too: up, down, gate, load, count.
 # $S is the directory that goes to the bench host: bin/, lib/, conf/. $R is nginx's own directory.
 # The card is the fake: $FAKE is the provider built on it, and `ctl` turns its knobs.
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -27,10 +26,10 @@ tls_setup() {
   OPENSSL_DIR=$D/ossl SS_OUT=$B SS_LDFLAGS='-Wl,-rpath,$ORIGIN/../lib' sh "$ROOT/sw/provider/build.sh" test ||
     die fail "sw/provider doesn't build cleanly"
   mkdir -p "$S/bin" "$S/lib" "$S/conf" "$R/conf" "$R/certs" "$R/html" "$R/logs"
-  cp "$D/nginx/objs/nginx" "$D/ossl/apps/openssl" "$B/slotshield-provstat" "$B/slotshield-provcheck" "$B/ss-tlsload" \
+  cp "$D/nginx/objs/nginx" "$D/ossl/apps/openssl" "$B/slotshield-provstat" "$B/slotshield-provcheck" "$B/ss-tlsload" "$B/ss-kemcost" \
     "$ROOT/sw/provider/tools/tls-gate.sh" "$ROOT/sw/provider/tools/tls-certs.sh" "$S/bin/"
   cp "$D/ossl/libssl.so.3" "$D/ossl/libcrypto.so.3" "$B/slotshield.so" "$S/lib/"
-  [ -z "${OQS_DIR:-}" ] || cp "$B/slotshield_swref.so" "$S/lib/"
+  [ -z "${OQS_DIR:-}" ] || { cp "$B/slotshield_swref.so" "$S/lib/" && cp "$B/ss-kemraw" "$S/bin/"; }
   cp "$ROOT/sw/provider/conf/"* "$S/conf/"
   OPENSSL=$S/bin/openssl sh "$S/bin/tls-certs.sh" "$R/certs" localhost > "$W/certs.log" 2>&1 ||
     { cat "$W/certs.log"; die fail "no certificates"; }
@@ -38,38 +37,24 @@ tls_setup() {
   echo "SlotShield: X25519MLKEM768" > "$R/html/index.html"
   at "built ours"
 }
+clients() {
+  (cd "$ROOT/sw/provider/test/go" && GOFLAGS=-mod=readonly GOTOOLCHAIN=local GOPROXY=off GOCACHE=$W/gocache CGO_ENABLED=0 \
+    "$D/go/bin/go" build -o "$S/bin/tlsgo" .) || die error "the Go client doesn't build"
+  # the same load client on OpenSSL 3.4.8, for oqs-provider, with its libraries in a directory of its own
+  mkdir -p "$S/lib34"
+  # shellcheck disable=SC2016 # the linker expands $ORIGIN
+  cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror "-I$D/ossl34/include" -o "$S/bin/ss-tlsload34" \
+    "$ROOT/sw/provider/tools/ss_tlsload.c" "-L$D/ossl34" '-Wl,-rpath,$ORIGIN/../lib34' -lssl -lcrypto ||
+    die error "ss-tlsload on OpenSSL 3.4.8"
+  cp "$D/ossl34/libssl.so.3" "$D/ossl34/libcrypto.so.3" "$S/lib34/"
+  cp -L "$D/oqsprov/b/lib/oqsprovider.so" "$S/lib34/" || die error "no oqsprovider.so"
+  cp "$ROOT/sw/provider/test/s_client.sh" "$S/bin/"
+  at "built the clients"
+}
 ctl() { "$B/ss-fakectl" "$CTL" "$@"; }
-conf() { # conf <policy> <module> [slot_wait_ms]: openssl-card.cnf as an operator would fill it in
-  sed "s|/path/to/slotshield.so|$2|; s|/path/to/slotshield.stats|$STATS|; s|^on_card_failure = fail |on_card_failure = $1 |; s|^slot_wait_ms = 50|slot_wait_ms = ${3:-50}|" \
-    "$S/conf/openssl-card.cnf" > "$R/conf/openssl.cnf"
-  case $2 in *_swref.so) sed -i 's/provider=slotshield$/provider=slotshield_swref/' "$R/conf/openssl.cnf" ;; esac
-}
-up() { # KEEP=1 leaves the counters of the run before; WORKERS is 2 unless set
-  conf "$@"
-  [ -n "${KEEP:-}" ] || rm -f "$STATS"
-  ctl new
-  { [ "$(id -u)" != 0 ] || echo "user root;"
-    sed "s/^worker_processes 2;/worker_processes ${WORKERS:-2};/" "$S/conf/nginx.conf"; } > "$R/conf/nginx.conf"
-  rm -f "$R/logs/"*
-  OPENSSL_CONF=$R/conf/openssl.cnf SS_FAKE_CTL=$CTL "$S/bin/nginx" -p "$R" -c conf/nginx.conf || return 1
-  i=0
-  while [ ! -s "$R/logs/nginx.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
-  SERVER=$(cat "$R/logs/nginx.pid")
-}
-down() {
-  [ -n "$SERVER" ] || return 0
-  kill -QUIT "$SERVER" 2>/dev/null
-  i=0
-  while kill -0 "$SERVER" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
-  SERVER=
-}
-check_start() { # slotshield-provcheck, as a service's start step runs it
-  OPENSSL_CONF=$R/conf/openssl.cnf SS_FAKE_CTL=$CTL "$S/bin/slotshield-provcheck" 2> "$W/provcheck.err"
-}
-gate() {
-  SS_GATE_STATS=$STATS SS_GATE_SERVER=$SERVER SS_GATE_INFO="$B/ss-fakectl $CTL info" SS_GATE_DEV=${GATE_DEV:-/dev/slotshield0} \
-    sh "$S/bin/tls-gate.sh" "$@"
-}
-load() { "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" "$@"; }
-count() { "$S/bin/slotshield-provstat" "$STATS" | sed -n "s/^$1=//p"; } # one of the provider's counters
+fresh() { ctl new; }       # every start of nginx gets a card without faults
+SRV_ENV="SS_FAKE_CTL=$CTL" # and so do slotshield-provcheck and ss-kemcost
+CONF_CHECK=$W/provcheck.err
+. "$ROOT/sw/provider/tools/tls-serve.sh"
+INFO="$W/out/ss-fakectl $CTL info"
 logs() { echo "-- nginx's error log"; tail -n 40 "$R/logs/error.log" 2>/dev/null; }

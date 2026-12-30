@@ -28,6 +28,7 @@ struct ss_fake_ctl {
   _Atomic int garble_n;           /* the next n answers have a broken header */
   _Atomic int corrupt_n;          /* the next n answers have one wrong bit in their data */
   _Atomic int opens, closes, jobs, done; /* counts; jobs and done are the driver's submitted and completed */
+  _Atomic int lost, timeouts, resets;    /* jobs that a reset failed: like the driver, not in done */
   _Atomic int inside;             /* threads inside the fake: its freed memory isn't the provider's */
 };
 

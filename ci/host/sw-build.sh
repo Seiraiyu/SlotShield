@@ -9,7 +9,8 @@
 #   2. ss-ring-test: the driver's ring core (sw/driver/ss_ring.c) on the card fake;
 #   3. ss-lib-test: every NIST ML-KEM-768 case, 300 random chains and a batch through the
 #      library, the ring core and ss 5's engine program (the fake engine);
-#   4. slotshield-tool --fake in every mode (recover: plan 6.C's debug hold on the fake), and one red (kat on a loopback card must fail).
+#   4. slotshield-tool --fake in every mode (recover: plan 6.C's debug hold on the fake), and two reds: kat on a
+#      loopback card, and hold with nobody else's jobs to hold.
 #      ss-ct-test stats: the timing test's statistics (plan CT.A; the rest is ct-harness.sh).
 #   5. sw/driver/run-driver_test.sh: the bench script and its bootstrap against fakes (plan 6.C).
 # Ends with one line: REPO_CHECK name=sw-build result=pass|fail|error
@@ -76,13 +77,14 @@ loopback latency 2000
 loopback procs 2 rate 2000
 loopback times 2000
 loopback times-low 200
-loopback hold 20
+loopback holdoff 20
 loopback idle 5
 engine idle 2
 loopback recover
 engine latency 50
 engine cycles 30
 engine reset 20
+engine nudge 5
 engine kill 5
 engine procs 4 chains 20
 engine ct-sweep 2
@@ -144,6 +146,13 @@ if $T --fake loopback kat > "$TMP/red.txt" 2>&1 || grep -q '^SSLIB_RESULT mode=k
   exit 1
 fi
 echo "red: kat on a loopback card failed, as it must"
+# So does hold with no other program's jobs on the card: nothing can pass its deadline
+if $T --fake engine hold 1 > "$TMP/hold.txt" 2>&1 || ! grep -q '^CHECK FAILED .*is there a load' "$TMP/hold.txt"; then
+  cat "$TMP/hold.txt"
+  out fail "slotshield-tool hold passed with nothing to hold"
+  exit 1
+fi
+echo "red: hold with no load failed, as it must"
 if ! sh "$ROOT/sw/driver/run-driver_test.sh"; then
   out fail "run-driver_test.sh"
   exit 1

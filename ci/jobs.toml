@@ -1967,6 +1967,13 @@ timeout       = "30m"
 command       = "sh ci/host/tls-stack.sh"
 artifact_glob = "out/tls-stack.tar.gz"
 
+# The bench script of ss 8.C, every step on the card fake: rehearsed here before each kit session.
+[job."tls-kit"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "30m"
+command = "sh ci/host/tls-kit.sh"
+
 # Go, OpenSSL's s_client, and oqs-provider on OpenSSL 3.4.8 against nginx; liboqs against the provider.
 [job."tls-interop"]
 lane    = "host"

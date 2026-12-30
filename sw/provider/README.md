@@ -35,6 +35,9 @@ that the card does the work is the counters: `slotshield-provstat`, and the driv
 | `ss_prov_selftest.h` | the known answer each new card context must give; written by `gen_selftest.py` from a NIST case |
 | `conf/openssl-card.cnf`, `conf/nginx.conf` | example configurations for OpenSSL and nginx |
 | `tools/ss_tlsload.c` | `ss-tlsload`, the load client: full TLS 1.3 handshakes from several processes, checking the certificate and the group in each. Its rate counts from when all processes are ready to the end of the last handshake |
+| `tools/ss_kemraw.c` | `ss-kemraw`: the bare liboqs call in cycles, without OpenSSL or our provider, from the same library file as the software twin |
+| `tools/ss_kemcost.c` | `ss-kemcost`: CPU time per encapsulation through OpenSSL, the driver's threads included, and how long one can take when signals arrive |
+| `tools/tls-serve.sh`, `tools/kit-tls.sh` | start and question an nginx; every check that runs on the kit (`run-driver.sh tls-<step>`), rehearsed on the fake card by `ci/host/tls-kit.sh` |
 | `tools/tls-gate.sh` | did the card do the work of this run? See below |
 | `tools/tls-certs.sh` | a test CA and server certificate, ECDSA P-384 |
 | `test/` | `ss-prov-test`; the fake card with faults to switch on, and `ss-fakectl`, which switches them from a shell; the interoperability clients (`go/`, `s_client.sh`, `ss_oqs_interop.c`); `bad_share.py` |
@@ -49,7 +52,8 @@ need the driver's group: `user nobody slotshield;`.
 **`tls-gate.sh` proves that the card did a run's work.** It wraps a client, and passes only if three
 counts from three places agree: the client's handshakes, all with X25519MLKEM768; the provider's encaps on
 the card, with no fallback; and the driver's own job count. The driver counts every process's jobs, so
-the card must have no other user during the run.
+the card must have no other user during the run. A run in which the driver reset the card is rejected too,
+even if the provider's retry hid it from the client.
 
 ```
 SS_GATE_STATS=<stats file> SS_GATE_SERVER=<nginx master's pid> SS_GATE_INFO="slotshield-tool info" \
@@ -67,7 +71,7 @@ value the provider refuses every operation.
 | `slot_wait_ms` | 50 | how long a job may wait for a free slot (1 to 10000) |
 | `answer_wait_ms` | 100 | how long it may wait for its answer (70 to 10000; the last 20 are a look at whether the card still works) |
 | `device` | `/dev/slotshield0` | the driver's device node |
-| `stats` | none | a file for the counters, shared by all processes and never reset. Several programs may use one at the same time. If another program keeps it locked for a second, the provider refuses every operation and logs why |
+| `stats` | none | a file for the counters, shared by all processes and never reset. The first process to start makes it, mode 0644, so all of them must run as one user, in a directory that others can't write to and, if the counts are nobody's business, can't enter. Several programs may use one at the same time. If another program keeps it locked for a second, the provider refuses every operation and logs why |
 | `require_avx2` | 0 | software twin only: refuse every operation on a CPU without AVX2 |
 
 The counters tell a card that couldn't (`failures`, `fallbacks`, `busy`, `slow`, `downs`) from a
@@ -79,7 +83,13 @@ no new try starts with less than 65 ms left. The check at start-up may take a se
 only busy is never marked down, except at start-up, where "ready" means that it gave a right answer.
 One exception to the limit: a signal whose handler was installed with `SA_RESTART`. The kernel then
 restarts the driver's wait itself, with its full time, so the limit doesn't hold: the wait can then last
-until the driver's own 1 s deadline. Without `SA_RESTART`, the library takes the time already waited off.
+until the driver's own 1 s deadline. Measured on the kit with a card that doesn't answer (build 1050, run 643):
+1,007 ms with `SA_RESTART`, 104 ms with other signals, 102 ms with none. Without `SA_RESTART`, the library
+takes the time already waited off.
+
+One process sends one job and sleeps until it is done, so a server needs several to keep the card busy. On
+build 1050 (one engine at 100 MHz) four nginx workers on one core were the best of 1, 2 and 4; one worker reached 2,861
+handshakes/s and four 4,735 (run 603, `docs/hw/runs/hw-ss-8c.md`). Another image needs its own measurement.
 
 ### Differences from OpenSSL's own ML-KEM-768
 
