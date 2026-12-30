@@ -81,30 +81,54 @@ engine kill 5
 engine procs 4 chains 20
 engine ct-sweep 2
 EOF
-# ct and ct-judge: a run and its repeat with another seed are judged; a "repeat" with the same is refused
-for s in "$SEED" "$((SEED + 1))"; do
-  mkdir "$TMP/ct-$s"
+# ct and ct-judge. Four runs side by side, about 10 s each: a comparison and its repeat; inject with
+# dec's number written into its header, which makes it a dec run with a detection; and known, found
+# but with nowhere to write its samples
+for x in "a $SEED dec" "b $((SEED + 1)) dec" "leak $((SEED + 1)) inject" "nowhere $SEED known"; do
   # shellcheck disable=SC2086
-  $T --seed "$s" --fake engine --out "$TMP/ct-$s" ct dec > "$TMP/ct-$s.txt" 2>&1 & # side by side: about 10 s each
+  set -- $x
+  D=$TMP/ct-$1
+  if [ "$1" != nowhere ]; then mkdir "$D"; fi
+  # shellcheck disable=SC2086
+  $T --seed "$2" --fake engine --out "$D" ct "$3" > "$TMP/ct-$1.txt" 2>&1 &
 done
 wait
-for s in "$SEED" "$((SEED + 1))"; do
-  if ! grep '^SSLIB_RESULT mode=ct cmp=dec seed='"$s"' .*verdict=pass errors=0$' "$TMP/ct-$s.txt"; then
-    cat "$TMP/ct-$s.txt"
-    out fail "slotshield-tool --fake engine --seed $s ct dec"
-    exit 1
-  fi
+CTBAD=0
+ct_case() { # ct_case <name> <0|1: errors> <file> <what one line must match>
+  if grep -Eq "$4" "$3" && grep -Eq "^SSLIB_RESULT .*errors=$2\$" "$3"; then echo "ok   $1"
+  else echo "FAIL $1"; cat "$3"; CTBAD=1; fi
+}
+judge() { "$O/slotshield-tool" ct-judge "$@" > "$TMP/judge.txt" 2>&1; }
+poke() { # poke <from> <to> <offset> <octal byte>: a copy of a sample file with one header byte changed
+  cp "$1" "$2"
+  # shellcheck disable=SC2059
+  printf "\\$4" | dd of="$2" bs=1 seek="$3" conv=notrunc 2> /dev/null
+}
+A=$TMP/ct-a/ct-dec.raw
+B=$TMP/ct-b/ct-dec.raw
+L=$TMP/leak.raw
+ct_case "ct dec" 0 "$TMP/ct-a.txt" "^SSLIB_RESULT mode=ct cmp=dec seed=$SEED load=1 clk_mhz=100 .*verdict=pass"
+ct_case "ct dec, the next seed" 0 "$TMP/ct-b.txt" "^SSLIB_RESULT mode=ct cmp=dec seed=$((SEED + 1)) .*verdict=pass"
+ct_case "ct known: samples that can't be written aren't a missed control" 1 "$TMP/ct-nowhere.txt" '^SSLIB_RESULT .*verdict=detected'
+ct_case "ct known: and are named a setup fault" 1 "$TMP/ct-nowhere.txt" '^CHECK FAILED known: setup fault: could not write'
+poke "$TMP/ct-leak/ct-inject.raw" "$L" 8 001
+judge "$A" "$B"; ct_case "ct-judge: a clean run and a clean repeat" 0 "$TMP/judge.txt" 'cmp=dec runs=2 verdict=pass'
+judge "$L"; ct_case "ct-judge: one run with a detection" 0 "$TMP/judge.txt" 'cmp=dec runs=1 verdict=repeat'
+judge "$L" "$A"; ct_case "ct-judge: a detection, then clean" 0 "$TMP/judge.txt" 'runs=2 verdict=inconclusive'
+judge "$A" "$L"; ct_case "ct-judge: clean, then a detection" 0 "$TMP/judge.txt" 'runs=2 verdict=inconclusive'
+judge "$A" "$A"; ct_case "ct-judge: the same seed twice is refused" 1 "$TMP/judge.txt" 'so the second is no repeat$'
+for x in "000 aa" "004 known" "005 inject"; do
+  poke "$A" "$TMP/ctl.raw" 8 "${x% *}"
+  judge "$TMP/ctl.raw"; ct_case "ct-judge: ${x#* } is refused" 1 "$TMP/judge.txt" "^CHECK FAILED ct-judge: ${x#* } is judged in the run itself"
 done
-A=$TMP/ct-$SEED/ct-dec.raw
-if ! "$O/slotshield-tool" ct-judge "$A" "$TMP/ct-$((SEED + 1))/ct-dec.raw" > "$TMP/ct.txt" 2>&1 \
-   || ! grep '^SSLIB_RESULT mode=ct-judge cmp=dec runs=2 verdict=pass errors=0$' "$TMP/ct.txt"; then
-  cat "$TMP/ct.txt"
-  out fail "ct-judge on a run and its repeat"
-  exit 1
-fi
-if "$O/slotshield-tool" ct-judge "$A" "$A" > "$TMP/ct.txt" 2>&1 || ! grep 'so the second is no repeat$' "$TMP/ct.txt"; then
-  cat "$TMP/ct.txt"
-  out fail "ct-judge took the same seed twice"
+poke "$B" "$TMP/load.raw" 40 002
+judge "$A" "$TMP/load.raw"; ct_case "ct-judge: another --load is refused" 1 "$TMP/judge.txt" '^CHECK FAILED ct-judge: the runs differ in load'
+poke "$B" "$TMP/clk.raw" 38 130
+judge "$A" "$TMP/clk.raw"; ct_case "ct-judge: another --clk-mhz is refused" 1 "$TMP/judge.txt" '^CHECK FAILED ct-judge: the runs differ in load .*clk_mhz 100 and 96'
+$T --fake engine --load 0 ct next > "$TMP/load0.txt" 2>&1
+ct_case "ct --load 0 says why" 1 "$TMP/load0.txt" '^CHECK FAILED next: setup fault: --load must be 1 to 63'
+if [ "$CTBAD" != 0 ]; then
+  out fail "slotshield-tool's ct modes"
   exit 1
 fi
 # The red: a loopback card cannot do ML-KEM, so kat has to fail, through the result line and the exit
