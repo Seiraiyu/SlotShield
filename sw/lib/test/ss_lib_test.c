@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "slotshield.h"
 #include "ss_checks.h"
@@ -84,6 +85,47 @@ static void t_dead(void) {
   ss_close(c);
 }
 
+static uint64_t ms_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+/* ss_set_wait, and a full ring that leaves the context usable (design 1829, "Failure policy") */
+static void t_waits(void) {
+  static uint8_t d[32], z[32], ek[SS_EK_BYTES], dk[SS_DK_BYTES], raw[2][SS_MAX_JOB_BYTES];
+  static uint8_t req[72];
+  struct ss_fake *f = NULL;
+  struct ss_cpl k[2];
+  struct ss_job j[2];
+  uint64_t t0;
+  int r;
+  ss_ctx *c = ss_fake_open(1, 1, &f); /* two slots */
+  T(c != NULL, "a two-slot engine context opens");
+  if (!c) return;
+  ss_set_wait(c, 20000000, 20000000);
+  put64(req, SSMLKEM_REQ_MAGIC | (uint64_t)SSMLKEM_VERSION << 16 | (uint64_t)SSMLKEM_OP_KEYGEN << 24);
+  for (unsigned i = 0; i < 2; i++)
+    j[i] = (struct ss_job){i, (uintptr_t)req, (uintptr_t)raw[i], sizeof req, SS_MAX_JOB_BYTES};
+  f->card.stall = 1;
+  T(ss_submit(c, j, 2) == 2, "two raw jobs fill the ring");
+  t0 = ms_now();
+  r = ss_mlkem768_keygen(c, d, z, ek, dk);
+  T(r == -EBUSY, "a full ring is -EBUSY");
+  T(ms_now() - t0 >= 20 && ms_now() - t0 < 1000, "after the slot wait, not the default 2 s");
+  f->card.stall = 0;
+  ss_ring_doorbell(&f->ring);
+  T(ss_reap(c, k, 2, 2, SEC) == 2, "the raw jobs come back: -EBUSY left the context usable");
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == SS_OK, "and the next keygen works");
+  f->card.stall = 1;
+  t0 = ms_now();
+  r = ss_mlkem768_keygen(c, d, z, ek, dk);
+  T(r == -ETIMEDOUT, "a card that doesn't answer is -ETIMEDOUT");
+  T(ms_now() - t0 >= 20 && ms_now() - t0 < 1000, "after the answer wait, not the default 5 s");
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == -EIO, "and that context is broken: its job is still out there");
+  ss_close(c);
+}
+
 int main(int argc, char **argv) {
   ss_ctx *c;
   if (argc != 4) {
@@ -124,6 +166,7 @@ int main(int argc, char **argv) {
   }
   t_loopback();
   t_dead();
+  t_waits();
   printf("LIB_RESULT cases=%lu checks=%lu errors=%lu\n", t.cases, t.checks, t.errors);
   return t.errors || t.checks == 0;
 }

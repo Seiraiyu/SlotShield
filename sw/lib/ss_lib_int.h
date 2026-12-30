@@ -11,6 +11,7 @@ struct ss_ctx {
   void *b;
   uint32_t next_tag; /* layer 2's job tags */
   int broken;        /* a layer-2 transport error left jobs unreaped: only ss_close is safe */
+  uint64_t slot_wait_ns, answer_wait_ns; /* layer 2's limits (ss_set_wait) */
 };
 
 #endif

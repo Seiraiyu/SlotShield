@@ -48,6 +48,7 @@ ss_ctx *ss_open_backend(const struct ss_backend *ops, void *b) {
   c->ops = ops;
   c->b = b;
   c->next_tag = 1;
+  ss_set_wait(c, SS_SLOT_WAIT_NS, SS_ANSWER_WAIT_NS);
   return c;
 }
 
@@ -85,6 +86,11 @@ void ss_close(ss_ctx *c) {
   if (!c) return;
   c->ops->close(c->b);
   free(c);
+}
+
+void ss_set_wait(ss_ctx *c, uint64_t slot_ns, uint64_t answer_ns) {
+  c->slot_wait_ns = slot_ns;
+  c->answer_wait_ns = answer_ns;
 }
 
 int ss_info(ss_ctx *c, struct ss_info *out) { return c->ops->info(c->b, out); }
