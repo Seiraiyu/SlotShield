@@ -5,6 +5,7 @@
 - `SsPcieUser.sv` hands packets to the engines in turn and takes the answers in the same turn. `SsProbeReg.sv` is its register stage.
 - `flow/probe.sh` starts from `fpga/mlkem-image/flow/build.tcl` and changes the user block, the AXI clock's constraint (8.0 ns) and the last steps. The PLL still makes 100 MHz.
 - `flow/probe_report.py` reads a build's archive and says what was measured.
+- `flow/paths.tcl` adds two reports: `paths100.rpt`, the 100 worst paths per clock, and `pcie.rpt`, the paths out of and into the PCIe block.
 
 **Reading a result.** The constraint is meant to be hard, so `failed` is as good a measurement as `met`:
 
