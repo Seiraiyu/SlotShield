@@ -227,6 +227,7 @@ static uint64_t synth_ns(struct ss_ct_synth *y, uint64_t cycles, unsigned long j
   if (job % 500 == 0) *base = y->burst * (double)(ss_ct_rand(s) >> 11) * 0x1p-53;
   x += *base + (job % 2 ? y->odd : 0);
   if (ss_ct_rand(s) % 100 == 0) x += (double)(ss_ct_rand(s) % 90000); /* the long tail */
+  if (y->slow > 0 && (double)(ss_ct_rand(s) >> 11) * 0x1p-53 < y->slow) x += 89000;
   return (uint64_t)x;
 }
 
@@ -290,12 +291,12 @@ struct raw_head { /* 48 bytes, little-endian as the hosts are */
   char magic[4];
   uint32_t version, id, p90, p99, n, seed_lo, seed_hi;
   double clk_mhz;
-  uint32_t load, zero;
+  uint32_t load, crop;
 };
 
 static int save(const struct ss_ct_set *t, const struct ss_ct_cfg *g, const struct ss_ct_result *r) {
-  struct raw_head h = {{'S', 'S', 'C', 'T'}, 2, t->id, r->lim.p90, r->lim.p99, (uint32_t)r->n, (uint32_t)g->seed,
-                       (uint32_t)(g->seed >> 32), g->clk_mhz, g->load, 0};
+  struct raw_head h = {{'S', 'S', 'C', 'T'}, 3, t->id, r->lim.p90, r->lim.p99, (uint32_t)r->n, (uint32_t)g->seed,
+                       (uint32_t)(g->seed >> 32), g->clk_mhz, g->load, r->lim.crop};
   uint32_t lo = ~0u, bins, (*b)[2], over[2] = {0, 0};
   char path[512];
   FILE *f;
@@ -332,7 +333,7 @@ int ss_ct_load(const char *path, enum ss_ct_id *id, struct ss_ct_result *r) {
   int ok;
   memset(r, 0, sizeof *r);
   if (!f) return -1;
-  ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "SSCT", 4) && h.version == 2 && h.id < SS_CT_NID &&
+  ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "SSCT", 4) && h.version == 3 && h.id < SS_CT_NID &&
        h.n > 0 && (r->s = malloc((size_t)h.n * 4)) && fread(r->s, 4, h.n, f) == h.n && fgetc(f) == EOF;
   fclose(f);
   if (!ok) {
@@ -345,7 +346,7 @@ int ss_ct_load(const char *path, enum ss_ct_id *id, struct ss_ct_result *r) {
   r->seed = (uint64_t)h.seed_hi << 32 | h.seed_lo;
   r->load = h.load;
   r->clk_mhz = h.clk_mhz;
-  r->lim = (struct ss_ct_limits){h.p90, h.p99, h.n / 2};
+  r->lim = (struct ss_ct_limits){h.p90, h.p99, h.crop, h.n / 2};
   ss_ct_compute(r->s, r->n, &r->lim, &r->st);
   r->verdict = ss_ct_judge(&r->st, NULL);
   return 0;
@@ -366,7 +367,7 @@ static unsigned long control(const struct ss_ct_set *t, const struct ss_ct_cfg *
     printf("CHECK FAILED known: a delay of %.1f ns was not found, or not at its size\n", known);
     return 1;
   case SS_CT_INJECT:
-    if (r->st.t[SS_CT_P90] >= SS_CT_T) return 0;
+    if (r->st.t[SS_CT_CROP] >= SS_CT_T) return 0;
     printf("CHECK FAILED inject: the injected delay was not found\n");
     return 1;
   default:
@@ -441,10 +442,11 @@ unsigned long ss_ct_print(const struct ss_ct_set *t, const struct ss_ct_result *
   const double *v = r->st.t;
   const char *verdict = r->finding ? "possible-leak" : r->n == 0 ? "none" : t->id == SS_CT_KNOWN || t->id == SS_CT_INJECT
                           ? (r->detected ? "detected" : "missed") : ss_ct_verdict_name(r->verdict);
-  printf("SSLIB_RESULT mode=ct cmp=%s seed=%llu load=%u clk_mhz=%g jobs=%lu n=%zu p90_us=%.2f p99_us=%.2f t_all=%.2f t_p99=%.2f t_p90=%.2f "
-         "t_var=%.2f t_tail=%.2f diff_ns=%.2f ci99=%.2f resolve_ns=%.2f shrink=%.3f",
-         ss_ct_names[t->id], (unsigned long long)r->seed, r->load, r->clk_mhz, r->jobs, r->n, r->lim.p90 / 1e3, r->lim.p99 / 1e3, v[SS_CT_ALL], v[SS_CT_P99], v[SS_CT_P90],
-         v[SS_CT_VAR], v[SS_CT_TAIL], r->st.diff, r->st.ci99, r->st.resolve, r->st.shrink);
+  printf("SSLIB_RESULT mode=ct cmp=%s seed=%llu load=%u clk_mhz=%g jobs=%lu n=%zu crop_us=%.2f p90_us=%.2f p99_us=%.2f t_all=%.2f t_p99=%.2f t_p90=%.2f "
+         "t_var=%.2f t_tail=%.2f t_crop=%.2f t_share=%.2f diff_ns=%.2f ci99=%.2f resolve_ns=%.2f shrink=%.3f kept=%.3f resolve_all_ns=%.2f",
+         ss_ct_names[t->id], (unsigned long long)r->seed, r->load, r->clk_mhz, r->jobs, r->n, r->lim.crop / 1e3, r->lim.p90 / 1e3, r->lim.p99 / 1e3, v[SS_CT_ALL], v[SS_CT_P99], v[SS_CT_P90],
+         v[SS_CT_VAR], v[SS_CT_TAIL], v[SS_CT_CROP], v[SS_CT_SHARE], r->st.diff, r->st.ci99, r->st.resolve, r->st.shrink,
+         r->st.kept, r->st.resolve_all);
   if (t->id == SS_CT_AA) printf(" relabel_sd=%.3f", r->st.sd);
   if (t->id == SS_CT_KNOWN) printf(" known_cycles=%u", t->known_cycles);
   if (t->id == SS_CT_INJECT) printf(" inject=%u", INJECT_NS);

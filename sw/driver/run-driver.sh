@@ -31,9 +31,11 @@
 #             rounds of structured secrets, then the comparisons aa, known and inject
 #   ct-b      (the same) the comparisons dec and enc
 #   ct-c      (the same) the comparison next
+#   ct-dec, ct-enc  one half of ct-b, so that a repeat measures nothing that already has its verdict
 #             seed=N (ct modes only, default 1) picks the coin flips and secrets: repeat a detection
 #             with another one. result=pass says the run worked; what a comparison found is in its
-#             <cmp>_verdict=. Every exit prints SSDRV_CAPTURE name=<n> bytes=<b> sha256=<h> for each file
+#             <cmp>_verdict=. Beside it: <cmp>_load=<before>:<after>, and <cmp>_cpu_wait=<a>ms/<b>s, the
+#             time in which some task on bc2 waited for a CPU, of the comparison's seconds. Every exit prints SSDRV_CAPTURE name=<n> bytes=<b> sha256=<h> for each file
 #             a judgement needs: Subaya only warns when an upload fails, so compare them with what
 #             suya hw fetch returns
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
@@ -75,6 +77,7 @@ IMG=1 # the image info expects: 1 loopback, 2 engine (SS_IMAGE_*)
 SETTLE=${SSDRV_SETTLE:-2}
 JWAIT=${SSDRV_JWAIT:-1} # seconds for the journal to catch up with the kernel
 SYS=${SSDRV_SYS:-/sys}
+PROC=${SSDRV_PROC:-/proc}
 WARN='WARNING: (CPU|at |[^ ]+:[0-9]+ at )' # before 7.0, and 7.0's two forms (__warn, kernel/panic.c)
 LOST='slotshield .*: the card (did not come back|stopped answering|still shows a read pending|did not start|did not answer)'
 T0=$(date '+%Y-%m-%d %H:%M:%S')
@@ -389,6 +392,15 @@ ct_captures() { # one line per file a judgement needs. fin calls it, so a run th
   done
 }
 
+load1() { # the host's load average over the last minute, or none
+  x=$(cut -d' ' -f1 "$PROC/loadavg" 2> /dev/null)
+  echo "${x:-none}"
+}
+cpu_wait() { # microseconds since boot in which some task waited for a CPU (the kernel's PSI), or none
+  x=$(sed -n 's/^some .*total=\([0-9][0-9]*\)$/\1/p' "$PROC/pressure/cpu" 2> /dev/null)
+  echo "${x:-none}"
+}
+
 ct() { # ct <comparison>...: ss CT's timing runs. Jobs must come back by interrupt: a dead one would be
        # found only by the 10 ms backstop, and that is what would be timed
   seed=1
@@ -413,10 +425,15 @@ ct() { # ct <comparison>...: ss CT's timing runs. Jobs must come back by interru
       continue
     fi
     ok=1
+    l0=$(load1) c0=$(cpu_wait) s0=$(date +%s)
     tool "ct-$w" --seed "$seed" --out "$OUT" ct "$w" || ok=0
     # inconclusive isn't an error, so it must show here: result=pass alone doesn't say a comparison passed
     x=$(sed -n 's/^SSLIB_RESULT mode=ct .* verdict=\([a-z-]*\) .*/\1/p' "$OUT/tool-ct-$w.txt" | tail -n 1)
     add "${w}_verdict=${x:-none}"
+    # bc2 is shared: how busy it was goes beside the result. It never changes the verdict (docs/hw/ct-rules.md)
+    c1=$(cpu_wait)
+    if [ "$c0" = none ] || [ "$c1" = none ]; then c=none; else c=$(((c1 - c0) / 1000))ms/$(($(date +%s) - s0))s; fi
+    add "${w}_load=$l0:$(load1) ${w}_cpu_wait=$c"
     if [ "$ok" = 0 ]; then ct_fail "$w"; fi
   done
   irq_check ct
@@ -455,6 +472,8 @@ case $MODE in
   ct-a) ct sweep aa known inject ;;
   ct-b) ct dec enc ;;
   ct-c) ct next ;;
+  ct-dec) ct dec ;;
+  ct-enc) ct enc ;;
   ereset)
     case " $OPTS " in *" debug "*) ;; *) fin fail ereset_needs_debug ;; esac
     IMG=2
@@ -465,7 +484,7 @@ case $MODE in
     tool kat kat || fin fail kat_after_reset
     ;;
   *)
-    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c <commit> [poll] [debug] [seed=N]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc <commit> [poll] [debug] [seed=N]"
     exit 2
     ;;
 esac

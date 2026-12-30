@@ -21,7 +21,8 @@ The ss 4 loopback bench tool (design 1670, "Host access on bc2"; plan 4.B). It i
 | `kit-run.sh` | the guard around every kit run (plan 5.D): `kit_preflight` (is the card free, at 5 GT/s x4?), `kit_gate` (is this the `.job` we mean to program?) and `kit_run` (a time limit, then the kernel log and PCIe error counts) |
 | `kit-text.sh` | prints `kit-run.sh` without its comments, as a run sends it: Subaya refuses a step over 4,096 characters |
 | `kit-ready.sh` | reads a preflight's log and says whether the shared bench host has room for a kit run (CPU, memory and I/O pressure, free memory). Anything missing refuses |
-| `kit-run_test.sh` | the test of all three, against fakes |
+| `kit-captures.sh` | compares every capture of a fetched run with the sha256 the bench script printed on bc2: Subaya only warns when an upload fails |
+| `kit-run_test.sh` | the test of all four, against fakes |
 | `root/ss-pcie-helper` | the root helper (ss 4's four verbs, and plan 6.C's `drv-load`, `drv-unload` and `drv-bind`) and its test against a fake sysfs, a local repository and a fake kernel tree |
 
 ## Checks

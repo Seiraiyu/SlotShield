@@ -1,0 +1,101 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# tls-gate.sh: did the card do the ML-KEM work of this run? (design 1829, "Proof that the card did the
+# work"). It runs a TLS client and compares three counts that come from three places:
+#   the client     H handshakes, all with X25519MLKEM768, none failed
+#   the provider   card encaps + H exactly, software fallbacks + 0 (slotshield-provstat)
+#   the driver     submitted and completed + H + the provider's self-tests and retries, exactly
+# The driver counts every process's jobs, so the card must be ours alone: the gate wants it quiet for
+# 2 s first, and looks once a second for other processes that have the device open.
+#
+#   SS_GATE_STATS=<stats file> SS_GATE_SERVER=<server's pid> SS_GATE_INFO=<command> [SS_GATE_DEV=<node>]
+#   tls-gate.sh <client> [argument...]
+# SS_GATE_INFO prints the driver's counters: "slotshield-tool info". The client's output must have one
+# line "TLS_RESULT client=... handshakes=<n> failed=<n> group=<name>". slotshield-provstat is looked for
+# beside this script, then in PATH.
+# Last line: GATE_RESULT result=pass|reject handshakes=... reason=...   Exit 0, or 1 when rejected.
+set -u
+: "${SS_GATE_STATS:?}" "${SS_GATE_SERVER:?}" "${SS_GATE_INFO:?}"
+DEV=${SS_GATE_DEV:-/dev/slotshield0}
+[ $# -gt 0 ] || { echo "usage: tls-gate.sh <client> [argument...]"; exit 2; }
+PATH=$(cd "$(dirname "$0")" && pwd):$PATH
+W=$(mktemp -d "${TMPDIR:-/tmp}/gate.XXXXXX") || exit 2
+trap 'rm -rf "$W"' EXIT
+H=0
+WHY=
+no() { WHY="$WHY${WHY:+; }$*"; }
+finish() {
+  if [ -z "$WHY" ]; then R=pass; else R=reject; fi
+  echo "GATE_RESULT result=$R handshakes=$H${FIG:+ $FIG}${WHY:+ reason=\"$WHY\"}"
+  [ $R = pass ]
+  exit
+}
+num() { # num <text before the number> <file>: "" unless it is there
+  sed -n "s/.*$1\([0-9][0-9]*\).*/\1/p" "$2" | head -n 1
+}
+driver() { # driver <file>: "submitted completed inflight"
+  sh -c "$SS_GATE_INFO" > "$1" 2>&1
+  s=$(num 'submitted ' "$1") c=$(num 'completed ' "$1") f=$(num 'inflight ' "$1")
+  [ -n "$s" ] && [ -n "$c" ] && [ -n "$f" ] && echo "$s $c $f"
+}
+stat_of() { sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" "$2"; }
+ours() { # ours <pid>: the server, one of its children, or part of this gate
+  p=$1
+  while [ "${p:-0}" -gt 1 ]; do
+    if [ "$p" = "$SS_GATE_SERVER" ] || [ "$p" = $$ ]; then return 0; fi
+    p=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status" 2>/dev/null)
+  done
+  return 1
+}
+foreign() { # another process with the device open? We see only processes that we may look into
+  for l in /proc/[0-9]*/fd/*; do
+    [ "$(readlink "$l" 2>/dev/null)" = "$DEV" ] || continue
+    q=${l#/proc/}; q=${q%%/*}
+    ours "$q" || { echo "$q"; return; }
+  done
+}
+
+A=$(driver "$W/i") || { no "no driver counters: $(head -n 1 "$W/i")"; finish; }
+sleep 2
+B=$(driver "$W/i") || B=
+[ "$A" = "$B" ] && [ "${B##* }" = 0 ] || { no "the card isn't quiet before the run ($A, then $B)"; finish; }
+F=$(foreign)
+[ -z "$F" ] || { no "process $F has $DEV open"; finish; }
+slotshield-provstat "$SS_GATE_STATS" > "$W/s0" || { no "no provider counters"; finish; }
+
+"$@" > "$W/client" 2>&1 &
+P=$!
+while kill -0 $P 2>/dev/null; do
+  F=$(foreign)
+  [ -z "$F" ] || { no "process $F opened $DEV during the run"; break; }
+  sleep 1
+done
+wait $P
+RC=$?
+cat "$W/client"
+i=0
+C=$(driver "$W/i") || C="0 0 0"
+while [ "${C##* }" != 0 ] && [ $i -lt 20 ]; do sleep 0.1; i=$((i + 1)); C=$(driver "$W/i") || C="0 0 0"; done
+slotshield-provstat "$SS_GATE_STATS" > "$W/s1" || cp "$W/s0" "$W/s1"
+
+rose() { echo $(($(stat_of "$1" "$W/s1") - $(stat_of "$1" "$W/s0"))); }
+[ "$(grep -c '^TLS_RESULT ' "$W/client")" = 1 ] || { no "the client gave no single result line"; finish; }
+grep '^TLS_RESULT ' "$W/client" > "$W/r"
+H=$(num ' handshakes=' "$W/r")
+H=${H:-0}
+E=$(rose encaps) S=$(rose selftests) T=$(rose retries) K=$(rose fallbacks)
+# shellcheck disable=SC2086
+set -- $B $C
+SUB=$(($4 - $1)) CMP=$(($5 - $2))
+FIG="card_encaps=$E fallbacks=$K selftests=$S retries=$T driver_submitted=$SUB driver_completed=$CMP"
+[ $RC = 0 ] || no "the client exited $RC"
+[ "$H" -gt 0 ] || no "no handshakes"
+[ "$(num ' failed=' "$W/r")" = 0 ] || no "handshakes failed"
+grep -q ' group=X25519MLKEM768\( \|$\)' "$W/r" || no "not X25519MLKEM768"
+[ "$E" = "$H" ] || no "the provider's card did $E encaps"
+[ "$K" = 0 ] || no "$K fell back to software"
+WANT=$((H + S + T))
+[ $SUB = $WANT ] && [ $CMP = $WANT ] || no "the driver should have $WANT jobs"
+finish

@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+# openssl-card.cnf: use the card for ML-KEM-768 (design 1829, "Configuration"). Put the module's
+# path in, then point OPENSSL_CONF at this file. OpenSSL starts even if it can't load the module and
+# then uses the CPU, so run slotshield-provcheck with this file before the server.
+config_diagnostics = 1            # an error in this file stops the program
+openssl_conf = init
+
+[init]
+providers = provs
+alg_section = algs
+
+[provs]
+default = def
+slotshield = ss
+
+[def]
+activate = 1
+
+[ss]
+module = /path/to/slotshield.so
+activate = 1
+on_card_failure = fail            # a production server wants: software
+slot_wait_ms = 50
+answer_wait_ms = 100
+stats = /path/to/slotshield.stats
+
+[algs]
+default_properties = ?provider=slotshield

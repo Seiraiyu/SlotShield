@@ -5,7 +5,8 @@
    ML-KEM-768 in ss 5's job format (design 1738). A context is one open file: use one per thread.
    The caller supplies every seed (d, z, m); the library draws no randomness (ss 8's provider does,
    from getrandom()). After any negative return from layer 2's transport, close the context:
-   every call but ss_close then returns -EIO. */
+   every call but ss_close and ss_info then returns -EIO. One exception: -EBUSY when none of the
+   call's jobs is on the card (the rings stayed full). The context is then as good as before. */
 #ifndef SLOTSHIELD_H
 #define SLOTSHIELD_H
 
@@ -41,6 +42,13 @@ int ss_info(ss_ctx *ctx, struct ss_info *out);
 int ss_submit(ss_ctx *ctx, const struct ss_job *jobs, unsigned n); /* accepted (0..n) or -errno */
 int ss_reap(ss_ctx *ctx, struct ss_cpl *out, unsigned max, unsigned min, uint64_t timeout_ns);
 int ss_fd(ss_ctx *ctx);
+
+/* How long layer 2 waits: for a free slot, and after that for the answers of one window. A window's
+   answers that are there when the time is up are still taken, so a caller that was off the CPU
+   doesn't lose them. The defaults suit tools; ss 8's provider sets its own (design 1829). */
+#define SS_SLOT_WAIT_NS 2000000000ull
+#define SS_ANSWER_WAIT_NS 5000000000ull /* the driver's own deadline (1 s) fires first */
+void ss_set_wait(ss_ctx *ctx, uint64_t slot_ns, uint64_t answer_ns);
 
 /* Layer 2. Each returns SS_OK, SS_EK_INVALID, SS_DK_INVALID, or a negative errno: -EPROTO when the
    card's answer isn't a valid engine response (a loopback image, a framing status), -ETIMEDOUT,

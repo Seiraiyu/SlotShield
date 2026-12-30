@@ -41,6 +41,9 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/sw-build.sh` | the `sw-build` job (ss 6.A) | `sw/lib`'s `-Wall -Wextra -Werror` build, `ss-ring-test` (the driver's ring core on the card fake), `ss-lib-test` (every NIST ML-KEM-768 case, 300 chains and a batch through libslotshield on the fake engine), `ss-ct-test stats` (the timing test's statistics, design 1827) and `slotshield-tool --fake` in every mode, plus one red. No kernel, no hardware |
 | `ci/host/ct-harness.sh` | the `ct-harness` job (ss CT.A) | the timing harness's whole comparisons on the fake card: clean ones pass and the controls find their delays; leaks, noise, wrong keys and wrong answers are each named for what they are. No kernel, no hardware |
 | `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then the debug build (`SS_DEBUG=y`, plan 6.C) the same way, then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
+| `ci/host/prov.sh`, `prov-deps.sh`, `cmake.lock` | the `prov-kat` and `prov-secrets` jobs (ss 8.A) | builds OpenSSL 3.5.10 and, for `prov-kat`, liboqs 0.17.0, both checked by sha256; then `sw/provider` with `-Werror` and `ss-prov-test` on the fake card |
+| `ci/host/prov-mutants.sh` | the `prov-mutants` job (manual; ss 8.A) | breaks ten rules of the provider's design one at a time; `ss-prov-test` must catch each |
+| `ci/host/tls-lib.sh`, `tls-smoke.sh`, `tls-stack.sh`, `tls-interop.sh`, `tls-negative.sh` | the `tls-*` jobs (ss 8.B) | unmodified nginx 1.30.9 serves X25519MLKEM768 through the provider on the card fake, and `sw/provider/tools/tls-gate.sh` compares the client's, the provider's and the card's counts. `tls-lib.sh` builds and starts it for the others |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md`. **No full run yet on the suya 0.48.0 pin**: the org secrets were revoked on 2026-12-26 (`docs/public/audit.md`), so only the pin's checksum and each `suya` call were checked (PR #76). ss 10 runs it when they are next minted |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
@@ -104,9 +107,9 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 
 | Set | What runs it | Jobs |
 |-----|--------------|------|
-| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (134 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) and `mlkem-prog` (ss 5.A's program check; 13 s on the host lane) |
-| `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, and `ci/jobs.negative.toml` |
+| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `tls-smoke` (ss 8's smoke: one NIST case per operation through OpenSSL, then 50 handshakes with nginx through the gate; about 4 min, 5 on a busy lane, nearly all of it building OpenSSL and nginx), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (134 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL), and `tls-stack`, `tls-interop` and `tls-negative` (ss 8.B; 5 to 10 min each) |
+| `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, `prov-mutants` (ss 8.A), and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: none today |
 
 Each block's smoke is its fastest job, by the median run time of its last
@@ -3342,6 +3345,147 @@ host run on Subaya. The commits are on `evidence/ss-ct-a` and, from "review 1" o
 **What this proves:** that the harness finds the leaks we plant, passes clean jobs and calls noise
 inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
 CT.A ran on the kit. That is plan CT.B.
+
+## ss 8.B results
+
+Design 1829, plan 1840: unmodified nginx 1.30.9 serving X25519MLKEM768 through the provider on the fake
+card. Every run is a host run on Subaya. The final runs' commit is on `evidence/ss-8b-runs`, the red ones
+on `evidence/ss-8b-lock-red` and `evidence/ss-8b-gate-red`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `prov-secrets` (Task 1, red) | 34907 | 08abc8b | `10d14af8434c5db1fef63bd2a1b5aa7dd9a7cc5a4b86218ec3fa6bb0962ab05e` | fail, as expected (red): a second program with the same stats file hangs, and refusals over a bad setting aren't counted |
+| `tls-smoke` (Task 6, red) | 34913 | 7ef0067 | `cb47fa86fb190b8d4ac88c0e795e561420b742b7e96e8011b4507565d3b4f5b8` | fail, as expected (red): no gate yet |
+| `tls-smoke` (Task 6, alone on the lane) | 34916 | 1f8a97b | `bd0926e72101a2af65e7ac1cfbd76e034724ac2fed8584f236cf7eff24629b9a` | pass, 222 s |
+| `tls-smoke` (final) | 34919 | 2aaca09 | `efd41de23c6283d6024579a89bf5628f57d290b1cc861769a302c2b36176cf6f` | pass, 220 s: one NIST case per operation, and 50 handshakes through the gate |
+| `tls-stack` (final) | 34918 | 2aaca09 | `46e22ef66550fa5350dcc2ce390282fabc886e8b8b197b8a5f8df60732692d3c` | pass: the archive runs from another directory and holds no key and nothing of the fake card. It needs glibc 2.34 or newer (built on Debian 12) |
+| `tls-interop` (final) | 34920 | 2aaca09 | `2ab0c09e73886caeaa4477b66a8fdb6bf0403705c3c0380268d73ada28a44ede` | pass: 1,000 handshakes with `ss-tlsload`, 20 with `s_client`, 200 with Go 1.27.5 and 200 with oqs-provider 0.12.0, none failed, the gate passed each; liboqs 0.17.0 and the provider agree for 10,000 rounds each way |
+| `tls-negative` (final) | 34917 | 2aaca09 | `603521a9c3dd1bdfc3ec4fd479daf260554bf72d1fd29b3327742ef543224eff` | pass: 144 checks. Every fault under both policies as a TLS client sees it, ten key shares, and eight runs that the gate rejected |
+| `prov-kat` (final) | 34921 | 2aaca09 | `3f96a3c9b63646c0bc9d097804799bbff5590c470abe92c8344f2e8b295097c7` | pass: 5,261 checks each for the provider and the twin, 340 in the failure table; no late wait past the 130 ms limit |
+| `prov-secrets` (final) | 34922 | 2aaca09 | `0dbcdafdcebb6c757cf39a8ca6fbaec274e98838f39910a53109319a56800642` | pass: the secret search (325 checks); threads, forks, outages and shared stats files (943) without and with ASan and UBSan; the failure table (340) with them |
+| `prov-mutants` (final) | 34923 | 2aaca09 | `2ccb847ecc74d12efc5a6cdf3ec7ad6332a6948b5e766c8856197966324c3259` | pass: ten broken rules, each caught by the check meant for it |
+| `sw-build` (final) | 34924 | 2aaca09 | `08748c9391f11d743572ba985cad1a7bf9d312cdb30530bcfee65f5aef159c0c` | pass |
+| `ct-harness` (final) | 34925 | 2aaca09 | `e156a802bf801099f558360dd45500b7ec478c62a9019c5a29dcd96e7e2a593f` | pass |
+| `disclosure-check` (final) | 34926 | 2aaca09 | `a1fc310a4ecab649da02635ffc849b2d5e24159e3870bf3f1c630c76e868a5e9` | pass |
+| `reuse-lint` (final) | 34927 | 2aaca09 | `208ff80246ff7bb6687529c188ea45c0737e65ece3359fa9732652ac16258470` | pass |
+| `secret-scan` (final) | 34928 | 2aaca09 | `554080d591a513fc351216491633f050121001a8f28aa3c4342e7ecf75698a3e` | pass |
+
+**A hang in merged code was found here and fixed (Task 1).** A second program that loaded the provider
+with the same `stats` file waited for as long as the first one ran, because a `flock` outlives `close()`
+while a mapping keeps the file open.
+**`tls-smoke`, the only new `pr` job, takes about 220 s**, of which some 200 build OpenSSL and nginx; a
+crowded lane took 315 s once, in a draft run. The archive of run 34918 is for 8.C (sha256
+`c48af44ae0722d0b5d64b1022fb13d90f4e99b98250d404ed2cfbd403fbec7f1`); its hash differs from run to run,
+because nginx keeps its build directory's name. **Nothing here ran on the kit** (8.C). Times and handshake rates are the fake
+card's, on a shared machine without AVX2, and say nothing about the card's speed. One earlier `tls-stack`
+run, 34911, failed after its checks passed: the archive went where the lane doesn't collect artifacts.
+
+## ss 8.A results
+
+Design 1829, plan 1833: the OpenSSL provider (`sw/provider/README.md`), off the board. Every run is a
+host run on Subaya. The commits are on `evidence/ss-8a-runs`; the first row's is `evidence/ss-8a-wait-red`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (Task 2, red) | 34417 | 13bae74 | `fe92f62f15509dac56c329ec2b7f30328d37c84d50288a5829c07530204c5326` | fail, as expected (red): no `ss_set_wait` yet |
+| `sw-build` (Task 2) | 34418 | a287b34 | `1d3358bca2449b3fc3be586e087174267084bf923f1fc42903a8ff29b735ba00` | pass |
+| `disclosure-check` (Task 3, red) | 34423 | 67f2e58 | `172898df8bd5d1be951a98b2df7a47ddcdb62feeba66672b1df9036645316c38` | fail, as expected (red): OpenSSL and liboqs have no row yet |
+| `prov-kat` (Task 5, red) | 34426 | b81883f | `7082d1bb302c996055c9303716721eb3e44a96dca91aa80690a7e6c655d08cd7` | fail, as expected (red): the tests are there, the provider isn't |
+| `prov-secrets` (Task 8, red) | 34427 | f571777 | `6c647e36bb0c46d42fbf0c1447a5e317493fe6dc41874309e2641dd204bbadb5` | fail, as expected (red): the outage checks on the first card backend. A thread with a context from before an outage reported it again |
+| `prov-kat` (final) | 34421 | e97857d | `d179c270fa32f43171749ad94e463099f9f5d16a0b104e3cf72f666653f319a5` | pass: 5,241 checks each for the provider on the fake card and for the liboqs twin (all 167 NIST cases, 1,000 chains, the hybrid with stock OpenSSL), 247 in the failure table, `slotshield-provcheck` in 12 start-up cases |
+| `prov-secrets` (final) | 34425 | e97857d | `fd99b8577b5462cf304d986daebbbd5e0ed1f02fc0297318e1d26cbe646786ee` | pass: secrets 325 checks, threads, forks and outages 930, and `procs` and `fault` (247) again under ASan and UBSan; the secret search ran without them |
+| `prov-mutants` (final) | 34442 | e97857d | `6c0272661ca85c1a585ac85715b3493136655dd93608eb6d94291deac8896c65` | pass: six broken rules, each caught by the check meant for it |
+| `sw-build` (final) | 34444 | e97857d | `aeae536590798c0bfb7a25bc82ca7d8a10f9658a0650a665e7ea41532fddb706` | pass |
+| `ct-harness` (final) | 34443 | e97857d | `e696491fcbb8868030d4c462b44def71c407ba85dfbc8e6129ef4ef5f290abc9` | pass |
+| `disclosure-check` (final) | 34420 | e97857d | `b4f7e729c2a8b1d9c5b0ebdbb7c601de3ed47df416f5cb6b6760ad4826c6f13f` | pass |
+| `reuse-lint` (final) | 34422 | e97857d | `3d380c7c52217efb4ea1413c25ac99992ee9407a075e2d10b70c30dfffb8752b` | pass |
+| `secret-scan` (final) | 34424 | e97857d | `e5bf225b9d7add4a72dcd1f0f67bb4c4f0a390b75df4a8a5a522cec194aa2964` | pass |
+
+**After PR #91's review** (load on the known-answer job, the time limit, signals; plan 1833, decision 10).
+The commits are on `evidence/ss-8a-runs-2`; the red `prov-kat` commit is off the branch, on
+`evidence/ss-8a-review-red-3`. These runs replace the "final" ones above.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (review, red) | 34508 | 7273079 | `2e8df88df0cd61d4373ec1d9d5c93db91f931a0abebf08f4a6da7cfc41b12378` | fail, as expected (red): a signal restarts the library's whole answer wait |
+| `prov-kat` (review, red) | 34776 | 4a1f551 | `2089d449bc012048b216c1f7dcd5aedb8bf0525cea6b958ce52d1e7e79a1b337` | fail, as expected (red): the final tests on the provider before the fix: load on the known-answer job marks the card down, no 1 s at start-up, two empty keys don't match |
+| `prov-kat` (review, final) | 34774 | b810a1f | `906f66d1b17e84ac15308b413ebc3110064b8c4404406b1affe34b7e0e7dd1c4` | pass: 5,261 checks each for the provider on the fake card and for the twin, 333 in the failure table (load on the known-answer job, late retries, a slow start), `slotshield-provcheck` as before |
+| `prov-secrets` (review, final) | 34771 | b810a1f | `3d2a0f8f289c87b2639a533e45f0b7db2f009bf256a647a6640a37405fd4a563` | pass: the secret search (325 checks, built without a sanitizer); threads, forks and outages (930) without and with ASan and UBSan; the failure table (333) with them |
+| `prov-mutants` (review, final) | 34779 | b810a1f | `bc0f04e6265c7ff1cef27e83d87df7d267d8f37f93a2d3e982bb4987f58d7436` | pass: nine broken rules, each caught by the check meant for it |
+| `sw-build` (review, final) | 34775 | b810a1f | `89e3d7d6b9f8e52f9bcafec21a24271f16c2e751a7385e029dce9ccb1764beb3` | pass |
+| `ct-harness` (review, final) | 34778 | b810a1f | `8d0bb1d70ea1703209578b1c3ee6e776b4dea5708523842f377910d308735723` | pass |
+| `disclosure-check` (review, final) | 34772 | b810a1f | `ca4008a0fc5dc17aad0667384df5a6401e9e6d808385c86e404da85003df301c` | pass |
+| `reuse-lint` (review, final) | 34770 | b810a1f | `b05af3a80ce99d1cee72e2fdc97382b8336749eef8f7e78cb9cb66b873b2e35c` | pass |
+| `secret-scan` (review, final) | 34773 | b810a1f | `7af4bb28a9c1cf9bbfa7ad30c517bb26b78c4b5b127507c45d0e777e1e08ac43` | pass |
+
+Three earlier runs failed on faults of the tests' fake card, not of the provider: `prov-secrets` 34506 and
+34583 (its own computing used up the time limit) and `prov-mutants` 34721 (its ring was full again for
+every new context). The tests were fixed, and every job ran again.
+
+**OpenSSL ignores a provider that won't load.** A draft of the provider refused to load without a card,
+and OpenSSL 3.5.10 carried on with its own ML-KEM on the CPU, `config_diagnostics = 1` or not (draft
+host run 33881). So the provider always loads and refuses what it can't do, and `slotshield-provcheck`
+catches a module that isn't there (design 1829, "Correction").
+
+**What isn't proven here:** anything through TLS (plan 8.B) or on the kit (plan 8.C). The lane's CPU has
+no AVX2, so the twin is shown to be correct, not fast.
+
+## ss CT.B results
+
+Design 1827, plan 1831: the timing runs on the kit. The host runs on Subaya are below; the kit runs 570
+to 579 are in [`docs/hw/runs/hw-ct-b.md`](../docs/hw/runs/hw-ct-b.md). The commits are on `evidence/ss-ct-b`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (Task 1, red) | 33827 | 03bcda5 | `b90bc538528f4880bff564d7e10acb14808f63f058a54ab24055082eda12eec8` | fail, as expected (red): the five new cases |
+| `bench-build` (Task 2, red) | 33828 | 630cf78 | `f6e006571901be2767917f415be1cd5d24bf2c3081418739e087ecdcc5bee6eb` | fail, as expected (red): the seven `captures:` cases |
+| `sw-build` (Task 1) | 33835 | 6fba472 | `3c32f1c6b4ce935464997e573b9b9f68fdf0cda53453aafb0212b8b6f9d66018` | pass |
+| `bench-build` (Task 2) | 33834 | ea8b15d | `328ade9ac79c2a0c5aa43c027acf1ae987dde55fc5ceb97095e91f01f9403656` | pass |
+| `sw-build` (Task 3, the commit the kit runs use) | 33847 | b3d3a2e | `f56fb4e0c3faab88c5b2523d619bb8eafa5074e5b37c398e3cfa28cf89f63d1f` | pass |
+| `bench-build` (Task 3, the commit the kit runs use) | 33846 | b3d3a2e | `6f8d82b0c4fd30cfcf69765001b01a77e10513ed6585d1ad1d6cd5464d962972` | pass |
+| `drv-build` (Task 3, the commit the kit runs use) | 33845 | b3d3a2e | `9bc497582625aa91c57f5eb7931d74c355934f000b82ddf7f88aab85320c0b19` | pass |
+| `reuse-lint` (Task 3, the commit the kit runs use) | 33844 | b3d3a2e | `4fd9d4ba9cf873448dc689abd021af6fc38babdd7e3bfc2f03ece916081ffc4b` | pass |
+| `secret-scan` (Task 3, the commit the kit runs use) | 33843 | b3d3a2e | `563cfa07c3476adf9ced32e0190669835a9b0f3337a42b56da6d924d6d2ef698` | pass |
+| `sw-build` (Task 7, red) | 34414 | 09b44c4 | `ae5b014a766a55d79ffd1fafe9ab3dd860710acec12357a24d4bcddbe8154b79` | fail, as expected (red): 13 of the new checks |
+| `ct-harness` (Task 7, red) | 34413 | 09b44c4 | `82b930691b8c575eeff32b8d05b74b22ee9b98c9d6aac4daa08d6ebaa5c451b2` | fail, as expected (red): known and inject, which now look at the new crop |
+| `sw-build` (Task 7, first attempt) | 34415 | 53dfb65 | `dc98263c76671a5034aa1b9b42eb9b259cac90e559ad908183749c30fc5e3c67` | fail: the share below the crop doesn't see jobs that leave the second peak; the mean of all jobs does |
+| `ct-harness` (Task 7, first attempt) | 34416 | 53dfb65 | `6adc98b8bffe88b6a2db0ae94b7d3d87a9abb399d3c363724b1c4235c5b06160` | pass |
+| `sw-build` (Task 7) | 34429 | 296bc99 | `8959fdbfe5854e6fae19057687cd0b1f4ff82c5a6b796ab87b5bdaf0f04d5418` | pass |
+| `ct-harness` (Task 7) | 34428 | 296bc99 | `06fca68b2693522dfb538a01a217261ea9c592aa86a9fe5e93d0e2cdbd788303` | pass |
+| `sw-build` (mutation floor, `evidence/ss-ct-mut-b-floor`) | 34432 | 2c7e029 | `71d46c654184b23fc3042a618cd189619044bfd11aaee89b9d63f5914ad0ff75` | fail, as it must: its named check |
+| `sw-build` (mutation share, `evidence/ss-ct-mut-b-share`) | 34430 | f9243e2 | `39f64b28728ee869cc1dfec318b76fd2ec49690a491520c20e6692666bd6bed9` | fail, as it must: its named check |
+| `sw-build` (mutation step, `evidence/ss-ct-mut-b-step`) | 34431 | 8177fe2 | `5ebee6cff54bf1fdd02c118704e26f93c6c26b9e5b3a98350284f189d4370e11` | fail, as it must: its named check |
+| `sw-build` (Task 8, before the review) | 34436 | d3b3928 | `02b40734cfc1c33a44c3c119dd302ce901794ebd2fd6f82f0f46f8dff03fe5fe` | pass |
+| `ct-harness` (Task 8, before the review) | 34438 | d3b3928 | `9034d60a263276a8c4b88fd080ad9506029a6174f9e04df96b2c433f14119cc2` | pass |
+| `bench-build` (Task 8, before the review) | 34439 | d3b3928 | `034713eca18471f1c299639b9ca3896937bc0f682477edd5842ef97986a27e99` | pass |
+| `drv-build` (Task 8, before the review) | 34441 | d3b3928 | `5b2bbbb94c43de21ffb5154d45d8e673f5712d5403b2d91742e31e10b76a719b` | pass |
+| `reuse-lint` (Task 8, before the review) | 34440 | d3b3928 | `23bff1c21ac0534555ccb4acaeecaabaeebf0c383c455eccfac621bf45d35b05` | pass |
+| `secret-scan` (Task 8, before the review) | 34437 | d3b3928 | `d4fcedf0639c2ecddd60c6336c748806a8afd4cdbde634c1eee412aab11f73cc` | pass |
+| `sw-build` (Task 8, after the review) | 34477 | 722bc68 | `140688f85689d944cd47aa95c85d77ea72124b368f3f68d279632cfedc60414a` | pass |
+| `ct-harness` (Task 8, after the review) | 34476 | 722bc68 | `e10ff04f34161c3830554e5ea90b908fecaa41412771d9f04ac238d1bf798e1e` | pass |
+| `bench-build` (Task 8, after the review) | 34478 | 722bc68 | `166e6732201abc4571f2cc31fdbbc9dc87768189da437af8ed681708936cb660` | pass |
+| `drv-build` (Task 8, after the review) | 34480 | 722bc68 | `5453e8a1354ea5d5ab816cfc12bfceb94dce5437f471cb0d90cb97fcef19cf68` | pass |
+| `reuse-lint` (Task 8, after the review) | 34479 | 722bc68 | `490ecdd5d13d41c871e21fcfca3e685b6d09c6324a6ecd499c2f756e2e9652af` | pass |
+| `secret-scan` (Task 8, after the review) | 34481 | 722bc68 | `bd7ff6ffa9f0d48fd80fdeca256df552e469c22957d251a0f41e92b0f6bcc6ce` | pass |
+| `sw-build` (Task 8, after the second review) | 34496 | 507c4e3 | `75e2f0e846547736df53eca0a3bcf3825a0d81c95912818ac5b6fdfd87c14b74` | pass |
+| `ct-harness` (Task 8, after the second review) | 34494 | 507c4e3 | `b7e0ea7436546f5fae67a2f2ad4d08fa93a5d3d0037c1ea7c5467fcdfefbc19a` | pass |
+| `bench-build` (Task 8, after the second review) | 34491 | 507c4e3 | `3eef5916e81b5c5370cb4c457be0310cc7521f29841b84a919051a3a28255e33` | pass |
+| `drv-build` (Task 8, after the second review) | 34492 | 507c4e3 | `f88c711639346d4d457573c0166698e45130818061bf7b6ae69c2ca23205981b` | pass |
+| `reuse-lint` (Task 8, after the second review) | 34495 | 507c4e3 | `9c02de42375a83db4a5e9bb79c322267d15a536c8e15015ff6768eaf3cbd01d9` | pass |
+| `secret-scan` (Task 8, after the second review) | 34493 | 507c4e3 | `e697f6c6738ecb4eab08fcf0f395e8e00520e0ce34d5e4ed7ff17811eb46f632` | pass |
+| `sw-build` (Task 8, the commit for the second session's runs) | 34555 | 12c86fb | `e5a7c8706fcefaabfc12592016a56bf0fe03e9b839ecea540c2e77904db7bc63` | pass |
+| `ct-harness` (Task 8, the commit for the second session's runs) | 34560 | 12c86fb | `6fbd015966cc37b57c1e3b5e9171be09078adcbf4a9291934cb5303da209ef84` | pass |
+| `bench-build` (Task 8, the commit for the second session's runs) | 34559 | 12c86fb | `06284ef54cff9f178ec0091f73c9b318a5ce3a16e5fe17495c3f84ade332b950` | pass |
+| `drv-build` (Task 8, the commit for the second session's runs) | 34558 | 12c86fb | `c401214dbb2fe1d736f743a929f273f3b5d40898456656b9f04743aba8ccb18b` | pass |
+| `reuse-lint` (Task 8, the commit for the second session's runs) | 34556 | 12c86fb | `466e78a3cbb264cfcd8be0f4b0e2bcd472679bf8bbc437fb56c272112a08f0cb` | pass |
+| `secret-scan` (Task 8, the commit for the second session's runs) | 34557 | 12c86fb | `6de52f2c715d3a75c9dc5a311d161809e8ae59597d38d4f11e6d52e87c4fea4e` | pass |
+| `sw-build` (Task 6, with main ac62256 merged) | 34822 | 35f4b07 | `f05e5a788534687774224e5300390995136f90f0a2e2cfb55be3aac169b31d30` | pass |
+| `ct-harness` (Task 6, with main ac62256 merged) | 34821 | 35f4b07 | `6ce723450d1f3aeaf7fda09f7de9b6cdaa54be0a15d4bd6510bc4f4a95531821` | pass |
+| `bench-build` (Task 6, with main ac62256 merged) | 34818 | 35f4b07 | `1b6dd9c08c578190920a754441e7a12fb9799ba741ef5e9b441f33ff1a6f6c49` | pass |
+| `reuse-lint` (Task 6, with main ac62256 merged) | 34819 | 35f4b07 | `0c0d050ef3812b6d39c08f9bd475dcf1e8b4793d7e61bad304cf2992fde47c13` | pass |
+| `secret-scan` (Task 6, with main ac62256 merged) | 34817 | 35f4b07 | `091391b3e8444d6ca7d59e7d2234e0eba09039c94ae8f9ffda0ee4104eb3c747` | pass |
+| `drv-build` (Task 6, with main ac62256 merged) | 34828 | 35f4b07 | `7b21409079f395cba1354d13a36c1e32871285600ad4d20ae4341b2461f0d70e` | pass |
+
 
 ## Subaya and RyuSim issues
 

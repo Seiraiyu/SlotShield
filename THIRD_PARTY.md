@@ -43,7 +43,14 @@ third-party RTL**, our own commitment (Proposal §11, "Third-party content"). Th
 |------|---------------|---------|----------|
 | Linux kernel | the bench host's kernel | GPL-2.0 | the driver's target (`sw/driver/`, ss 6) |
 | Linux kernel source | 7.0 (`linux-7.0.tar.xz` from cdn.kernel.org, sha256 pinned in `sw/driver/KERNEL`) | GPL-2.0-only WITH Linux-syscall-note (build check only; downloaded on each run on Subaya, not shipped) | the `drv-build` PR check: compiles `sw/driver/` against it and runs its `checkpatch.pl`. (`kmod-probe` only checks that cdn.kernel.org answers) |
-| OpenSSL 3 | the host's OpenSSL 3 | Apache-2.0 | the provider's host (`sw/provider/`, ss 8); X25519 stays in its software |
+| OpenSSL | 3.5.10 (release archive, sha256 pinned in `ci/host/prov-deps.sh`) | Apache-2.0 (downloaded and built, unmodified, on each run on Subaya; not shipped) | the provider's host (`sw/provider/`, ss 8): it loads our module, does X25519 itself and joins the two halves of X25519MLKEM768. Its own ML-KEM-768 is the opt-in fallback (`on_card_failure = software`) and the other end in the tests |
+| liboqs | 0.17.0 (source archive, sha256 pinned in `ci/host/prov-deps.sh`), with mlkem-native at `d1b2fe7` inside it | MIT; mlkem-native Apache-2.0 OR ISC OR MIT (downloaded and built, ML-KEM-768 only, on each run on Subaya; not shipped) | `slotshield_swref.so`, the provider's software twin and ss 9's CPU baseline. The card's module, `slotshield.so`, holds none of it (`prov-kat` checks) |
+| CMake | 4.5.2 (PyPI's x86-64 wheel, sha256 pinned in `ci/host/cmake.lock`) | BSD-3-Clause (tool only; downloaded on each run on Subaya, not shipped) | building liboqs and oqs-provider |
+| nginx | 1.30.9 (release archive, sha256 pinned in `ci/host/prov-deps.sh`) | BSD-2-Clause (downloaded and built, unmodified, on each run on Subaya; not shipped) | the web server in ss 8's TLS tests and demo. No patch: its build switches only add TLS and leave out the rewrite and gzip modules |
+| OpenSSL | 3.4.8 (release archive, sha256 pinned in `ci/host/prov-deps.sh`) | Apache-2.0 (downloaded and built, unmodified, on each run on Subaya; not shipped) | hosts oqs-provider in one interoperability client (`tls-interop`), nothing else |
+| liboqs | 0.16.0 (source archive, sha256 pinned in `ci/host/prov-deps.sh`), with mlkem-native at `0ba906c` inside it | MIT; mlkem-native Apache-2.0 OR ISC OR MIT (downloaded and built, ML-KEM-768 only, on each run on Subaya; not shipped) | under oqs-provider 0.12.0 in the interoperability client, which doesn't compile with 0.17.0. Nothing of ours links it |
+| oqs-provider | 0.12.0 (source archive, sha256 pinned in `ci/host/prov-deps.sh`) | MIT (downloaded and built, unmodified, on each run on Subaya; not shipped) | the ML-KEM and X25519MLKEM768 of that client, so that a TLS stack with no ML-KEM code of OpenSSL's or ours checks the provider |
+| Go | 1.27.5 (Linux x86-64 toolchain, sha256 pinned in `ci/host/prov-deps.sh`) | BSD-3-Clause (tool only; downloaded on each run on Subaya, not shipped) | builds and is the third client in `tls-interop`: its standard library has its own TLS, X25519 and ML-KEM |
 | svlint | 0.9.3 (Subaya's lint lane) | MIT | RTL lint with `.svlint.toml` (job `lint-sv`, a required PR check; image `subaya/svlint:0.9.3-cd4e620`) |
 | reuse | 6.3.0, hash-locked with its dependencies in `ci/host/reuse.lock` | GPL-3.0-or-later (tool only; run on Subaya, not shipped) | the `reuse-lint` PR check |
 | gitleaks | 8.30.1 (linux x64 release, sha256 pinned in `ci/host/gitleaks-fetch.sh`) | MIT (tool only; downloaded on each run on Subaya, not shipped) | the `secret-scan` PR check and the `public-audit` history scan |
@@ -72,4 +79,5 @@ kernel (driver)" and "System Controller crypto and TRNG services". What changed:
 - **System Controller crypto and the TRNG** aren't available: the kit's
   MPF300T-1FCG484E isn't an "S" device. The host does X25519 and supplies
   randomness (decided 2026-12-17).
-- **liboqs** gets a row only if ss 8 uses it for interoperability testing.
+- **liboqs** is the CPU baseline (`slotshield_swref.so`, plan ss 8.A) as well as the interoperability test
+  the proposal named (plan ss 8.B).
