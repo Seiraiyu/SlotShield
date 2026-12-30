@@ -63,6 +63,7 @@ while :; do
 done
 echo "$*" >> "$FAKE/tool-calls"
 m=$1
+if [ -e "$FAKE/busy" ] && [ "$m" = ct ]; then cp "$FAKE/busy" "$FAKE/proc/pressure/cpu"; echo "9.50 1 1 1/1 1" > "$FAKE/proc/loadavg"; fi
 if [ -e "$FAKE/setup" ] && [ "$m" = ct ]; then
   echo "CHECK FAILED $2: setup fault: could not write the samples to out"
   echo "SSLIB_RESULT mode=ct cmp=$2 verdict=detected errors=1"
@@ -139,7 +140,7 @@ run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every comman
   (cd "$T/run" && FAKE=$T SSDRV_SUDO= SSDRV_HELPER="$T/bin/helper" SSDRV_JOURNAL="$T/bin/journal" \
     SSDRV_MAKEKO="$T/bin/makeko" SSDRV_KO="$T/slotshield.ko" SSDRV_BUILDLIB=true \
     SSDRV_TOOL="$T/bin/tool" SSDRV_LOOPBACK="$T/bin/loopback" SSDRV_DEV=/dev/null \
-    SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 SSDRV_JWAIT=0 SSDRV_SYS="$T/sys" \
+    SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 SSDRV_JWAIT=0 SSDRV_SYS="$T/sys" SSDRV_PROC="$T/proc" \
     ${LIMIT:+env --default-signal=INT,HUP timeout -s "${SIG:-TERM}" -k 30 "$LIMIT"} sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
   LAST=$(grep '^SSDRV_RESULT' "$T/out.txt" | tail -n 1)
 }
@@ -425,6 +426,23 @@ expect "ct-b: dec and enc, each with its verdict" 0 "result=pass" "seed=1" "ct-d
 check "ct-b: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;ct dec;ct enc;info;"
 run ct-c "$A"
 expect "ct-c: next" 0 "result=pass" "ct-next=0"
+run ct-dec "$A" seed=7
+check "ct-dec: dec alone, for a repeat" "$(tr '\n' ';' < "$T/tool-calls")" "info;ct dec;info;"
+run ct-enc "$A" seed=7
+check "ct-enc: enc alone" "$(tr '\n' ';' < "$T/tool-calls")" "info;ct enc;info;"
+# the host's load beside each result: 2 s of waiting tasks at most in a run that takes about none
+mkdir -p "$T/proc/pressure"
+psi() { printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=%s\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' "$1"; }
+psi 1000000 > "$T/proc/pressure/cpu"
+echo "0.50 1 1 1/1 1" > "$T/proc/loadavg"
+run ct-dec "$A"
+expect "ct: a quiet host" 0 "result=pass" "dec_load=0.50:0.50 dec_cpu_wait=0ms/"
+psi 3000000 > "$T/busy"
+run ct-dec "$A"
+expect "ct: a busy host shows beside the result and doesn't change it" 0 "result=pass" "dec_verdict=pass" "dec_load=0.50:9.50 dec_cpu_wait=2000ms/"
+rm -r "$T/busy" "$T/proc"
+run ct-dec "$A"
+expect "ct: no figures say so" 0 "result=pass" "dec_load=none:none dec_cpu_wait=none"
 : > "$T/fail-ct-sweep"
 run ct-a "$A"
 expect "ct-a: a failed sweep stops it" 1 "detail=ct_sweep"
