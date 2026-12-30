@@ -1806,6 +1806,13 @@ sets    = ["nightly"]
 timeout = "30m"
 command = "sh ci/host/tls-interop.sh"
 
+# Every fault of the design's failure table seen from TLS, bad key shares, runs the gate must reject.
+[job."tls-negative"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "30m"
+command = "sh ci/host/tls-negative.sh"
+
 # Can those tests fail? Ten rules of the design broken one at a time, each of which must be caught.
 # manual: run when sw/provider or its tests change.
 [job."prov-mutants"]
