@@ -15,7 +15,7 @@ couldn't see finely enough to count as a pass. The first session was void and is
 > number of clock cycles that our model predicts from public data alone.
 >
 > (b) Measured from a program on the host over about 706,000 jobs of each kind, decapsulating a valid and a tampered ciphertext
-> differed on average by 1.6 ns in the fastest 40% of jobs, with a 99% confidence interval of [-1.6, 4.9] ns. There, a
+> differed on average by 1.6 ns in the fastest 40% of jobs, with a 99% confidence interval of [-1.6, 4.8] ns. There, a
 > difference of 7.2 ns would have been found 9 times in 10; averaged over all jobs, only one of 464 ns. A delay that only
 > affects the other jobs could be several hundred ns and go unseen. The same test detected a known difference of 2 clock cycles
 > (20 ns) on the same card.
@@ -46,8 +46,8 @@ the others, could be there and we might not have found it.
 | Comparison | Jobs per class, about | Fastest jobs: share | Difference there, 99% interval | Found 9 times in 10 there | Averaged over all jobs | Largest of the seven \|t\| | Verdict |
 |---|---|---|---|---|---|---|---|
 | AA: the same kind twice | 491,000 | 38% | -0.33 ± 3.81 ns | 8.7 ns | 570 ns | 1.57 | `pass` |
-| KNOWN: 20 ns, exact | 77,000 | 90% | 17.22 ± 4.30 ns | 9.8 ns | 182 ns | 10.31, as it must | `detected` |
-| INJECT: 100 ns by the tool | 200,000 | 40% | 120.87 ± 6.58 ns | 14.7 ns | 841 ns | 47.32, as it must | `detected` |
+| KNOWN: 20 ns, exact | 77,000 | 90% | 17.22 ± 4.30 ns | 9.9 ns | 182 ns | 10.31, as it must | `detected` |
+| INJECT: 100 ns by the tool | 200,000 | 40% | 120.87 ± 6.58 ns | 14.8 ns | 841 ns | 47.32, as it must | `detected` |
 | DEC: valid or tampered ciphertext | 706,000 | 40% | 1.62 ± 3.18 ns | 7.2 ns | 464 ns | 1.31 | `pass` |
 | ENC: the secret seed m | 63,000 | 90% | -2.48 ± 4.71 ns | 10.7 ns | 218 ns | 1.35 | `pass` |
 | NEXT: the job behind a secret one | 1,000,000, the cap | 26% | 4.48 ± 19.56 ns | 44.1 ns | 349 ns | 1.51 | `inconclusive` |
@@ -55,8 +55,10 @@ the others, could be there and we might not have found it.
 The threshold is |t| ≥ 4.5. Every figure of every line is in the runs below. The host was quiet throughout: load 0.00 to 0.19, and tasks
 waited for a CPU for at most 0.4% of a comparison's time.
 
-**INJECT reads 121 ns, not 100.** The rules ask only that it's detected. The tool's wait ends after *at least* 100 ns, so an
-overshoot is plausible, but nobody has tested that. KNOWN is the check of size, because the card's own counter confirms its delay.
+**INJECT reads 121 ns, not 100.** The rules ask only that it's detected. The delay really was that long: the independent review of PR #92 found
+the two classes' percentiles 117 to 120 ns apart without any correction for the crop. It isn't an error of scale either, because KNOWN reads low (17.2 of
+20 ns), not high. The tool's wait ends after *at least* 100 ns, so an overshoot is plausible, but nobody has tested the cause. KNOWN is
+the check of size, because the card's own counter confirms its delay.
 
 **Why NEXT is inconclusive, for ss 9.** Measured:
 - its timed job waits behind another, so it takes about 456 µs (median) instead of about 196;
@@ -73,7 +75,7 @@ doesn't reopen the result.
 ## The rules, and whether we kept them
 
 - **Fixed before the runs:** version 1 at b3d3a2e before run 570, version 2 at 12c86fb before run 573. Neither `sw/` nor the rules
-  changed between K and the last run.
+  changed between 12c86fb and the last run.
 - **Reviewed twice before the runs,** by an independent reviewer. The first review (d3b3928) found no error in the statistics or the code and
   asked for ten changes to the text of the rules. The most important: a detection can't get lost in an invalid run, and the claim says that
   the coarse limit is an average. The second (722bc68) asked for five more sentences, for example what "the runs end" means. The
@@ -84,7 +86,7 @@ doesn't reopen the result.
 
 ## The library that was timed
 
-The timed path includes our library, `sw/lib`, **as it was at K**. After K, `main` changed it (ac62256, ss 8.A), and this branch has merged that:
+The timed path includes our library, `sw/lib`, **as it was at 12c86fb**. After that, `main` changed it (ac62256, ss 8.A), and this branch has merged that:
 the time limits of a call can now be set, an interrupted wait keeps its limit, and a call that finds the rings full no longer breaks its context. So
 the call now reads the clock a little more often and keeps count of the jobs on the card. From reading the change, none of that depends
 on secret data. **It hasn't been timed.** ss 9's rerun covers it.
@@ -104,8 +106,9 @@ sha256. The copy is due by 2027-03-01.
 
 | | |
 |---|---|
-| Image | build 1050, already on the kit (`hw-532-563.md`). Nothing is programmed |
-| Driver, scripts, tool | K = b3d3a2e3c5d29d48e2f9509aa9d390c291fbd3fc, on branch `cox/ss-ct-b` |
+| Image | build 1050, `.job` sha256 `3c59da3d92a12f539de67d4dc860160ce2f94ce442ef8e0cab730f6e107736c6`, already on the kit since run 518 (`hw-532-563.md`). Nothing is programmed |
+| Kernel | bc2: 7.0.0-48-generic. Our captures don't print it. Run 545 did, about four and a half hours before the second session, and bc2 hasn't rebooted since: preflights 544, 570, 573, 575, 577 and 579 all show the same boot message, `Dec 27 11:43:12.740017` (bc2's local time) |
+| Driver, scripts, tool | b3d3a2e3c5d29d48e2f9509aa9d390c291fbd3fc, on branch `cox/ss-ct-b` |
 | Rules | `../ct-rules.md` version 1 at that commit. The file now holds version 2, for the second session |
 | Cleared by | the coxswain, for 2026-12-30 from 07:00 UTC: `ct-a`, `ct-b`, `ct-c` with seed 1000 and a last preflight |
 | Command | plan 1831, Task 4, with one correction: `t` is local in its shell functions. As written, `pre` overwrote it, and `kit` would have sent the preflight twice. A dry run found it before anything was submitted |
@@ -232,19 +235,23 @@ deletes it 180 days after the run,** in late June 2027, so it must be bundled wi
 
 ## Second session
 
-Rules: [`../ct-rules.md`](../ct-rules.md) version 2 at K = 12c86fbc1233c3fde2f0c0a714f2188680b88c84, pushed before the first run.
+Rules: [`../ct-rules.md`](../ct-rules.md) version 2 at 12c86fbc1233c3fde2f0c0a714f2188680b88c84, pushed before the first run.
 Cleared by the coxswain for 2026-12-30, 08:45 to 10:15 UTC: `ct-a`, `ct-b` and `ct-c` with seed 4000, a preflight before
-each and a closing one. Image, driver build and command are those of run 571, except for K.
+each and a closing one. Image, kernel, driver build and command are those of run 571, except
+for the commit.
 
-| Run | What | Outcome by the rules |
-|---|---|---|
-| 573 | preflight | accepted |
-| 574 | `ct-a`, seed 4000 | **valid session**: AA `pass`, KNOWN and INJECT `detected`, sweep without a finding |
-| 575 | preflight | accepted |
-| 576 | `ct-b`, seed 4000 | DEC `pass`, ENC `pass` |
-| 577 | preflight | accepted |
-| 578 | `ct-c`, seed 4000 | NEXT `inconclusive`, final: no detection, but it could only have seen 44.09 ns, not 20 |
-| 579 | closing preflight | accepted: no driver loaded, link x4 at 5 GT/s |
+| Run | Start, UTC | End, UTC | What | Outcome by the rules |
+|---|---|---|---|---|
+| 573 | 08:45:16 | 08:45:17 | preflight | accepted |
+| 574 | 08:45:19 | 08:51:24 | `ct-a`, seed 4000 | **valid session**: AA `pass`, KNOWN and INJECT `detected`, sweep without a finding |
+| 575 | 08:51:51 | 08:51:53 | preflight | accepted |
+| 576 | 08:51:54 | 08:57:57 | `ct-b`, seed 4000 | DEC `pass`, ENC `pass` |
+| 577 | 08:58:19 | 08:58:20 | preflight | accepted |
+| 578 | 08:58:22 | 09:13:22 | `ct-c`, seed 4000 | NEXT `inconclusive`, final: no detection, but it could only have seen 44.09 ns, not 20 |
+| 579 | 09:13:43 | 09:13:44 | closing preflight | accepted: no driver loaded, link x4 at 5 GT/s |
+
+**Same boot, within 3 hours,** as the rules ask: `ct-c` started 7 minutes after `ct-a` ended, and all four preflights show the same boot
+message (the first session's table). The times are Subaya's, cut to whole seconds.
 
 ### Run 573: preflight
 
@@ -378,6 +385,8 @@ polling figures: `hw-532-563.md`. **Kit runs:** `suya hw fetch <run>` gives thes
 
 | Run | File | sha256 |
 |---|---|---|
+| 544 | `bench.log` (the boot message) | `d2c3901442cbf8e625edafef78dcd23df986b463eae2719c45501fd69b05f14b` |
+| 545 | `bench.log` (the kernel version) | `7aca8854f90a67b1f120e345639475ccbcd2ddcbd3c3e092d9348fad466c1cde` |
 | 570 | `bench.log` | `f8353684ded0a4bc1a059de358b9a418885ad5ab604d2c592534f598ed1a2de6` |
 | 570 | `script-1.log` | `5f017bf023419af178bf61f5baad8d7802284a3c33d9625dd1edbb6d142bf6fa` |
 | 571 | `bench.log` | `7e21b08aa13a607f24d5545023642211bf9a4791abe792d982a111cfb61a1a8f` |
