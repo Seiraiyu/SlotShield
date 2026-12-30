@@ -2307,7 +2307,7 @@ plusargs = ["+UVM_TESTNAME=ss_dma_starve_test"]
 # ss 7.D (design 1828): the cluster.
 [job."cluster-mix"]
 lane     = "sim"
-sets     = ["nightly"]
+sets     = ["pr"]
 timeout  = "30m"
 trace    = false
 top      = "ss_cluster_tb"
@@ -2388,7 +2388,6 @@ sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fi
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+test=slow", "+jobs=36"]
-
 
 [job."cluster-ni"]
 lane     = "sim"
