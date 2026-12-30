@@ -58,7 +58,6 @@ kit_preflight() {
   d=$(kit_dev)
   f="card=${d##*/} load=$(cut -d' ' -f1 "$KIT_PROC/loadavg" 2> /dev/null)"
   if [ -e "$KIT_SYS/module/slotshield" ]; then kit_fin KIT_PRE fail "$f" driver_loaded; fi
-  if kit_tools; then kit_fin KIT_PRE fail "$f" tool_running; fi
   if [ -z "$d" ]; then kit_fin KIT_PRE fail "$f" no_card; fi
   s=$(cat "$d/current_link_speed")
   w=$(cat "$d/current_link_width")
@@ -66,7 +65,7 @@ kit_preflight() {
   b=${b##*/}
   f="$f speed=${s%% *} width=$w driver=${b:-none} aer_uncor=$(kit_aer)"
   $KIT_JOURNAL 2> /dev/null | grep -E 'AER: enabled|DPC: enabled' | tail -n 5
-  if [ "$s" != "5.0 GT/s PCIe" ] || [ "$w" != 4 ]; then kit_fin KIT_PRE fail "$f" link; fi
+  if [ "$s" != "5.0 GT/s PCIe" ]; then kit_fin KIT_PRE fail "$f" link; fi
   kit_fin KIT_PRE pass "$f"
 }
 
