@@ -18,7 +18,7 @@ else
 fi
 # A SmartTime crash that async.tcl got past may still set the exit code; the checks below decide.
 SS_ASYNC_OUT=$O libero SCRIPT:flow/async.tcl LOGFILE:out/libero.log || echo "ASYNC_LIBERO rc=$?"
-grep -q 'Timing constraints have been met' out/libero.log || echo "ASYNC_TIMING not met (scratch: go on, a failed build's artifact is lost)" 
+grep -q 'Timing constraints have been met' out/libero.log || { echo "async.sh: the normal timing is not met"; exit 1; }
 cat "$O/async_paths.log"
 echo "ASYNC_COMMANDS failed=$(grep -c '^FAILED\|^CRASHED' "$O/async_paths.log" || true)"
 for f in "$O"/paths_*.rpt; do
