@@ -45,7 +45,7 @@
 
 ### CPU time per encapsulation
 
-`ss-kemcost` does what TLS does with a client's share, reading the key and encapsulating, through OpenSSL and without TLS around it. Nanoseconds of CPU per encapsulation, the middle of three rounds, with the lowest and highest in brackets:
+`ss-kemcost` does what TLS does with a client's share, reading the key and encapsulating, through OpenSSL and without TLS around it. Nanoseconds of CPU per encapsulation, the mean of three rounds, with the lowest and highest in brackets:
 
 | Side | Processes | the process (`user` + `sys`) | the driver's threads | **`host_ns`** | `net_ns` | clock |
 |---|---|---|---|---|---|---|
@@ -60,20 +60,25 @@
 - **`net_ns`** is what the whole machine did more during the run than in a pause of the same length after it. It holds everything, a neighbour's work too.
 - **Is B a fair baseline?** liboqs must need at most 35,000 cycles: … (clock … GHz, the core's fastest … GHz).
 
-**How to read it, decided before the measurement:**
+**How to read it, decided before the measurement.** One process and four are judged separately, and each round by itself. **A's gap** is its `net_ns` minus its `host_ns`: the hard interrupts, and whatever else `host_ns` can't see.
 
-| If | Then the answer is |
+| In this order | Then the round says |
 |---|---|
-| A's and B's `host_ns` differ by more than the gap between A's `host_ns` and A's `net_ns`, and A's is smaller | the card saves the server CPU time, on this image |
-| they differ by more than that gap, and A's is larger | the card costs the server CPU time, on this image |
-| they differ by less than that gap, or the three rounds disagree about which side is cheaper | **not shown** |
+| A's gap is below zero | nothing: the machine's figure is too coarse to be a bound. **Not shown**, until that is explained |
+| A's `host_ns` plus its gap (its `net_ns`) is below B's `host_ns` | the card saves the server CPU time, on this image |
+| A's `host_ns` is below B's, but by less than the gap | **not shown** |
+| A's `host_ns` is above B's by less than the gap | **no saving shown**. This isn't a draw that might go the card's way: `host_ns` leaves out part of A's cost and none of B's. What leans against A is that its clock may drop while it sleeps, and that its threads may run on efficiency cores |
+| A's `host_ns` is above B's by more than the gap | the card costs the server CPU time, on this image |
 
-One process and four are judged separately. A neighbour can move `net_ns` either way: work during the run raises it, work during the pause lowers it. So every round's `idle_ns`, the pause's share, is given too: …
+- **All three rounds must say the same.** Otherwise the answer is "not shown".
+- **B's gap says whether the box was quiet.** B never sleeps and causes no interrupts, so its `net_ns` and `host_ns` should agree. If they differ by more than 10% of `host_ns` in any round, the box wasn't quiet: the run is repeated once, and both are reported.
+- **A round whose pause was busier than its run** (`net_ns` below zero) isn't averaged in: the run is repeated. Every round's `idle_ns`, the pause's share, is given: …
+- **The clock comes first.** If B with one process says `clock=low` or `unknown`, the 35,000-cycle check proves nothing, even when it passes. That is settled before A and B are compared.
 
 **What must stand beside these numbers:**
 
 1. **A's `host_ns` is a lower bound.** The hard interrupt is only in `net_ns`, and the kernel's way into and out of idle is in neither. So `net_ns` stands beside it.
-2. **A small difference shows nothing.** Within the gap between `host_ns` and `net_ns`, the answer is "not shown", as in the table above.
+2. **A small difference shows nothing.** Within the gap between `host_ns` and `net_ns`, a saving is "not shown", as in the table above.
 3. **There is no cycle count for A.** Its threads may have run on another type of core at another clock.
 4. **Only the sum of `user` and `sys` is reliable.** The kernel estimates how it splits.
 5. **We don't know which cores the driver's threads ran on.** An efficiency core needs more time for the same work.
@@ -90,7 +95,7 @@ Every worker shares one server core. Each side's best worker count, and what set
 | B, liboqs | … | … | … | … | … | … |
 | C, OpenSSL | … | … | … | … | … | … |
 
-- **Set by** is the script's `limit=`. `server`: the core was at least 95% busy, and twice the clients changed the rate by under 5%. `card`: the same, but the core had time left, so its workers waited for the card. `clients`: more clients still changed the rate, or their cores were at least 80% busy, so the rate is only "at least".
+- **Set by** is the script's `limit=`. `server`: the core was at least 95% busy, and twice the clients changed the rate by under 5%. `card`: the same, but the core had time left, so its workers waited for the card's answer. With 1 or 2 workers that doesn't show that the card is full. `clients`: more clients still changed the rate, or their cores were at least 80% busy, so the rate is only "at least".
 - **Who did the work was checked each time:** A passes the gate, B's provider counted one encapsulation by liboqs per handshake, and C had no provider of ours.
 - **Client and server share this machine,** and so its power limit. ss 9 needs its client on another one.
 
