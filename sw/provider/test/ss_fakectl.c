@@ -58,8 +58,9 @@ int main(int argc, char **argv) {
   if (argc == 5 && !strcmp(argv[2], "set")) return set(c, argv[3], atoi(argv[4]));
   if (argc == 4 && !strcmp(argv[2], "visit")) return visit(argv[1], atoi(argv[3]));
   if (argc == 3 && !strcmp(argv[2], "info")) {
-    int done = c->done, jobs = c->jobs;
-    printf("the fake card, inflight %d\nsubmitted %d, completed %d\n", jobs - done, jobs, done);
+    int over = c->done + c->lost, jobs = c->jobs;
+    printf("the fake card, inflight %d\nsubmitted %d, completed %d, timeouts %d, resets %d\n", jobs - over, jobs, c->done,
+           c->timeouts, c->resets);
     return 0;
   }
   return 2;
