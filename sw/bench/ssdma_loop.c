@@ -79,7 +79,7 @@ static int setup(struct run *r) {
   uint64_t id = reg(r, SSDMA_OFF_R_ID);
   r->version = ssdma_id_version(id);
   if (r->version < 0) {
-    printf("BAR0 ID reads 0x%016llx, not SSPC v2 or v3: not our image\n", (unsigned long long)id);
+    printf("BAR0 ID reads 0x%016llx, not SSPC v2, v3 or v4: not our image\n", (unsigned long long)id);
     return -1;
   }
   if (ssdma_reset(&r->d, 100)) {

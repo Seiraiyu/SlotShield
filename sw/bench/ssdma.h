@@ -73,8 +73,9 @@ static inline unsigned ssdma_free(const struct ssdma_ring *r) {
 void ssdma_desc_pack(uint8_t out[32], const struct ssdma_desc *d);
 void ssdma_desc_unpack(struct ssdma_desc *d, const uint8_t in[32]);
 uint64_t ssdma_now_ns(void);
-/* 2 or 3 for a SlotShield BAR0 ID ("SSPC" and a version the tool knows), -1 for anything else.
-   v2 is ss 4's map (build 912); v3 adds IRQ_EN and IRQ_PEND (plan 6.B). */
+/* 2, 3 or 4 for a SlotShield BAR0 ID ("SSPC" and a version the tool knows), -1 for anything else.
+   v2 is ss 4's map (build 912); v3 adds IRQ_EN and IRQ_PEND (plan 6.B); v4 adds
+   IRQ_HOLD, and its DMA reads ahead (plan 7.C). */
 int ssdma_id_version(uint64_t id);
 int ssdma_check_id(const struct ssdma_dev *d);
 int ssdma_reset(const struct ssdma_dev *d, unsigned timeout_ms);

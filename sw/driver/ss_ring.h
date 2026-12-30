@@ -98,7 +98,7 @@ struct ss_ring {
 	u16 c_head;			/* the next C2H slot to see DONE */
 	u32 inflight;			/* committed, not yet handed to done() */
 	u64 timeout_ns;
-	int version;			/* the register map's: 2 or 3 */
+	int version;			/* the register map's: 2, 3 or 4 */
 	u32 irq_mask;			/* IRQ_EN while interrupts are on (v3), else 0 */
 	int dead;			/* no MMIO from now on */
 	int stop_rc;			/* -ETIMEDOUT or -ENODEV once the card was lost, else 0 */
@@ -107,7 +107,7 @@ struct ss_ring {
 	struct ss_ring_stats st;
 };
 
-/* 2 or 3 for a SlotShield BAR0 ID ("SSPC" and a version we know), -1 for anything else */
+/* 2, 3 or 4 for a SlotShield BAR0 ID ("SSPC" and a version we know), -1 for anything else */
 int ss_ring_id_version(u64 id);
 
 /* What ss_ring_id_check() read and did, for the caller's log */
