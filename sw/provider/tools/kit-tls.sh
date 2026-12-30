@@ -726,14 +726,20 @@ vpnpens() {
     safe || return
 
     pids=$(serving)
-    vpn_busy "$few" 3
+    # The servers renegotiate after 3 s. A client that waits only 3 s for that can be stopped just before the answer comes,
+    # which counts as lost (host run 36075). With fail most sessions wait in vain, so there the wait is short, and
+    # nothing is concluded from the number lost
+    if [ $policy = software ]; then vpn_busy "$few" 8; else vpn_busy "$few" 3; fi
     sleep 3
     $HELPER remove > "$W/helper" 2>&1
     is "$policy: the card is taken away under load" $? 0
     vpn_done
     is "$policy: the sessions ran on" $LIVE yes
     note "policy=$policy without_card handshakes=$DONE failed=$LOST moved=\"$(rose)\""
-    if [ $policy = software ]; then is "software: none lost, not even at the moment itself" "$LOST" 0; fi
+    if [ $policy = software ]; then
+      is "software: none lost, not even at the moment itself" "$LOST" 0
+      [ "$LOST" = 0 ] || tail -n 40 "$W/vpn"
+    fi
     VPN_WAIT=3 vpn 4 0 > "$W/without" 2>&1
     is "$policy: handshakes without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 4)
     back "$policy" || return
