@@ -3464,6 +3464,45 @@ host run on Subaya. The commits are on `evidence/ss-ct-a` and, from "review 1" o
 inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
 CT.A ran on the kit. That is plan CT.B.
 
+## ss 8.D results
+
+Design 1829, plan 1854: unmodified HAProxy 3.4.11 and OpenVPN 2.7.10 with the provider, and servers that lose the
+card and use it again. These are host runs on Subaya, on the card fake. The kit runs come later. The final set's
+commit is tagged `evidence/ss-8d-kit`. Task 11's earlier commits are on `evidence/ss-8d-t11`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `tls-negative` (Task 11, red) | 35959 | 9fc14ea | `39a58ec9d74fe9ff05cc1d122783aa5334fc82d388cf17ff4570e231d87a96ca` | fail, as expected: a server that was idle while the card was away refuses the returned card's first job |
+| `prov-kat` (Task 11, red) | 35983 | 9fc14ea | `faffe04752b4dd6f1e024a8140b8e5d6d07e5994056b436a21a0753aef9ae129` | fail, as expected: the same, and a card lost twice in one operation |
+| `prov-mutants` (Task 11) | 35974 | 77e949c | `ae051984546f297164b6bc7ba93229bbd8d1d464e7849b7472e2c7fa61f45e1c` | pass. `every-thread-retries` is still caught by the check that Task 11 changed |
+| `tls-kit` (Task 11) | 35980 | 77e949c | `9c05f8ff63e55afefe0b2ea3880ccb903a89501d88a4db8425517898709ee6c7` | fail: every step passed, but the new broken set-up called a program `kill` that the lane doesn't have. Fixed in 35cfcc5 |
+| `prov-kat` (Task 11, crash on purpose) | 36028 | aa1a2ff | `ed077ca2d13bcd56a856f75e920be49f0839f58b10c563e8419025edc27a0c1b` | **segmentation fault, as expected:** the card fake without the guard of 632ad13. This proves that the new check catches the crash of run 34501. The crash is in the fake, not in the provider. Commit on `evidence/ss-8d-t11-fake-red` |
+| `tls-apps` (final, round 1) | 36032 | 35cfcc5 | `f0392fd94e9f00c7c0f3c59070a147aaf170d6dc8037d08bec3418a077e29c85` | pass |
+| `tls-kit-apps` (final, round 1) | 36035 | 35cfcc5 | `15325e0b449c279027112d5d5ffb64eb2b62884356339d559d03780a36cd295c` | pass |
+| `tls-kit` (final) | 36033 | 35cfcc5 | `d54c757603b466a470124cb4b45bac3c71ff09320d100f07f8e6a1a0f9df6b44` | pass |
+| `tls-stack` (final) | 36034 | 35cfcc5 | `c88cafde7f7215f8eb72ae1b976300a1db01d4a47646115bb9a530e7ee800f8b` | pass |
+| `tls-interop` (final) | 36038 | 35cfcc5 | `525e4ac5e362a86f01bceed1560a05c25c32f1a1a48b05651c3ce84a5d4ac93e` | pass |
+| `tls-negative` (final) | 36040 | 35cfcc5 | `c503197343d0ce5944c518a66c1a412b9450b08c8f5e7ad6c18381b024af114f` | pass |
+| `tls-smoke` (final) | 36049 | 35cfcc5 | `536c5d0b4ec64ba493b8c6aaa48f2af029f23a087e904839093c1971b209656d` | pass |
+| `prov-kat` (final) | 36051 | 35cfcc5 | `2ca3c5355247add0fcd6d69b4e66127b5a20942022ca8659cc3a9778cf71cf32` | pass |
+| `prov-secrets` (final) | 36053 | 35cfcc5 | `b69ca0d2afae734fdc00ef8f4e312d2286d08e55de1bab035ba7eaaf6f5a4d30` | pass |
+| `prov-mutants` (final) | 36055 | 35cfcc5 | `9a78652614b2ea8279048e152d4fd2af3b7f6e82386431695a96c328d5a9d8d6` | pass |
+| `sw-build` (final) | 36061 | 35cfcc5 | `7670746327d7019d612b3e244b9f63dbc8930cfe3886a68c91d15f089046c313` | pass |
+| `bench-build` (final) | 36063 | 35cfcc5 | `ab386b3a0d1e663ac960758018ee4b80805c9f678228ce71d14c4d1b8a7d18aa` | pass |
+| `drv-build` (final) | 36065 | 35cfcc5 | `098d247d485c1bc4e10bb479c90a1a05736410a1d7a4e56ae9a05010b317eda9` | pass |
+| `ct-harness` (final) | 36067 | 35cfcc5 | `8db7d1f58ed5e0974cdf3dea3122947f95ade8de207bc9ce5bbad4f8fc49a48d` | pass |
+| `disclosure-check` (final) | 36070 | 35cfcc5 | `0e60007ff4bfc6c5602b3043c51e60de2f62d3b20b5d83658aa47a0159c9c526` | pass |
+| `reuse-lint` (final) | 36071 | 35cfcc5 | `3d2b922aeeeafe3e861c4a0b3b8e662637e2b86a5b510cb5c650d8524d8c5957` | pass |
+| `secret-scan` (final) | 36072 | 35cfcc5 | `adfec8678968de28c5c570fa5904cce56305bf49b77d81227b812569a2feee60` | pass |
+| `tls-apps` (final, round 2) | 36056 | 35cfcc5 | `65dfc42eb540c6c2b235bae3a6ca3383adfba5e2515299e28f2ae3643298ed55` | pass |
+| `tls-kit-apps` (final, round 2) | 36058 | 35cfcc5 | `63abb5137bc3320a9fc36cccf2f72f435b94057f58c717f5bd1dbaf3c8796c76` | pass |
+| `tls-apps` (final, round 3) | 36073 | 35cfcc5 | `ada4d17b2be75c640bb1b56056a8eff3c2ba8985d92f53322c083a9afb8cbfb2` | pass |
+| `tls-kit-apps` (final, round 3) | 36074 | 35cfcc5 | `79883dfa821031b97244eb43da1ed2ebd51b07c767f9a843dd9d10bb102faca0` | pass |
+
+`tls-apps` and `tls-kit-apps` are new and `nightly`. They ran three times each, because `tls-apps` had failures that
+came and went while it was drafted (plan 1854, "What the draft runs showed"). **Nothing here ran on the kit,** and the
+fake's times say nothing about the card's speed.
+
 ## ss 8.C results
 
 Design 1829, plan 1847: the provider and nginx on the real card. The kit runs, 580 to 648, are in
