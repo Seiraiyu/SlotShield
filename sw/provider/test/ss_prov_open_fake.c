@@ -137,7 +137,6 @@ static int w_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint6
     } else {
       ctl()->done++;
     }
-    if (!out[i].len) continue; /* no answer to spoil */
     if (take(&ctl()->garble_n)) rsp[0] ^= 1;
     if (take(&ctl()->corrupt_n)) rsp[out[i].len - 1] ^= 1;
   }
