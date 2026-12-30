@@ -2590,6 +2590,35 @@ is 30980.
 throughput, power and energy per handshake are ss 9's. A card that doesn't come back from its reset has
 never been seen, only modelled: `sw/driver/README.md`, "Known limits".
 
+## ss 7.A results: how full and how fast a cluster gets (in progress)
+
+Design 1828, "The first experiment"; plan 1832. The probe is `fpga/cluster-probe/`: N copies of today's ML-KEM engine behind a throwaway splitter in the real PCIe shell. **No probe is a timing pass, and none is ever programmed.**
+
+**The bench and its negative.** The probe only means something if its engines work, so three of them behind the splitter are checked against the golden model:
+
+| Job | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `cluster-probe-tb` | sim 33861 | 926c18a | pass, `checks=6 errors=0` | `f4b6041ca4815f9de41ee2fc431e3308e3233b72167a3e6947e6f936dbbbff3f` |
+| `neg-cluster-probe-flip` | sim 33863 | 926c18a | red as designed: 12 of 1812 answer words are wrong | `78d9d7955833fdd8695a01bf46db882751a5bc1673e5785749660886a75b48e8` |
+| `cluster-probe-tb`, untraced (96 s instead of 631 s) | sim 33884 | 0419aba | pass, `checks=6 errors=0` | `bc6223ee9cbbbb9d778fc461585dec954d3714e7d2fd36ed10328fc14243da8d` |
+
+All on RyuSim 2.4.3-88c1df4.
+
+**Libero builds:**
+
+| Build | Job | Commit | Engines | Result | Time | Log sha256 |
+|---|---|---|---|---|---|---|
+| 1061 | `cluster-probe-synth` | 0419aba | 9 | **none, our mistake:** `timeout` refused the limit "3h30m", so Libero never started | 1 s | none: Subaya's stored log lacks its last line (subaya-platform #1246) |
+| 1062 | `cluster-probe-synth` | bced3c8 | 9 | synthesis only: 224,730 4LUT (75.0%), 87,169 flops (29.1%) | 14 min 50 s | `3520660549cd6f7bde9a064ab993979394ad26203d0a14af558f45904a67786a` |
+
+**What build 1062 shows:**
+- **All nine engines are there and identical:** 21,912 LUT, 6,718 flops, 46 Math, 4 LSRAM and 52 uSRAM each. Everything else (shell, DMA, splitter) is 5,414 LUT and 4,675 flops. In build 1049's image, at 10 ns, the engine had 21,524 LUT.
+- **The engine count sets the area.** With the RAM and Math blocks' interface LUTs, one engine is 24,336 4LUT. Scaled from there (calculated): ten engines 249k (83%), eight 200k (67%), seven 176k (59%). The design had estimated 73% for nine and 81% for ten.
+- **Synplify aimed at 8.0 ns:** `clk_axi_100m` has a period of 8.000 ns (125.0 MHz) in its clock list and in its timing table. So the Fmax won't come out low just because synthesis aimed at 10 ns.
+- **Disk:** 16 GB free throughout; `libero_prj` came to 172 MB. Place and route wasn't part of this run.
+
+**Open: paths out of the PCIe block.** Synplify has the block's outputs change on the falling clock edge, so those paths get half a cycle. Its worst one, `S_RID[0]` to `S_RREADY` through the DMA's mux, misses 4.0 ns by 3.115 ns, while its worst full-cycle path misses 8.0 ns by 0.026 ns. In the one-engine image (build 1050) the same path missed 5.0 ns by 2.177 ns in Synplify, and Libero still met 100 MHz with 2.209 ns to spare. How Libero times these paths isn't known yet. Build 1's `pcie.rpt` lists them, and `probe_report.py` lowers `PROBE_FMAX` for a half-cycle path. **If one of them sets the limit, the limit is the shell, not the engines.** That would also bear on the 125 MHz option.
+
 ## ss 5.C results
 
 Plan 1785, the engine behind the DMA. Nothing in this section ran on a card. Plan 5.D did that: "ss 5.D results".
