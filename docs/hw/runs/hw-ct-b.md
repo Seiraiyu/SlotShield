@@ -139,14 +139,11 @@ each and a closing one. Image, driver build and command are those of run 571, ex
 |---|---|---|
 | 573 | preflight | accepted |
 | 574 | `ct-a`, seed 4000 | **valid session**: AA `pass`, KNOWN and INJECT `detected`, sweep without a finding |
+| 575 | preflight | accepted |
+| 576 | `ct-b`, seed 4000 | DEC `pass`, ENC `pass` |
 
 ### Run 573: preflight
 
-    KIT_SYS=${KIT_SYS:-/sys}
-    KIT_PROC=${KIT_PROC:-/proc}
-    KIT_ART=${KIT_ART:-../artifact}
-    KIT_JOURNAL=${KIT_JOURNAL:-journalctl -kb --no-pager -o short-precise}
-    KIT_BAD='soft lockup|hard LOCKUP|blocked for more than|rcu.*(stall|self-detected)|BUG:|Oops|general protection|Call Trace|Hardware Error|severity=Uncorrect|DPC:|Link Down|DMAR: \[(DMA (Read|Write)|INTR-REMAP)'
     /proc/pressure/cpu:some avg10=0.00 avg60=0.00 avg300=0.00 total=9016120043
     /proc/pressure/cpu:full avg10=0.00 avg60=0.00 avg300=0.00 total=0
     /proc/pressure/io:some avg10=0.16 avg60=0.06 avg300=0.01 total=28941626463
@@ -185,5 +182,42 @@ each and a closing one. Image, driver build and command are those of run 571, ex
     SSDRV_CAPTURE name=tool-ct-sweep.txt bytes=66 sha256=d522852fc75ffcb935362eaed13701ec39256f25831d04a3a34d0af366f16780
     SSDRV_RESULT mode=ct-a result=pass seed=4000 iommu=DMA-FQ speed=5GT/s width=x4 info=0 ct-sweep=0 ct-aa=0 aa_verdict=pass aa_load=0.00:0.00 aa_cpu_wait=576ms/232s ct-known=0 known_verdict=detected known_load=0.00:0.00 known_cpu_wait=45ms/25s ct-inject=0 inject_verdict=detected inject_load=0.00:0.10 inject_cpu_wait=247ms/97s info-after=0 ct_jobs=1598050 ct_irqs=1598050 kernel_bad=0 dmar=0 probe=2 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off
     KIT_RESULT step=ct-a result=pass rc=0 seconds=361 kernel_bad=0 aer_uncor=0:0
+
+All listed captures equal the fetched files (`kit-captures.sh`).
+
+### Run 575: preflight
+
+    /proc/pressure/cpu:some avg10=0.00 avg60=0.00 avg300=0.00 total=9017013564
+    /proc/pressure/cpu:full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+    /proc/pressure/io:some avg10=0.40 avg60=0.13 avg300=0.02 total=28942109103
+    /proc/pressure/io:full avg10=0.40 avg60=0.13 avg300=0.02 total=26383334821
+    /proc/pressure/memory:some avg10=0.00 avg60=0.00 avg300=0.00 total=3835752254
+    /proc/pressure/memory:full avg10=0.00 avg60=0.00 avg300=0.00 total=3809250803
+    0.06 0.03 0.01 1/803 3162247
+    MemAvailable:   29480336 kB
+    KIT_PRE result=pass card=0000:85:00.0 load=0.06 speed=5.0 width=4 driver=none aer_uncor=0
+
+### Run 576: `ct-b`, seed 4000
+
+    /proc/pressure/cpu:some avg10=0.00 avg60=0.00 avg300=0.00 total=9017015942
+    /proc/pressure/cpu:full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+    /proc/pressure/io:some avg10=0.33 avg60=0.12 avg300=0.02 total=28942109103
+    /proc/pressure/io:full avg10=0.33 avg60=0.12 avg300=0.02 total=26383334821
+    /proc/pressure/memory:some avg10=0.00 avg60=0.00 avg300=0.00 total=3835752254
+    /proc/pressure/memory:full avg10=0.00 avg60=0.00 avg300=0.00 total=3809250803
+    0.06 0.03 0.00 1/803 3162347
+    MemAvailable:   29484560 kB
+    SSLIB_RESULT mode=info image=2 regs=3 slots=256 drvmode=2 errors=0
+    SSLIB_RESULT mode=ct cmp=dec seed=4000 load=1 clk_mhz=100 jobs=1433560 n=1413560 crop_us=193.50 p90_us=291.35 p99_us=322.03 t_all=0.58 t_p99=0.91 t_p90=0.96 t_var=0.52 t_tail=-0.83 t_crop=1.31 t_share=-0.42 diff_ns=1.62 ci99=3.18 resolve_ns=7.13 shrink=0.971 kept=0.402 resolve_all_ns=463.10 verdict=pass errors=0
+    SSLIB_RESULT mode=ct cmp=enc seed=4000 load=1 clk_mhz=100 jobs=147858 n=127858 crop_us=139.71 p90_us=139.71 p99_us=158.06 t_all=0.48 t_p99=-0.09 t_p90=-1.35 t_var=0.34 t_tail=0.98 t_crop=-1.35 t_share=0.23 diff_ns=-2.48 ci99=4.71 resolve_ns=10.66 shrink=0.923 kept=0.902 resolve_all_ns=217.58 verdict=pass errors=0
+    SSLIB_RESULT mode=info image=2 regs=3 slots=256 drvmode=2 errors=0
+    SSDRV_CAPTURE name=ct-dec.hist.csv bytes=114157 sha256=b2f6adadf3fd6b7cc0239ef6891f1a71f374ce9b8ab9adcb902c5239ed7ce862
+    SSDRV_CAPTURE name=ct-dec.raw bytes=5654288 sha256=2b9023ccee1d4ae8ff385cc0f34229a6e0b4719e393f1b174984ce245ebebca3
+    SSDRV_CAPTURE name=ct-enc.hist.csv bytes=19854 sha256=d4aa3368c94d2db3cbbb38d8ad50a19a18dc052fd9cd5d36c767e3bc7a285f08
+    SSDRV_CAPTURE name=ct-enc.raw bytes=511480 sha256=359eac9cc450e0252838cf4bcb417410e31e540a675b54412b32379c18d365b5
+    SSDRV_CAPTURE name=tool-ct-dec.txt bytes=314 sha256=238446af1460447f9371767c3a1d135d6aaaf2873f6dc8d819799fa3b866ed4b
+    SSDRV_CAPTURE name=tool-ct-enc.txt bytes=315 sha256=99ee7ce20230034727628a79afdbfdce22658b09aeac1554e0b3c07fcaae4051
+    SSDRV_RESULT mode=ct-b result=pass seed=4000 iommu=DMA-FQ speed=5GT/s width=x4 info=0 ct-dec=0 dec_verdict=pass dec_load=0.05:0.05 dec_cpu_wait=827ms/333s ct-enc=0 enc_verdict=pass enc_load=0.05:0.19 enc_cpu_wait=41ms/21s info-after=0 ct_jobs=1581418 ct_irqs=1581418 kernel_bad=0 dmar=0 probe=2 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off
+    KIT_RESULT step=ct-b result=pass rc=0 seconds=359 kernel_bad=0 aer_uncor=0:0
 
 All listed captures equal the fetched files (`kit-captures.sh`).
