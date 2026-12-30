@@ -25,6 +25,8 @@ Interrupt mode (plan 6.B, reworked in ss 7.C), on a v3 or v4 image: the MSI's th
 watchdog for deadlines and lost MSIs, and rests after a second without a job. Poll mode on a v2 image,
 with `irq=0`, or if the MSI can't be set up; the probe log names the mode. `SS_IOC_INFO` reports `mode`,
 `irqs` and `irq_hold_us`.
+In poll mode, if the card's status write for a request itself fails, the thread keeps polling until the
+next job times out and resets the card: the request's buffer isn't wiped until then, so it can't rest.
 
 **What a job costs, and why the code looks as it does** (ss 7.C). A register read crosses PCIe
 and back while the CPU waits, and waking a sleeping thread costs a context switch. At 150,000 jobs/s
