@@ -174,7 +174,7 @@ static inline u32 ss_ring_file_room(const struct ss_ring *r, u32 inflight, u32 q
  */
 static inline int ss_ring_idle(const struct ss_ring *r)
 {
-	return !r->inflight && r->h_head == r->h_tail;
+	return !r->inflight;
 }
 
 void ss_ring_unreserve(struct ss_ring *r);
