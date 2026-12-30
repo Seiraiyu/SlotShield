@@ -39,6 +39,9 @@ cdn\.kernel\.org/pub/linux/kernel/	| Linux kernel source
 github\.com/openssl/openssl/releases/download/openssl-3\.5\.10/	| OpenSSL | 3.5.10
 github\.com/openssl/openssl/releases/download/openssl-3\.4\.8/	| OpenSSL | 3.4.8
 nginx\.org/download/nginx-1\.30\.9	| nginx | 1.30.9
+www\.haproxy\.org/download/3\.4/src/haproxy-3\.4\.11\.	| HAProxy | 3.4.11
+swupdate\.openvpn\.org/community/releases/openvpn-2\.7\.10\.	| OpenVPN | 2.7.10
+github\.com/stevegrubb/libcap-ng/archive/refs/tags/v1\.0\.tar	| libcap-ng | 1.0
 github\.com/open-quantum-safe/oqs-provider/	| oqs-provider | 0.12.0
 go\.dev/dl/go1\.27\.5	| Go | 1.27.5
 github\.com/open-quantum-safe/liboqs/archive/refs/tags/0\.17\.0\.	| liboqs | 0.17.0
