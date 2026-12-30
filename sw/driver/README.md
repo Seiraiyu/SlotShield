@@ -34,15 +34,32 @@ and loads it; `drv-bind` binds the card to it; `drv-unload` removes it. The help
 commit reachable from a branch head of our repository, so a fork's commit is refused (David,
 2026-12-27, choice 1; the helper's header says what that trusts). bc2 runs Secure Boot with kernel lockdown, so an unsigned
 build will not load there. `poll` loads it with `irq=0`; `debug` builds it with `SS_DEBUG=y`, which
-adds `SS_IOC_DBG_HOLD`: the ring core stops writing C2H tails until the next reset, so jobs time out
-and recovery can be tested on the card (`slotshield-tool recover`).
+adds two ioctls that the release build doesn't have, so recovery can be tested on the card:
+- `SS_IOC_DBG_HOLD`: the ring core stops writing C2H tails until the next reset, so jobs time out
+  (`slotshield-tool recover`);
+- `SS_IOC_DBG_RESET`: the driver treats the card as faulty at once. It resets the card, ends the jobs
+  in flight with `EIO` and carries on (`slotshield-tool reset`).
 
 A bench run starts `run-driver.sh` through `fetch-run.sh`: the run's `--script` is that file's text
 and one line, `ss_fetch_run <seconds> <mode> <commit> [poll] [debug]`, which fetches the commit and runs the
-script there. The modes: `build`, `info`, `loop`, `procs`, `recover` (debug), `reload`, `modes`
-(interrupts, then poll) and `handback` (the driver, a VFIO sweep, the driver again). Each ends with
-one `SSDRV_RESULT` line and unloads the module whatever happens. The runs are in
-`docs/hw/runs/hw-339-356.md`.
+script there. Each run ends with one `SSDRV_RESULT` line and unloads the module, also when its time
+limit ends it. The bench guard around it (`sw/bench/kit-run.sh`) then prints `KIT_RESULT`. **A run
+passes only if both say `pass`.** A tool stuck inside the kernel (state D) can't be ended: the driver
+then stays loaded, and nobody starts another run until that is looked at.
+
+| Modes | Image on the card | What they do |
+|---|---|---|
+| `build` | any | build the module and the library; nothing is loaded |
+| `info`, `loop`, `procs`, `recover` (needs `debug`), `reload`, `modes`, `handback` | loopback | plan 6.C; the runs are in `docs/hw/runs/hw-339-356.md` |
+| `einfo` | engine | load, bind, and check the link, the device node and the image |
+| `kat` | engine | every NIST ML-KEM-768 case. Its jobs must come back by interrupt, or in poll mode without one |
+| `chains` | engine | 100,000 random chains against the golden model, in 8 processes |
+| `statuses` | engine | bad jobs get the right engine status, and the good jobs after them are right |
+| `emodes` | engine | encaps rate and latency with interrupts, then with polling, and the engine's cycles |
+| `ereset` (needs `debug`) | engine | 100 clients killed and 10,000 resets, all with jobs in flight, then `kat` |
+
+`info` fails on the engine image and `einfo` on the loopback image, on purpose. The engine runs are in
+`docs/hw/runs/hw-532-563.md`.
 
 **When BAR0's ID reads all ones, probe resets the card once** (plan 6.C Task 20). After vfio-pci
 releases the card (a bus reset, then, by the kernel's code, an idle D3hot and back to D0 with its
@@ -50,6 +67,24 @@ config space restored), its MMIO reads all ones until another bus reset; a remov
 `pci_reset_function_locked()`, only if the card is alone on its bus below a bridge, and reads the
 ID again; both reads and the reset's return are logged. The cause is a finding for ss 9
 (`docs/hw/runs/hw-339-356.md`).
+
+## Known limits
+
+**If a card's soft reset timed out, reprogram the card. Don't load the driver again.** The kernel log
+then says `the card did not come back from its soft reset` or `the card did not start`. This is a rule
+for people: the driver doesn't enforce it.
+- **Why:** the driver ends the card's DMA before it wipes or frees its buffers. But a write can still
+  be inside the PCIe block (PF_PCIE), which may accept a write before it has sent it. The driver can't
+  see that. The next load turns bus mastering on, and the old write could then go out to memory that
+  no longer belongs to the driver. The IOMMU is the only backstop.
+- **On a healthy card** the write would have to sit there through the 1 ms the driver waits after a
+  finished reset. We think that very unlikely, but Microchip's guide gives no bound, so it isn't
+  proven.
+- Reprogramming reloads the whole fabric, the PCIe block included, so nothing the card held survives.
+- We have never seen a card that didn't come back: 20,000 resets with engine jobs in flight all
+  finished (`docs/hw/runs/hw-532-563.md`).
+
+## Licence and checks
 
 **Licence: `GPL-2.0-only OR Apache-2.0`**, at the recipient's choice, with
 `MODULE_LICENSE("GPL")` (design 1597, decided 2026-12-22). A kernel module
