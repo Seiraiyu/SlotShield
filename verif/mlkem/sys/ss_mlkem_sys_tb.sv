@@ -12,7 +12,9 @@
 `include "ss_tb_defs.svh"
 `include "ss_mlkem_checks.svh"
 
-module ss_mlkem_sys_tb;
+module ss_mlkem_sys_tb #(
+  parameter int unsigned N_ENG = 2
+);
   import uvm_pkg::*;
   import ss_dma_uvm_pkg::*;
   import ss_mlkem_sys_pkg::*;
@@ -55,7 +57,7 @@ module ss_mlkem_sys_tb;
     .o_clr(clr), .i_eng(eng), .o_eng_en(eng_en), .o_eng_rst(eng_rst), .o_irq(irq)
   );
 
-  SsPcieUser u_user (
+  SsPcieUser #(.N_ENG(N_ENG)) u_user (
     .i_clk(clk), .i_rst_n(rst_n), .i_clr(clr),
     .i_tvalid(req_if.tvalid), .o_tready(req_if.tready), .i_tdata_sec(req_if.tdata), .i_tlast(req_if.tlast),
     .o_tvalid(rsp_if.tvalid), .i_tready(rsp_if.tready), .o_tdata_sec(rsp_if.tdata), .o_tlast(rsp_if.tlast),
@@ -110,13 +112,24 @@ module ss_mlkem_sys_tb;
     else begin $error("a stream still valid after soft reset"); `SS_CHECK(0, "soft reset empties the streams") end
 
   // The engine as the image has it: who owns what, and the wipes.
-  `SS_MLKEM_CHECKS(a, u_user.u_mlkem, 1'b0, 1'b0)
-  always @(a_wipes or a_owed) begin
-    req_if.wipe_done = a_wipes;
-    req_if.wipe_owed = a_owed;
+  int unsigned c_wipes [N_ENG+1], c_owed [N_ENG+1], c_writes [N_ENG+1], c_overlap [N_ENG+1];   // running sums
+  assign c_wipes[0]   = 0;
+  assign c_owed[0]    = 0;
+  assign c_writes[0]  = 0;
+  assign c_overlap[0] = 0;
+  for (genvar ge = 0; ge < N_ENG; ge++) begin: l_chk
+    `SS_CLUSTER_ENG_CHECKS(a, u_user.u_cluster.l_eng[ge].l_on.u_eng)
+    assign c_wipes[ge+1]   = c_wipes[ge] + a_wipes;
+    assign c_owed[ge+1]    = c_owed[ge] + a_owed;
+    assign c_writes[ge+1]  = c_writes[ge] + a_writes;
+    assign c_overlap[ge+1] = c_overlap[ge] + a_overlap;
   end
-  always @(a_writes) req_if.role_writes = a_writes;
-  always @(a_overlap) req_if.overlaps = a_overlap;
+  always @(c_wipes[N_ENG] or c_owed[N_ENG]) begin
+    req_if.wipe_done = c_wipes[N_ENG];
+    req_if.wipe_owed = c_owed[N_ENG];
+  end
+  always @(c_writes[N_ENG]) req_if.role_writes = c_writes[N_ENG];
+  always @(c_overlap[N_ENG]) req_if.overlaps = c_overlap[N_ENG];
 
   // A hard stop past the UVM phase timeout (20M cycles).
   ss_tb_watchdog #(.MAX_CYCLES(25_000_000)) u_wd (.i_clk(clk));

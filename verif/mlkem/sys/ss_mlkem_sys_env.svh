@@ -33,6 +33,7 @@ class ss_mlkem_sys_env extends uvm_env;
     kat_sb  = ss_kat_scoreboard::type_id::create("kat_sb", this);
     lat     = ss_kat_latency_check::type_id::create("lat", this);
     cyc     = ss_mlkem_cycle_check::type_id::create("cyc", this);
+    cyc.by_tag = 1'b1;
   endfunction
 
   virtual function void connect_phase(uvm_phase phase);
@@ -46,6 +47,7 @@ class ss_mlkem_sys_env extends uvm_env;
     rsp_mon.ap.connect(cyc.rsp_imp);
     req_mon.ap.connect(sb.sreq_imp);
     rsp_mon.ap.connect(sb.srsp_imp);
+    rsp_mon.head_ap.connect(sb.head_imp);
     sb.kat_req_ap.connect(kat_sb.req_fifo.analysis_export);
     sb.kat_rsp_ap.connect(kat_sb.rsp_fifo.analysis_export);
     kat_sb.lat = lat;

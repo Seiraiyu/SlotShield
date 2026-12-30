@@ -10,7 +10,7 @@ class ss_mlkem_sys_driver extends uvm_driver #(ss_kat_item);
   ss_mlkem_sys_host host;                 // set by the env
   ss_mlkem_sys_sb   sb;
   int unsigned mink = 1, maxk = 3;        // H2C descriptors per request
-  int unsigned depth = 3, cmin = 64, cmax = 4096;
+  int unsigned depth = 8, cmin = 64, cmax = 4096;
   bit [31:0]   next_tag = 32'h5C00_0000;
   protected bit held = 1'b1, parked, ring;
 
