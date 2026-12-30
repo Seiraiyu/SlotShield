@@ -31,6 +31,8 @@ static int kb_submit(void *b, const struct ss_job *jobs, unsigned n) {
   return r < 0 ? -errno : r;
 }
 
+/* A signal doesn't restart a bounded wait, but only if its handler was installed without SA_RESTART.
+   With it, the kernel restarts the ioctl with the full timeout and we never see EINTR. */
 static int kb_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint64_t timeout_ns) {
   struct ss_reap r = {(uintptr_t)out, timeout_ns, max, min};
   const int bounded = timeout_ns && timeout_ns != SS_REAP_FOREVER;
