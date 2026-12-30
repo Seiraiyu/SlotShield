@@ -15,6 +15,7 @@
 // while RVALID waits (AXI4 A3.2.1) even though the counters keep moving.
 // No secrets pass through it (not engine RTL).
 // v3 (ss 6.B): IRQ_EN (RW, [1:0]) and IRQ_PEND (RW1C, [1:0]) with o_irq, and LINK[15:8] = i_irq_hw.
+// v4 (ss 7.D): the ENG_* registers, for SsCluster.
 // v4 (ss 7.C): IRQ_HOLD (RW, [9:0]), the least time between two interrupts, in microseconds.
 `default_nettype none
 module SsDmaRegs #(
@@ -75,6 +76,7 @@ module SsDmaRegs #(
   input  var logic              i_c_quiet,
   input  var logic              i_c_eop_done, // ss 6.B: C2H wrote a status with EOP (IRQ_PEND[0])
   input  var logic [7:0]        i_irq_hw,     // ss 6.B: the shell's interrupt-path status, LINK[15:8]
+  input  var ssDmaPkg::eng_t    i_eng,        // ss 7.D: SsCluster's status, or 0
   // Control out.
   output var logic              o_h_enable,
   output var logic [63:0]       o_h_ring_base,
@@ -86,6 +88,8 @@ module SsDmaRegs #(
   output var logic [15:0]       o_c_tail,
   output var logic              o_stop,
   output var logic              o_clr,
+  output var logic [7:0]        o_eng_en,     // ss 7.D: ENG_EN
+  output var logic [7:0]        o_eng_rst,    // ss 7.D: ENG_RESET, one cycle for each bit written as 1
   output var logic              o_irq         // ss 6.B: one cycle per interrupt (see "interrupts" below)
 );
   import ssDmaPkg::*;
@@ -373,6 +377,29 @@ module SsDmaRegs #(
     end
   end
 
+  // ── engines (ss 7.D) ───────────────────────────────────────────────────────
+  // eng_en_q keeps all eight bits; what reads back is cut to the engines there are, so an image without
+  // a cluster shows an unlisted offset. The soft reset leaves it alone, as it does RING_BASE.
+  logic [7:0]  eng_en_q;
+  logic [7:0]  eng_rst_q;
+  logic [7:0]  eng_mask;
+  logic [63:0] nv_eng_en;
+
+  assign eng_mask  = ~(8'hFF << i_eng.count);
+  assign nv_eng_en = ({56'd0, eng_en_q} & ~wmask) | (i_wdata & wmask);
+  assign o_eng_en  = eng_en_q;
+  assign o_eng_rst = eng_rst_q;
+
+  always_ff @(posedge i_clk, negedge i_rst_n) begin
+    if (!i_rst_n) begin
+      eng_en_q  <= '1;
+      eng_rst_q <= '0;
+    end else begin
+      eng_en_q  <= (wbeat && (widx == R_ENG_EN)) ? nv_eng_en[7:0] : eng_en_q;
+      eng_rst_q <= (i_wdata[7:0] & wmask[7:0]) & {8{wbeat && (widx == R_ENG_RESET)}};
+    end
+  end
+
   // ── read channel ───────────────────────────────────────────────────────────
   logic              rstate;
   logic [ADDR_W-1:0] raddr;
@@ -417,7 +444,11 @@ module SsDmaRegs #(
       {R_C2H_BLK, C_BYTES}: rmux = i_c_bytes;
       {R_C2H_BLK, C_BUSY}:  rmux = i_c_busy_cycles;
       {R_C2H_BLK, C_ERR}:   rmux = {32'd0, i_c_err_idx, 8'd0, i_c_err};
-      default:   rmux = 64'd0;
+      R_ENG_COUNT:  rmux = {60'd0, i_eng.count};
+      R_ENG_EN:     rmux = {56'd0, eng_en_q & eng_mask};
+      R_ENG_STATUS: rmux = {48'd0, i_eng.off, i_eng.busy};
+      R_ENG_FAULTS: rmux = i_eng.faults;
+      default:   rmux = {32'd0, i_eng.jobs[ridx[2:0]] & {32{ridx[8:3] == R_ENG_JOBS[8:3]}}};
     endcase
   end
 

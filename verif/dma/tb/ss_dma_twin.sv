@@ -79,7 +79,7 @@ module ss_dma_twin #(
     .i_m_bvalid(m_bvalid), .o_m_bready(m_bready), .i_m_bid(m_bid), .i_m_bresp(m_bresp),
     .o_h2c_tvalid(h_tvalid), .i_h2c_tready(h_tready), .o_h2c_tdata_sec(h_tdata), .o_h2c_tlast(h_tlast),
     .i_c2h_tvalid(c_tvalid), .o_c2h_tready(c_tready), .i_c2h_tdata_sec(c_tdata), .i_c2h_tlast(c_tlast),
-    .o_clr(clr), .o_irq(irq)
+    .o_clr(clr), .i_eng('0), .o_eng_en(), .o_eng_rst(), .o_irq(irq)
   );
 
   SsDmaLeakyLoop #(.DEPTH(LOOP_DEPTH), .AW(LOOP_AW)) u_loop (

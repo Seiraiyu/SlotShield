@@ -30,11 +30,7 @@ module SsCluster #(
   // SsDmaRegs, "engines"; bits at and above N_ENG are ignored, or read 0
   input  var logic [7:0]        i_eng_en,
   input  var logic [7:0]        i_eng_rst,
-  output var logic [3:0]        o_eng_count,
-  output var logic [7:0]        o_eng_busy,
-  output var logic [7:0]        o_eng_off,
-  output var logic [7:0][7:0]   o_eng_faults,
-  output var logic [7:0][31:0]  o_eng_jobs
+  output var ssDmaPkg::eng_t    o_eng
 );
   import ssMlkemPkg::*;
 
@@ -156,20 +152,20 @@ module SsCluster #(
           .i_ld_sel(b_sel_q[gi]), .i_ld_we(b_we_q), .i_ld_addr(b_addr_q), .i_ld_data_sec(b_sec_q),
           .i_ld_done(b_done_q), .i_ld_op(b_op_q), .i_ld_tag(b_tag_q), .i_ld_err(b_err_q),
           .o_free(free[gi]), .o_idle(idle[gi]), .i_eng_rst(erst_q[gi]), .o_off(off[gi]),
-          .o_faults(o_eng_faults[gi]), .o_jobs(o_eng_jobs[gi]),
+          .o_faults(o_eng.faults[gi]), .o_jobs(o_eng.jobs[gi]),
           .o_tvalid(a_valid[gi]), .i_tready(gnt_q[gi] && m_ready), .o_tdata_sec(a_sec[gi]), .o_tlast(a_last[gi])
         );
-        assign o_eng_busy[gi] = !idle_q[gi];
-        assign o_eng_off[gi]  = off[gi];
+        assign o_eng.busy[gi] = !idle_q[gi];
+        assign o_eng.off[gi]  = off[gi];
       end else begin: l_none
-        assign o_eng_busy[gi]   = 1'b0;
-        assign o_eng_off[gi]    = 1'b0;
-        assign o_eng_faults[gi] = '0;
-        assign o_eng_jobs[gi]   = '0;
+        assign o_eng.busy[gi]   = 1'b0;
+        assign o_eng.off[gi]    = 1'b0;
+        assign o_eng.faults[gi] = '0;
+        assign o_eng.jobs[gi]   = '0;
       end
     end
   endgenerate
-  assign o_eng_count = 4'(N_ENG);
+  assign o_eng.count = 4'(N_ENG);
 
   assign or_sec[0] = '0;
   generate

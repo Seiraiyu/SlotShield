@@ -32,10 +32,8 @@ module ss_cluster_tb #(
   logic [63:0]     tdata = '0;
   logic            rvalid, rready = 1'b0, rlast;
   logic [63:0]     rdata;
-  logic [7:0]      en = '1, erst = '0, busy, off;
-  logic [3:0]      count;
-  logic [7:0][7:0]  faults;
-  logic [7:0][31:0] jobs;
+  logic [7:0]      en = '1, erst = '0;
+  ssDmaPkg::eng_t  eng;
 
   // What each request, by tag, must be answered with. st is the one status word 1 must hold; may_fault allows
   // ST_ENGINE_FAULT instead.
@@ -60,8 +58,7 @@ module ss_cluster_tb #(
     .i_clk(clk), .i_rst_n(rst_n), .i_clr(clr),
     .i_tvalid(tvalid), .o_tready(tready), .i_tdata_sec(tdata), .i_tlast(tlast),
     .o_tvalid(rvalid), .i_tready(rready), .o_tdata_sec(rdata), .o_tlast(rlast),
-    .i_eng_en(en), .i_eng_rst(erst), .o_eng_count(count), .o_eng_busy(busy), .o_eng_off(off),
-    .o_eng_faults(faults), .o_eng_jobs(jobs)
+    .i_eng_en(en), .i_eng_rst(erst), .o_eng(eng)
   );
 
   always @(negedge clk) rready = fast || ($urandom_range(3) != 0);
@@ -198,7 +195,7 @@ module ss_cluster_tb #(
     repeat (3) @(negedge clk);
     rst_n = 1'b1;
     @(negedge clk);
-    `SS_CHECK_EQ(count, N_ENG, "engine count");
+    `SS_CHECK_EQ(eng.count, N_ENG, "engine count");
     may_fault = (test == "resets") || (test == "slow");
     stirring  = (test == "resets") || (test == "enable");
     fork
@@ -245,13 +242,13 @@ module ss_cluster_tb #(
     en = '1;
     `SS_CHECK_EQ(want.size(), 0, "every request was answered once");
     sum = 0;
-    for (int unsigned e = 0; e < N_ENG; e++) sum += jobs[e];
+    for (int unsigned e = 0; e < N_ENG; e++) sum += eng.jobs[e];
     $display("CLUSTER test=%s engines=%0d in=%0d ok=%0d fault=%0d off=%b jobs=%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d faults=%h",
-             test, N_ENG, n_in, n_ok, n_fault, off, jobs[0], jobs[1], jobs[2], jobs[3], jobs[4], jobs[5], jobs[6], jobs[7], faults);
+             test, N_ENG, n_in, n_ok, n_fault, eng.off, eng.jobs[0], eng.jobs[1], eng.jobs[2], eng.jobs[3], eng.jobs[4], eng.jobs[5], eng.jobs[6], eng.jobs[7], eng.faults);
     if (test == "mix" || test == "rate" || test == "enable") begin
       `SS_CHECK_EQ(n_fault, 0, "no job got ST_ENGINE_FAULT");
       `SS_CHECK_EQ(sum, n_ok, "the engines' job counters add up");
-      for (int unsigned e = 0; e < N_ENG; e++) `SS_CHECK(jobs[e] != 0, $sformatf("engine %0d did no job", e));
+      for (int unsigned e = 0; e < N_ENG; e++) `SS_CHECK(eng.jobs[e] != 0, $sformatf("engine %0d did no job", e));
     end
     if (test == "resets") begin            // both must happen often, or the run shows little
       `SS_CHECK(n_fault >= n_in / 16, $sformatf("resets hit only %0d of %0d jobs", n_fault, n_in));
@@ -278,19 +275,19 @@ module ss_cluster_tb #(
       drain();
     end
     if (test == "slow") begin              // one deadline answers up to two jobs, so 8 an engine is enough for three
-      `SS_CHECK_EQ(off, 0, "KEYGEN and ENCAPS in between: no engine has three deadlines in a row yet");
+      `SS_CHECK_EQ(eng.off, 0, "KEYGEN and ENCAPS in between: no engine has three deadlines in a row yet");
       for (int unsigned i = 0; i < 8 * N_ENG; i++) one(2, 0);
       drain();
-      $display("CLUSTER slow: off=%b faults=%h", off, faults);
-      `SS_CHECK_EQ(off, 8'((1 << N_ENG) - 1), "DECAPS only: every engine is off after three deadlines in a row");
+      $display("CLUSTER slow: off=%b faults=%h", eng.off, eng.faults);
+      `SS_CHECK_EQ(eng.off, 8'((1 << N_ENG) - 1), "DECAPS only: every engine is off after three deadlines in a row");
       erst = '1;
       @(negedge clk);
       erst = '0;
       repeat (4) @(negedge clk);
-      `SS_CHECK_EQ(off, 0, "an engine reset switches it on again");
+      `SS_CHECK_EQ(eng.off, 0, "an engine reset switches it on again");
     end
     repeat (700) @(negedge clk);
-    `SS_CHECK_EQ(busy, 0, "no engine is busy at the end");
+    `SS_CHECK_EQ(eng.busy, 0, "no engine is busy at the end");
     tb_done();
   end
 endmodule
