@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/random.h>
 #include <sys/stat.h>
@@ -704,7 +705,11 @@ static void fault_config(void) {
                                     "on_card_failure = software\nslot_wait_ms = 0"};
   char path[4096], line[4200], got[16] = {0};
   FILE *f;
-  for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) check(refuses(bad[i]), "a bad setting refuses every operation", i);
+  for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+    uint64_t was = stat_of(SS_N_FAILED);
+    check(refuses(bad[i]), "a bad setting refuses every operation", i);
+    check(stat_of(SS_N_FAILED) == was + 2, "and counts both that were asked for", i);
+  }
   snprintf(path, sizeof path, "%s/not-stats", dir);
   snprintf(line, sizeof line, "stats = %s", path);
   if (!(f = fopen(path, "w"))) abort();
@@ -947,6 +952,52 @@ static void outages(OSSL_LIB_CTX *c) {
   EVP_PKEY_free(crew.k);
 }
 
+/* Several programs, one stats file: slotshield-provcheck beside a server, a second server, a reload. A
+   program that hangs while it loads must fail a check here, not run into the job's timeout. */
+static pid_t program(const char *settings, int want) { /* load it, ask whether it's ready, leave */
+  pid_t pid;
+  fflush(stdout);
+  if ((pid = fork()) == 0) {
+    OSSL_LIB_CTX *c;
+    EVP_PKEY *k;
+    alarm(10);
+    c = open_ctx(settings);
+    k = c ? load_ek(c, f_ek) : NULL;
+    _exit(!(k && ready(k) == want));
+  }
+  return pid;
+}
+
+static int left_well(pid_t pid) {
+  int s;
+  return pid > 0 && waitpid(pid, &s, 0) == pid && WIFEXITED(s) && WEXITSTATUS(s) == 0;
+}
+
+static void programs(void) { /* called while this program has the provider loaded */
+  char path[4096], line[4200];
+  pid_t p[8];
+  int s, fd;
+  T(left_well(program("", 1)), "another program loads the provider while this one runs");
+  for (int i = 0; i < 8; i++) p[i] = program("", 1);
+  for (int i = 0; i < 8; i++) check(left_well(p[i]), "and eight more at the same time", (unsigned long)i);
+
+  snprintf(path, sizeof path, "%s/half-made", dir);
+  snprintf(line, sizeof line, "stats = %s", path);
+  fflush(stdout);
+  if ((p[0] = fork()) == 0) { /* dies with the lock, the file sized but not yet marked as ours */
+    fd = open(path, O_RDWR | O_CREAT, 0600);
+    if (fd < 0 || flock(fd, LOCK_EX) || ftruncate(fd, sizeof(struct ss_prov_stats))) _exit(1);
+    kill(getpid(), SIGKILL);
+  }
+  T(waitpid(p[0], &s, 0) == p[0] && WIFSIGNALED(s), "a program dies while it holds the lock");
+  T(left_well(program(line, 1)), "and the next one uses its stats file");
+
+  if ((fd = open(path, O_RDWR)) < 0 || flock(fd, LOCK_EX)) abort(); /* a holder that never lets go */
+  T(left_well(program(line, 0)), "a lock that is never released: loaded in time, and refusing");
+  close(fd);
+  T(left_well(program(line, 1)), "and after it all is well");
+}
+
 static void procs(void) {
   /* The fake card computes in software, one job at a time, so eight threads on a busy host can use up
      150 ms. This is about answers, contexts and outages; fault_load() tests the time limits. */
@@ -955,6 +1006,7 @@ static void procs(void) {
   int before;
   if (!c) abort();
   T(ctl->opens == 1 && ctl->closes == 1, "the start-up check closes its context before anyone forks");
+  programs();
   chain(c, 1); /* the parent's own context is open now */
   before = ctl->opens;
   e = stat_of(SS_N_ENCAPS);
