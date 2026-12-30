@@ -15,7 +15,7 @@
 | `met` | a lower bound: the design may be faster than we asked |
 | `unknown`, or `PROBE_RESULT not a measurement` | nothing was measured |
 
-**The result is the `PROBE_FMAX` line.** Synplify treats paths out of the PCIe block as half-cycle ones: in build 1062 its worst path had 4.0 ns, not 8.0. Such a path gives a lower Fmax than period − slack. The reader finds one by Libero's own minimum period for the path and prints `PROBE_PART_CYCLE`. No Libero timing report has shown one so far, so that line has only been tried on edited reports.
+**The result is the `PROBE_FMAX` line.** Synplify treats paths out of the PCIe block as half-cycle ones: in build 1062 its worst path had 4.0 ns, not 8.0. Such a path gives a lower Fmax than period − slack. The reader finds one by Libero's own minimum period for the path and prints `PROBE_PART_CYCLE`. In builds 1065 and 1069 Libero gave these paths a full cycle, so the line has only been tried on edited reports.
 
 A green check on GitHub says only that the reports were packed. **None of these is a timing pass**, and none may be cited as evidence that an image meets timing.
 
