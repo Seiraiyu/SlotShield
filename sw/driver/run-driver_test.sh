@@ -63,6 +63,11 @@ while :; do
 done
 echo "$*" >> "$FAKE/tool-calls"
 m=$1
+if [ -e "$FAKE/setup" ] && [ "$m" = ct ]; then
+  echo "CHECK FAILED $2: setup fault: could not write the samples to out"
+  echo "SSLIB_RESULT mode=ct cmp=$2 verdict=detected errors=1"
+  exit 1
+fi
 if [ -e "$FAKE/finding" ] && [ "$m" = ct ]; then
   echo "SSLIB_FINDING kind=possible-timing-leak in=$2 op=decaps class=1"
   echo "SSLIB_RESULT mode=ct cmp=$2 verdict=possible-leak errors=1"
@@ -453,6 +458,10 @@ expect "ct-b: a wrong cycle count is named for what it is" 1 "detail=possible_ti
 check "ct-b: with the tool's own line" "$(grep -c '^SSLIB_FINDING .*op=decaps class=1' "$T/out.txt")" 1
 check "ct-b: and its captures" "$(captures)" "ct-dec.raw tool-ct-dec.txt "
 rm "$T/finding"
+: > "$T/setup"
+run ct-b "$A"
+expect "ct-b: a setup fault is named for what it is" 1 "dec_verdict=detected" "detail=setup_fault_ct_dec"
+rm "$T/setup"
 run ct-b "$A" poll
 expect "ct-b: refused in poll mode" 1 "detail=ct_needs_release_irq"
 check "ct-b: nothing loaded" "$(cat "$T/calls")" ""
