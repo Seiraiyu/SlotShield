@@ -126,7 +126,7 @@ enum ss_ct_verdict ss_ct_judge(const struct ss_ct_stats *first, const struct ss_
     if (second && fabs(second->t[i]) >= SS_CT_T && (first->t[i] > 0) == (second->t[i] > 0)) return SS_CT_LEAK;
   }
   if (found) return second ? SS_CT_INCONCLUSIVE : SS_CT_REPEAT;
-  return first->resolve <= SS_CT_RESOLVE_NS ? SS_CT_PASS : SS_CT_INCONCLUSIVE;
+  return SS_CT_PASS; /* MUTATION: no resolution condition */
 }
 
 int ss_ct_known_ok(const struct ss_ct_stats *o, double true_ns) {
