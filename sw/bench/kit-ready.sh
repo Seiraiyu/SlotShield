@@ -3,16 +3,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # kit-ready.sh: may a kit run start? Reads a preflight run's log on stdin (plan 5.D, "The load rule").
 #   sh sw/bench/kit-ready.sh < preflight.log
+# The log must be fresh, from a preflight just before the run: nothing here can tell an old one.
 # The bench host is shared. If its memory runs out while the kit is programmed, the kernel could kill the
 # programmer and leave a half-written device. A stalled page read could hold the tool past its deadline.
 # The limits are judgement, not measured. A figure that is missing, repeated or unreadable refuses.
 # Last line: KIT_READY result=pass|fail and the figures. Exit 0 only for pass.
 tr -d '\r' | awk '
 function put(k, v) { n[k]++; f[k] = v }
-function val(s, name,   i, a, c, m) { # the value of name= in a pressure line, or "bad"
+function val(s, name,   i, a, c, m, v, k) { # the value of name= in a pressure line, or "bad"
   m = split(s, a, " ")
-  for (i = 1; i <= m; i++) if (split(a[i], c, "=") == 2 && c[1] == name) return c[2]
-  return "bad"
+  for (i = 1; i <= m; i++) if (split(a[i], c, "=") == 2 && c[1] == name) { v = c[2]; k++ }
+  return k == 1 ? v : "bad"
 }
 function chk(k, lim, floor) {
   out = out " " k "=" (n[k] ? f[k] : "none")

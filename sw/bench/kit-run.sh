@@ -8,13 +8,17 @@
 #   kit_gate <sha256> [&& ...]          pre-script: the one .job Subaya is about to program must have this hash
 #   kit_run <step> <seconds> <command>  run a bench script with a time limit, then read the kernel log
 # bench-lib.sh already fails a run on a DMAR fault. This adds what it doesn't look for: uncorrectable PCIe
-# errors, lockups, stalls, oopses, a run that never ends and a tool that can't be killed.
+# errors, lockups, stalls, oopses, a run that never ends, a tool that can't be killed and a lost card.
+# Each kit_run reads the kernel log only from its own start to its own end. While Subaya programs the kit,
+# no kit_run is active: read the log for that time afterwards (docs/hw/runs/hw-505-528.md, run 529).
+# "The card is gone" means gone from sysfs. A card that is still listed but answers only ones is for the
+# bench tool to notice.
 # Last line: KIT_PRE, KIT_GATE or KIT_RESULT with result=pass|fail. Its test is kit-run_test.sh.
 set -u
 KIT_SYS=${KIT_SYS:-/sys}
 KIT_PROC=${KIT_PROC:-/proc}
 KIT_ART=${KIT_ART:-../artifact}
-KIT_JOURNAL=${KIT_JOURNAL:-journalctl -k --no-pager -o short-precise}
+KIT_JOURNAL=${KIT_JOURNAL:-journalctl -kb --no-pager -o short-precise}
 KIT_BAD='soft lockup|hard LOCKUP|blocked for more than|rcu.*(stall|self-detected)|BUG:|Oops|general protection|Call Trace|Hardware Error|severity=Uncorrect|DPC:|Link Down|DMAR: \[(DMA (Read|Write)|INTR-REMAP)'
 
 kit_dev() { # the sysfs path of our one function, or nothing
@@ -39,6 +43,11 @@ kit_tools() { # is a bench tool running?
   grep -qxE 'ssmlkem-kat|ssdma-loop' "$KIT_PROC"/[0-9]*/comm 2> /dev/null
 }
 
+kit_log() { # this boot's whole kernel log into kit.tmp; fails unless it starts with the boot
+  # An error-free read isn't enough: a log we may not read, or one cut short, would look clean.
+  $KIT_JOURNAL > kit.tmp 2> /dev/null && grep -q 'Linux version' kit.tmp
+}
+
 kit_fin() { # kit_fin <tag and fields before the result> pass|fail <fields> [detail]
   echo "$1 result=$2 $3${4:+ detail=$4}"
   if [ "$2" = pass ]; then exit 0; fi
@@ -56,7 +65,7 @@ kit_preflight() {
   b=$(readlink "$d/driver" 2> /dev/null || true)
   b=${b##*/}
   f="$f speed=${s%% *} width=$w driver=${b:-none} aer_uncor=$(kit_aer)"
-  $KIT_JOURNAL -b 2> /dev/null | grep -E 'AER: enabled|DPC: enabled' | tail -n 5
+  $KIT_JOURNAL 2> /dev/null | grep -E 'AER: enabled|DPC: enabled' | tail -n 5
   if [ "$s" != "5.0 GT/s PCIe" ] || [ "$w" != 4 ]; then kit_fin KIT_PRE fail "$f" link; fi
   kit_fin KIT_PRE pass "$f"
 }
@@ -77,28 +86,31 @@ kit_run() {
   step=$1
   lim=$2
   shift 2
+  p="KIT_RESULT step=$step"
   mkdir -p out
-  if [ -e "$KIT_SYS/module/slotshield" ]; then kit_fin "KIT_RESULT step=$step" fail rc=none driver_loaded; fi
-  if kit_tools; then kit_fin "KIT_RESULT step=$step" fail rc=none tool_running; fi
+  if [ -e "$KIT_SYS/module/slotshield" ]; then kit_fin "$p" fail rc=none driver_loaded; fi
+  if kit_tools; then kit_fin "$p" fail rc=none tool_running; fi
+  if ! kit_log; then kit_fin "$p" fail rc=none no_kernel_log; fi
+  n=$(wc -l < kit.tmp)
   a0=$(kit_aer)
-  t0=$(date '+%Y-%m-%d %H:%M:%S')
   s0=$(date +%s)
   rc=0
   timeout -k 30 "$lim" nice -n 10 "$@" || rc=$?
   secs=$(($(date +%s) - s0))
   a1=$(kit_aer)
   k=out/kit-$step-kernel.txt
-  if $KIT_JOURNAL --since "$t0" > out/kit.tmp 2>&1; then log=yes; else log=no; fi
-  grep -E "$KIT_BAD|vfio|DMAR|AER|PCIe Bus Error|pcieport|slotshield" out/kit.tmp > "$k" || true
-  rm -f out/kit.tmp
+  # The run's own lines are those after the n that were there before it
+  if kit_log && [ "$(wc -l < kit.tmp)" -ge "$n" ]; then log=yes; else log=no; fi
+  tail -n +$((n + 1)) kit.tmp | grep -E "$KIT_BAD|vfio|DMAR|AER|PCIe Bus Error|pcieport|slotshield" > "$k" || true
+  rm -f kit.tmp
   bad=$(grep -cE "$KIT_BAD" "$k" || true)
   f="rc=$rc seconds=$secs kernel_bad=$bad aer_uncor=$a0:$a1"
-  p="KIT_RESULT step=$step"
   if [ "$bad" -gt 0 ]; then grep -E "$KIT_BAD" "$k" | head -n 20; fi
   if kit_tools; then kit_fin "$p" fail "$f" leftover; fi
   if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then kit_fin "$p" fail "$f" timeout; fi
   if [ "$log" = no ]; then kit_fin "$p" fail "$f" no_kernel_log; fi
   if [ "$bad" -gt 0 ]; then kit_fin "$p" fail "$f" kernel; fi
+  if [ "$a1" = none ] && [ "$step" != remove ]; then kit_fin "$p" fail "$f" card_gone; fi
   # A card that wasn't there before (just programmed) has no earlier count to compare with
   if [ "$a0" != none ] && [ "$a1" != none ] && [ "$a1" -gt "$a0" ]; then kit_fin "$p" fail "$f" aer; fi
   if [ "$rc" -ne 0 ]; then kit_fin "$p" fail "$f" command; fi

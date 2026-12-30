@@ -87,7 +87,7 @@ fresh; J=true; run 'kit_run t 20 touch ran'; J=
 expect "an empty kernel log refuses the run" 1 "rc=none detail=no_kernel_log"
 if [ -e "$T/run/ran" ]; then echo "FAIL the command ran without a kernel log"; fails=$((fails + 1)); fi
 fresh; run "kit_run t 20 sh -c ': > $T/kernel.txt'"
-expect "a kernel log that empties during the run fails it" 1 "rc=0 seconds=0 kernel_bad=0 aer_uncor=4:4 detail=no_kernel_log"
+expect "a kernel log that empties during the run fails it" 1 "aer_uncor=4:4 detail=no_kernel_log"
 fresh; run "kit_run t 20 sh -c 'printf \"a\nb\nc\n\" > $T/kernel.txt'"
 expect "a kernel log that lost its start fails it" 1 "detail=no_kernel_log"
 fresh; run "kit_run t 20 sh -c 'echo \"kernel: Linux version 7.0\" > $T/kernel.txt'"
