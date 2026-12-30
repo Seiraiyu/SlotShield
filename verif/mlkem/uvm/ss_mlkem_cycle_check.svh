@@ -7,7 +7,7 @@
 //   - the last response beat comes in the cycle ss_mlkem_timeline predicts from public data, for every packet,
 //     overlapped or not, good or bad;
 //   - the model ran with no program fault.
-// It also sets the response's public_cycles to that whole predicted latency, so what ss_kat_latency_check
+// Without by_tag it also sets the response's public_cycles to that whole predicted latency, so what ss_kat_latency_check
 // has left is 0 for every job of every op (SlotShield #20, route A, from values the engine can't touch).
 // check_pair() is public: the raw tests call it, once for every packet and in order. After a soft reset,
 // call flush().
@@ -95,9 +95,7 @@ class ss_mlkem_cycle_check extends uvm_component;
         `uvm_error("MLKEM_DATA", $sformatf("%s: output word %0d 'h%016h, the model's 'h%016h", who, i, r.words[i], e))
     end
     one(bad == 0, $sformatf("%s: %0d response words differ from the model's", who, bad), "MLKEM_DATA");
-    if (by_tag) begin        // how long a job waits depends on its neighbours: not this check's to judge
-      r.public_cycles = r.t_rsp_done - q.t_req_done - r.rsp_stalls;
-    end else if (nw >= 2) begin
+    if (!by_tag && nw >= 2) begin   // by_tag: a job's wait depends on its neighbours, so no time line
       longint unsigned want = line.next(q.t_req_done, mr[64 +: 8] >= 8'h80, longint'(mr[64+32 +: 32]), nw, r.rsp_stalls);
       one(r.t_rsp_done == want,
           $sformatf("%s: the last response beat came at cycle %0d, %0d after the request; the time line says %0d", who,

@@ -301,6 +301,8 @@ class ss_mlkem_sys_engines_test extends ss_mlkem_sys_base_test;
     ss_check(env.sb.n_done == env.sb.n_posted, "every job has one answer");
     ss_check(env.sb.n_fault >= N_RESETS / 4 && a0 + a1 >= N_JOBS / 4 && a0 + a1 + env.sb.n_fault == N_JOBS,
              $sformatf("%0d jobs: %0d and %0d computed, %0d met a reset", N_JOBS, a0, a1, env.sb.n_fault));
+    `uvm_info("ENGINES", $sformatf("%0d jobs: %0d and %0d computed, %0d met a reset, %0d answers overtook an older job's",
+                                   N_JOBS, a0, a1, env.sb.n_fault, env.sb.n_overtook), UVM_LOW)
     env.sb.may_fault = 1'b0;
     env.drv.hold();
     env.host.expect_reg(rm.eng_faults, 0, "a host's reset is no fault");

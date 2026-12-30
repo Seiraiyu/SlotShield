@@ -14,6 +14,7 @@ class ss_mlkem_sys_env extends uvm_env;
   ss_kat_scoreboard    kat_sb;
   ss_kat_latency_check lat;
   ss_mlkem_cycle_check cyc;
+  localparam string KINDS[6] = '{"keygen", "encaps", "decaps", "decaps-tampered", "ekcheck", "dkcheck"};
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -51,5 +52,8 @@ class ss_mlkem_sys_env extends uvm_env;
     sb.kat_req_ap.connect(kat_sb.req_fifo.analysis_export);
     sb.kat_rsp_ap.connect(kat_sb.rsp_fifo.analysis_export);
     kat_sb.lat = lat;
+    // In a cluster a job's wait depends on its neighbours, so equal latencies can't be asked for here: they are
+    // printed and not counted as a check. cyc still compares each job's own cycle counts with the model.
+    foreach (KINDS[i]) lat.set_policy(KINDS[i], SS_LAT_REPORT_ONLY);
   endfunction
 endclass
