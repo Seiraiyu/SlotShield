@@ -1,0 +1,7 @@
+/* SPDX-FileCopyrightText: 2026 The SlotShield authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* the only symbol a provider module exports */
+{
+  global: OSSL_provider_init;
+  local: *;
+};

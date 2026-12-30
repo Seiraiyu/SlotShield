@@ -1768,6 +1768,28 @@ sets    = ["nightly"]
 timeout = "10m"
 command = "sh ci/host/ct-harness.sh"
 
+# ss 8.A (design 1829, "Testing approach"): the OpenSSL provider on the fake card, under OpenSSL 3.5.10
+# built in the run (about 4 min of each). nightly: the stage's one pr smoke is plan 8.B's tls-smoke.
+[job."prov-kat"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "30m"
+command = "sh ci/host/prov.sh kat"
+
+[job."prov-secrets"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "30m"
+command = "sh ci/host/prov.sh secrets"
+
+# Can those tests fail? Nine rules of the design broken one at a time, each of which must be caught.
+# manual: run when sw/provider or its tests change.
+[job."prov-mutants"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "30m"
+command = "sh ci/host/prov-mutants.sh"
+
 # ss 6.A (design 1765, "Testing"; plan 6.A Task 21): slotshield.ko built with W=1 and -Werror against
 # the upstream kernel pinned in sw/driver/KERNEL (bc2's major.minor), and checkpatch.pl --strict over
 # sw/driver. Fetches and prepares a kernel tree each run (subaya/host has the kernel build tools

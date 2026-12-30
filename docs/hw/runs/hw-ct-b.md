@@ -7,8 +7,9 @@ couldn't see finely enough to count as a pass. The first session was void and is
 ## The claim, by the rules
 
 > On the PolarFire Splash Kit, with one ML-KEM-768 engine at 100 MHz, we found no dependence of timing on secret data.
-> One of our three comparisons, whether a job's secrets change the time of the job behind it, was inconclusive: it
-> would have found a difference of 45 ns, not the 20 ns we wanted.
+> One of our three comparisons was inconclusive: whether the secrets of one job change the time of the job behind it. There, a
+> difference of 44.1 ns would have been found 9 times in 10 in the fastest 26% of jobs, not the 20 ns we wanted, and
+> averaged over all jobs only one of 349 ns.
 >
 > (a) Every job we ran, including keys, seeds and ciphertexts chosen for their special structure, took exactly the
 > number of clock cycles that our model predicts from public data alone.
@@ -18,6 +19,24 @@ couldn't see finely enough to count as a pass. The first session was void and is
 > difference of 7.2 ns would have been found 9 times in 10; averaged over all jobs, only one of 464 ns. A delay that only
 > affects the other jobs could be several hundred ns and go unseen. The same test detected a known difference of 2 clock cycles
 > (20 ns) on the same card.
+
+Encapsulation, not part of sentence (b): with a fixed or a random secret seed m, the difference was -2.5 ns in the fastest 90% of jobs, with a 99%
+interval of [-7.2, 2.3] ns. A difference of 10.7 ns would have been found there; averaged over all jobs, only one of 218 ns.
+
+### What we can't say about one job and the next
+
+**The question:** two decapsulations go to the card together. The first uses a valid or a tampered ciphertext, which is the secret. The
+second is always the same job. Does the second one's answer come back sooner or later depending on the first one's secret? A server that
+handles many users would care, because one user could time their own job and learn about another's.
+
+**We can't answer that to 20 ns.** We saw no sign of it, but a delay below about 44 ns could be there and we wouldn't have found it.
+
+**The exact cycle counts don't fill this gap:**
+- **The sweep says nothing about it.** It has one job on the card at a time.
+- **In NEXT itself, both jobs of all 2,020,000 pairs took their exact number of cycles.** So the first job's secret didn't change how long
+  the engine computed on the second.
+- **But the counter runs only while the engine computes.** It doesn't see the time a job waits for the one before it, the hand-over between
+  them, the DMA, the interrupt or the driver. A dependence there would show only in the host's measurement, the one that was inconclusive.
 
 **It may not be used for the submitted image** until ss 9 has repeated the runs on it.
 
@@ -38,20 +57,36 @@ waited for a CPU for at most 0.4% of a comparison's time.
 **INJECT reads 121 ns, not 100.** The rules ask only that it's detected. The tool's wait ends after *at least* 100 ns, so an
 overshoot is plausible, but nobody has tested that. KNOWN is the check of size, because the card's own counter confirms its delay.
 
-**Why NEXT is inconclusive, for ss 9:** its timed job waits behind another, so more of the host's wake-ups lie in its time. Only about a
-quarter of the jobs (370 to 380 µs) fall in the fast group, and that group is about 10 µs wide; the rest lie near 456 µs. The spread below
-the crop is about 2.5 µs, against 0.6 µs for DEC. The run hit the cap of 1,000,000 jobs per class. At this noise, 20 ns needs about
-**4.9 million per class, about 72 minutes** on the card. A quieter host, or a second machine, would help as well. That is advice for ss 9.
-It doesn't reopen the result.
+**Why NEXT is inconclusive, for ss 9.** Measured:
+- its timed job waits behind another, so it takes about 456 µs (median) instead of about 196;
+- only 26% of the jobs lie in the fast group, at 370 to 380 µs. The crop therefore keeps only 26%, close to its floor of 25%;
+- that group is about 10 µs wide. The spread below the crop is about 2.5 µs, against about 0.5 µs for DEC;
+- the run hit the cap of 1,000,000 jobs per class.
+
+At this noise, 20 ns needs about **4.9 million jobs per class, about 72 minutes** on the card. That is calculated, and it assumes that the noise stays the same.
+
+**Assumption, not tested:** two jobs give the host two interrupts to wake up for, so a pair is less often fast from start to end. If that is right, a
+host that doesn't go to sleep between jobs, or a second machine, would help more than more jobs. This is advice for ss 9. It
+doesn't reopen the result.
 
 ## The rules, and whether we kept them
 
 - **Fixed before the runs:** version 1 at b3d3a2e before run 570, version 2 at 12c86fb before run 573. Neither `sw/` nor the rules
   changed between K and the last run.
-- **Reviewed:** an independent review of version 2 asked for changes to its text and found no error in the statistics or the code.
+- **Reviewed twice before the runs,** by an independent reviewer. The first review (d3b3928) found no error in the statistics or the code and
+  asked for ten changes to the text of the rules. The most important: a detection can't get lost in an invalid run, and the claim says that
+  the coarse limit is an average. The second (722bc68) asked for five more sentences, for example what "the runs end" means. The
+  coxswain checked the last differences and cleared the runs.
 - **Followed row by row:** run 571 "void session", 574 a valid `ct-a`, 576 two times "pass", 578 "inconclusive". No repeat, rerun or
   invalid run in the second session. Seeds 5000 and 6000 weren't used.
 - **The crop rule was changed after the void session,** when only AA samples existed. That is explained below and in the rules' history.
+
+## The library that was timed
+
+The timed path includes our library, `sw/lib`, **as it was at K**. After K, `main` changed it (ac62256, ss 8.A), and this branch has merged that:
+the time limits of a call can now be set, an interrupted wait keeps its limit, and a call that finds the rings full no longer breaks its context. So
+the call now reads the clock a little more often and keeps count of the jobs on the card. From reading the change, none of that depends
+on secret data. **It hasn't been timed.** ss 9's rerun covers it.
 
 ## What it doesn't show
 
@@ -61,8 +96,8 @@ It doesn't reopen the result.
 - The final image: this is today's single engine. ss 9 repeats the runs on the submitted image.
 - OpenSSL, nginx or our provider: the timed path ends at our library.
 
-**The captures** (raw samples, histograms, tool output) are listed with their sha256 under each run. Subaya deletes them 180 days after the
-runs, about 2027-06-28, so they must be bundled before then.
+Subaya deletes logs and captures 180 days after the runs, about 2027-06-28. **"Evidence to copy"** at the end lists every file with its
+sha256. The copy is due by 2027-03-01.
 
 ## First session
 
@@ -334,3 +369,83 @@ All listed captures equal the fetched files (`kit-captures.sh`).
     0.01 0.05 0.01 1/802 3165851
     MemAvailable:   29483980 kB
     KIT_PRE result=pass card=0000:85:00.0 load=0.01 speed=5.0 width=4 driver=none aer_uncor=0
+
+## Evidence to copy
+
+**Host jobs:** every run in `ci/README.md`, "ss CT.B results", with its log's sha256 there. **Run 557's samples and logs,** cited above for the
+polling figures: `hw-532-563.md`. **Kit runs:** `suya hw fetch <run>` gives these files:
+
+| Run | File | sha256 |
+|---|---|---|
+| 570 | `bench.log` | `f8353684ded0a4bc1a059de358b9a418885ad5ab604d2c592534f598ed1a2de6` |
+| 570 | `script-1.log` | `5f017bf023419af178bf61f5baad8d7802284a3c33d9625dd1edbb6d142bf6fa` |
+| 571 | `bench.log` | `7e21b08aa13a607f24d5545023642211bf9a4791abe792d982a111cfb61a1a8f` |
+| 571 | `script-1.log` | `c08f378b368899349d8df1da5b198e60b81cfc1d96edf512874c87ee68b4110d` |
+| 571 | `script/out/ct-aa.hist.csv` | `7ea743bf438cc64f73f80af542aa7c21e6e7377eadee47a0717d1e56c61a8c89` |
+| 571 | `script/out/ct-aa.raw` | `9e84060aa0e49ca7b14a93d3804425873d73c56418680d19def81eb2c63ff119` |
+| 571 | `script/out/kernel.txt` | `19e49e4012b191cab0a1de1637880ce9b21372b424c907aa7b16d3e3d9c36625` |
+| 571 | `script/out/kit-ct-a-kernel.txt` | `e19d5006f11a41ddbbd71141451fb5d32e9fceaa150af4bde631d1f23c38395d` |
+| 571 | `script/out/lib.txt` | `b0908ddf68cc1c7925f23e5dd191b165bd1987e46a6c66698e7428a86c56a4e4` |
+| 571 | `script/out/load.txt` | `abb16e75e222ad57571259cb1bfaf81fef5f2cf6befd2bd9e9e98371e2619518` |
+| 571 | `script/out/lspci-unloaded.txt` | `f003532c6be9fe2ea16658f400b6043cad66ce07a331421eaaf89309b7c5b939` |
+| 571 | `script/out/lspci.txt` | `fed204853733bdc969c499d5e1a284b4a49e75ceac1e774843b2237e31d9e630` |
+| 571 | `script/out/tool-ct-aa.txt` | `ab2e6aa2c8748775808004ea150f726fbb4bb7ef7c098d5771a25f925c34667d` |
+| 571 | `script/out/tool-ct-sweep.txt` | `d522852fc75ffcb935362eaed13701ec39256f25831d04a3a34d0af366f16780` |
+| 571 | `script/out/tool-info.txt` | `c7f3aaab209c9411db176ccdf729d309481c8e67b756bdfaba9fb1927966673f` |
+| 573 | `bench.log` | `a6d9cfb15a1ed20c2013d1b4fffa7cace384e60730a4c1938ee2b3a29348e85e` |
+| 573 | `script-1.log` | `e24a58250f84fb8e207d1c5668dca85b4ab3fb2c862a2e6f70ffb45fd051702a` |
+| 574 | `bench.log` | `7387223ae8ec99967d6b2220099ea3d96f7773f466fc8fb52e5e598657d4ca67` |
+| 574 | `script-1.log` | `af929ebf188560c6d1691ee5bace20cab892c5a62a3308958759cf4157bf9398` |
+| 574 | `script/out/ct-aa.hist.csv` | `f5e490aa5ac01a7fb1283b973eec78c1bd42a39b0c3aae89b01af6f1aecf2804` |
+| 574 | `script/out/ct-aa.raw` | `63c472128828597d9ac4c40ee36b6a1d62426e05dfbc8140349d310178c30e1d` |
+| 574 | `script/out/ct-inject.hist.csv` | `f9121ed8bd199cbd74f0a5ab8fe0d1145ffeb152698ea0f41d51fead2b0ad4ff` |
+| 574 | `script/out/ct-inject.raw` | `d3dc188dd33ee592b65e3b8bf1a260663e47b1561b2abc87d6aca875ea6720ee` |
+| 574 | `script/out/ct-known.hist.csv` | `638f02174603a2b52005b90abf4cacc0e7747b5a3a97277f13f8fcd20cbb19b0` |
+| 574 | `script/out/ct-known.raw` | `efc823b3d1397815495f379b7442f98cf48ebc5e245284174067b6aace4a79fd` |
+| 574 | `script/out/kernel.txt` | `0461566c0593a7b46c243b381a5de9de80e25f22400c51ff80315e9ff3bcac57` |
+| 574 | `script/out/kit-ct-a-kernel.txt` | `e3e6f5d19dffcb5f5d4e8e518ad93b54eba2cac626d98f598b2d43ba63b1f5fe` |
+| 574 | `script/out/lib.txt` | `7ebc476965d14aadc58240d1ee7fec4433b18933cd9c736a717bf671b3fd7421` |
+| 574 | `script/out/load.txt` | `23d49c85625eaa973480f01452302953c6f199649558e54bbd4502755f628474` |
+| 574 | `script/out/lspci-unloaded.txt` | `f003532c6be9fe2ea16658f400b6043cad66ce07a331421eaaf89309b7c5b939` |
+| 574 | `script/out/lspci.txt` | `fed204853733bdc969c499d5e1a284b4a49e75ceac1e774843b2237e31d9e630` |
+| 574 | `script/out/tool-ct-aa.txt` | `60615a1952a73f37656e769c170426f3d5a35a27a9fc5b7327684d4435300099` |
+| 574 | `script/out/tool-ct-inject.txt` | `e6dc48bcfd57d2f76442cb617c97fdde0e2fdb68a05552ec6366bdaa5c7c3ce0` |
+| 574 | `script/out/tool-ct-known.txt` | `5e53f3796df21962e9983a4ac6a8f9ab635fbc92b965e2f3bf4e6526add586df` |
+| 574 | `script/out/tool-ct-sweep.txt` | `d522852fc75ffcb935362eaed13701ec39256f25831d04a3a34d0af366f16780` |
+| 574 | `script/out/tool-info-after.txt` | `4747702ebd501382676da97369ee43451dafa73313e3b95e36a2b420f3e91500` |
+| 574 | `script/out/tool-info.txt` | `c7f3aaab209c9411db176ccdf729d309481c8e67b756bdfaba9fb1927966673f` |
+| 575 | `bench.log` | `9d0724247ce84430c23d2e691096a7ad3a5f45681dd741825a5cc75d594c8740` |
+| 575 | `script-1.log` | `a121501e6fdd1100e2414ac1410e41d38ab44e5b382103f1808221ea707bc1f5` |
+| 576 | `bench.log` | `76992aeeab86d9d96047eb2182a7a95f8390da0538644e6375ebb246d281ec34` |
+| 576 | `script-1.log` | `9840af0d90455be2f6311f9e3dab524c9db01e7c98c286c4caf2a11fb5094fc1` |
+| 576 | `script/out/ct-dec.hist.csv` | `b2f6adadf3fd6b7cc0239ef6891f1a71f374ce9b8ab9adcb902c5239ed7ce862` |
+| 576 | `script/out/ct-dec.raw` | `2b9023ccee1d4ae8ff385cc0f34229a6e0b4719e393f1b174984ce245ebebca3` |
+| 576 | `script/out/ct-enc.hist.csv` | `d4aa3368c94d2db3cbbb38d8ad50a19a18dc052fd9cd5d36c767e3bc7a285f08` |
+| 576 | `script/out/ct-enc.raw` | `359eac9cc450e0252838cf4bcb417410e31e540a675b54412b32379c18d365b5` |
+| 576 | `script/out/kernel.txt` | `0c5416bf81b092671d566a8cec465884d19dd56bb6ab554bba14f7b5bee0672b` |
+| 576 | `script/out/kit-ct-b-kernel.txt` | `2f7386ab5e6390d1cd2607a0721932996e3aea5c84f274b93b2507c1890cf00b` |
+| 576 | `script/out/lib.txt` | `7ebc476965d14aadc58240d1ee7fec4433b18933cd9c736a717bf671b3fd7421` |
+| 576 | `script/out/load.txt` | `23d49c85625eaa973480f01452302953c6f199649558e54bbd4502755f628474` |
+| 576 | `script/out/lspci-unloaded.txt` | `f003532c6be9fe2ea16658f400b6043cad66ce07a331421eaaf89309b7c5b939` |
+| 576 | `script/out/lspci.txt` | `fed204853733bdc969c499d5e1a284b4a49e75ceac1e774843b2237e31d9e630` |
+| 576 | `script/out/tool-ct-dec.txt` | `238446af1460447f9371767c3a1d135d6aaaf2873f6dc8d819799fa3b866ed4b` |
+| 576 | `script/out/tool-ct-enc.txt` | `99ee7ce20230034727628a79afdbfdce22658b09aeac1554e0b3c07fcaae4051` |
+| 576 | `script/out/tool-info-after.txt` | `32c9b2938fc3134cb26e259ffe5e071f84562c68cc081eb94daa0177e9bc3704` |
+| 576 | `script/out/tool-info.txt` | `c7f3aaab209c9411db176ccdf729d309481c8e67b756bdfaba9fb1927966673f` |
+| 577 | `bench.log` | `f3d196e06232a61630b655b42d5346b339e306d2ccf24ea960c5188b85765a37` |
+| 577 | `script-1.log` | `f90ec802eb7dd5977acd4c8c6a00b7506b36eff05737e258413e49c77e60d91f` |
+| 578 | `bench.log` | `7304af0f639ccb2194904f554eb39eb2e56ffdd9eacf1db9dbf2a46efc5c1af2` |
+| 578 | `script-1.log` | `d5cd04997e8c24a09ea57cc8e4bd3ce13d1be424b986b9f8aec8289c6850756d` |
+| 578 | `script/out/ct-next.hist.csv` | `f6c6bdd017331ff388dd931982f238bc79e16889a8f0a1fdcfbed7efd305c7cb` |
+| 578 | `script/out/ct-next.raw` | `754c0fefb91b9c2680a5f8d1f99a61eb175123993daa96c95bd6093bf4ec4075` |
+| 578 | `script/out/kernel.txt` | `e98c14f33d01008b21ceda6310f6ce9e805c3c89673bf4cc2994c218b33aa7a9` |
+| 578 | `script/out/kit-ct-c-kernel.txt` | `b71eb40c3c381e53dcddffcebc97f3aad7d3d37ea0169dbacd9c3a8e1d009b39` |
+| 578 | `script/out/lib.txt` | `7ebc476965d14aadc58240d1ee7fec4433b18933cd9c736a717bf671b3fd7421` |
+| 578 | `script/out/load.txt` | `23d49c85625eaa973480f01452302953c6f199649558e54bbd4502755f628474` |
+| 578 | `script/out/lspci-unloaded.txt` | `f003532c6be9fe2ea16658f400b6043cad66ce07a331421eaaf89309b7c5b939` |
+| 578 | `script/out/lspci.txt` | `fed204853733bdc969c499d5e1a284b4a49e75ceac1e774843b2237e31d9e630` |
+| 578 | `script/out/tool-ct-next.txt` | `98d15f3b53bc7213ba2d823d0ef3a6a0d676e6f6371dbd0c41f0f04ba0395ecd` |
+| 578 | `script/out/tool-info-after.txt` | `361f6e4307bd1f9367920bfac2e39b48067494b4679d9fc1d71ae3be5187f720` |
+| 578 | `script/out/tool-info.txt` | `c7f3aaab209c9411db176ccdf729d309481c8e67b756bdfaba9fb1927966673f` |
+| 579 | `bench.log` | `d155dbc54ac53ad62eca788f532352817e22ec8b9706367682ceb9f88ce5e5bc` |
+| 579 | `script-1.log` | `9c7b2f055cecae555b3b8d0f62a894ac949b7a0856018c49b845a0df0b75d5e3` |

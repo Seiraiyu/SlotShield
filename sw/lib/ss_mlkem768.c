@@ -14,8 +14,6 @@
 #define WIN 64u                                 /* jobs on the card at once per call */
 #define REQ_MAX (SSMLKEM_REQ_WORDS_DECAPS * 8u) /* the longest request: DECAPS, 3496 */
 #define RSP_MAX (SSMLKEM_RSP_WORDS_KEYGEN * 8u) /* the longest response: KEYGEN, 3600 */
-#define SUBMIT_WAIT_NS 2000000000ull            /* how long full rings may keep a job out */
-#define REAP_WAIT_NS 5000000000ull              /* the driver's own deadline (1 s) fires first */
 
 _Static_assert(SS_OP_KEYGEN == SSMLKEM_OP_KEYGEN && SS_OP_ENCAPS == SSMLKEM_OP_ENCAPS &&
                    SS_OP_DECAPS == SSMLKEM_OP_DECAPS && SS_OP_CHECK_EK == SSMLKEM_OP_EKCHECK &&
@@ -149,23 +147,26 @@ static int take(struct ss_mlkem768_op *ops, unsigned k, const struct slot *s, co
 
 /* One window: up to WIN ops framed, submitted, collected and decoded. When SUBMIT takes nothing
    (the rings are full, or this file is at its cap of ring_slots jobs on the card or unreaped),
-   the window reaps what has finished before retrying, so it never waits on itself. */
-static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct slot *s) {
+   the window reaps what has finished before retrying, so it never waits on itself. *out is how many
+   of its jobs are still on the card or unreaped when it returns. */
+static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct slot *s, unsigned *out) {
   struct ss_job jobs[WIN];
   struct ss_cpl cpl[WIN];
   unsigned sent = 0, got = 0;
-  uint64_t end;
+  uint64_t end, now;
   int r;
+  *out = 0;
   for (unsigned i = 0; i < k; i++) {
     s[i].tag = ctx->next_tag++;
     jobs[i] = (struct ss_job){i, (uintptr_t)s[i].req, (uintptr_t)s[i].rsp,
                               (uint32_t)frame(&ops[i], s[i].tag, s[i].req), RSP_MAX};
   }
-  end = now_ns() + SUBMIT_WAIT_NS;
+  end = now_ns() + ctx->slot_wait_ns;
   while (sent < k) {
     r = ss_submit(ctx, jobs + sent, k - sent);
     if (r < 0) return r;
     sent += (unsigned)r;
+    *out = sent - got;
     if (r == 0) {
       if (now_ns() > end) return -EBUSY;
       if (sent > got) {
@@ -173,17 +174,21 @@ static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct sl
         if (r < 0) return r;
         if (take(ops, k, s, cpl, r)) return -EPROTO;
         got += (unsigned)r;
+        *out = sent - got;
       }
       if (r == 0) nap();
     }
   }
-  end = now_ns() + REAP_WAIT_NS;
+  end = now_ns() + ctx->answer_wait_ns;
   while (got < k) {
-    r = ss_reap(ctx, cpl, k - got, 1, REAP_WAIT_NS);
+    now = now_ns();
+    /* past the end this is a last look, without waiting */
+    r = ss_reap(ctx, cpl, k - got, 1, now < end ? end - now : 0);
     if (r < 0) return r;
-    if (r == 0 && now_ns() > end) return -ETIMEDOUT;
+    if (r == 0 && now >= end) return -ETIMEDOUT;
     if (take(ops, k, s, cpl, r)) return -EPROTO;
     got += (unsigned)r;
+    *out = sent - got;
   }
   return 0;
 }
@@ -191,6 +196,7 @@ static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct sl
 int ss_mlkem768_batch(ss_ctx *ctx, struct ss_mlkem768_op *ops, size_t n) {
   size_t w = n < WIN ? n : WIN;
   struct slot *s;
+  unsigned left = 0;
   int rc = 0;
   if (ctx->broken) return -EIO;
   for (size_t i = 0; i < n; i++) ops[i].result = -ECANCELED;
@@ -203,11 +209,12 @@ int ss_mlkem768_batch(ss_ctx *ctx, struct ss_mlkem768_op *ops, size_t n) {
   if (!(s = calloc(w, sizeof *s))) return -ENOMEM;
   for (size_t base = 0; base < n && !rc; base += WIN) {
     unsigned k = (unsigned)(n - base < WIN ? n - base : WIN);
-    rc = window(ctx, ops + base, k, s);
+    rc = window(ctx, ops + base, k, s, &left);
     explicit_bzero(s, (size_t)k * sizeof *s);
   }
   free(s);
-  if (rc) ctx->broken = 1;
+  /* full rings with nothing of ours on the card: no job can write into the freed buffers */
+  if (rc && !(rc == -EBUSY && left == 0)) ctx->broken = 1;
   return rc;
 }
 

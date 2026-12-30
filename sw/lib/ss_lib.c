@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "ss_lib_int.h"
@@ -13,6 +14,12 @@
 struct kb {
   int fd;
 };
+
+static uint64_t now_ns(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
 
 static int kb_info(void *b, struct ss_info *out) {
   return ioctl(((struct kb *)b)->fd, SS_IOC_INFO, out) ? -errno : 0;
@@ -24,13 +31,20 @@ static int kb_submit(void *b, const struct ss_job *jobs, unsigned n) {
   return r < 0 ? -errno : r;
 }
 
+/* A signal doesn't restart a bounded wait, but only if its handler was installed without SA_RESTART.
+   With it, the kernel restarts the ioctl with the full timeout and we never see EINTR. */
 static int kb_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint64_t timeout_ns) {
   struct ss_reap r = {(uintptr_t)out, timeout_ns, max, min};
+  const int bounded = timeout_ns && timeout_ns != SS_REAP_FOREVER;
+  uint64_t start = bounded ? now_ns() : 0, gone;
   int n;
-  do {
+  for (;;) {
     n = ioctl(((struct kb *)b)->fd, SS_IOC_REAP, &r);
-  } while (n < 0 && errno == EINTR);
-  return n < 0 ? -errno : n;
+    if (n >= 0 || errno != EINTR) return n < 0 ? -errno : n;
+    if (!bounded) continue;
+    gone = now_ns() - start; /* a signal takes its time off the wait; past the end, one last look */
+    r.timeout_ns = gone < timeout_ns ? timeout_ns - gone : 0;
+  }
 }
 
 static int kb_fd(void *b) { return ((struct kb *)b)->fd; }
@@ -48,6 +62,7 @@ ss_ctx *ss_open_backend(const struct ss_backend *ops, void *b) {
   c->ops = ops;
   c->b = b;
   c->next_tag = 1;
+  ss_set_wait(c, SS_SLOT_WAIT_NS, SS_ANSWER_WAIT_NS);
   return c;
 }
 
@@ -85,6 +100,11 @@ void ss_close(ss_ctx *c) {
   if (!c) return;
   c->ops->close(c->b);
   free(c);
+}
+
+void ss_set_wait(ss_ctx *c, uint64_t slot_ns, uint64_t answer_ns) {
+  c->slot_wait_ns = slot_ns;
+  c->answer_wait_ns = answer_ns;
 }
 
 int ss_info(ss_ctx *c, struct ss_info *out) { return c->ops->info(c->b, out); }
