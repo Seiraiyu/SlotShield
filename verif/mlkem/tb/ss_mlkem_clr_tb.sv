@@ -96,7 +96,7 @@ module ss_mlkem_clr_tb;
   logic [7:0]  arl, awl, wstrb, err;
   logic [15:0] err_idx;
   logic [63:0] rdata = '0, wdata, bytes, busy_cycles;
-  logic [2:0]  rleft_q = '0;
+  logic [5:0]  rleft_q = '0;     // up to 32 beats: eight descriptors (ss 7.C)
   logic [63:0] mem [4096];
 
   SsDmaC2h u_c2h (
@@ -115,13 +115,13 @@ module ss_mlkem_clr_tb;
   always @(posedge clk) begin
     if (arv) begin
       ra_q    <= ara;
-      rleft_q <= 3'd4;
-    end else if (rleft_q != 3'd0 && !(rvalid && !rready)) begin
+      rleft_q <= 6'(arl) + 6'd1;
+    end else if (rleft_q != 6'd0 && !(rvalid && !rready)) begin
       rvalid  <= 1'b1;
       rdata   <= mem[ra_q[14:3]];
-      rlast   <= (rleft_q == 3'd1);
+      rlast   <= (rleft_q == 6'd1);
       ra_q    <= ra_q + 32'd8;
-      rleft_q <= rleft_q - 3'd1;
+      rleft_q <= rleft_q - 6'd1;
     end else if (rready) begin
       rvalid <= 1'b0;
       rlast  <= 1'b0;

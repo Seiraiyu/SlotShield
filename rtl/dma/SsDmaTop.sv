@@ -127,6 +127,7 @@ module SsDmaTop #(
   logic [DMA_ADDR_W-1:0] h_araddr;
   logic [7:0]            h_arlen;
   logic                  h_rvalid;
+  logic                  h_desc_rvalid;
   logic                  h_rready;
   logic                  h_awvalid;
   logic                  h_awready;
@@ -191,8 +192,8 @@ module SsDmaTop #(
     .o_err_idx(h_err_idx), .o_busy(h_busy), .o_halted(h_halted), .o_quiet(h_quiet),
     .o_arvalid(h_arvalid), .i_arready(h_arready), .o_arid(h_arid), .o_araddr(h_araddr),
     .o_arlen(h_arlen),
-    .i_rvalid(h_rvalid), .o_rready(h_rready), .i_rdata_sec(h2c_rdata_sec), .i_desc_rdata(desc_rdata),
-    .i_rresp(rresp), .i_rlast(rlast),
+    .i_rvalid(h_rvalid), .i_desc_rvalid(h_desc_rvalid), .o_rready(h_rready),
+    .i_rdata_sec(h2c_rdata_sec), .i_desc_rdata(desc_rdata), .i_rresp(rresp), .i_rlast(rlast),
     .o_awvalid(h_awvalid), .i_awready(h_awready), .o_awaddr(h_awaddr),
     .o_wvalid(h_wvalid), .i_wready(h_wready), .o_wdata(h_wdata), .o_wstrb(h_wstrb),
     .i_bvalid(h_bvalid), .o_bready(h_bready), .i_bresp(bresp),
@@ -218,7 +219,7 @@ module SsDmaTop #(
   SsDmaAxiMux #(.ADDR_W(DMA_ADDR_W), .ID_W(DMA_ID_W)) u_mux (
     .i_clk(i_clk), .i_rst_n(i_rst_n),
     .i_h_arvalid(h_arvalid), .o_h_arready(h_arready), .i_h_arid(h_arid), .i_h_araddr(h_araddr),
-    .i_h_arlen(h_arlen), .o_h_rvalid(h_rvalid), .i_h_rready(h_rready),
+    .i_h_arlen(h_arlen), .o_h_rvalid(h_rvalid), .o_h_desc_rvalid(h_desc_rvalid), .i_h_rready(h_rready),
     .i_h_awvalid(h_awvalid), .o_h_awready(h_awready), .i_h_awaddr(h_awaddr),
     .i_h_wvalid(h_wvalid), .o_h_wready(h_wready), .i_h_wdata(h_wdata), .i_h_wstrb(h_wstrb),
     .o_h_bvalid(h_bvalid),

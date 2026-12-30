@@ -153,6 +153,10 @@ module ss_dma_uvm_tb;
       u_a.u_mem.set_timing(stall_pct, lat_max);
       u_b.u_mem.set_timing(stall_pct, lat_max);
     endfunction
+    virtual function void set_port(int unsigned lat, int unsigned reads);
+      u_a.u_mem.set_port(lat, reads);
+      u_b.u_mem.set_port(lat, reads);
+    endfunction
     virtual function bit twin_on();
       return f_twin();
     endfunction

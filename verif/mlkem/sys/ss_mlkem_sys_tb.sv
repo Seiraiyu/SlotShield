@@ -70,8 +70,9 @@ module ss_mlkem_sys_tb;
     .bvalid(dma_if.bvalid), .bready(dma_if.bready), .bid(dma_if.bid), .bresp(dma_if.bresp)
   );
 
-  // The DMA port: 32-beat INCR bursts of 8 bytes, at most 5 reads in flight (H2C's 4 + C2H's fetch).
-  ss_axi4_sva #(.MAX_BEATS(32), .MAX_RD_OUT(5), .SIZE8_INCR(1'b1)) u_sva_dma (
+  // The DMA port: 32-beat INCR bursts of 8 bytes, at most 6 reads in flight (H2C's 4 and one
+  // descriptor batch per channel).
+  ss_axi4_sva #(.MAX_BEATS(32), .MAX_RD_OUT(6), .SIZE8_INCR(1'b1)) u_sva_dma (
     .clk(clk), .rst_n(rst_n),
     .awvalid(dma_if.awvalid), .awready(dma_if.awready), .awid(dma_if.awid), .awaddr(dma_if.awaddr), .awlen(dma_if.awlen),
     .awsize(dma_if.awsize), .awburst(dma_if.awburst),
@@ -148,6 +149,9 @@ module ss_mlkem_sys_tb;
     endfunction
     virtual function void set_timing(int unsigned stall_pct, int unsigned lat_max);
       u_mem.set_timing(stall_pct, lat_max);
+    endfunction
+    virtual function void set_port(int unsigned lat, int unsigned reads);
+      u_mem.set_port(lat, reads);
     endfunction
     virtual function bit twin_on();
       return 1'b0;
