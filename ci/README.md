@@ -2610,6 +2610,7 @@ All on RyuSim 2.4.3-88c1df4.
 |---|---|---|---|---|---|---|
 | 1061 | `cluster-probe-synth` | 0419aba | 9 | **none, our mistake:** `timeout` refused the limit "3h30m", so Libero never started | 1 s | none: Subaya's stored log lacks its last line (subaya-platform #1246) |
 | 1062 | `cluster-probe-synth` | bced3c8 | 9 | synthesis only: 224,730 4LUT (75.0%), 87,169 flops (29.1%) | 14 min 50 s | `3520660549cd6f7bde9a064ab993979394ad26203d0a14af558f45904a67786a` |
+| 1065 (build 1) | `cluster-probe-9` | ef197b7 | 9 | **measured, timing met at 8.0 ns (a lower bound):** worst slack 0.780 ns, Fmax at least 138.5 MHz; the same netlist cells as 1062; no unconstrained path; hold met by 0.020 ns | 1 h 49 min | `f05b9f85ff7b2c8c05fd7fb4e938129700f56b38552f4e43f0f30e25aab8c484` |
 
 **What build 1062 shows:**
 - **All nine engines are there and identical:** 21,912 LUT, 6,718 flops, 46 Math, 4 LSRAM and 52 uSRAM each. Everything else (shell, DMA, splitter) is 5,414 LUT and 4,675 flops. In build 1049's image, at 10 ns, the engine had 21,524 LUT.
@@ -2617,7 +2618,14 @@ All on RyuSim 2.4.3-88c1df4.
 - **Synplify aimed at 8.0 ns:** `clk_axi_100m` has a period of 8.000 ns (125.0 MHz) in its clock list and in its timing table. So the Fmax won't come out low just because synthesis aimed at 10 ns.
 - **Disk:** 16 GB free throughout; `libero_prj` came to 172 MB. Place and route wasn't part of this run.
 
-**Open: paths out of the PCIe block.** Synplify has the block's outputs change on the falling clock edge, so those paths get half a cycle. Its worst one, `S_RID[0]` to `S_RREADY` through the DMA's mux, misses 4.0 ns by 3.115 ns, while its worst full-cycle path misses 8.0 ns by 0.026 ns. In the one-engine image (build 1050) the same path missed 5.0 ns by 2.177 ns in Synplify, and Libero still met 100 MHz with 2.209 ns to spare. How Libero times these paths isn't known yet. Build 1's `pcie.rpt` lists them, and `probe_report.py` lowers `PROBE_FMAX` for a half-cycle path. **If one of them sets the limit, the limit is the shell, not the engines.** That would also bear on the 125 MHz option.
+**What build 1065 shows:**
+- **A device 75% full places and routes, and nine engines meet 125 MHz.** Fmax is a lower bound, because Libero stops improving a path once it meets the constraint. It isn't comparable with the one-engine image's 128 MHz, which was built at 10 ns.
+- **The limit is inside an engine, not in the splitter or the shell.** The worst path runs from the output buffer's LSRAM into the codec (`u_words/u_obuf` to `u_cod/acc_sec_q`). Of the 100 worst register paths (slack 0.780 to 1.231 ns), 28 are of that kind, 52 are within the sequencer and 6 are today's worst path, `SsMlkemHashIo` into the Keccak state (0.858 ns). Another 13 are in the DMA's answer length queue (`u_c2h`, from 0.959 ns). They are spread over engines 0, 1, 3, 5, 6 and 8.
+- **Time:** synthesis 12 min, place and route 64 min, timing 14 min, the extra reports 19 min.
+- **Disk:** `libero_prj` peaked at 522 MB in the step figures, and 15 GB stayed free.
+- **Power:** Libero's estimate is 1,501 mW in total, 104 mW of it static. It assumes the activity and uses the 125 MHz clock, so it is only for comparing probes.
+
+**Settled: Libero gives paths out of the PCIe block a full cycle.** Synplify has the block's outputs change on the falling clock edge, so it gives them half. Its worst path in build 1062, `S_RID[0]` to `S_RREADY` through the DMA's mux, missed 4.0 ns by 3.115 ns. In build 1065's `pcie.rpt`, Libero starts the same path on the rising edge at 0.000 and ends it at 8.000, with 2.158 ns to spare. The ten worst paths out of the block and the ten worst into it are all full-cycle; the smallest slack is 1.926 ns. So the shell doesn't limit the clock at 125 MHz. Libero's timing decides, because it knows the placed and routed delays; we haven't found out why Synplify's model of the block differs. The cost is only that Synplify may work on paths that don't need it.
 
 ## ss 5.C results
 
