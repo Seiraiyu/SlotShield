@@ -558,7 +558,7 @@ case $MODE in
   ct-c) ct next ;;
   ct-dec) ct dec ;;
   ct-enc) ct enc ;;
-  tls-probe | tls-nist | tls-hands | tls-ubuntu | tls-load | tls-cost | tls-kills | tls-reloads | tls-resets | tls-gone | tls-limit)
+  tls-probe | tls-nist | tls-hands | tls-ubuntu | tls-load | tls-cost | tls-sleep | tls-kills | tls-reloads | tls-resets | tls-gone | tls-limit)
     tls "${MODE#tls-}" ;;
   ereset)
     case " $OPTS " in *" debug "*) ;; *) fin fail ereset_needs_debug ;; esac

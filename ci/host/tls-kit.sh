@@ -38,7 +38,7 @@ step() { # step <step> [setting...]
     sh "$ROOT/sw/provider/tools/kit-tls.sh" "$s" > "$W/$s.txt" 2>&1
 }
 BAD=
-for x in nist hands ubuntu load cost kills reloads resets gone limit; do
+for x in nist hands ubuntu load cost sleep kills reloads resets gone limit; do
   step $x || BAD="$BAD $x"
   cat "$W/$x.txt"
   at "$x"
@@ -125,6 +125,10 @@ red "a baseline without its AVX2 code" cost "the code that liboqs chose" KIT_PAT
 step cost KIT_MAX_KHZ=99000000
 grep -q ' side=B .*clock=low' "$W/cost.txt" || { echo "RED: a clock far below the core's fastest isn't flagged"; BAD="$BAD red-clock"; }
 if grep ' side=A .* cycles=' "$W/cost.txt"; then echo "RED: a cycle count for the card's side"; BAD="$BAD red-cycles"; fi
+n=$(grep -c '^KITTLS step=sleep .* sleep_us=512 ' "$W/sleep.txt")
+[ "$n" = 9 ] || { echo "RED: $n lines with the long sleep, not 9"; BAD="$BAD sleep"; }
+awk '/^KITTLS step=sleep .* processes=1 .* sleep_us=/ { for (i = 1; i <= NF; i++) if (split($i, a, "=") == 2) v[a[1]] = a[2]
+  if (v["per_s"] * v["sleep_us"] > 1000000) { print "RED: it didn't sleep: " $0; bad = 1 } } END { exit bad }' "$W/sleep.txt" || BAD="$BAD sleep"
 at "done"
 [ -z "$BAD" ] || die fail "$(echo $BAD)"
 out pass

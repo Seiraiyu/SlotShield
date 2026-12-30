@@ -1,17 +1,19 @@
 # Bench runs of ss 8.C: hybrid TLS on the kit
 
-> **Draft.** Sessions 0 and 1 are done. Session 2's final figures are missing (`…`), and how they will be judged was written
-> down before they were measured. Session 3 hasn't run.
+> **Draft.** Sessions 0 and 1 are done. How session 2's figures are judged was written down before they were
+> measured. Session 3 hasn't run.
 
 **Hybrid TLS works on the card.** An unmodified nginx on bc2 served 41,000 X25519MLKEM768 handshakes to four different clients, 1,000 of them from Ubuntu's own nginx and OpenSSL. None failed, none fell back to software, and the driver counted exactly one card job per handshake, plus the provider's self-tests.
 
-**Does the card save the server CPU time?** … (A: … ns of CPU per encapsulation; B, the best software: … ns)
+**Does the card save the server CPU time? Not shown, and the figures point the other way.** On this image, one engine at 100 MHz, an encapsulation costs the server 11.8 µs of CPU with the card and 7.7 µs with liboqs, the best software. With four processes it is 24.2 against 8.1 µs. The card's figures are lower bounds.
+
+**How fast is it? Level with liboqs at best.** One server core reached 4,735 handshakes/s with the card and 4,798 with liboqs. The card needed four nginx workers for that and liboqs one, and the driver's threads used about 3% of a core that isn't counted here.
 
 | | |
 |---|---|
 | Image | build 1050: **one engine at 100 MHz**, `.job` sha256 `3c59da3d92a12f539de67d4dc860160ce2f94ce442ef8e0cab730f6e107736c6`. ss 7's image has more engines and must be measured again |
-| Scripts | sessions 0 and 1: 4fd4a6b (tag `evidence/ss-8c-kit`). Sessions 2 and 3: 99d5f7d (tag `evidence/ss-8c-kit-3`), after an independent review: 14 findings on the first version, three more on the second |
-| Archive | nginx 1.30.9, OpenSSL 3.5.10, liboqs 0.17.0 and our provider, built on Subaya and given to each run with `--input host:<run>:stack`. Sessions 0 and 1: run 35099, `STACK_SUMS` `6b546789e25f988815353520cbcb95b3ec3e5d2d34ac153683f0bd29ec67b802`. Sessions 2 and 3: run 35146, `062bab41c982f6e0b7e71bded448c2618257f25c8657bf20fdaa190e384dcb93` |
+| Scripts | sessions 0 and 1: 4fd4a6b (tag `evidence/ss-8c-kit`). Session 2's failed runs: 99d5f7d (`-3`), after an independent review with 14 findings on the first version and three more on the second. Slot 2b: d933ff3 (`-4`), reviewed again |
+| Archive | nginx 1.30.9, OpenSSL 3.5.10, liboqs 0.17.0 and our provider, built on Subaya and given to each run with `--input host:<run>:stack`. Sessions 0 and 1: run 35099, `STACK_SUMS` `6b546789e25f988815353520cbcb95b3ec3e5d2d34ac153683f0bd29ec67b802`. Session 2's failed runs: run 35146, `062bab41c982f6e0b7e71bded448c2618257f25c8657bf20fdaa190e384dcb93`. Slot 2b: run 35209, `5940b9ac5493e9899ea60b7f18f7fe0462734e1412b078e83ab45b9d3ec8656f` |
 | Host | bc2: Intel Core Ultra 5 250K Plus, performance cores 0–5, efficiency cores 6–17, AVX2; glibc 2.43; its own OpenSSL is 3.5.5 |
 | Clock and sleep | governor `powersave`, preference `performance`, 0.8–5.3 GHz, turbo on. Idle states C1, C2 and C3 take 1, 127 and 1,048 µs to wake from, by the kernel's figures. Nothing was changed |
 | Placement | nginx on core 1, clients on cores 2–5, `nice` 10. The driver's two threads can't be pinned without root |
@@ -41,9 +43,11 @@
 | Run | What | Result | Host load | bench.log sha256 |
 |---|---|---|---|---|
 | 592 | `tls-cost` | **fail**: the baseline check (below) | 0.00 before, 0.97 after | `0d5b2428aa798ac8e169858c7e463d205c06d634def8338b429b3d572b4cab2e` |
-| … | `tls-cost`, slot 2b | … | … | … |
+| 601 | `tls-cost`, slot 2b | pass, 33 checks | 0.18 before, 1.08 after | `63e20e81f36c8a6420926fa8e62f7efd07ef2856e471a5a10ca4d8cfd7dc8b8f` |
 | 594 | `tls-load` | **fail**: the cores' load couldn't be measured (below) | 0.64 before, 1.75 after | `23f14ae114a84129e3de14cd74e9b7168f116c7e07295fbaf488442af7eca9dd` |
-| … | `tls-load`, slot 2b | … | … | … |
+| 603 | `tls-load`, slot 2b | pass, 88 checks | 0.92 before, 2.87 after | `a76f1eb294377ce080f39dd76ad758b63cc70e4de3f4a07c75e0ae0924e4ecc7` |
+
+Slot 2b ran from 14:53:25 to 15:00:44 UTC. Nobody else used bc2, no card reset or bad kernel line came, and the driver was unloaded after each run.
 
 ### Run 592: a failed run, and what it showed
 
@@ -74,7 +78,7 @@
 
 **This is a reading of the design, chosen after run 592 had failed.** Rule 4 says "B must reach at most 35,000 cycles", and B is the whole provider. For the bare call speak the rule's source, SUPERCOP, and the design's own table of kit figures ("liboqs within the 35,000-cycle rule"). The coxswain accepted this reading on 2026-12-30, before the bare call was timed on bc2. The reasons: SUPERCOP's figures are for the bare call, the check exists to catch a slow library, and A goes through OpenSSL and our provider too. Design 1829 has a dated note with the same words. By the literal reading, run 592's path is 17% over the limit, and this record says so whatever slot 2b shows.
 
-**The difference between the two is a figure of its own:** the whole path took … cycles more than the bare call. If that is much, this record says which part is ours and could be made cheaper, because that would help A too.
+**The difference between the two is a figure of its own:** the whole path took about 8,000 cycles, 1.5 µs, more than the bare call. That is less than 1% of the 210 µs that a whole handshake costs the server's core. What it goes to wasn't measured. By reading the code, the candidates are OpenSSL's own part (finding the algorithm, setting up the operation) and ours: reading the key in, allocating and wiping its object, and `getrandom()`. A goes through the same steps.
 
 **How the result will be read, decided before the measurement:**
 
@@ -86,6 +90,8 @@
 | any, but the clock reads below 0.85 of the core's fastest (4.5 GHz on bc2) in any round | nothing: cycles are time multiplied by the clock, so a clock that reads low gives a false pass | the baseline isn't shown, and A and B aren't compared until the clock is settled |
 | no figure, because `ss-kemraw` failed | nothing | the baseline isn't shown, and A and B aren't compared |
 
+**The result: the baseline stands** (run 601). The bare call took 32,944, 32,944 and 33,023 cycles in the three rounds, by the AVX2 code (liboqs calls it `x86_64`), at 5.29 to 5.30 GHz against the core's fastest, 5.3. The whole path took 41,072, 40,935 and 40,993.
+
 **If the baseline stands, A is compared with B's whole path, not with the bare call,** because A goes through OpenSSL and our provider too. The new `tls-cost` run is judged by the rule below, unchanged. Run 592 stays in this record as failed, with both ways of applying the limit.
 
 **What slot 2b probably can't settle.** `net_ns` still comes from `/proc/stat`, because a normal user has no better source for the hard interrupts' time. So A's gap will probably be below zero again, and the rule will say "not shown" again. The slot settles the baseline, not the size of A's hidden cost: **the interrupts' share stays unmeasured for an ordinary user**. It can't produce a false saving while A's `host_ns` is above B's.
@@ -96,16 +102,22 @@
 
 | Side | Processes | the process (`user` + `sys`) | the driver's threads | **`host_ns`** | `net_ns` | clock |
 |---|---|---|---|---|---|---|
-| A, the card | 1 | … | … | **…** | … | … |
-| A, the card | 4 | … | … | **…** | … | … |
-| B, liboqs | 1 | … | – | **…** | … | … |
-| B, liboqs | 4 | … | – | **…** | … | … |
-| C, OpenSSL | 1 | … | – | **…** | … | … |
-| C, OpenSSL | 4 | … | – | **…** | … | … |
+| A, the card | 1 | 5,292 | 6,488 | **11,781** (11,690–11,843) | 11,250 (8,250–14,750) | 5.29 GHz |
+| A, the card | 4 | 17,804 | 6,410 | **24,213** (24,038–24,539) | 20,500 (20,250–20,750) | 5.10 GHz |
+| B, liboqs | 1 | 7,747 | – | **7,747** (7,733–7,760) | 7,767 (7,725–7,800) | 5.29 GHz |
+| B, liboqs | 4 | 8,109 | – | **8,109** (8,085–8,147) | 8,165 (8,144–8,200) | 5.13 GHz |
+| C, OpenSSL | 1 | 19,474 | – | **19,474** (19,429–19,498) | 19,558 (19,500–19,600) | 5.29 GHz |
+| C, OpenSSL | 4 | 20,218 | – | **20,218** (20,191–20,246) | 20,261 (20,238–20,281) | 5.13 GHz |
 
 - **`host_ns`** adds up the process and the driver's two threads.
 - **`net_ns`** is what the whole machine did more during the run than in a pause of the same length after it. It holds everything, a neighbour's work too.
-- **Is B a fair baseline?** the bare liboqs call must need at most 35,000 cycles: … (clock … GHz, the core's fastest … GHz).
+- **Is B a fair baseline?** Yes: the bare liboqs call needed at most 33,023 cycles, and the limit is 35,000 (above).
+
+**The rule below says "not shown", for one process and for four.** A's gap is below zero in five of the six rounds, so the machine's figure is too coarse to be a bound. The sixth, round 1 with one process, says that the card costs more. B's gap was at most 0.8%, so the box was quiet. Run 592 gave the same verdict and nearly the same figures.
+
+**Outside the rule, for information:** against C, OpenSSL's own code, the card's `host_ns` is lower with one process (11.8 against 19.5 µs) and higher with four (24.2 against 20.2). Neither may be quoted alone.
+
+**Why does the caller's own share grow with four processes?** The driver's threads cost the same, but the callers go from 5.3 to 17.8 µs per job. From the code: neither our provider nor libslotshield polls or spins; a job is one call to submit it and one that sleeps until it is done. The driver's mutex can make the kernel spin briefly, which wasn't measured. **A guess, not shown:** it is the price of a longer sleep, about 512 µs instead of 140, with colder caches, a deeper idle state and a slower clock after waking. The test is "What does sleeping cost?" below.
 
 **How to read it, decided before the measurement.** One process and four are judged separately, and each round by itself. **A's gap** is its `net_ns` minus its `host_ns`: the hard interrupts, and whatever else `host_ns` can't see.
 
@@ -119,7 +131,7 @@
 
 - **All three rounds must say the same.** Otherwise the answer is "not shown".
 - **B's gap says whether the box was quiet.** B never sleeps and causes no interrupts, so its `net_ns` and `host_ns` should agree. If they differ by more than 10% of `host_ns` in any round, the box wasn't quiet: the run is repeated once, and both are reported.
-- **A round whose pause was busier than its run** (`net_ns` below zero) isn't averaged in: the run is repeated. Every round's `idle_ns`, the pause's share, is given: …
+- **A round whose pause was busier than its run** (`net_ns` below zero) isn't averaged in: the run is repeated. That didn't happen. Every round's `idle_ns`, the pause's share, for one process and for four: A 0, 500, 250 and 500, 250, 750; B 75, 25, 0 and 6, 0, 0; C 75, 50, 25 and 12, 19, 12
 - **The clock comes first.** If B with one process says `clock=low` or `unknown`, the 35,000-cycle check proves nothing, even when it passes. That is settled before A and B are compared.
 
 **What must stand beside these numbers:**
@@ -134,16 +146,37 @@
 
 ### Handshakes per second
 
-Every worker shares one server core. Each side's best worker count, and what set the rate:
+Run 603. Every worker shares one server core. Each side's best line, and what set the rate:
 
 | Side | Workers | Clients | Handshakes/s | p50 / p99 | Server core busy | Set by |
 |---|---|---|---|---|---|---|
-| A, the card | … | … | … | … | … | … |
-| B, liboqs | … | … | … | … | … | … |
-| C, OpenSSL | … | … | … | … | … | … |
+| A, the card | 4 | 8 | 4,735 | 1.6 / 2.9 ms | 99% | the server's core |
+| B, liboqs | 1 | 12 | 4,798 | 2.5 / 2.7 ms | 100% | the server's core |
+| C, OpenSSL | 1 | 6 | 4,467 | 1.3 / 1.5 ms | 100% | the server's core |
+
+- **The card is level with liboqs at best:** 1.3% behind it, and 6% ahead of OpenSSL's own code. **Its rate for one core is slightly flattering.** The driver's two threads aren't in the server core's load, unless they ran on that core. At 6.4 µs a job they used about 3% of a core elsewhere, which B and C didn't need.
+- **The card needs four workers, B and C one.** A worker sends one job and sleeps until it is done. One worker stopped at 2,861/s with the core 59% busy, and two at 3,956/s with 82%.
+- **The latencies can't be compared,** because the client counts differ.
+- **The engine was 60% used** at the card's best rate, so the server's core was the limit, not the engine.
+
+All lines, handshakes/s and what set the rate (`s` server, `c` clients, so "at least", `w` waiting):
+
+| Side | Workers | 1 client | second | third | most clients |
+|---|---|---|---|---|---|
+| A | 1 | 903 c | 2,692 c | 2,855 c | 2,861 w |
+| A | 2 | 926 c | 2,773 c | 3,931 c | 3,956 w |
+| A | 4 | 919 c | 2,001 c | 3,411 c | 4,735 s |
+| B | 1 | 1,003 c | 3,794 c | 4,784 s | 4,798 s |
+| B | 2 | 1,037 c | 3,726 c | 4,729 s | 4,783 s |
+| B | 4 | 1,048 c | 2,507 c | 4,247 c | 4,735 s |
+| C | 1 | 1,003 c | 3,353 c | 4,467 s | 4,424 s |
+| C | 2 | 1,006 c | 3,300 c | 4,320 s | 4,354 s |
+| C | 4 | 1,008 c | 2,400 c | 4,061 – | 4,395 s |
+
+The client counts are 1, 3, 6 and 12 with one and two workers, and 1, 2, 4 and 8 with four. The line marked – falls under the range rule below: its limit isn't quoted, its rate is.
 
 **Run 594 failed, so none of its rates are quoted.** All 27 loads ran without a failed handshake, and the gate passed the card's nine. But on 7 lines the window over which the cores' load was taken didn't match the client's run: by up to 5.9 s in runs of about 10 s, mostly with a single client. The window was right around the client, so `/proc/stat` seems to have miscounted time while cores slept. Two changes for slot 2b:
-- **The window comes from a clock, and a core's load from the scheduler's own count** (`/proc/schedstat`). If bc2 doesn't have that count, or it stands still, the step fails; it doesn't go back to `/proc/stat`. Each line also prints the window by `/proc/stat`, which tests the explanation.
+- **The window comes from a clock, and a core's load from the scheduler's own count** (`/proc/schedstat`). If bc2 doesn't have that count, or it stands still, the step fails; it doesn't go back to `/proc/stat`. Each line also prints the window by `/proc/stat`, which tests the explanation. **Run 603 bears it out:** the new windows were all within 13 ms of the client's run. `/proc/stat` gave B and C with a single client 12.9 to 15.9 s where the clock said about 10.
 - **Twelve clients with 1 and 2 workers, eight with 4.** Six and four left open whether more would raise the rate. All clients stay on performance cores 2–5, the same for A, B and C.
 
 **What sets a rate, decided before the measurement.** Run 594 said `clients` on every line, even where the server's core was 99% busy: the script did look for a full server core, but then its question about the clients overwrote the answer. Now, in this order:
@@ -168,6 +201,26 @@ A's lines also give `card_used=`, the rate as a share of 7,819/s. The scheduler'
 - **Who did the work was checked each time:** A passes the gate, B's provider counted one encapsulation by liboqs per handshake, and C had no provider of ours.
 - **Client and server share this machine,** and so its power limit. ss 9 needs its client on another one.
 
+### What does sleeping cost?
+
+Not run yet (`tls-sleep`; with session 3 or in a slot of its own). It tests the guess above: does a caller's CPU time per encapsulation grow because it sleeps longer? `ss-kemcost` sleeps 140 or 512 µs before each encapsulation, as long as a card's job takes with one process and with four. The software side needs no card, so if it gets dearer too, neither the card nor our driver is the cause.
+
+**How to read it, decided before the measurement.** All figures are `user` + `sys` per encapsulation, in the same round, 4,000 per process:
+
+- **The jump** is A with four processes minus A with one, neither with an added sleep. In run 601 it was 12.5 µs. Below 6 µs in any round, the jump wasn't reproduced, and the test says nothing.
+- **B's step** is B with one process at 512 µs minus the same at 140 µs. Both make the same calls and differ only in how long they sleep.
+
+| B's step, as a share of the jump | Then the round says |
+|---|---|
+| at least two thirds | a longer sleep alone makes software about as much dearer: it's enough to explain most of the jump |
+| at most one third | a longer sleep explains little of it. Look at what four callers share: the driver's mutex, and the cores that they move between |
+| between them | it explains a part |
+
+- **All three rounds must say the same,** or the answer is "not shown".
+- **Two checks beside it, which don't change the verdict.** A with one process at 512 minus 140 µs shows whether the card's path pays for a longer sleep too; every job there also sleeps while the card works. B with four processes shows whether their number matters without a card.
+- **The clock must be `ok` in every line with one process.** It is measured in a busy loop, so it doesn't show how slow a core is just after waking. That is part of the price that is measured here, not an error.
+- **What it can't show:** which part of the price is caches, idle state or clock. And software touches other memory than the card's path does, so B's step is a comparison, not a share of A's bill.
+
 ## Session 3: what if something breaks?
 
 Not run yet.
@@ -175,6 +228,9 @@ Not run yet.
 ## For ss 9
 
 - **The CPU time of the card's hard interrupts.** An ordinary user can't measure it on bc2. A privileged counter could, for example the kernel's own interrupt times or the CPU's performance counters; that needs David.
+- **The client on another machine.** Here client and server share a CPU and its power limit.
+- **The gate's own CPU time.** Its checks run on this host too, so energy must be measured without them.
+- **Cost and rate again on ss 7's image,** with one worker and with several.
 
 ## What this doesn't show
 

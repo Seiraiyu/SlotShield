@@ -12,6 +12,7 @@
 #   load     handshakes/s with 1, 2 and 4 workers on one core, for the card, liboqs and OpenSSL's ML-KEM
 #   cost     CPU time per encapsulation, for the same three; and liboqs's speed against the 35,000 cycles
 #            that the design allows the baseline
+#   sleep    does a longer sleep before an encapsulation make it dearer? For liboqs and the card
 #   kills    100 workers killed under load
 #   reloads  20 reloads of nginx under load
 #   resets   (debug driver) 100 card resets under load, with both policies
@@ -335,6 +336,25 @@ cost() {
   host
 }
 
+sleep_cost() { # the tests of docs/hw/runs/hw-ss-8c.md, "What does sleeping cost?": <side> <processes> <us asleep>
+  host
+  for round in 1 2 3; do
+    for x in "A 1 0" "A 4 0" "A 1 140" "A 1 512" "B 1 0" "B 1 140" "B 1 512" "B 4 140" "B 4 512"; do
+      # shellcheck disable=SC2086
+      set -- $x
+      sides "$1"
+      conf fail "$so"
+      [ "$2" = 1 ] && at="taskset -c $S_CPU" || at="taskset -c $C_CPUS"
+      # shellcheck disable=SC2086
+      $at env $SRV_ENV OPENSSL_CONF="$R/conf/openssl.cnf" "$S/bin/ss-kemcost" -e $prov -n "$(part 4000)" -P "$2" -w "$3" > "$W/cost" 2>&1
+      is "side $1, $2 at a time, $3 us asleep, round $round" $? 0
+      clock "$1" "${at##*[ ,]}" | sed "s/^/KITTLS step=sleep side=$1 round=$round/"
+      grep -q '^KEMCOST_RESULT' "$W/cost" || tail -n 5 "$W/cost"
+    done
+  done
+  host
+}
+
 # --- what if something breaks? --------------------------------------------------------------------------
 clean() { # clean <what>: is everything as before? the same nginx, and a run that the gate accepts
   through "$1, a clean run afterwards" "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$(part 1000)" -P 4
@@ -529,6 +549,7 @@ fi
 case $STEP in
   probe | nist | hands | ubuntu | cost | kills | reloads | resets | gone | limit) $STEP ;;
   load) rates ;;
+  sleep) sleep_cost ;;
   *) echo "kit-tls.sh: no step $STEP"; exit 2 ;;
 esac
 [ $BAD = 0 ] || logs

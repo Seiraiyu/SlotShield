@@ -4,7 +4,7 @@
    encaps"; plan 8.C). P processes do N encapsulations each through OpenSSL, set up by OPENSSL_CONF as a
    server's is, with no TLS around them. One is what TLS does with a client's share: read the public
    key in, then encapsulate.
-     ss-kemcost -e <provider that must do it> [-n N] [-P P] [-s plain|restart]
+     ss-kemcost -e <provider that must do it> [-n N] [-P P] [-s plain|restart] [-w us]
    Last line: KEMCOST_RESULT, every time in ns of CPU per encapsulation:
      user_ns, sys_ns   the processes' own
      thread_ns         the driver's completion thread and its interrupt thread, which no process's
@@ -17,7 +17,9 @@
                        cycles. Meaningful only for one process that is pinned to one performance core
      p50_us, max_us    wall time of single ones
    -s sends each process a signal every 10 ms, with a handler installed with or without SA_RESTART: a held
-   card (slotshield-tool hold) then shows in max_us how long the provider's time limit really is. */
+   card (slotshield-tool hold) then shows in max_us how long the provider's time limit really is.
+   -w makes a process sleep that many microseconds before each one: what does sleeping itself cost? The call that
+   sleeps is in user_ns and sys_ns then; p50_us and max_us leave the sleep out. */
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
@@ -112,10 +114,12 @@ static int by_time(const void *a, const void *b) {
   return (x > y) - (x < y);
 }
 
-static int one(struct proc *me, uint32_t *us, unsigned long n, const char *want, const char *sig, int ready, int go) {
+static int one(struct proc *me, uint32_t *us, unsigned long n, const char *want, const char *sig, long w,
+               int ready, int go) {
   uint8_t ek[EK], ct[CT], ss[SS], back[SS];
   size_t el = EK, bl = SS;
   struct rusage a, b;
+  const struct timespec nap = {0, w * 1000};
   double g;
   char x;
   EVP_PKEY *k = EVP_PKEY_Q_keygen(NULL, NULL, "ML-KEM-768");
@@ -130,9 +134,12 @@ static int one(struct proc *me, uint32_t *us, unsigned long n, const char *want,
     struct sigaction h = {.sa_handler = on_signal, .sa_flags = strcmp(sig, "restart") ? 0 : SA_RESTART};
     if (sigaction(SIGALRM, &h, NULL) || setitimer(ITIMER_REAL, &every, NULL)) return 2;
   }
+  if (w && prctl(PR_SET_TIMERSLACK, 1)) return 2; /* the default lets a sleep run 50 us over */
   getrusage(RUSAGE_SELF, &a);
   for (unsigned long i = 0; i < n; i++) {
-    uint64_t t = ns_of(CLOCK_MONOTONIC);
+    uint64_t t;
+    if (w) nanosleep(&nap, NULL);
+    t = ns_of(CLOCK_MONOTONIC);
     if (!encaps(ek, NULL, ct, ss)) {
       if (me->ok == i) ERR_print_errors_fp(stderr); /* the first failure says why */
       ERR_clear_error();
@@ -163,18 +170,20 @@ int main(int argc, char **argv) {
   struct proc *p;
   uint32_t *us;
   double g = 0, per, host;
+  long w = 0;
   int o, bad = 0, st, nth, ready[2], go[2];
   pid_t self = getpid();
   char x;
-  while ((o = getopt(argc, argv, "e:n:P:s:")) != -1) switch (o) {
+  while ((o = getopt(argc, argv, "e:n:P:s:w:")) != -1) switch (o) {
       case 'e': want = optarg; break;
       case 'n': n = strtoul(optarg, NULL, 10); break;
       case 'P': procs = strtoul(optarg, NULL, 10); break;
       case 's': sig = optarg; break;
+      case 'w': w = strtol(optarg, NULL, 10); break;
       default: want = NULL, optind = argc + 1;
     }
-  if (!want || optind != argc || !n || n > 10000000 || !procs || procs > 256 || (sig && strcmp(sig, "plain") && strcmp(sig, "restart"))) {
-    fprintf(stderr, "usage: ss-kemcost -e <provider that must do it> [-n each] [-P processes] [-s plain|restart]\n");
+  if (!want || optind != argc || !n || n > 10000000 || !procs || procs > 256 || w < 0 || w > 999999 || (sig && strcmp(sig, "plain") && strcmp(sig, "restart"))) {
+    fprintf(stderr, "usage: ss-kemcost -e <provider that must do it> [-n each] [-P processes] [-s plain|restart] [-w us]\n");
     return 2;
   }
   p = mmap(NULL, procs * sizeof *p, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
@@ -186,7 +195,7 @@ int main(int argc, char **argv) {
     if (pid == 0) {
       if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != self) _exit(2);
       close(go[1]);
-      _exit(one(p + i, us + i * n, n, want, sig, ready[1], go[0]));
+      _exit(one(p + i, us + i * n, n, want, sig, w, ready[1], go[0]));
     }
   }
   close(ready[1]);
@@ -215,9 +224,9 @@ int main(int argc, char **argv) {
   per = ok ? (double)ok : 1;
   host = (double)(u + s + th) / per;
   printf("KEMCOST_RESULT provider=%s processes=%lu ok=%lu failed=%lu seconds=%.3f per_s=%.0f user_ns=%.0f sys_ns=%.0f threads=%d "
-         "thread_ns=%.0f host_ns=%.0f busy_ns=%.0f idle_ns=%.0f ghz=%.3f cycles=%.0f p50_us=%u p99_us=%u max_us=%u signals=%s\n",
+         "thread_ns=%.0f host_ns=%.0f busy_ns=%.0f idle_ns=%.0f ghz=%.3f cycles=%.0f p50_us=%u p99_us=%u max_us=%u signals=%s sleep_us=%ld\n",
          want, procs, ok, procs * n - ok, (double)(end - t0) / 1e9, (double)ok * 1e9 / (double)(end - t0), (double)u / per,
          (double)s / per, nth, (double)th / per, host, (double)bz / per, (double)idle / per, g, host * g, us[procs * n / 2],
-         us[procs * n - 1 - procs * n / 100], us[procs * n - 1], sig ? sig : "none");
+         us[procs * n - 1 - procs * n / 100], us[procs * n - 1], sig ? sig : "none", w);
   return bad || ok != procs * n;
 }
