@@ -15,8 +15,6 @@
 
 #define DOWN_NS 1000000000ull  /* a card marked down is tried again after this */
 #define PROBE_NS 20000000ull   /* the end of the answer wait, kept to see if the card still works */
-#define RING_NS 45000000ull    /* a full ring of decaps on one engine: the least worth waiting for an answer */
-#define START_NS 1000000000ull /* the start-up check: nobody's handshake is waiting */
 #define LOG_NS 60000000000ull
 
 struct thread_ctx {
@@ -64,100 +62,46 @@ static void mark_down(struct ss_prov *p, int err, unsigned seen) {
 
 static uint64_t min64(uint64_t a, uint64_t b) { return a < b ? a : b; }
 
-/* One operation's time: every try, new context and known-answer check in it ends by `end` */
-struct budget {
-  uint64_t end, slot, answer; /* the most each wait may take */
-};
-
-/* Is there time for one more job? With less, a working card that is only busy would look slow. */
-static int enough(const struct budget *b) { return now_ns() + RING_NS + PROBE_NS <= b->end; }
-
-/* Share what is left between the slot wait, the answer wait (never under RING_NS) and moving()'s look */
-static void limits(ss_ctx *c, const struct budget *b) {
-  uint64_t now = now_ns(), left = now + RING_NS + PROBE_NS < b->end ? b->end - now - PROBE_NS : RING_NS;
-  uint64_t slot = min64(b->slot, left - RING_NS);
-  ss_set_wait(c, slot, min64(b->answer, left - slot));
+/* What is left until `end`, shared between the slot wait, the answer wait and moving()'s look, so
+   that a retry never makes the whole operation longer */
+static void limits(struct ss_prov *p, ss_ctx *c, uint64_t end) {
+  uint64_t now = now_ns(), left = now + 2 * PROBE_NS < end ? end - now - PROBE_NS : PROBE_NS;
+  uint64_t slot = min64(p->slot_wait_ns, left / 2);
+  ss_set_wait(c, slot, min64(p->answer_wait_ns - PROBE_NS, left - slot));
 }
 
-/* Has any job finished within PROBE_NS? Then the card is working, and ours is only late. */
-static int moving(ss_ctx *c) {
-  const struct timespec ms = {0, 1000000};
-  uint64_t end = now_ns() + PROBE_NS;
-  struct ss_info a, b;
-  if (ss_info(c, &a)) return 0;
-  do {
-    nanosleep(&ms, NULL);
-    if (ss_info(c, &b)) return 0;
-    if (b.completed != a.completed) return 1;
-  } while (now_ns() < end);
-  return 0;
-}
-
-/* One fixed encaps with a known answer: 0 if it's right, else an errno. *load is set when that says
-   nothing against the card: it is busy, or someone's job had it reset. The caller then mustn't mark
-   it down, but has no context either. */
-static int known_answer(struct ss_prov *p, ss_ctx *x, const struct budget *b, int *load) {
+/* An engine card that answers one fixed encaps correctly, or NULL with *err */
+static ss_ctx *open_checked(struct ss_prov *p, uint64_t end, int *err) {
   uint8_t c[SS_CT_BYTES], k[SS_KEY_BYTES];
-  for (int try = 0;; try++) {
-    struct ss_mlkem768_op o = {SS_OP_ENCAPS, ss_selftest_ek, ss_selftest_m, c, k, 0};
-    int rc;
-    if (!enough(b)) {
-      *load = 1;
-      return ETIMEDOUT;
-    }
-    limits(x, b);
-    if (try) SS_COUNT(p, RETRY);
-    else SS_COUNT(p, SELFTEST);
-    rc = ss_mlkem768_batch(x, &o, 1);
-    if (rc == -EBUSY) {
-      SS_COUNT(p, BUSY);
-      *load = 1;
-      return EBUSY;
-    }
-    if (rc == -ETIMEDOUT) {
-      *load = moving(x);
-      if (*load) SS_COUNT(p, SLOW);
-      return ETIMEDOUT;
-    }
-    if (rc) return -rc;
-    if (o.result == -EIO || o.result == -ETIMEDOUT) { /* the card was reset under our job */
-      if (!try) continue;
-      *load = 1;
-      return -o.result;
-    }
-    if (o.result) return o.result < 0 ? -o.result : EPROTO;
-    return memcmp(c, ss_selftest_c, sizeof c) || memcmp(k, ss_selftest_k, sizeof k) ? EPROTO : 0;
-  }
-}
-
-/* An engine card that answers one fixed encaps correctly, or NULL with *err and *load */
-static ss_ctx *open_checked(struct ss_prov *p, const struct budget *b, int *err, int *load) {
   struct ss_info i;
-  ss_ctx *x;
-  *load = !enough(b);
-  *err = ETIMEDOUT;
-  if (*load) return NULL;
-  if (!(x = ss_prov_open(p->device))) {
+  ss_ctx *x = ss_prov_open(p->device);
+  if (!x) {
     *err = errno ? errno : EIO;
     return NULL;
   }
   *err = -ss_info(x, &i);
   if (!*err && (i.flags & SS_INFO_DEAD)) *err = ENODEV;
   if (!*err && i.image != SS_IMAGE_ENGINE) *err = EPROTO; /* a loopback image */
-  if (!*err) *err = known_answer(p, x, b, load);
+  if (!*err) {
+    int r;
+    limits(p, x, end);
+    SS_COUNT(p, SELFTEST);
+    r = ss_mlkem768_encaps(x, ss_selftest_ek, ss_selftest_m, c, k);
+    if (r) *err = r < 0 ? -r : EPROTO;
+    else if (memcmp(c, ss_selftest_c, sizeof c) || memcmp(k, ss_selftest_k, sizeof k)) *err = EPROTO;
+  }
   if (!*err) return x;
   ss_close(x);
   return NULL;
 }
 
-/* This thread's context, or NULL: apply the policy. A context from before the last outage is replaced,
-   so every thread checks a returning card before its next job. A new context that load kept from its
-   check doesn't mark the card down; if it was down already, it stays so until the next second's try. */
-static struct thread_ctx *get(struct ss_prov *p, const struct budget *b) {
+/* This thread's context, or NULL: the card is down, or loaded (then *err is EBUSY). A context from
+   before the last outage is replaced, so every thread checks a returning card before its next job. */
+static struct thread_ctx *get(struct ss_prov *p, uint64_t end, int *err) {
   struct thread_ctx *t = pthread_getspecific(p->key);
   uint64_t down = atomic_load(&p->down_until), again;
   unsigned outage = atomic_load(&p->outage);
-  int err, load;
+  *err = ENODEV;
   if (!t) {
     if (!(t = OPENSSL_zalloc(sizeof *t))) return NULL;
     if (pthread_setspecific(p->key, t)) {
@@ -174,8 +118,8 @@ static struct thread_ctx *get(struct ss_prov *p, const struct budget *b) {
     down = again;
   }
   if (!t->c) {
-    if (!(t->c = open_checked(p, b, &err, &load))) {
-      if (!load) mark_down(p, err, outage);
+    if (!(t->c = open_checked(p, end, err))) {
+      if (*err != EBUSY) mark_down(p, *err, outage);
       return NULL;
     }
     t->pid = getpid();
@@ -185,16 +129,32 @@ static struct thread_ctx *get(struct ss_prov *p, const struct budget *b) {
   return t;
 }
 
+/* Has any job finished within PROBE_NS? Then the card is working, and ours is only late. */
+static int moving(ss_ctx *c) {
+  const struct timespec ms = {0, 1000000};
+  uint64_t end = now_ns() + PROBE_NS;
+  struct ss_info a, b;
+  if (ss_info(c, &a)) return 0;
+  do {
+    nanosleep(&ms, NULL);
+    if (ss_info(c, &b)) return 0;
+    if (b.completed != a.completed) return 1;
+  } while (now_ns() < end);
+  return 0;
+}
+
 static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
-  const struct budget all = {now_ns() + p->slot_wait_ns + p->answer_wait_ns, p->slot_wait_ns, p->answer_wait_ns - PROBE_NS};
+  uint64_t end = now_ns() + p->slot_wait_ns + p->answer_wait_ns;
   for (int try = 0;; try++) {
     struct ss_mlkem768_op o = {b->op, b->a, b->b, b->x, b->y, 0};
     unsigned seen;
-    int rc;
-    struct thread_ctx *t = get(p, &all);
-    if (!t || !enough(&all)) return SS_BE_FAIL;
-    if (try) SS_COUNT(p, RETRY); /* the same m and key give the same answer: there is no second secret */
-    limits(t->c, &all);
+    int err, rc;
+    struct thread_ctx *t = get(p, end, &err);
+    if (!t) {
+      if (err == EBUSY) SS_COUNT(p, BUSY);
+      return SS_BE_FAIL;
+    }
+    limits(p, t->c, end);
     seen = t->outage;
     rc = ss_mlkem768_batch(t->c, &o, 1);
     if (rc == 0) {
@@ -220,7 +180,8 @@ static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
       mark_down(p, rc, seen);
       return SS_BE_FAIL;
     }
-    if (try) return SS_BE_FAIL;
+    if (try || now_ns() >= end) return SS_BE_FAIL;
+    SS_COUNT(p, RETRY); /* the same m and key give the same answer: there is no second secret */
   }
 }
 
@@ -247,16 +208,13 @@ int ss_be_run(struct ss_prov *p, const struct ss_be_op *o) {
   return r;
 }
 
-/* One look at the card before anyone forks: the context closes again at once. It has a second, so that
-   a busy card still passes. Without a right answer by then the card counts as down, load or not:
-   "ready" promises that the known answer was right (slotshield-provcheck). */
+/* One look at the card before anyone forks: the context closes again at once */
 int ss_be_init(struct ss_prov *p) {
-  const struct budget b = {now_ns() + START_NS, START_NS / 4, START_NS};
   ss_ctx *c;
-  int err, load;
+  int err = 0;
   if (pthread_key_create(&p->key, thread_end)) return 0;
   p->have_key = 1;
-  c = open_checked(p, &b, &err, &load);
+  c = open_checked(p, now_ns() + p->slot_wait_ns + p->answer_wait_ns, &err);
   if (c) {
     ss_close(c);
     ss_prov_log("ML-KEM-768 on the card; on_card_failure = %s", p->software ? "software" : "fail");
