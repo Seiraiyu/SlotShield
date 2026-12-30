@@ -63,14 +63,15 @@ if [ "${1:-}" = apps ]; then
   sed -i 's/^answer_wait_ms = 100/answer_wait_ms = 10000/' "$S/conf/openssl-card.cnf"
   grep -q '^answer_wait_ms = 10000' "$S/conf/openssl-card.cnf" || die error "no answer_wait_ms to raise"
   for x in short haproxy tunnels happens vpnpens; do
-    step $x KIT_THREADS="16 256" || BAD="$BAD $x"
+    step $x KIT_THREADS="16 256" KIT_BURST_MS=10000 || BAD="$BAD $x"
     cat "$W/$x.txt"
     at "$x"
   done
   # an error of the shell or of awk in the bench script must not hide in a pass
   if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
   red "jobs that the driver never saw" tunnels "OpenVPN, the card at the servers: the gate" KIT_TOOL="sh $W/deaf"
-  red "fewer clients than threads, so no burst" haproxy "16 threads: at least 63% of them" KIT_THREADS=16 KIT_CLIENTS=8
+  red "fewer clients than threads, so no burst" haproxy "16 threads: at least half of them" KIT_THREADS=16 KIT_CLIENTS=6
+  red "handshakes spread out, so no burst" haproxy "16 threads: ms for all of them" KIT_THREADS=16 KIT_BURST_MS=1
   red "no provider, so the CPU did it" short "HAProxy, 8 threads: the gate" KIT_MODULE="$W/no.so"
   red "a card that never went away" vpnpens "fail: handshakes without the card" KIT_HELPER=true
   red "OpenVPN's gate fails" vpnpens "fail: after the resets: the gate" KIT_TOOL="sh $W/deaf"

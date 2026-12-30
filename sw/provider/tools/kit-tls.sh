@@ -609,9 +609,14 @@ threads() { # threads <n>: n new threads, and n clients that each do one handsha
   is "$1 threads: ss-tlsload" $c 0
   first=$(($(count selftests) - first)) # a thread tests itself once, before its first handshake
   note "threads=$1 clients=$clients first_handshakes=$first within_s=$(field seconds "$W/cold") card_jobs_at_once=$(sed -n 's/.*inflight \([0-9]*\).*/\1/p' "$W/seen" | sort -n | tail -n 1) looks=$(grep -c inflight "$W/seen") p99_us=$(field p99_us "$W/cold") max_us=$(field max_us "$W/cold") moved=\"$(rose)\""
-  # card_jobs_at_once says whether they queued at the card. The card fake holds one job at most, so there it says nothing
-  # If each connection went to a thread by pure chance, n of them would reach 63% of n threads (1 - 1/e)
-  is "$1 threads: at least 63% of them did a first handshake" "$([ "$first" -ge $((63 * $1 / 100)) ] && echo yes || echo "$first")" yes
+  # Whether they queued at the card, only card_jobs_at_once can say. The card fake holds one job at most, so there it
+  # says nothing. The two checks below only reject a run that can't have been a burst:
+  # - Half of the threads. If connections went to threads by pure chance, n of them would reach 63% of n threads on
+  #   average (1 - 1/e), and any run may be a little below that. Half is 3 standard deviations below it for 64 threads and
+  #   6 for 256, so a miss isn't chance: the clients were too few or HAProxy kept to a few threads
+  # - A second. The card needs 65 ms for 256 threads' 512 jobs. Spread over more than a second, they would hardly meet
+  is "$1 threads: at least half of them did a first handshake" "$([ $((2 * first)) -ge "$1" ] && echo yes || echo "$first")" yes
+  most "$1 threads: ms for all of them" "$(awk -v s="$(field seconds "$W/cold")" 'BEGIN { if (s != "") printf "%.0f", 1000 * s }')" "${KIT_BURST_MS:-1000}"
   is "$1 threads: faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
   down
 }

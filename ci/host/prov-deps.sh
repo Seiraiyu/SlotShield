@@ -62,6 +62,8 @@ haproxy() { # after ossl. No PCRE, zlib, Lua or system libcrypt: nothing here ne
     LDFLAGS='-Wl,-rpath,\$$ORIGIN/../lib'
 }
 capng() { # its archive has no configure, and the lane no autotools: its two source files, compiled as they are
+  # Release 1.0 has no file of its own, only the archive that GitHub makes from the tag. If GitHub ever packs it
+  # differently, the checksum stops this job: compare the unpacked files with the old ones before changing it
   get capng c6d1d1bff16023846300bf73b6b06339a1c0753a9c0557500bc3d71e7764f865 \
     https://github.com/stevegrubb/libcap-ng/archive/refs/tags/v1.0.tar.gz || return 1
   cd "$W/capng" && mkdir lib && : > src/config.h || return 1

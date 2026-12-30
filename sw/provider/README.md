@@ -81,11 +81,16 @@ says anything when `slotshield.so` is missing, so start them through `slotshield
 
 **Many new threads at once can run out of time.** A thread's first handshake is two jobs, a self-test and its own,
 and both must fit into the time of one operation (150 ms by default, below), of which a job may wait 50 ms for a
-free slot. If more threads start at the same moment than the card can serve in that time, the last ones fail their
+free slot. If more threads start at the same moment than the card can serve in that time, some of them fail their
 first handshake (or, with `software`, do it on the CPU), counted as `slow` or `busy`. One engine at 100 MHz does
 about 7,800 jobs a second, which by calculation is enough for roughly 400 new threads or workers at the same moment.
-That limit hasn't been measured. Later handshakes need one job each. A server with more needs a larger `slot_wait_ms`
-and `answer_wait_ms`.
+That limit hasn't been measured. A server with more needs a larger `slot_wait_ms` and `answer_wait_ms`.
+
+**The same happens later if the load stays above what the card can do.** Every job then waits behind too many others,
+not only a thread's first. The card fake shows it, and it is far slower than the card, 2 to 3 ms a job: with 64 threads
+that all kept asking, 271 to 382 of 800 handshakes failed at the default limits, so several per thread (`tls-apps`,
+three runs). Longer waits help against a short rush. Against a load that stays too high, only fewer handshakes or
+`on_card_failure = software` do.
 
 **With a `chroot`, the device must be visible inside it.** A thread opens `/dev/slotshield0` on its first handshake,
 after the server has changed its root. `slotshield-provcheck` runs before that and can't notice. Under `fail` every
