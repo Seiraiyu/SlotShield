@@ -3268,12 +3268,18 @@ their own record under `docs/hw/runs/`. The commits are on `evidence/ss-ct-b`.
 | `drv-build` (Task 8, after the review) | 34480 | 722bc68 | `5453e8a1354ea5d5ab816cfc12bfceb94dce5437f471cb0d90cb97fcef19cf68` | pass |
 | `reuse-lint` (Task 8, after the review) | 34479 | 722bc68 | `490ecdd5d13d41c871e21fcfca3e685b6d09c6324a6ecd499c2f756e2e9652af` | pass |
 | `secret-scan` (Task 8, after the review) | 34481 | 722bc68 | `bd7ff6ffa9f0d48fd80fdeca256df552e469c22957d251a0f41e92b0f6bcc6ce` | pass |
-| `sw-build` (Task 8, the commit for the second session's runs) | 34496 | 507c4e3 | `75e2f0e846547736df53eca0a3bcf3825a0d81c95912818ac5b6fdfd87c14b74` | pass |
-| `ct-harness` (Task 8, the commit for the second session's runs) | 34494 | 507c4e3 | `b7e0ea7436546f5fae67a2f2ad4d08fa93a5d3d0037c1ea7c5467fcdfefbc19a` | pass |
-| `bench-build` (Task 8, the commit for the second session's runs) | 34491 | 507c4e3 | `3eef5916e81b5c5370cb4c457be0310cc7521f29841b84a919051a3a28255e33` | pass |
-| `drv-build` (Task 8, the commit for the second session's runs) | 34492 | 507c4e3 | `f88c711639346d4d457573c0166698e45130818061bf7b6ae69c2ca23205981b` | pass |
-| `reuse-lint` (Task 8, the commit for the second session's runs) | 34495 | 507c4e3 | `9c02de42375a83db4a5e9bb79c322267d15a536c8e15015ff6768eaf3cbd01d9` | pass |
-| `secret-scan` (Task 8, the commit for the second session's runs) | 34493 | 507c4e3 | `e697f6c6738ecb4eab08fcf0f395e8e00520e0ce34d5e4ed7ff17811eb46f632` | pass |
+| `sw-build` (Task 8, after the second review) | 34496 | 507c4e3 | `75e2f0e846547736df53eca0a3bcf3825a0d81c95912818ac5b6fdfd87c14b74` | pass |
+| `ct-harness` (Task 8, after the second review) | 34494 | 507c4e3 | `b7e0ea7436546f5fae67a2f2ad4d08fa93a5d3d0037c1ea7c5467fcdfefbc19a` | pass |
+| `bench-build` (Task 8, after the second review) | 34491 | 507c4e3 | `3eef5916e81b5c5370cb4c457be0310cc7521f29841b84a919051a3a28255e33` | pass |
+| `drv-build` (Task 8, after the second review) | 34492 | 507c4e3 | `f88c711639346d4d457573c0166698e45130818061bf7b6ae69c2ca23205981b` | pass |
+| `reuse-lint` (Task 8, after the second review) | 34495 | 507c4e3 | `9c02de42375a83db4a5e9bb79c322267d15a536c8e15015ff6768eaf3cbd01d9` | pass |
+| `secret-scan` (Task 8, after the second review) | 34493 | 507c4e3 | `e697f6c6738ecb4eab08fcf0f395e8e00520e0ce34d5e4ed7ff17811eb46f632` | pass |
+| `sw-build` (Task 8, the commit for the second session's runs) | 34555 | 12c86fb | `e5a7c8706fcefaabfc12592016a56bf0fe03e9b839ecea540c2e77904db7bc63` | pass |
+| `ct-harness` (Task 8, the commit for the second session's runs) | 34560 | 12c86fb | `6fbd015966cc37b57c1e3b5e9171be09078adcbf4a9291934cb5303da209ef84` | pass |
+| `bench-build` (Task 8, the commit for the second session's runs) | 34559 | 12c86fb | `06284ef54cff9f178ec0091f73c9b318a5ce3a16e5fe17495c3f84ade332b950` | pass |
+| `drv-build` (Task 8, the commit for the second session's runs) | 34558 | 12c86fb | `c401214dbb2fe1d736f743a929f273f3b5d40898456656b9f04743aba8ccb18b` | pass |
+| `reuse-lint` (Task 8, the commit for the second session's runs) | 34556 | 12c86fb | `466e78a3cbb264cfcd8be0f4b0e2bcd472679bf8bbc437fb56c272112a08f0cb` | pass |
+| `secret-scan` (Task 8, the commit for the second session's runs) | 34557 | 12c86fb | `6de52f2c715d3a75c9dc5a311d161809e8ae59597d38d4f11e6d52e87c4fea4e` | pass |
 
 ## Subaya and RyuSim issues
 

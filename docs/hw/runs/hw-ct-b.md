@@ -122,7 +122,7 @@ separate trial of ours with 300 runs per case gave 23%, 73%, 58% and 100%. Neith
 rules and new samples.
 
 **Which commit the host runs used:** neither the logs nor `suya sim report` name the commit of the jobs at d3b3928 (runs 34436 to
-34441) or at 507c4e3 (34491 to 34496), so the ledger in `ci/README.md`, filled from `ci/run`'s own `result.json`, is the only record of it.
+34441) or at 12c86fb (34555 to 34560), so the ledger in `ci/README.md`, filled from `ci/run`'s own `result.json`, is the only record of it.
 
 **To repeat it:** `sh sw/lib/build.sh`, fetch the run (`suya hw fetch 571`), then
 `sw/lib/out/ss-ct-study ct-aa.raw shape`, `... crops` and `... size 20 1000`. The coin flips are seeded, so the figures come
