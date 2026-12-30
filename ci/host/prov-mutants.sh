@@ -51,7 +51,7 @@ mutant() {
     "a thread with an old context checks a returning card first" &
   mutant slow-check-marks-down fault ss_prov_card.c 's/      if (!load) mark_down(p, err, outage);/      mark_down(p, err, outage);/' \
     "slow calls in a row: the policy, never down" &
-  mutant every-thread-retries procs ss_prov_card.c 's/    if (!atomic_compare_exchange_strong(&p->down_until, &down, again)) return NULL;/    atomic_store(\&p->down_until, again);/' \
+  mutant every-thread-retries procs ss_prov_card.c 's/    again = now_ns() + DOWN_NS;/    again = down;/' \
     "one thread tries the card again, not each of them" &
   wait
 } | tee "$W/all"
