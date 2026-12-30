@@ -16,6 +16,7 @@
 #define SS_CT_CYCLE_NS 10.0     /* the sample size aims at one engine cycle at 100 MHz */
 #define SS_CT_RESOLVE_NS 20.0   /* a pass must be able to see this much: KNOWN's two cycles */
 #define SS_CT_FLOOR 25          /* the pilot's crop is never below this percentile */
+#define SS_CT_SURVIVE 0.05       /* a crop that lets less of a shift through than this shows nothing */
 #define SS_CT_NMIN 60000u
 #define SS_CT_NMAX 1000000u
 
@@ -52,8 +53,7 @@ double ss_ct_relabel(const uint32_t *s, size_t n, const struct ss_ct_limits *l, 
    A comparison with a detection in either run never passes, and the order of the runs doesn't matter. */
 enum ss_ct_verdict ss_ct_judge(const struct ss_ct_stats *first, const struct ss_ct_stats *second);
 /* KNOWN's duty: found, and at its true size to within its own 99% interval. At the planned sample size
-   that is about 4.5 ns of 20, tight enough that leaving out the correction for the crop (about -30%)
-   fails. By chance alone it fails 1 run in 100 */
+   that is about 4.5 ns of 20. By chance alone it fails 1 run in 100 */
 int ss_ct_known_ok(const struct ss_ct_stats *o, double true_ns);
 const char *ss_ct_verdict_name(enum ss_ct_verdict v);
 
