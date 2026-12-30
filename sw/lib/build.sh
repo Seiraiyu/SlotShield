@@ -36,8 +36,11 @@ TOOLS="$O/ss_checks.o $O/ss_vectors.o"
 $CC $STRICT $INC -o "$O/ss-ring-test" "$D/test/ss_ring_test.c" $FAKE
 echo "build.sh: built ss-ring-test with $CC"
 # shellcheck disable=SC2086
-$CC $STRICT $INC -o "$O/ss-lib-test" "$D/test/ss_lib_test.c" $TOOLS $FAKE "$O/libslotshield.a"
+$CC $STRICT $INC -o "$O/ss-lib-test" "$D/test/ss_lib_test.c" $TOOLS $FAKE "$O/libslotshield.a" -lm
 echo "build.sh: built ss-lib-test with $CC"
 # shellcheck disable=SC2086
-$CC $STRICT $INC -o "$O/slotshield-tool" "$D/tools/slotshield_tool.c" $TOOLS $FAKE "$O/libslotshield.a"
+$CC $STRICT $INC -o "$O/ss-ct-test" "$D/test/ss_ct_test.c" $TOOLS $FAKE "$O/libslotshield.a" -lm
+echo "build.sh: built ss-ct-test with $CC"
+# shellcheck disable=SC2086
+$CC $STRICT $INC -o "$O/slotshield-tool" "$D/tools/slotshield_tool.c" $TOOLS $FAKE "$O/libslotshield.a" -lm
 echo "build.sh: built slotshield-tool with $CC"

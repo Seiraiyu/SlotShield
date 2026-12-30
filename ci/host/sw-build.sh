@@ -10,6 +10,7 @@
 #   3. ss-lib-test: every NIST ML-KEM-768 case, 300 random chains and a batch through the
 #      library, the ring core and ss 5's engine program (the fake engine);
 #   4. slotshield-tool --fake in every mode (recover: plan 6.C's debug hold on the fake), and one red (kat on a loopback card must fail).
+#      ss-ct-test stats: the timing test's statistics (plan CT.A; the rest is ct-harness.sh).
 #   5. sw/driver/run-driver_test.sh: the bench script and its bootstrap against fakes (plan 6.C).
 # Ends with one line: REPO_CHECK name=sw-build result=pass|fail|error
 set -u
@@ -43,6 +44,13 @@ if ! "$O/ss-lib-test" "$ROOT/verif/kat/vectors" 300 "$SEED" > "$TMP/lib.txt" 2>&
   exit 1
 fi
 grep '^LIB_RESULT' "$TMP/lib.txt"
+# ss CT (design 1827): the timing harness's statistics. Whole comparisons are ct-harness's (nightly)
+if ! "$O/ss-ct-test" stats "$TMP" "$SEED" > "$TMP/ct.txt" 2>&1 || ! grep -q '^CT_RESULT part=stats .*errors=0$' "$TMP/ct.txt"; then
+  cat "$TMP/ct.txt"
+  out fail "ss-ct-test stats"
+  exit 1
+fi
+grep -E '^CT_RESULT|^no difference|^predicted' "$TMP/ct.txt"
 
 T="$O/slotshield-tool --vectors $ROOT/verif/kat/vectors --seed $SEED"
 n=0
