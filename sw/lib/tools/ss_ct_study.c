@@ -124,7 +124,7 @@ static int crops(void) {
 static int size(int d, unsigned trials) {
   uint32_t *s = malloc(n * sizeof *s);
   uint64_t seed = 1000003u * (uint64_t)(d + 1000);
-  unsigned found = 0, in = 0, other = 0;
+  unsigned found = 0, in = 0, once = 0, other = 0;
   double sum = 0, sq = 0, ci = 0;
   if (!s || trials < 2) return -1;
   for (unsigned t = 0; t < trials; t++) {
@@ -137,12 +137,14 @@ static int size(int d, unsigned trials) {
     found += fabs(o.t[SS_CT_CROP]) >= SS_CT_T;
     for (unsigned i = 0; i < SS_CT_NSTAT; i++) other += i != SS_CT_CROP && fabs(o.t[i]) >= SS_CT_T;
     in += fabs(o.diff - d) <= o.ci99;
+    /* the same with the correction for 20 ns alone, as before the revision: t x se / shrink, 2.576 x se / shrink */
+    once += fabs(o.t[SS_CT_CROP] * o.resolve / SS_CT_POWER - d) <= 2.576 * o.resolve / SS_CT_POWER;
     sum += o.diff;
     sq += o.diff * o.diff;
     ci += o.ci99 / trials;
   }
-  printf("size %d ns, %u trials: found %u, by the other six statistics %u; mean %.2f sd %.2f; inside the 99%% interval %u (%.2f%%), half-width %.2f ns\n",
-         d, trials, found, other, sum / trials, sqrt((sq - sum * sum / trials) / (trials - 1)), in, 100.0 * in / trials, ci);
+  printf("size %d ns, %u trials: found %u, by the other six statistics %u; mean %.2f sd %.2f; inside the 99%% interval %u (%.2f%%), half-width %.2f ns; corrected once %u\n",
+         d, trials, found, other, sum / trials, sqrt((sq - sum * sum / trials) / (trials - 1)), in, 100.0 * in / trials, ci, once);
   free(s);
   return 0;
 }
