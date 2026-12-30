@@ -681,7 +681,8 @@ plusargs = ["+test=all", "+nogate=1"]
 [job."neg-cluster-probe-flip"]
 lane     = "sim"
 sets     = ["manual"]
-timeout  = "30m"
+timeout  = "90m"
+trace    = false          # over 10 minutes (ci/README.md, "Adding a sim job")
 expect     = "fail"
 expect_log = "answer words are wrong"
 top      = "ss_cluster_probe_tb"
