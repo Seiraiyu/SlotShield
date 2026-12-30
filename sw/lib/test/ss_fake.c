@@ -112,7 +112,7 @@ int ss_fake_setup(struct ss_fake *f, int engine, unsigned log2) {
   int ch;
   memset(f, 0, sizeof *f);
   if (log2 < 1 || log2 > 12) return -EINVAL;
-  arena = 2 * dpage + 2 * n * SS_RING_BUF_BYTES;
+  arena = 2 * dpage + (2 * n + SS_FAKE_SPARES) * SS_RING_BUF_BYTES;
   if (ssdma_fake_init(&f->card, &f->dev, arena, FAKE_IOVA)) return -ENOMEM;
   if (engine) f->card.engine = ss_mlkem_prog_job;
   f->jobs = calloc(n, sizeof *f->jobs);
@@ -134,6 +134,11 @@ int ss_fake_setup(struct ss_fake *f, int engine, unsigned log2) {
     }
     f->mem.buf[ch] = f->buf[ch];
     f->mem.buf_bus[ch] = f->bus[ch];
+  }
+  for (int i = 0; i < SS_FAKE_SPARES; i++) {
+    f->spare[i] = f->dev.arena + off;
+    f->spare_bus[i] = FAKE_IOVA + off;
+    off += SS_RING_BUF_BYTES;
   }
   f->plat = (struct ss_ring_plat){f, f_rd, f_wr, f_now, f_delay, f_done, f_dma_off, f_dma_on};
   return 0;
@@ -167,39 +172,44 @@ void ss_fake_free(struct ss_fake *f) {
   memset(f, 0, sizeof *f);
 }
 
+/* As the driver's ss_ioctl_submit: chunks of up to a set of spares, copied first and then posted */
 int ss_fake_submit(struct ss_fake *f, const struct ss_job *jobs, unsigned n) {
+  struct fake_job *fj[SS_FAKE_SPARES];
   unsigned ok = 0;
   int rc = 0;
   if (n == 0 || n > SS_MAX_BATCH) return -EINVAL;
-  for (unsigned i = 0; i < n; i++) {
-    const struct ss_job *j = &jobs[i];
-    struct fake_job *fj;
-    u8 *b;
-    if (j->in_len < SS_RING_MIN_JOB || j->in_len > SS_MAX_JOB_BYTES || j->in_len % 8) {
-      rc = -EINVAL;
-      break;
-    }
+  while (ok < n && !rc) {
+    unsigned want = n - ok < SS_FAKE_SPARES ? n - ok : SS_FAKE_SPARES, room, k, i;
     if (f->ring.dead) {
       rc = -ENODEV;
       break;
     }
-    if (ss_ring_file_full(&f->ring, f->ring.inflight, (u32)(f->qt - f->qh))) break; /* as the driver */
-    if (!(b = ss_ring_reserve(&f->ring))) break;
-    if (!(fj = malloc(sizeof *fj))) {
-      rc = -ENOMEM;
-      break;
+    room = ss_ring_file_room(&f->ring, f->ring.inflight, (u32)(f->qt - f->qh));
+    if (room > want) room = want;
+    room = ss_ring_room(&f->ring, room);
+    if (!room) break;
+    for (k = 0; k < room; k++) {
+      const struct ss_job *j = &jobs[ok + k];
+      if (j->in_len < SS_RING_MIN_JOB || j->in_len > SS_MAX_JOB_BYTES || j->in_len % 8) {
+        rc = -EINVAL;
+        break;
+      }
+      if (!(fj[k] = malloc(sizeof **fj))) {
+        rc = -ENOMEM;
+        break;
+      }
+      fj[k]->user_tag = j->user_tag;
+      fj[k]->out = (uint8_t *)(uintptr_t)j->out;
+      fj[k]->out_len = j->out_len < SS_MAX_JOB_BYTES ? j->out_len : SS_MAX_JOB_BYTES;
+      memcpy(f->spare[k], (const void *)(uintptr_t)j->in, j->in_len);
     }
-    fj->user_tag = j->user_tag;
-    fj->out = (uint8_t *)(uintptr_t)j->out;
-    fj->out_len = j->out_len < SS_MAX_JOB_BYTES ? j->out_len : SS_MAX_JOB_BYTES;
-    memcpy(b, (const void *)(uintptr_t)j->in, j->in_len);
-    if ((rc = ss_ring_commit(&f->ring, f, fj, j->in_len))) {
-      free(fj);
-      break;
+    for (i = 0; i < k; i++) {
+      int e = ss_ring_post(&f->ring, f, fj[i], jobs[ok + i].in_len, &f->spare[i], &f->spare_bus[i]);
+      if (e) abort(); /* there was room, and nothing else runs here */
     }
-    ok++;
+    if (i) ss_ring_doorbell(&f->ring);
+    ok += i;
   }
-  if (ok) ss_ring_doorbell(&f->ring);
   return ok ? (int)ok : rc;
 }
 
