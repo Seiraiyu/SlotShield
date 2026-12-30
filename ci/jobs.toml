@@ -1675,7 +1675,7 @@ sets     = ["nightly"]
 timeout  = "15m"
 top      = "ss_mlkem_clr_tb"
 tb       = "verif/mlkem/tb/ss_mlkem_clr_tb.sv"
-sources  = ["verif/common", "rtl/dma/ssDmaPkg.sv", "rtl/dma/SsDmaFifo.sv", "rtl/dma/SsDmaC2h.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemLoad.sv", "rtl/mlkem/SsMlkemSend.sv", "rtl/mlkem/SsMlkemClrGate.sv"]
+sources  = ["verif/common", "rtl/dma/ssDmaPkg.sv", "rtl/dma/SsDmaFifo.sv", "rtl/dma/SsDmaFetch.sv", "rtl/dma/SsDmaC2h.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/SsMlkemLoad.sv", "rtl/mlkem/SsMlkemSend.sv", "rtl/mlkem/SsMlkemClrGate.sv"]
 include  = ["verif/common"]
 plusargs = ["+test=all"]
 
@@ -2259,3 +2259,15 @@ sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_dma_irq_test", "+irq_hw=5A"]
+
+# ss 7.C (design 1828): descriptors read ahead.
+[job."dma-ahead"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+top      = "ss_dma_uvm_tb"
+tb       = "verif/dma/uvm/ss_dma_uvm_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_dma_ahead_test"]
