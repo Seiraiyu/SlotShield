@@ -24,15 +24,6 @@ hs() { # hs <n>: n handshakes one after another: "<done>/<n>"
   load -n "$1" > "$W/hs" 2>&1
   echo "$(sed -n 's/^TLS_RESULT .* handshakes=\([0-9]*\) .*/\1/p' "$W/hs")/$1"
 }
-mark() { for c in encaps fallbacks retries busy slow refused failures downs; do eval "m_$c=\$(count $c)"; done; }
-rose() { # the counters that moved since mark, in one line
-  l=
-  for c in encaps fallbacks retries busy slow refused failures downs; do
-    d=$(($(count $c) - $(eval "echo \$m_$c")))
-    [ $d = 0 ] || l="$l $c+$d"
-  done
-  echo "${l# }"
-}
 
 echo "== 1. at start"
 echo "not a module" > "$W/text.so"
@@ -143,22 +134,22 @@ gate $L -n 20 > "$W/gate" 2>&1
 t "gate, a clean run first" "$(grep -o 'result=pass handshakes=20' "$W/gate")" "result=pass handshakes=20"
 (started; ctl set op_err $EIO; ctl set op_err_n 2) &
 reject "one fallback in the middle" "1 fell back to software" $L -n 400
-wait
+wait $! # not all of our children: nginx is one
 (started; ctl set op_err $EIO; ctl set op_err_n 1) &
 reject "a reset that the retry hid from the client" "the driver reset the card: resets +1, timeouts +0" $L -n 400
-wait
+wait $!
 t "and the client saw nothing of it" "$(grep -o 'handshakes=400 failed=0' "$W/gate")" "handshakes=400 failed=0"
 (started; "$B/ss-fakectl" "$CTL" visit 3) &
 reject "another process's jobs" "the driver should have 400 jobs" $L -n 400
-wait
+wait $!
 : > "$W/device"
 GATE_DEV=$W/device
 (started; exec sleep 3 < "$W/device") &
 reject "another process with the device open" "opened $W/device during the run" $L -n 3000
-wait
+wait $!
 sleep 6 < "$W/device" &
 reject "the same before the run" "has $W/device open" $L -n 20
-wait
+wait $!
 GATE_DEV=
 reject "a client that fails" "handshakes failed" $L -n 20 -N otherhost
 reject "a client that says nothing" "no single result line" true
