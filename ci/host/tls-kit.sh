@@ -46,8 +46,8 @@ step probe # this machine may lack AVX2 and be older than the bench host; nothin
 cat "$W/probe.txt"
 if grep '^CHECK FAILED' "$W/probe.txt" | grep -qv 'AVX2'; then BAD="$BAD probe"; fi
 grep -q '^KITTLS_RESULT step=probe' "$W/probe.txt" || BAD="$BAD probe"
-# a shell error in the bench script, such as sums on a number that isn't one, must not hide in a pass
-if grep -E 'kit-tls.sh: ([0-9]+|line)' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
+# an error of the shell or of awk in the bench script, such as sums on a number that isn't one, must not hide in a pass
+if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
 red() { # red <what> <step> <the check that must fail> [setting...]
   w=$1 x=$2 c=$3
   shift 3

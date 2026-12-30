@@ -248,10 +248,14 @@ rates() {
         # What sets the rate? "clients": more of them still change it, or their cores are full. "server": its
         # core is full. "waiting": neither, so the workers wait, on side A for the card
         k=$(awk -v r="$r" -v w="${was:-0}" -v c="$c" -v v="$v" 'BEGIN { d = w ? (r - w) / w : 1
-          print (d >= 0.05 || d <= -0.05 || c >= 80) ? "clients" : v >= 95 ? "server" : "waiting" }')
+          k = "waiting"
+          if (v >= 95) k = "server"
+          if (d >= 0.05 || d <= -0.05 || c >= 80) k = "clients"
+          print k }')
         [ "$side$k" != Awaiting ] || k=card
         note "side=$side workers=$WORKERS clients=$p per_s=$r p50_us=$(field p50_us "$W/rate") p99_us=$(field p99_us "$W/rate") server_core_busy=$v% client_cores_busy=$c% limit=$k moved=\"$([ $side = C ] || rose)\""
-        case $r$c in *[!0-9]* | '') is "a rate and the clients' load were measured" "$r $c" "numbers" ;; esac
+        case $r$c$v in *[!0-9]* | '') is "a rate and the cores' load were measured" "$r $c $v" "numbers" ;; esac
+        case $k in clients | server | card | waiting) ;; *) is "what sets the rate was worked out" "$k" "a word" ;; esac
         was=$r
       done
       down
