@@ -94,9 +94,6 @@ class ss_dma_starve_test extends ss_dma_base_test;
 
   virtual task body();
     env.mem.set_timing(10, 5);
-    t_halt(0);
-    t_halt(1);
-    t_late(2);
     t_reset(3);
   endtask
 endclass

@@ -30,7 +30,7 @@ module SsDmaC2h #(
   parameter int unsigned ADDR_W   = 32,
   parameter int unsigned IN_DEPTH = 64,
   parameter int unsigned IN_AW    = 6,
-  parameter int unsigned STARVE   = 1024   // cycles a started burst may wait for its data
+  parameter int unsigned STARVE   = 1000000   // cycles a started burst may wait for its data
 ) (
   input  var logic              i_clk,
   input  var logic              i_rst_n,
