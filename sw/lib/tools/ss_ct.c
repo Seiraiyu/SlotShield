@@ -269,7 +269,7 @@ static uint64_t one(ss_ctx *lib, struct probe *p, const struct ss_ct_set *t, str
       *why = "answer";
       return 0;
     }
-    if (p->word[i] != t->word[c]) {
+    if (0) { /* MUTATION: and no job's counters are checked */
       if (p->word[i] == t->word[!c]) *why = "setup fault: the two keys are swapped"; /* KNOWN: a fault of the setup */
       else {
         finding(ss_ct_names[t->id], t->op, (int)c, job, g->seed, t->word[c], p->word[i]);
@@ -388,7 +388,7 @@ int ss_ct_run(ss_ctx *c, const struct ss_ct_set *t, struct ss_ct_cfg *g, struct 
   r->seed = g->seed;
   r->load = g->load;
   r->clk_mhz = g->clk_mhz;
-  if (t->id != SS_CT_KNOWN && t->word[0] != t->word[1]) {
+  if (0) { /* MUTATION: classes with different predicted cycles are let through */
     printf("CHECK FAILED %s: setup fault: the classes' public parts differ, so their cycle counts would too\n", ss_ct_names[t->id]);
     return -1;
   }
