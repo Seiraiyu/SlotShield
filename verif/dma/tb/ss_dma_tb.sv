@@ -651,6 +651,46 @@ module ss_dma_tb;
     traffic(50, 8, 4096, 4, 8, 4096);
   endtask
 
+  // How long a 1,600-byte job takes behind PF_PCIE's port (ss 7.C, design 1828). Four reads run at
+  // once, each +port_lat cycles from its address to its first beat. The default, 229, is fitted: with it
+  // 7.B's DMA takes the 836 cycles a job that the kit measured (119,582 jobs/s, bench run 328). 64 jobs,
+  // all posted first; the middle 48 are timed at C2H's statuses. Prints DMA_RATE; +max_cycles= is the bar.
+  task automatic t_rate();
+    int unsigned     lat, maxc, per;
+    longint unsigned t8, t56;
+    if (!$value$plusargs("port_lat=%d", lat)) lat = 229;
+    if (!$value$plusargs("max_cycles=%d", maxc)) maxc = 0;
+    set_timing(0, 0);
+    u_a.u_mem.set_port(lat, 4);
+    u_b.u_mem.set_port(lat, 4);
+    init(6, 6);
+    for (int i = 0; i < 64; i++) begin
+      longint unsigned a;
+      post_packet(1600, 1);
+      a = DST + 64'(i) * 2048;
+      put_desc(1'b1, c_tail, a, 2048, 1'b0);
+      cq_addr.push_back(a);
+      cq_len.push_back(2048);
+      c_out += 2048;
+      c_tail++;
+    end
+    reg_wr(O_C + 32'h10, 64'(c_tail));
+    reg_wr(O_H + 32'h10, 64'(h_tail));
+    t8  = 0;
+    t56 = 0;
+    while (c_done < 64) begin
+      @(negedge clk);
+      reap_h2c();
+      reap_c2h();
+      if ((c_done >= 8) && (t8 == 0)) t8 = $time / 10;
+      if ((c_done >= 56) && (t56 == 0)) t56 = $time / 10;
+    end
+    per = int'((t56 - t8) / 48);
+    $display("DMA_RATE port_lat=%0d reads=4 cycles_per_job=%0d jobs_per_s=%0d", lat, per, 100_000_000 / per);
+    if (maxc != 0) `SS_CHECK(per <= maxc, $sformatf("a job takes at most %0d cycles (%0d)", maxc, per))
+    finish(2048, 2048);
+  endtask
+
   initial begin
     string test;
     int unsigned v;
@@ -674,6 +714,7 @@ module ss_dma_tb;
       "backpressure": t_backpressure();
       "errors":       t_errors();
       "reset":        t_reset();
+      "rate":         t_rate();
       "rollover":     begin set_timing(0, 0); init(6, 6); traffic(66000, 8, 8, 1, 8, 8); end
       default:        tb_fail($sformatf("unknown +test=%s", test));
     endcase
