@@ -90,7 +90,8 @@ cat > "$W/restarts" <<END
 #!/bin/sh
 sh "$W/helper" "\$1" || exit
 [ "\$1" = drv-bind ] || exit 0
-for x in /proc/[0-9]*/exe; do [ "\$(readlink "\$x" 2>/dev/null)" = "$S/bin/nginx" ] && echo "\$x"; done | tr -dc '0-9\\n' | sort -n | tail -n 1 | xargs -r kill -KILL
+p=\$(for x in /proc/[0-9]*/exe; do [ "\$(readlink "\$x" 2>/dev/null)" = "$S/bin/nginx" ] && echo "\$x"; done | tr -dc '0-9\\n' | sort -n | tail -n 1)
+kill -KILL "\$p" # the shell's own: this machine has no program of that name
 END
 red "a server that didn't live on" gone "fail: the card back after the load: the same server processes" KIT_HELPER="sh $W/restarts"
 red "a nudge that did nothing" resets "fail: some jobs were on the card" KIT_TOOL="sh $W/deaf"
