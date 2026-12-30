@@ -79,7 +79,34 @@ engine cycles 30
 engine reset 20
 engine kill 5
 engine procs 4 chains 20
+engine ct-sweep 2
 EOF
+# ct and ct-judge: a run and its repeat with another seed are judged; a "repeat" with the same is refused
+for s in "$SEED" "$((SEED + 1))"; do
+  mkdir "$TMP/ct-$s"
+  # shellcheck disable=SC2086
+  $T --seed "$s" --fake engine --out "$TMP/ct-$s" ct dec > "$TMP/ct-$s.txt" 2>&1 & # side by side: about 10 s each
+done
+wait
+for s in "$SEED" "$((SEED + 1))"; do
+  if ! grep '^SSLIB_RESULT mode=ct cmp=dec seed='"$s"' .*verdict=pass errors=0$' "$TMP/ct-$s.txt"; then
+    cat "$TMP/ct-$s.txt"
+    out fail "slotshield-tool --fake engine --seed $s ct dec"
+    exit 1
+  fi
+done
+A=$TMP/ct-$SEED/ct-dec.raw
+if ! "$O/slotshield-tool" ct-judge "$A" "$TMP/ct-$((SEED + 1))/ct-dec.raw" > "$TMP/ct.txt" 2>&1 \
+   || ! grep '^SSLIB_RESULT mode=ct-judge cmp=dec runs=2 verdict=pass errors=0$' "$TMP/ct.txt"; then
+  cat "$TMP/ct.txt"
+  out fail "ct-judge on a run and its repeat"
+  exit 1
+fi
+if "$O/slotshield-tool" ct-judge "$A" "$A" > "$TMP/ct.txt" 2>&1 || ! grep 'so the second is no repeat$' "$TMP/ct.txt"; then
+  cat "$TMP/ct.txt"
+  out fail "ct-judge took the same seed twice"
+  exit 1
+fi
 # The red: a loopback card cannot do ML-KEM, so kat has to fail, through the result line and the exit
 if $T --fake loopback kat > "$TMP/red.txt" 2>&1 || grep -q '^SSLIB_RESULT mode=kat .*errors=0$' "$TMP/red.txt"; then
   cat "$TMP/red.txt"
