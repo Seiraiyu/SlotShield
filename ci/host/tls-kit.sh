@@ -48,6 +48,10 @@ red() { # red <what> <step> <the check that must fail> [setting...]
   elif grep -q "^CHECK FAILED $c" "$W/$x.txt"; then echo "red: $w: $(grep -m1 "^CHECK FAILED $c" "$W/$x.txt")"
   else echo "RED $w: failed for another reason"; tail -n 20 "$W/$x.txt"; BAD="$BAD red-$x"; fi
 }
+removals() { # removals <what> <wanted>: after a check has failed, a step must not disturb the card again
+  n=$(grep -c '^remove$' "$W/helper-calls")
+  if [ "$n" = "$2" ]; then echo "red: $1: the card was taken away $n times"; else echo "RED $1: the card was taken away $n times, not $2"; BAD="$BAD red-removals"; fi
+}
 cat > "$W/deaf" <<END
 #!/bin/sh
 echo "inflight 0"; echo "submitted 5, completed 5, timeouts 0, resets 0"
@@ -69,6 +73,27 @@ if [ "${1:-}" = apps ]; then
   red "fewer clients than threads, so no burst" haproxy "16 threads: at least 63% of them" KIT_THREADS=16 KIT_CLIENTS=8
   red "no provider, so the CPU did it" short "HAProxy, 8 threads: the gate" KIT_MODULE="$W/no.so"
   red "a card that never went away" vpnpens "fail: handshakes without the card" KIT_HELPER=true
+  red "OpenVPN's gate fails" vpnpens "fail: after the resets: the gate" KIT_TOOL="sh $W/deaf"
+  removals "OpenVPN's gate fails" 0
+  # a cancelled run: SIGINT, which background jobs of a shell ignore, while OpenVPN's clients have the card open
+  vpns() { # vpns [card]: our OpenVPN processes and what starts them; only clients that use the card
+    for x in $(grep -lE "$W/kit-tls[.].*/openvpn-(client|server)-" /proc/[0-9]*/cmdline 2>/dev/null); do
+      if [ "${1:-}" != card ]; then echo "$x"
+      elif grep -q openvpn-client- "$x" 2>/dev/null; then tr '\0' '\n' 2>/dev/null < "${x%cmdline}environ" | grep '^OPENSSL_CONF=.*/openssl.cnf$'; fi
+    done | wc -l
+  }
+  ctl new
+  TMPDIR=$W KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_DEV="$W/device" KIT_MODULE="$FAKE" KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 \
+    setsid env --default-signal=INT sh "$ROOT/sw/provider/tools/kit-tls.sh" tunnels > "$W/int.txt" 2>&1 &
+  x=$!
+  i=0
+  while [ "$(vpns card)" = 0 ] && [ $i -lt 600 ] && kill -0 $x 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+  n=$(vpns card)
+  if [ "$n" = 0 ]; then echo "RED: no OpenVPN client had the card"; BAD="$BAD red-no-client"; tail -n 20 "$W/int.txt"; fi
+  kill -INT -$x
+  wait $x
+  n2=$(vpns)
+  if [ "$n2" != 0 ]; then echo "RED: a cancelled run left $n2 OpenVPN processes"; BAD="$BAD red-cancel"; else echo "red: a cancelled run with $n clients on the card leaves nothing behind"; fi
   [ -z "$BAD" ] || die fail "$(echo $BAD)"
   out pass
   exit
@@ -94,6 +119,7 @@ p=\$(for x in /proc/[0-9]*/exe; do [ "\$(readlink "\$x" 2>/dev/null)" = "$S/bin/
 kill -KILL "\$p" # the shell's own: this machine has no program of that name
 END
 red "a server that didn't live on" gone "fail: the card back after the load: the same server processes" KIT_HELPER="sh $W/restarts"
+removals "a server that didn't live on" 1
 red "a nudge that did nothing" resets "fail: some jobs were on the card" KIT_TOOL="sh $W/deaf"
 red "liboqs that didn't load, so OpenSSL did its work" load "side B, 1 workers, 1 clients: liboqs did each one" KIT_TWIN="$W/no.so"
 red "a side C that has our provider" load "side C: our provider isn't in it" KIT_NONE="$FAKE"
