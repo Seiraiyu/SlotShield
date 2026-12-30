@@ -142,19 +142,52 @@ module ss_dma_twin #(
   // HEAD never passes TAIL. The host recycles a slot when it sees DONE (design 1670, "Completion is in
   // place"), and DONE lands in memory before its B response, which is when HEAD advances. So the host may
   // be further than the ring ahead of HEAD, by at most one slot per status write that still waits for
-  // its B. The bound below leaves that allowance out, so it is stricter than the rule and fails in tests
-  // that recycle slots at once: counting those writes waits for RyuSimAlt #1079 (ss 7.C, Task 15). HEAD
-  // past TAIL wraps to ~2^16 and always fails.
+  // its B. h_st_out and c_st_out count those at the port, by write ID; when there are none,
+  // TAIL - HEAD <= size. HEAD past TAIL wraps to ~2^16 and always fails.
+  // Two named counters are a workaround: an assertion that reads an element of a fixed-size array
+  // doesn't build on RyuSim (https://github.com/Seiraiyu/RyuSimAlt/issues/1079). David decided on
+  // 2026-12-30 to allow it; the check is the same as with one array of two.
+  int unsigned h_st_out;           // status writes accepted, B not yet taken
+  int unsigned c_st_out;
+  bit          h_st_kind [$];      // per write ID, oldest first: is it a status write?
+  bit          c_st_kind [$];
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      h_st_out = 0;
+      c_st_out = 0;
+      h_st_kind.delete();
+      c_st_kind.delete();
+    end else begin
+      if (m_awvalid && m_awready) begin
+        bit st;
+        st = u_mem.is_ring(m_awaddr);
+        if (m_awid[0]) begin
+          c_st_kind.push_back(st);
+          if (st) c_st_out++;
+        end else begin
+          h_st_kind.push_back(st);
+          if (st) h_st_out++;
+        end
+      end
+      if (m_bvalid && m_bready) begin
+        if (m_bid[0]) begin
+          if (c_st_kind.pop_front()) c_st_out--;
+        end else begin
+          if (h_st_kind.pop_front()) h_st_out--;
+        end
+      end
+    end
+  end
   a_credit: assert property (@(posedge clk) disable iff (!rst_n)
     u_dut.u_h2c.beat |-> u_dut.u_h2c.buf_ready)
     else begin $error("H2C read beat with no buffer room"); `SS_CHECK(0, "H2C read credit") end
   a_h_head: assert property (@(posedge clk) disable iff (!rst_n)
     16'(u_dut.h_tail - u_dut.h_head)
-      <= (16'd1 << u_dut.h_ring_log2))
+      <= (16'd1 << u_dut.h_ring_log2) + 16'(h_st_out))
     else begin $error("H2C HEAD passed TAIL"); `SS_CHECK(0, "H2C head/tail") end
   a_c_head: assert property (@(posedge clk) disable iff (!rst_n)
     16'(u_dut.c_tail - u_dut.c_head)
-      <= (16'd1 << u_dut.c_ring_log2))
+      <= (16'd1 << u_dut.c_ring_log2) + 16'(c_st_out))
     else begin $error("C2H HEAD passed TAIL"); `SS_CHECK(0, "C2H head/tail") end
 
   // Soft reset (design 1670; plan 4.A decision 6: "no AXI response can arrive for a request the reset
