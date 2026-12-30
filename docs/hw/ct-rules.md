@@ -105,11 +105,14 @@ repeat's verdict line isn't used: "After a repeat" decides.
 |---|---|---|
 | **Possible leak in the engine** | `SSLIB_FINDING` | Stop all steps. Tell the coxswain at once. Nothing is run again until the coxswain says so. Sentence (a) is dropped |
 | **Wrong answer** | `CHECK FAILED` that isn't a setup fault, with `verdict=none`, or a failed sweep without a finding | Stop all steps and tell the coxswain. It is a correctness fault, not a timing result |
-| **Invalid run** | `KIT_RESULT` fails for anything but `detail=command`; or `SSDRV_RESULT` fails with a detail that doesn't start with `ct_`; or no verdict line | Its clean and inconclusive verdicts don't count. **A detection in it does:** see "Once detected" below. All its figures are reported. Find the cause and tell the coxswain. Then the step may run once more, with the same seed, for the comparisons that weren't detected (`ct-dec` or `ct-enc` if only one is left). A second invalid run of one step ends the runs |
+| **Invalid run** | `KIT_RESULT` fails for anything but `detail=command`; or `SSDRV_RESULT` fails with a detail that doesn't start with `ct_`; or the `SSDRV_RESULT` line has `kernel_bad`, `dmar`, `card_lost` or `card_reset_lines` above 0, whatever its detail; or no verdict line | Its clean and inconclusive verdicts don't count. **A detection in it does:** see "Once detected" below. All its figures are reported. Find the cause and tell the coxswain. Then the step may run once more, with the same seed, for the comparisons that weren't detected (`ct-dec` or `ct-enc` if only one is left). A second invalid run of one step ends the runs |
 | **Void session** | in `ct-a`: AA's line isn't `verdict=pass errors=0`, or KNOWN or INJECT is `missed` | Steps 2 and 3 don't run. Tell the coxswain. **If AA is `inconclusive` or `repeat`, the runs end and the coxswain decides.** For `repeat` that holds in an invalid run too. More of the same noise won't help, and a false detection is too rare (1 in 20,000) to be put down to chance. Otherwise (KNOWN or INJECT `missed`, or AA's relabelling check failed) `ct-a` may run once more, with seed 6000, if that is unused. Void again: the runs end |
 | **Detection** | `verdict=repeat` | Tell the coxswain before anything else. Then one repeat of that comparison alone, with seed 5000. Never a second |
 | **Inconclusive** | `verdict=inconclusive` | Final. Not repeated, and the sample isn't enlarged. Go on with the next comparison |
 | **Pass** | `verdict=pass` | Final. Go on |
+
+**The interrupt check is skipped when the detail is `ct_...`,** because the script stops before it. No other line shows it,
+so the record says so for such a run.
 
 **`pass` with errors.** AA's relabelling check can fail while its line says `verdict=pass errors=1`. That is a void
 session, not a pass. In every other comparison, a `pass` or `detected` with errors above 0 has one possible cause: the
