@@ -73,6 +73,8 @@ loopback loop 32
 loopback rate 20000
 engine rate 200
 loopback latency 2000
+loopback procs 2 rate 2000
+loopback times 2000
 loopback recover
 engine latency 50
 engine cycles 30

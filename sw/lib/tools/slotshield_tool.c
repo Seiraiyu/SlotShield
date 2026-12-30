@@ -14,6 +14,7 @@
        latency N        N jobs one at a time: p50 and p99 in microseconds
                         Both also print the CPU time a job costs, in microseconds (ss 7.C): the
                         caller's in user space and in the kernel, and the driver's two threads'
+       times N          (debug driver builds) rate N, and where the driver's time went
        recover          (debug driver builds) a wedged card: jobs time out, the driver resets the
                         card, every job comes back (loopback; plan 6.C)
        reset N          (debug driver builds) N soft resets with jobs in flight: none gets another
@@ -317,6 +318,36 @@ static int hold(ss_ctx *c) {
     return 0;
   }
   return ioctl(ss_fd(c), SS_IOC_DBG_HOLD) ? -errno : 0;
+}
+
+/* The driver's debug tuning (SS_IOC_DBG_TUNE); the fake has none, and says yes */
+static int tune(ss_ctx *c, uint32_t us, uint32_t timing) {
+  struct ss_dbg_tune t = {us, timing};
+  if (fk) return 0;
+  return ioctl(ss_fd(c), SS_IOC_DBG_TUNE, &t) ? -errno : 0;
+}
+
+/* times: rate with the driver's counters on. Per job, in nanoseconds; the shares overlap as the UAPI says. */
+static int m_times(ss_ctx *c, unsigned long n) {
+  struct ss_dbg_times t = {0};
+  char fig[256];
+  double j;
+  int r, e;
+  if ((r = tune(c, SS_DBG_KEEP, 1))) {
+    printf("times: refused (%s): not a debug build of the driver\n", strerror(-r));
+    return result("times", "", 1);
+  }
+  e = m_rate(c, n);
+  if (!fk && ioctl(ss_fd(c), SS_IOC_DBG_TIMES, &t)) e = 1;
+  if (tune(c, SS_DBG_KEEP, 0)) e = 1;
+  j = t.jobs ? (double)t.jobs : 1;
+  snprintf(fig, sizeof fig,
+           "jobs=%llu submits=%llu irqs=%llu mmio_reads=%llu ticks=%llu submit_ns=%.0f copy_ns=%.0f irq_ns=%.0f "
+           "irq_wait_ns=%.0f mmio_ns=%.0f",
+           (unsigned long long)t.jobs, (unsigned long long)t.submits, (unsigned long long)t.irqs,
+           (unsigned long long)t.mmio_reads, (unsigned long long)t.ticks, (double)t.submit_ns / j, (double)t.copy_ns / j,
+           (double)t.irq_ns / j, (double)t.irq_wait_ns / j, (double)t.mmio_ns / j);
+  return result("times", fig, (unsigned long)(e != 0));
 }
 
 /* recover: plan 6.C's recovery check, on a debug build of the driver. With the hold on, the card
@@ -785,6 +816,7 @@ static int run(const char *mode, const char *word) {
   else if (!strcmp(mode, "loop")) rc = m_loop(c, arg);
   else if (!strcmp(mode, "rate")) rc = m_rate(c, arg);
   else if (!strcmp(mode, "latency")) rc = m_latency(c, arg);
+  else if (!strcmp(mode, "times")) rc = m_times(c, arg);
   else if (!strcmp(mode, "recover")) rc = m_recover(c);
   else if (!strcmp(mode, "reset")) rc = m_reset(c, arg);
   else if (!strcmp(mode, "kill")) rc = m_kill(c, arg);
@@ -825,7 +857,7 @@ static int m_procs(unsigned p, const char *mode, const char *arg) {
 
 static int usage(void) {
   fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F]\n"
-                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | recover | reset N | kill N | cycles N |\n"
+                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | times N | recover | reset N | kill N | cycles N |\n"
                   "       ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
   return 2;
 }

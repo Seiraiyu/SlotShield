@@ -378,6 +378,13 @@ run cost "$A"
 expect "cost: rate and latency, one process and four" 0 "result=pass" "rate=0" "latency=0" "rate-4=0" "latency-4=0"
 check "cost: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 200000;latency 10000;procs 4 rate 50000;procs 4 latency 10000;"
 
+# times: a debug build only
+run times "$A"
+expect "times: refused without debug" 1 "detail=times_needs_debug"
+run times "$A" debug
+expect "times: on a debug build" 0 "result=pass" "times=0"
+check "times: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;times 200000;"
+
 # handback: the driver, then VFIO, then the driver again
 run handback "$A"
 expect "handback: driver, VFIO sweep, driver" 0 "result=pass" "before=0" "vfio=0" "after=0" "probe=3"

@@ -23,6 +23,7 @@
 #   cost      (release build) info, then what a job costs in CPU time, with the driver's threads and the
 #             caller apart (ss 7.C): rate 200000 and latency 10000 in one process, then the same in 4
 #             processes (50000 and 10000 jobs each)
+#   times     (debug) info, then slotshield-tool times 200000: where the driver's time goes (ss 7.C)
 #   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
 #   kat       (engine) info, then every NIST ML-KEM-768 case and both check sets. The jobs must come
 #             back by interrupt (irq_check below), or in poll mode with none
@@ -475,6 +476,12 @@ case $MODE in
     tool rate-4 procs 4 rate 50000 || fin fail rate_4
     tool latency-4 procs 4 latency 10000 || fin fail latency_4
     ;;
+  times)
+    case " $OPTS " in *" debug "*) ;; *) fin fail times_needs_debug ;; esac
+    lib
+    info
+    tool times times 200000 || fin fail times
+    ;;
   handback) lib; handback ;;
   einfo) IMG=2; lib; info ;;
   kat) IMG=2; lib; info; tool kat kat || fin fail kat; irq_check kat ;;
@@ -496,7 +503,7 @@ case $MODE in
     tool kat kat || fin fail kat_after_reset
     ;;
   *)
-    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc <commit> [poll] [debug] [seed=N]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc <commit> [poll] [debug] [seed=N]"
     exit 2
     ;;
 esac
