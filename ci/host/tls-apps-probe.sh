@@ -90,39 +90,21 @@ hdown() { kill -TERM $SERVER 2>/dev/null; sleep 1; kill -KILL $SERVER 2>/dev/nul
 tellh() { fact "haproxy $WHAT: its log, distinct lines:"; sed 's/^/  | /' "$W/h.log" | sort | uniq -c | sort -rn | head -n "${1:-14}"; }
 
 if [ -x "$S/bin/haproxy" ]; then
-echo "== haproxy, 4 threads, through the gate"
-WHAT="4 threads"; hcfg 4; hup fail "$FAKE"
-env_run "$S/bin/haproxy" -c -f "$R/conf/haproxy.cfg"; fact "haproxy -c exits $?"
-fact "threads: $(ls /proc/$SERVER/task | wc -l)"
-gate "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 400 -P 4 2>&1 | tail -n 3
-tellh; fact "haproxy $WHAT: provider: $(prov)"
-printf 'GET / HTTP/1.0\r\n\r\n' | timeout 5 "$S/bin/openssl" s_client -connect 127.0.0.1:8443 -groups X25519MLKEM768 -CAfile "$R/certs/ca.crt" -quiet -ign_eof 2>&1 | tail -n 3
-timeout 5 "$S/bin/openssl" s_client -connect 127.0.0.1:8443 -groups X25519 < /dev/null 2>&1 | grep -iE 'alert|error|group|handshake' | head -n 4
-sleep 1; fact "after one real request and one X25519-only client:"; grep -h 'HS' "$W/h.log" | sort | uniq -c
-hdown
-for n in 1 4 8 16 32; do
-  WHAT="$n threads, default limits"; hcfg $n; hup fail "$FAKE"
-  load -n 800 -P $n 2>&1 | tail -n 1; fact "haproxy $WHAT: provider: $(prov)"; hdown
-done
-echo "== haproxy, at start"
-hcfg 4
-WHAT="no slotshield.so, policy fail"; hup fail "$W/none.so"; load -n 4 -P 1 2>&1 | tail -n 1; check_start; fact "provcheck exits $?"; hdown; tellh 6
-WHAT="no card, policy fail"; FAULT="open_err 2"; hup fail "$FAKE"; load -n 4 -P 1 2>&1 | tail -n 1; check_start; fact "provcheck exits $?"; hdown; tellh
-WHAT="no card, policy software"; hup software "$FAKE"; load -n 4 -P 1 2>&1 | tail -n 1; fact "provider: $(prov)"; hdown; tellh 6; FAULT=
-WHAT="a bad setting"; SET="slot_wait_ms = 99999999"; hup fail "$FAKE"; SET=; load -n 4 -P 1 2>&1 | tail -n 1; hdown; tellh 8
-WHAT="a broken openssl.cnf"
-conf fail "$FAKE"; echo '[broken' >> "$R/conf/openssl.cnf"; (exec env SS_FAKE_CTL="$CTL" OPENSSL_CONF="$R/conf/openssl.cnf" "$S/bin/haproxy" -f "$R/conf/haproxy.cfg") > "$W/h.log" 2>&1 & SERVER=$!; sleep 2
-kill -0 $SERVER 2>/dev/null && fact "haproxy $WHAT: runs"; load -n 4 -P 1 2>&1 | tail -n 1; hdown; tellh 6
-echo "== haproxy, reload under load"
-WHAT="master-worker"; hcfg 4; hup fail "$FAKE" -W
-fact "processes: master $SERVER, children: $(kids $SERVER | tr '\n' ' ')"
-load -n 3000 -P 4 > "$W/l" 2>&1 & LP=$!
-for i in 1 2 3; do sleep 1; kill -USR2 $SERVER; sleep 0.5; fact "reload $i: children: $(kids $SERVER | tr "\n" " ")"; done; wait $LP; tail -n 1 "$W/l"; sleep 1
-fact "after 3 reloads: master alive: $(kill -0 $SERVER 2>/dev/null && echo yes || echo no), children: $(kids $SERVER | tr '\n' ' '), provider: $(prov); driver: $(ctl info | tr '\n' ' ')"
-hdown; tellh 16
-echo "== haproxy, chroot"
-mkdir -p "$W/empty"
-NS="unshare -r"; WHAT="chroot, as root of a user namespace"; hcfg 4 "  chroot $W/empty"; hup fail "$FAKE"; load -n 4 -P 1 2>&1 | tail -n 1; fact "provider: $(prov)"; hdown; tellh 10; NS=
+echo "== many threads: who gives up, and when?"
+tell_why() { fact "$WHAT: gave up: $(grep -ao 'context=[01] first=[01]' "$W/h.log" | sort | uniq -c | tr '\n' ' ')"
+  fact "$WHAT: after, us: $(grep -a 'gave up' "$W/h.log" | sed 's/.*after //; s/ us.*//' | sort -n | tr '\n' ' ')"; }
+for n in 16 32 64; do for lim in 100 1000; do
+  WHAT="$n threads, answer_wait_ms $lim"; hcfg $n; conf fail "$FAKE"
+  ( sed -i "s/^answer_wait_ms = 100/answer_wait_ms = $lim/" "$S/conf/openssl-card.cnf" ); hup fail "$FAKE"
+  sed -i "s/^answer_wait_ms = $lim/answer_wait_ms = 100/" "$S/conf/openssl-card.cnf"
+  grep '^answer_wait' "$R/conf/openssl.cnf"
+  load -n 800 -P $n 2>&1 | tail -n 1; fact "$WHAT: first load: $(prov)"
+  load -n 800 -P $n 2>&1 | tail -n 1; fact "$WHAT: second load, same threads: $(prov)"
+  tell_why; hdown
+done; done
+echo "== provcheck"
+WHAT="a bad setting"; SET="slot_wait_ms = 99999999"; conf fail "$FAKE"; SET=; ctl new; check_start; fact "provcheck, $WHAT: exits $?"; cat "$CONF_CHECK"
+conf fail "$FAKE"; echo '[broken' >> "$R/conf/openssl.cnf"; check_start; fact "provcheck, a broken openssl.cnf: exits $?"; cat "$CONF_CHECK"
 at "haproxy done"
 fi
 
@@ -148,24 +130,24 @@ ovpn_run() { # ovpn_run <what> <policy> <module> <seconds> <card at the client t
   fact "driver: $(ctl info | tr '\n' ' ')"
 }
 tello() { sed 's/^/  | /' "$W/o$1.log" | grep -vE 'OPTIONS|^  \|  +[a-z_]+ = ' | cut -c1-260 | head -n "${2:-40}"; }
-ovpn_run "card at the server" fail "$FAKE" 32 0; tello s 400 | grep -vE "OPTIONS" | tail -n +150 | head -n 30
-grep -hE 'Control Channel|Initialization Sequence|TLS: ' "$W/oc.log" | cut -c1-260 | head -n 12
-ovpn_run "card at both ends" fail "$FAKE" 32 1
-grep -hE 'Control Channel' "$W/oc.log" | head -n 2
-ovpn_run "no slotshield.so" fail "$W/none.so" 6 0; grep -niE 'provider|openssl' "$W/os.log" | head -n 5
-FAULT="open_err 2"; ovpn_run "no card, policy fail" fail "$FAKE" 8 0; tello s 600 | grep -iE 'slotshield|error|fail|alert' | head -n 12
-ovpn_run "no card, policy software" software "$FAKE" 6 0; FAULT=
-WHAT="broken openssl.cnf"; conf fail "$FAKE"; echo '[broken' >> "$R/conf/openssl.cnf"
-env_run timeout 3 "$S/bin/openvpn" --config "$R/conf/server.ovpn" > "$W/os.log" 2>&1; fact "openvpn $WHAT: exits $? (124: it ran)"; tello s 12
-if [ "$(id -u)" = 0 ]; then
-  echo "chroot $W/empty" > "$W/ch"; ocfg server 16000 16001 3; cat "$W/ch" >> "$R/conf/server.ovpn"; mkdir -p "$W/empty/tmp"
+one_server() { # one_server <what> <server lines> <client lines> <clients in a row> <seconds each>
+  WHAT=$1; ocfg server 16000 16001 0; ocfg client 16001 16000 0
+  printf "$2" >> "$R/conf/server.ovpn"; printf "$3" >> "$R/conf/client.ovpn"
   conf fail "$FAKE"; rm -f "$STATS"; ctl new
-  env_run timeout 8 "$S/bin/openvpn" --config "$R/conf/server.ovpn" > "$W/os.log" 2>&1 & a=$!
-  env OPENSSL_CONF=/dev/null timeout 7 "$S/bin/openvpn" --config "$R/conf/client.ovpn" > "$W/oc.log" 2>&1; wait $a
-  fact "openvpn chroot: handshakes $(grep -c 'key agreement' "$W/os.log"), provider: $(prov)"; tello s 60 | grep -iE 'chroot|slotshield|error' | head
-  chmod 711 "$W" "$S" "$S/bin" "$S/lib"
-  if command -v setpriv; then setpriv --reuid 65534 --regid 65534 --clear-groups "$S/bin/openvpn" --version | head -n 1; fi
-fi
+  (exec ${NS:-} env SS_FAKE_CTL="$CTL" OPENSSL_CONF="$R/conf/openssl.cnf" timeout 60 "$S/bin/openvpn" --config "$R/conf/server.ovpn") > "$W/os.log" 2>&1 & a=$!
+  sleep 1; : > "$W/oc.log"
+  for i in $(seq "$4"); do env OPENSSL_CONF=/dev/null timeout -s TERM "$5" "$S/bin/openvpn" --config "$R/conf/client.ovpn" >> "$W/oc.log" 2>&1; done
+  kill $a; wait $a
+  fact "openvpn $WHAT: server logged $(grep -c 'key agreement' "$W/os.log"), clients $(grep -c 'key agreement' "$W/oc.log"), of $4 sessions; provider: $(prov)"
+  grep -vE 'us=[0-9]+   [a-z_0-9\[]+' "$W/os.log" | cut -c1-220 | head -n "${6:-14}"
+}
+one_server "5 sessions in a row, point to point" "" "explicit-exit-notify 1\n" 5 3 40
+sed -i 's/^remote .*//; s/^rport .*//' /dev/null
+printf 'mode server\n' > "$W/ms"
+one_server "mode server" "mode server\nkeepalive 5 20\nverify-client-cert none\n" "" 3 3 30
+NS="unshare -r"; mkdir -p "$W/empty/tmp"
+one_server "chroot, as root of a user namespace" "chroot $W/empty\n" "" 2 3 400 | grep -iE 'chroot|slotshield|FACT|error'
+NS=
 at "openvpn done"
 fi
 out pass

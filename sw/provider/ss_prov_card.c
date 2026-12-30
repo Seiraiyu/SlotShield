@@ -191,8 +191,14 @@ static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
     struct ss_mlkem768_op o = {b->op, b->a, b->b, b->x, b->y, 0};
     unsigned seen;
     int rc;
+    struct thread_ctx *was = pthread_getspecific(p->key);
+    int fresh = !was || !was->c;
     struct thread_ctx *t = get(p, &all);
-    if (!t || !enough(&all)) return SS_BE_FAIL;
+    if (!t || !enough(&all)) {
+      ss_prov_log("DRAFT gave up before its own job: context=%d first=%d after %llu us", t != NULL, fresh,
+                  (unsigned long long)((now_ns() - (all.end - p->slot_wait_ns - p->answer_wait_ns)) / 1000u));
+      return SS_BE_FAIL;
+    }
     if (try) SS_COUNT(p, RETRY); /* the same m and key give the same answer: there is no second secret */
     limits(t->c, &all);
     seen = t->outage;
