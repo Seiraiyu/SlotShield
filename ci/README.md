@@ -3197,6 +3197,7 @@ host run on Subaya. The commits are on `evidence/ss-ct-a`, the mutations' on the
 | Job | Run | Commit | Log sha256 | Result |
 |---|---|---|---|---|
 | `sw-build` (Task 1, red) | 33662 | 5a01dc3 | `41fd18f6cfb248178212a1271e03aadd5a9e2fdb2c66363f6ceb9328e3ccf66e` | fail, as expected (red): no `ss_mlkem_prog_cycles` yet |
+| `sw-build` (Task 1) | 33663 | 1bf4474 | `3e2da712954887faabd84e5a5ccbe3e2e9b5a22d569afabafc3a24687dd52668` | pass |
 
 ## Subaya and RyuSim issues
 

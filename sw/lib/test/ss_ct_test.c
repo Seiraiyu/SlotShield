@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "ss_checks.h"
+#include "ss_ct_stats.h"
 #include "ss_mlkem.h"
 #include "ss_mlkem_prog_exec.h"
 #include "ss_vectors.h"
@@ -76,10 +77,113 @@ static void t_cycles(void) {
   T(ss_mlkem_prog_cycles(9, ek, &smp, &job) == -1, "an unknown op has no prediction");
 }
 
+static int near(double a, double b, double e) { return fabs(a - b) <= e; }
+
+/* ---- statistics ---- */
+static void t_worked(void) {
+  /* Class 0: 1 2 3 4 5 (mean 3, variance 2.5). Class 1: 3 5 7 9 11 (mean 7, variance 10).
+     t = 4 / sqrt(2.5/5 + 10/5) = 4 / sqrt(2.5) = 2.5298 */
+  uint32_t s[10];
+  struct ss_ct_limits l = {1000, 1000, 5};
+  struct ss_ct_stats o;
+  for (unsigned i = 0; i < 5; i++) {
+    s[2 * i] = 1 + i;
+    s[2 * i + 1] = (3 + 2 * i) | SS_CT_CLASS;
+  }
+  ss_ct_compute(s, 10, &l, &o);
+  T(near(o.t[SS_CT_ALL], 2.5298, 1e-3) && near(o.t[SS_CT_P90], 2.5298, 1e-3), "Welch's t, worked by hand");
+  T(near(o.diff, 4, 1e-6) && near(o.shrink, 1, 1e-6), "the difference; a crop above every sample shrinks nothing");
+  T(near(o.ci99, 2.576 * sqrt(2.5), 1e-3) && near(o.resolve, 5.78 * sqrt(2.5), 1e-3), "interval and resolution");
+  l.p99 = l.p90 = 5; /* class 1 keeps 3 and 5: mean 4, variance 2: t = 1 / sqrt(2.5/5 + 2/2) = 0.8165 */
+  ss_ct_compute(s, 10, &l, &o);
+  T(near(o.t[SS_CT_P90], 0.8165, 1e-3), "the crop keeps samples up to its limit, the same for both classes");
+  /* tail: class 0 has none of 5, class 1 has 3 of 5: 0.6 / sqrt(0.3/5) = 2.4495 */
+  T(near(o.t[SS_CT_TAIL], 2.4495, 1e-3), "the share above the limit");
+  /* spread: squares about the mean, 4 1 0 1 4 (mean 2, variance 3.5) and 1 1 (mean 1, variance 0):
+     t = -1 / sqrt(3.5/5) = -1.1952 */
+  T(near(o.t[SS_CT_VAR], -1.1952, 1e-3), "the spread");
+}
+
+static double gauss(uint64_t *s) {
+  double u = 0;
+  for (unsigned i = 0; i < 12; i++) u += (double)(ss_ct_rand(s) >> 11) * 0x1p-53;
+  return u - 6;
+}
+
+static void t_pilot(void) {
+  static uint32_t s[20000];
+  struct ss_ct_limits l;
+  uint64_t r = 7;
+  for (unsigned i = 0; i < 20000; i++) s[i] = i + 1000;
+  T(ss_ct_pilot(s, 20000, 1, 100000000, &l) == 0 && l.p90 == 18999 && l.p99 == 20799, "the pilot's percentiles");
+  /* 0..17999 evenly: variance 18000^2/12 = 2.7e7; n = 2 x 2.7e7 x 0.578^2 = 18.04 million */
+  T(near(l.n, 18040750, 20000), "the sample size from the pilot's spread below p90");
+  ss_ct_pilot(s, 20000, 60000, 1000000, &l);
+  T(l.n == 1000000, "never above the cap");
+  for (unsigned i = 0; i < 20000; i++) s[i] = (uint32_t)(100000 + 100 * gauss(&r));
+  ss_ct_pilot(s, 20000, 60000, 1000000, &l);
+  T(l.n == 60000, "never below the floor");
+}
+
+static void t_null(void) {
+  /* 1,000 comparisons with no difference: 5,000 statistics, about 0.03 false alarms expected */
+  static uint32_t s[4000];
+  struct ss_ct_limits l;
+  struct ss_ct_stats o;
+  uint64_t r = 11;
+  unsigned hits = 0, wide = 0;
+  double sum = 0, sq = 0;
+  for (unsigned k = 0; k < 1000; k++) {
+    for (unsigned i = 0; i < 4000; i++)
+      s[i] = (uint32_t)(100000 + 300 * gauss(&r)) | (ss_ct_rand(&r) >> 63 ? SS_CT_CLASS : 0);
+    ss_ct_pilot(s, 4000, 1, 10, &l);
+    ss_ct_compute(s, 4000, &l, &o);
+    for (unsigned i = 0; i < SS_CT_NSTAT; i++) hits += fabs(o.t[i]) >= SS_CT_T;
+    wide += fabs(o.t[SS_CT_P90]) > 1.96;
+    sum += o.t[SS_CT_P90];
+    sq += o.t[SS_CT_P90] * o.t[SS_CT_P90];
+  }
+  printf("no difference, 1000 times: %u detections, %u beyond 1.96, sd %.3f\n", hits, wide, sqrt(sq / 1000 - sum * sum / 1e6));
+  T(hits <= 1, "no more false alarms than the threshold predicts");
+  T(wide >= 25 && wide <= 80, "about 1 in 20 beyond 1.96, as for a normal distribution");
+}
+
+static void t_judge(void) {
+  struct ss_ct_stats a = {.resolve = 10}, b = a, c = a, d = a, wide = {.resolve = 20.1};
+  a.t[SS_CT_P90] = 4.6;
+  b.t[SS_CT_P90] = -4.6;
+  c.t[SS_CT_TAIL] = 9;
+  T(ss_ct_judge(&d, NULL) == SS_CT_PASS, "nothing found, enough resolution: pass");
+  T(ss_ct_judge(&wide, NULL) == SS_CT_INCONCLUSIVE, "nothing found, too little resolution: inconclusive");
+  T(ss_ct_judge(&a, NULL) == SS_CT_REPEAT, "a detection asks for the repeat");
+  T(ss_ct_judge(&a, &a) == SS_CT_LEAK, "the same detection twice: a leak");
+  T(ss_ct_judge(&a, &d) == SS_CT_INCONCLUSIVE, "a clean repeat doesn't make it a pass");
+  T(ss_ct_judge(&a, &b) == SS_CT_INCONCLUSIVE, "nor does the opposite sign");
+  T(ss_ct_judge(&a, &c) == SS_CT_INCONCLUSIVE, "nor another statistic");
+}
+
+static void t_known(void) {
+  struct ss_ct_stats o = {.diff = 20, .ci99 = 4.5, .shrink = 0.7};
+  o.t[SS_CT_P90] = 11.5;
+  T(ss_ct_known_ok(&o, 20), "known found at its size");
+  o.diff = 20 * o.shrink;
+  T(!ss_ct_known_ok(&o, 20), "known's size without the crop's correction is refused");
+  o.diff = 24.6;
+  T(!ss_ct_known_ok(&o, 20), "and one just outside the interval");
+  o.diff = 20;
+  o.t[SS_CT_P90] = 4.4;
+  T(!ss_ct_known_ok(&o, 20), "and one that wasn't detected");
+}
+
 int main(int argc, char **argv) {
   const char *part = argc == 4 ? argv[1] : "";
   if (!strcmp(part, "stats")) {
     t_cycles();
+    t_worked();
+    t_pilot();
+    t_null();
+    t_judge();
+    t_known();
   } else {
     fprintf(stderr, "usage: ss-ct-test stats|clean|spoiled <dir> <seed>\n");
     return 2;
