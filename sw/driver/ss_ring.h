@@ -84,7 +84,7 @@ struct ss_ring_stats {
 	u64 timeouts;
 	u64 resets;
 	u64 ring_errors;
-	u64 mid_answer;			/* resets that cut an answer's C2H write short */
+	u64 mid_answer;			/* resets that found (part of) an answer without its status */
 };
 
 struct ss_ring {
@@ -165,6 +165,16 @@ int ss_ring_post(struct ss_ring *r, void *owner, void *priv, u32 len, u8 **buf, 
 static inline u32 ss_ring_file_room(const struct ss_ring *r, u32 inflight, u32 queued)
 {
 	return inflight + queued >= r->n ? 0 : r->n - inflight - queued;
+}
+
+/*
+ * Nothing is left to collect: every job was handed to done(), and every request's slot was seen
+ * DONE and its buffer wiped. An answer can be here before its own request's status, so a caller
+ * that stops reaping while only inflight is 0 would leave that request in the buffer.
+ */
+static inline int ss_ring_idle(const struct ss_ring *r)
+{
+	return !r->inflight;
 }
 
 void ss_ring_unreserve(struct ss_ring *r);

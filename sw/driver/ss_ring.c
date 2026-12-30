@@ -187,9 +187,10 @@ static int ss_ring_quiesce(struct ss_ring *r)
 }
 
 /*
- * After ss_ring_quiesce() and before the wipe: did the reset cut an answer short? Every posted C2H
- * buffer was wiped, and an answer's first word is never 0, so the first buffer with no status yet
- * holds something only if the card was part way through writing an answer to it.
+ * After ss_ring_quiesce() and before the wipe: is there an answer whose status never came? Every
+ * posted C2H buffer was wiped, and an answer's first word is never 0, so the first buffer with no
+ * status yet holds something only if the card had begun to write an answer to it. The answer may be
+ * whole: since ss 7.C the card starts the next one before it writes this one's status.
  */
 static int ss_ring_mid_answer(const struct ss_ring *r)
 {

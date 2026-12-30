@@ -47,7 +47,7 @@ struct ss_info {
 	__u64 resets;
 	__u64 ring_errors;
 	__u64 irqs;
-	__u64 mid_answer; /* resets that found an answer part way into host memory (version 3) */
+	__u64 mid_answer; /* resets that found an answer, whole or part, without its status (version 3) */
 	__u32 irq_hold_us; /* least time between two interrupts, 0 if none (version 4) */
 	__u32 reserved;	   /* 0 */
 };

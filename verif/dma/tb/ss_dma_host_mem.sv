@@ -65,6 +65,7 @@ module ss_dma_host_mem #(
   longint unsigned ring_lo [2];
   longint unsigned ring_hi [2];
   int unsigned     lat_fix = 0;         // set_port: cycles from a read's AR to its first beat, at least
+  bit              hold_w = 1'b0;       // set_hold_w
   int unsigned     rd_max = 8;          // set_port: reads accepted and not finished
   longint unsigned now = 0;             // cycles, for lat_fix
   longint unsigned rq_due [$];          // per accepted read: when its first beat may come
@@ -135,6 +136,10 @@ module ss_dma_host_mem #(
   function automatic void set_timing(int unsigned stall, int unsigned lat);
     stall_pct = stall;
     lat_max   = lat;
+  endfunction
+  // While on, no W beat is accepted (dma-starve puts C2H's give-up cycle against it).
+  function automatic void set_hold_w(bit on);
+    hold_w = on;
   endfunction
   function automatic void set_port(int unsigned lat, int unsigned reads);
     lat_fix = lat;
@@ -287,7 +292,7 @@ module ss_dma_host_mem #(
           end
         end
       end
-      wready <= (wq_addr.size() > 0) && go();
+      wready <= (wq_addr.size() > 0) && go() && !hold_w;
 
       // ── B ──
       if (bvalid && bready) begin

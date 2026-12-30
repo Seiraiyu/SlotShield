@@ -608,6 +608,37 @@ static void t_post(void) {
   ss_fake_free(&f);
 }
 
+/* An answer can reach host memory before its own request's status (the two channels don't wait for each
+   other). Until that status is seen the request stays in its buffer, so the ring isn't idle and the
+   driver's thread must not rest (ss 7.C, the driver's review). */
+static void t_idle(void) {
+  static uint8_t in[256], out[256];
+  struct ss_fake f;
+  struct ss_cpl c;
+  struct ss_job j;
+  uint8_t *req, *st;
+  uint32_t keep, zero = 0;
+  if (ss_fake_init(&f, 0, 2, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  T(ss_ring_idle(&f.ring), "idle: a new ring is");
+  fill(in, sizeof in);
+  j = job(1, in, sizeof in, out, sizeof out);
+  T(ss_fake_submit(&f, &j, 1) == 1 && !ss_ring_idle(&f.ring), "idle: not with a job on the card");
+  req = f.buf[0][0];
+  st = (uint8_t *)f.mem.desc[0] + 16; /* slot 0's status word: not there yet */
+  memcpy(&keep, st, 4);
+  memcpy(st, &zero, 4);
+  T(ss_fake_reap(&f, &c, 1) == 1 && c.err == 0 && f.ring.inflight == 0, "idle: the answer comes first");
+  T(memcmp(req + 8, in + 8, sizeof in - 8) == 0, "idle: the request is still in its buffer");
+  T(!ss_ring_idle(&f.ring), "idle: not while a request waits for its status");
+  memcpy(st, &keep, 4);
+  T(ss_fake_reap(&f, &c, 1) == 0 && wiped(&f), "idle: its status comes, and the buffer is wiped");
+  T(ss_ring_idle(&f.ring), "idle: now it is");
+  ss_fake_free(&f);
+}
+
 /* Plan 7.C: buffers are wiped by the length used, so jobs that shrink must leave nothing of the longer
    ones before them, at every length and with answers of another length than the request. */
 static void t_partial_wipe(int engine) {
@@ -706,6 +737,7 @@ int main(void) {
   t_unload_fails();
   t_straggler();
   t_post();
+  t_idle();
   t_partial_wipe(0);
   t_partial_wipe(1);
   t_irq();
