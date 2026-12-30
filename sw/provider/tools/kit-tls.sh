@@ -45,6 +45,8 @@ quit() { # our load, nginx, the scratch directory: on every way out. Background 
   trap '' TERM INT HUP
   # shellcheck disable=SC2046
   for j in $LOADER $BG; do kill $j $(kids $j) 2>/dev/null; done
+  # shellcheck disable=SC2086
+  [ -z "$BG" ] || wait $BG 2>/dev/null # one that holds the card must be gone before the driver is unloaded
   down
   rm -rf "$W"
 }
@@ -74,11 +76,11 @@ nap() { # nap <least ms> <most ms>
 # --- a load that runs until it is told to stop -------------------------------------------------------
 busy() { # busy <processes> <what>: rounds of 500 handshakes, one TLS_RESULT line each in $W/rounds.
          # Fails unless a round with handshakes ends within 30 s. Later rounds may fail; that is what we look at
-  rm -f "$W/stop"
+  rm -f "$W/stop" "$W/broke"
   : > "$W/rounds"
   ( while [ ! -e "$W/stop" ]; do
       $C_ON "${KIT_LOAD:-$S/bin/ss-tlsload}" -C "$R/certs/ca.crt" -n 500 -P "$1" > "$W/round" 2>> "$W/load.err"
-      grep '^TLS_RESULT ' "$W/round" >> "$W/rounds" || break # a client that doesn't run: don't start it for ever
+      grep '^TLS_RESULT ' "$W/round" >> "$W/rounds" || { : > "$W/broke"; break; } # a client that doesn't run: don't start it for ever
       grep -q ' handshakes=0 ' "$W/round" && sleep 0.2
     done ) &
   LOADER=$!
@@ -94,11 +96,14 @@ busy() { # busy <processes> <what>: rounds of 500 handshakes, one TLS_RESULT lin
   return 1
 }
 worked() { # worked <what>: after calm. "None lost" says something only about a load that the card served
+  is "$1: the load ran to the end" $LIVE yes
   is "$1: handshakes under load, and the card did encapsulations" \
     "$([ "$DONE" -gt 0 ] && echo yes) $([ -n "$(rose encaps)" ] && echo yes)" "yes yes"
 }
-calm() { # let the round finish, and add up: DONE, LOST, SLOWEST
+calm() { # let the round finish, and add up: DONE, LOST, SLOWEST. LIVE: it was still running when we came
   [ -n "$LOADER" ] || return 0
+  LIVE=no
+  if [ ! -e "$W/broke" ] && kill -0 $LOADER 2>/dev/null; then LIVE=yes; fi
   : > "$W/stop"
   wait $LOADER
   LOADER=
@@ -127,9 +132,9 @@ split() { # one core for the server, up to four for the clients
   ON="taskset -c $S_CPU"
   C_ON="taskset -c $C_CPUS"
 }
-jiffies() { # jiffies <cpu>[,<cpu>...]: "busy all" of those CPUs since boot
+jiffies() { # jiffies <cpu>[,<cpu>...] <copy of /proc/stat>: "busy all" of those CPUs since boot
   awk -v l=",$1," '/^cpu[0-9]/ && index(l, "," substr($1, 4) ",") { b += $2 + $3 + $4 + $7 + $8 + $9; a += $2 + $3 + $4 + $5 + $6 + $7 + $8 + $9 }
-                   END { printf "%.0f %.0f\n", b, a }' /proc/stat
+                   END { printf "%.0f %.0f\n", b, a }' "$2"
 }
 percent() { # percent <"busy all" before> <after>
   # shellcheck disable=SC2086
@@ -219,6 +224,14 @@ sides() { # each side's name, policy, module and settings: A the card, B liboqs,
 }
 rates() {
   host
+  # the cores' load must be the client's time only: the gate waits 2 s before it and up to 1 s after it
+  cat > "$W/timed" <<END
+cat /proc/stat > "$W/before"
+"\$@"
+c=\$?
+cat /proc/stat > "$W/after"
+exit \$c
+END
   for side in A B C; do
     sides $side
     for WORKERS in 1 2 4; do
@@ -233,15 +246,15 @@ rates() {
       if [ $WORKERS = 4 ]; then few="1 2 4"; else few="1 3 6"; fi # about eight busy processes, and the last step doubles
       for p in $few; do
         [ $side = C ] || mark
-        s0=$(jiffies "$S_CPU") c0=$(jiffies "$C_CPUS")
         if [ $side = A ]; then G=gate; else G=; fi # every rate of the card's has the gate's word for it
         # shellcheck disable=SC2086
-        $G $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$(part 10000)" -P $p > "$W/rate" 2>&1
+        $G sh "$W/timed" $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$(part 10000)" -P $p > "$W/rate" 2>&1
         is "side $side, $WORKERS workers, $p clients" $? 0
         if [ $side = B ]; then # and here that liboqs is, because OpenSSL's own would look just as good
           is "side B, $WORKERS workers, $p clients: liboqs did each one" "$(rose encaps fallbacks failures)" "encaps+$(field handshakes "$W/rate")"
         fi
-        s1=$(jiffies "$S_CPU") c1=$(jiffies "$C_CPUS")
+        s0=$(jiffies "$S_CPU" "$W/before") c0=$(jiffies "$C_CPUS" "$W/before")
+        s1=$(jiffies "$S_CPU" "$W/after") c1=$(jiffies "$C_CPUS" "$W/after")
         r=$(field per_s "$W/rate")
         c=$(percent "$c0" "$c1")
         # the cores' load says something only if it was taken while the client ran, on every side
@@ -448,12 +461,15 @@ limit() { # the provider's promise is 150 ms for one operation, retries included
     conf software "$MODULE"
     $KIT_TOOL hold > "$W/hold" 2>&1 &
     h=$!
+    BG=$h
     sleep 0.2
     # shellcheck disable=SC2086
     env $SRV_ENV OPENSSL_CONF="$R/conf/openssl.cnf" "$S/bin/ss-kemcost" -e slotshield -n 2000 $([ $sig = none ] || echo "-s $sig") > "$W/cost" 2>&1
     is "signals $sig: exit" $? 0
     wait $h
-    is "signals $sig: the card was held, and the driver reset it" $? 0
+    c=$?
+    BG=
+    is "signals $sig: the card was held, and the driver reset it" $c 0
     sed -n 's/^KEMCOST_RESULT/KITTLS step=limit/p' "$W/cost"
     # nginx's own handlers don't have SA_RESTART. A program whose handlers do waits until the driver gives up, after 1 s
     if [ $sig = restart ]; then most "signals restart: the slowest, us" "$(field max_us "$W/cost")" 1500000
@@ -467,11 +483,14 @@ limit() { # the provider's promise is 150 ms for one operation, retries included
   BG=$u
   $KIT_TOOL hold > "$W/hold" 2>&1 &
   h=$!
+  BG="$u $h"
   sleep 0.2
   load -n 2000 > "$W/held" 2>&1
   is "nginx, signals: handshakes" $? 0
   wait $h
-  is "nginx, signals: the card was held, and the driver reset it" $? 0
+  c=$?
+  BG=$u
+  is "nginx, signals: the card was held, and the driver reset it" $c 0
   : > "$W/enough"
   wait $u
   BG=
