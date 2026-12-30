@@ -27,6 +27,7 @@ package ssMlkemPkg;
   localparam bit [7:0] ST_BAD_HEADER = 8'h80;   // magic or version
   localparam bit [7:0] ST_BAD_OP     = 8'h81;
   localparam bit [7:0] ST_BAD_LENGTH = 8'h82;   // tlast early or late for the op
+  localparam bit [7:0] ST_ENGINE_FAULT = 8'h83; // the job's engine was reset, or no engine is on: run it again
 
   localparam bit [23:0] SAMPLE_CYCLES_MAX = 24'hFF_FFFF;    // saturated value
   localparam bit [31:0] JOB_CYCLES_MAX    = 32'hFFFF_FFFF;  // saturated value
