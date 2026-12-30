@@ -699,9 +699,11 @@ static int m_ct_judge(const char *a, const char *b) {
     bad = 1;
   } else v = ss_ct_judge(&r[0].st, b ? &r[1].st : NULL);
   for (int i = 0; i < (b ? 2 : 1) && !bad; i++)
-    printf("run %d: n=%zu t_all=%.2f t_p99=%.2f t_p90=%.2f t_var=%.2f t_tail=%.2f diff_ns=%.2f ci99=%.2f resolve_ns=%.2f\n", i + 1,
+    printf("run %d: n=%zu t_all=%.2f t_p99=%.2f t_p90=%.2f t_var=%.2f t_tail=%.2f t_crop=%.2f t_share=%.2f "
+           "diff_ns=%.2f ci99=%.2f resolve_ns=%.2f kept=%.3f resolve_all_ns=%.2f\n", i + 1,
            r[i].n, r[i].st.t[SS_CT_ALL], r[i].st.t[SS_CT_P99], r[i].st.t[SS_CT_P90], r[i].st.t[SS_CT_VAR],
-           r[i].st.t[SS_CT_TAIL], r[i].st.diff, r[i].st.ci99, r[i].st.resolve);
+           r[i].st.t[SS_CT_TAIL], r[i].st.t[SS_CT_CROP], r[i].st.t[SS_CT_SHARE], r[i].st.diff, r[i].st.ci99, r[i].st.resolve,
+           r[i].st.kept, r[i].st.resolve_all);
   snprintf(fig, sizeof fig, "cmp=%s runs=%d verdict=%s", bad ? "none" : ss_ct_names[id[0]], b ? 2 : 1,
            bad ? "none" : ss_ct_verdict_name(v));
   free(r[0].s);
