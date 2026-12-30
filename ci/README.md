@@ -2862,7 +2862,7 @@ Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "
 | One job at a time, 1 process | 5.32, 6.42, **11.56** | 2.65, 3.56, **6.20** |
 | One job at a time, 4 processes | 8.36, 7.07, **15.43** | 3.27, 1.84, **5.11** |
 
-**Runs.** All sims on RyuSim 2.4.3-88c1df4. The last RTL or bench change is f9a156c, and 2eb9de4 contains it. After 2eb9de4 only one test under `sw/lib/test`, one comment in the driver and documents changed, so the host jobs ran again at 99ea207.
+**Runs.** All sims on RyuSim 2.4.3-88c1df4. The last RTL or bench change is f9a156c, and 2eb9de4 contains it. After 2eb9de4 only one test under `sw/lib/test`, one comment in the driver and documents changed, so the sims stand for the final RTL. dd7b934 merges `main` with ss 8.C, which touches tools and scripts but no RTL and no driver code; the host jobs ran again there.
 
 | Job | What it shows | Run | Commit | Result | Log sha256 |
 |---|---|---|---|---|---|
@@ -2907,13 +2907,15 @@ Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "
 | `mlkem-clr` | a soft reset with the engine's clear arriving late | sim 36042 | 2eb9de4 | pass, `checks=372 errors=0` | `fb3ed8e5a589cf2690a6a1786d5ad4522f4696aa257207744aade84552ccb004` |
 | `pcie-irq` | the interrupt bridge | sim 36068 | 2eb9de4 | pass, `checks=93 errors=0` | `b492789978e2ca9ec4cdeb4fe505415bc2f90d7d2e794364029934ab82cd33ff` |
 | `mlkem-ct-greps` | the constant-time greps | host 36044 | 2eb9de4 | pass | `21b027e00e90c14bfca690a748899c2a31bf03e3d8e790e3c349b78b6e9573cb` |
-| `sw-build` | the library and the ring, on the fake card | host 35981 | 99ea207 | pass | `0f59ccb06251174beaaf9a198b2d5dba2bb228413830a5df6ab277cc333fc545` |
-| `drv-build` | the driver builds, checkpatch, the bench script's test | host 35979 | 99ea207 | pass | `dcb8df058f581ec11f8554efd40ca40748518316e0282eb4ac9a67c23723020b` |
-| `prov-kat` | the OpenSSL provider on the fake card | host 36000 | 99ea207 | pass | `aa0beb2ee61da44b9eafab1c528b13e42195b954dc3b0baf5f3a816729f25ae6` |
-| `prov-secrets` | secrets wiped there | host 36018 | 99ea207 | pass | `a5531fba2b0154bc29984498ced8b097228915bb8650fc8e6e61649b4a1a1bba` |
-| `tls-smoke` | TLS through it | host 36019 | 99ea207 | pass | `54a210eda3a0c4c9f68dc767be1601d8f961e4a6e8f272c94793e4cc565b725d` |
-| `ct-harness` | the timing harness on the fake card | host 36026 | 99ea207 | pass | `508fc6118b3453bf4607cf07339f565d923e60d23d1df2ff2d29fc8db5ca3a89` |
-| `bench-build` | the bench tools | host 36079 | 99ea207 | pass | `4c2571919b40ab455cd732e8d0418dd669c5fc9d3af92bc6cb664787bca23297` |
+| `sw-build` | the library, the ring and every tool mode, on the fake card | host 36083 | dd7b934 | pass | `a777426ae5ea01ec141da1c0d471df410c4c338c4520710c553814e5b565997e` |
+| `drv-build` | the driver builds, checkpatch, the bench script's test | host 36080 | dd7b934 | pass | `c0d446844944c445f8dff24b1ce9e685f020291d7c4da4de92ce4d017d0c7f87` |
+| `tls-smoke` | TLS through it | host 36081 | dd7b934 | pass | `bc73098caf04ba0e07da8c5b1b55ab495cf1dd781599695eea3bdc556a6a86b7` |
+| `prov-kat` | the OpenSSL provider on the fake card | host 36082 | dd7b934 | pass | `d6288d4d8875e025d8ec2213ac4d6e11ed77b3fa9d414537eacf5d0f92288217` |
+| `prov-secrets` | secrets wiped there | host 36085 | dd7b934 | pass | `13caf52ccae080a77b953a0730c0fb3bde168a0ec3bb84c431700cbe416a35ef` |
+| `ct-harness` | the timing harness on the fake card | host 36086 | dd7b934 | pass | `35ad15414587d18dd89967504ff8b18e24d77aee25e00fc41c28bc561d686b85` |
+| `tls-negative` | its reds | host 36087 | dd7b934 | pass | `515d47c9982c43ce2f4ae7db836c830e4e212aec17003a6fa39605a4573aba66` |
+| `tls-interop` | with other TLS stacks | host 36088 | dd7b934 | pass | `d4c100888d777c64315d98e0304bf15995d79b0d74793b788d923a52d1d41133` |
+| `bench-build` | the bench tools | host 36089 | dd7b934 | pass | `99228c39eeb7036e067471ab5375eddb34404e2ede9563b6639707fdd8abdd98` |
 
 **The negatives,** each red for its own reason:
 
@@ -2940,7 +2942,9 @@ Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "
 |---|---|---|---|---|
 | **1082** | `pcie-regen` | 99ea207 | pass: timing met at 10 ns, worst slack 3.437 ns; unconstrained 0 (setup 9,188, recovery 1,626). 6,258 4LUT, 4,803 DFF. **Measured on the kit** | `a0d04fad2de65199b483aa27c37481b272aa757a50e690678af34a406fde9f91` |
 | **1083** | `mlkem-image` | 99ea207 | pass: timing met at 10 ns, worst slack 2.513 ns; unconstrained 0 (setup 21,900, recovery 4,580). 33,779 4LUT, 14,688 DFF. **Not programmed** | `5e9d4e0804712bfdfa5f06b05cdd6de48a3b28d13730a9c8c5409d6f0101c4b6` |
-| 1084 | `mlkem-image-async` | 99ea207 | PENDING | |
+| 1084 | `mlkem-image-async` | 99ea207 | pass. `clr_trace.py` on its netlist: `CLR_TRACE pass: 70 pins outside, all payload (2987 cleared flops)`; 66 uSRAMs, all in the seed file and the slots | no `.job`; artifact `84897e4256963e8552b8c3967c09c3bdeb830adabee516f2c0a32a6167b23725` |
+
+**Build 1084's trace describes build 1083's image:** both have the fabric digest `bf429d41a97104ab6f9980ddf314c7534067326f9cad4f0bd0def0a1fc85cb0e`. The trace is run by hand on the netlist; the job's green check doesn't include it.
 
 **What differed from the plan, and why:**
 - **The hold-off stays 20 µs,** though the plan's rule picks 50. The rule had no limit on latency. The coxswain decided it on 2026-12-30; the reasons, and the rule for 7.E, are in the run record.
