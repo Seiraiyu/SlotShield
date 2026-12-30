@@ -58,8 +58,11 @@ struct ss_ct_result {
   struct ss_ct_stats st;
   enum ss_ct_verdict verdict;
   unsigned long jobs, errors; /* errors: wrong answers or counters, or a control that failed */
+  int detected;               /* known and inject: the control's own outcome, whatever else went wrong */
   int finding;                /* a right answer in the wrong number of cycles: a possible timing leak */
   uint64_t seed;              /* what the coin flips and the secrets came from */
+  unsigned load;              /* the run's own options: see struct ss_ct_cfg */
+  double clk_mhz;
   uint32_t *s;                /* the samples, in order; the caller frees them */
   size_t n;
 };

@@ -25,7 +25,8 @@
                         1827). --out takes the samples, --load the jobs in front of next's timed one,
                         --clk-mhz the engine's clock
        ct-judge A [B]   the verdict from a run's samples and its repeat's, which must have another
-                        seed. No card
+                        seed and the same options. dec, enc and next only: the controls are judged
+                        in the run itself. No card
        procs P MODE ARG MODE in P processes at once, each with its own context
 
    Ends with: SSLIB_RESULT mode=<mode> <figures> errors=<n>; exit 0 only with errors=0.
@@ -660,10 +661,10 @@ static int m_ct(ss_ctx *c, const char *cmp) {
   ss_ct_defaults(&g, fake != NULL);
   g.seed = seed;
   g.out = outdir;
-  g.load = (unsigned)load;
+  g.load = load > 64 ? 64 : (unsigned)load; /* 64 is refused with its reason */
   g.clk_mhz = clk_mhz;
   if (ss_ct_build(&set, (enum ss_ct_id)id, &g)) {
-    printf("CHECK FAILED ct %s: its inputs could not be built\n", cmp);
+    printf("CHECK FAILED ct %s: setup fault: its inputs could not be built\n", cmp);
     return result("ct", "", 1);
   }
   ss_ct_run(c, &set, &g, &r);
@@ -680,12 +681,23 @@ static int m_ct_judge(const char *a, const char *b) {
   char fig[160];
   unsigned long bad = 0;
   enum ss_ct_verdict v = SS_CT_INCONCLUSIVE;
-  if (!a || ss_ct_load(a, &id[0], &r[0]) || (b && ss_ct_load(b, &id[1], &r[1])) || (b && id[0] != id[1])) bad = 1;
-  else if (b && r[0].seed == r[1].seed) { /* the same coin flips and secrets would repeat a chance detection */
+  if (!a || ss_ct_load(a, &id[0], &r[0]) || (b && ss_ct_load(b, &id[1], &r[1]))) {
+    printf("CHECK FAILED ct-judge: not a readable sample file\n");
+    bad = 1;
+  } else if (id[0] == SS_CT_AA || id[0] == SS_CT_KNOWN || id[0] == SS_CT_INJECT) {
+    printf("CHECK FAILED ct-judge: %s is judged in the run itself, whose rule needs more than its samples\n", ss_ct_names[id[0]]);
+    bad = 1;
+  } else if (b && id[0] != id[1]) {
+    printf("CHECK FAILED ct-judge: %s and %s aren't the same comparison\n", ss_ct_names[id[0]], ss_ct_names[id[1]]);
+    bad = 1;
+  } else if (b && (r[0].load != r[1].load || r[0].clk_mhz != r[1].clk_mhz)) {
+    printf("CHECK FAILED ct-judge: the runs differ in load (%u and %u) or clk_mhz %g and %g\n", r[0].load, r[1].load,
+           r[0].clk_mhz, r[1].clk_mhz);
+    bad = 1;
+  } else if (b && r[0].seed == r[1].seed) { /* the same coin flips and secrets would repeat a chance detection */
     printf("CHECK FAILED ct-judge: both runs used seed %llu, so the second is no repeat\n", (unsigned long long)r[0].seed);
     bad = 1;
-  }
-  else v = ss_ct_judge(&r[0].st, b ? &r[1].st : NULL);
+  } else v = ss_ct_judge(&r[0].st, b ? &r[1].st : NULL);
   for (int i = 0; i < (b ? 2 : 1) && !bad; i++)
     printf("run %d: n=%zu t_all=%.2f t_p99=%.2f t_p90=%.2f t_var=%.2f t_tail=%.2f diff_ns=%.2f ci99=%.2f resolve_ns=%.2f\n", i + 1,
            r[i].n, r[i].st.t[SS_CT_ALL], r[i].st.t[SS_CT_P99], r[i].st.t[SS_CT_P90], r[i].st.t[SS_CT_VAR],

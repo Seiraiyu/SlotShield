@@ -270,7 +270,7 @@ static uint64_t one(ss_ctx *lib, struct probe *p, const struct ss_ct_set *t, str
       return 0;
     }
     if (p->word[i] != t->word[c]) {
-      if (p->word[i] == t->word[!c]) *why = "the two keys are swapped"; /* KNOWN: a fault of the setup */
+      if (p->word[i] == t->word[!c]) *why = "setup fault: the two keys are swapped"; /* KNOWN: a fault of the setup */
       else {
         finding(ss_ct_names[t->id], t->op, (int)c, job, g->seed, t->word[c], p->word[i]);
         *why = LEAKY;
@@ -286,14 +286,16 @@ static uint64_t one(ss_ctx *lib, struct probe *p, const struct ss_ct_set *t, str
   return t1 - t0;
 }
 
-struct raw_head { /* 32 bytes, little-endian as the hosts are */
+struct raw_head { /* 48 bytes, little-endian as the hosts are */
   char magic[4];
   uint32_t version, id, p90, p99, n, seed_lo, seed_hi;
+  double clk_mhz;
+  uint32_t load, zero;
 };
 
 static int save(const struct ss_ct_set *t, const struct ss_ct_cfg *g, const struct ss_ct_result *r) {
-  struct raw_head h = {{'S', 'S', 'C', 'T'}, 1, t->id, r->lim.p90, r->lim.p99, (uint32_t)r->n, (uint32_t)g->seed,
-                       (uint32_t)(g->seed >> 32)};
+  struct raw_head h = {{'S', 'S', 'C', 'T'}, 2, t->id, r->lim.p90, r->lim.p99, (uint32_t)r->n, (uint32_t)g->seed,
+                       (uint32_t)(g->seed >> 32), g->clk_mhz, g->load, 0};
   uint32_t lo = ~0u, bins, (*b)[2], over[2] = {0, 0};
   char path[512];
   FILE *f;
@@ -330,7 +332,7 @@ int ss_ct_load(const char *path, enum ss_ct_id *id, struct ss_ct_result *r) {
   int ok;
   memset(r, 0, sizeof *r);
   if (!f) return -1;
-  ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "SSCT", 4) && h.version == 1 && h.id < SS_CT_NID &&
+  ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "SSCT", 4) && h.version == 2 && h.id < SS_CT_NID &&
        h.n > 0 && (r->s = malloc((size_t)h.n * 4)) && fread(r->s, 4, h.n, f) == h.n && fgetc(f) == EOF;
   fclose(f);
   if (!ok) {
@@ -341,6 +343,8 @@ int ss_ct_load(const char *path, enum ss_ct_id *id, struct ss_ct_result *r) {
   *id = (enum ss_ct_id)h.id;
   r->n = r->jobs = h.n;
   r->seed = (uint64_t)h.seed_hi << 32 | h.seed_lo;
+  r->load = h.load;
+  r->clk_mhz = h.clk_mhz;
   r->lim = (struct ss_ct_limits){h.p90, h.p99, h.n / 2};
   ss_ct_compute(r->s, r->n, &r->lim, &r->st);
   r->verdict = ss_ct_judge(&r->st, NULL);
@@ -382,11 +386,16 @@ int ss_ct_run(ss_ctx *c, const struct ss_ct_set *t, struct ss_ct_cfg *g, struct 
   memset(r, 0, sizeof *r);
   r->errors = 1;
   r->seed = g->seed;
+  r->load = g->load;
+  r->clk_mhz = g->clk_mhz;
   if (t->id != SS_CT_KNOWN && t->word[0] != t->word[1]) {
-    printf("CHECK FAILED %s: the classes' public parts differ, so their cycle counts would too\n", ss_ct_names[t->id]);
+    printf("CHECK FAILED %s: setup fault: the classes' public parts differ, so their cycle counts would too\n", ss_ct_names[t->id]);
     return -1;
   }
-  if (g->load < 1 || g->load >= WIN || g->clk_mhz <= 0) return -1;
+  if (g->load < 1 || g->load >= WIN || !(g->clk_mhz > 0)) {
+    printf("CHECK FAILED %s: setup fault: --load must be 1 to %u and --clk-mhz above 0\n", ss_ct_names[t->id], WIN - 1);
+    return -1;
+  }
   if (!(lib = ss_open_backend(&probe_ops, &p))) return -1;
   if (!g->synth.on && !sched_getaffinity(0, sizeof was, &was)) { /* one CPU, so the caches stay warm */
     CPU_ZERO(&cpu);
@@ -420,8 +429,9 @@ int ss_ct_run(ss_ctx *c, const struct ss_ct_set *t, struct ss_ct_cfg *g, struct 
   ss_ct_compute(r->s, r->n, &r->lim, &r->st);
   r->verdict = ss_ct_judge(&r->st, NULL);
   r->errors = control(t, g, r);
+  r->detected = (t->id == SS_CT_KNOWN || t->id == SS_CT_INJECT) && r->errors == 0;
   if (g->out && save(t, g, r)) {
-    printf("CHECK FAILED %s: could not write the samples to %s\n", ss_ct_names[t->id], g->out);
+    printf("CHECK FAILED %s: setup fault: could not write the samples to %s\n", ss_ct_names[t->id], g->out);
     r->errors++;
   }
   return 0;
@@ -430,10 +440,10 @@ int ss_ct_run(ss_ctx *c, const struct ss_ct_set *t, struct ss_ct_cfg *g, struct 
 unsigned long ss_ct_print(const struct ss_ct_set *t, const struct ss_ct_result *r) {
   const double *v = r->st.t;
   const char *verdict = r->finding ? "possible-leak" : r->n == 0 ? "none" : t->id == SS_CT_KNOWN || t->id == SS_CT_INJECT
-                          ? (r->errors ? "missed" : "detected") : ss_ct_verdict_name(r->verdict);
-  printf("SSLIB_RESULT mode=ct cmp=%s seed=%llu jobs=%lu n=%zu p90_us=%.2f p99_us=%.2f t_all=%.2f t_p99=%.2f t_p90=%.2f "
+                          ? (r->detected ? "detected" : "missed") : ss_ct_verdict_name(r->verdict);
+  printf("SSLIB_RESULT mode=ct cmp=%s seed=%llu load=%u clk_mhz=%g jobs=%lu n=%zu p90_us=%.2f p99_us=%.2f t_all=%.2f t_p99=%.2f t_p90=%.2f "
          "t_var=%.2f t_tail=%.2f diff_ns=%.2f ci99=%.2f resolve_ns=%.2f shrink=%.3f",
-         ss_ct_names[t->id], (unsigned long long)r->seed, r->jobs, r->n, r->lim.p90 / 1e3, r->lim.p99 / 1e3, v[SS_CT_ALL], v[SS_CT_P99], v[SS_CT_P90],
+         ss_ct_names[t->id], (unsigned long long)r->seed, r->load, r->clk_mhz, r->jobs, r->n, r->lim.p90 / 1e3, r->lim.p99 / 1e3, v[SS_CT_ALL], v[SS_CT_P99], v[SS_CT_P90],
          v[SS_CT_VAR], v[SS_CT_TAIL], r->st.diff, r->st.ci99, r->st.resolve, r->st.shrink);
   if (t->id == SS_CT_AA) printf(" relabel_sd=%.3f", r->st.sd);
   if (t->id == SS_CT_KNOWN) printf(" known_cycles=%u", t->known_cycles);
