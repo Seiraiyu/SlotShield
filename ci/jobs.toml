@@ -1799,6 +1799,13 @@ timeout       = "30m"
 command       = "sh ci/host/tls-stack.sh"
 artifact_glob = "out/tls-stack.tar.gz"
 
+# Go, OpenSSL's s_client, and oqs-provider on OpenSSL 3.4.8 against nginx; liboqs against the provider.
+[job."tls-interop"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "30m"
+command = "sh ci/host/tls-interop.sh"
+
 # Can those tests fail? Ten rules of the design broken one at a time, each of which must be caught.
 # manual: run when sw/provider or its tests change.
 [job."prov-mutants"]

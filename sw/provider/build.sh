@@ -6,8 +6,8 @@
 # Always: slotshield.so (the card, through the driver), slotshield-provstat, slotshield-provcheck and
 # ss-tlsload, the TLS load client.
 # With OQS_DIR (a liboqs build tree): slotshield_swref.so, the software twin.
-# With "test": fake/slotshield.so (the same provider on the card fake), ss-prov-test and ss-fakectl.
-# SS_LDFLAGS adds linker flags to the programs (an rpath).
+# With "test": fake/slotshield.so (the same provider on the card fake), ss-prov-test and ss-fakectl, and
+# with OQS_DIR ss-oqs-interop. SS_LDFLAGS adds linker flags to the programs (an rpath).
 # OPENSSL_DIR is an OpenSSL 3.5 source tree with its libraries built in it; without it, the system's
 # headers and libcrypto. CC picks the compiler, SS_SAN adds flags (a sanitizer) to our own files.
 set -eu
@@ -72,5 +72,9 @@ if [ "${1:-}" = test ]; then
     $CC $STRICT $INC $OSSL_INC $FI -rdynamic -o "$O/ss-prov-test" "$D/test/ss_prov_test.c" \
       $(objs ss_prov_stats.o ss_vectors.o ss_mlkem.o ss_fips202.o) $OSSL_LIB -lpthread
   }
+  if [ -n "${OQS_DIR:-}" ]; then
+    # shellcheck disable=SC2086
+    $CC $STRICT $INC $OSSL_INC "-I$OQS_DIR/include" -o "$O/ss-oqs-interop" "$D/test/ss_oqs_interop.c" "$OQS_DIR/lib/liboqs.a" $OSSL_LIB
+  fi
   echo "build.sh: built fake/slotshield.so, ss-prov-test and ss-fakectl"
 fi
