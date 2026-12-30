@@ -116,6 +116,27 @@ module ss_dma_uvm_tb;
     if (rst_n && u_a.irq) n_irq <= n_irq + 1;
   end
 
+  // ss 7.C: a C2H burst whose data stops half way, which nothing in the DMA can cause: C2H starts a
+  // burst only with its beats in hand. It stands for the fault nobody thought of, so the bench has to
+  // make it: from beat 16 of a 32-beat burst on, C2H sees its FIFO empty. In both twins alike.
+  bit starve_on = 1'b0;
+  bit dry       = 1'b0;
+  always @(negedge clk) begin
+    if (starve_on && !dry && (u_a.u_dut.u_c2h.state == u_a.u_dut.u_c2h.S_DW) && (u_a.u_dut.u_c2h.wleft_q == 6'd16)) begin
+      dry = 1'b1;
+      force u_a.u_dut.u_c2h.fifo_valid = 1'b0;
+      force u_b.u_dut.u_c2h.fifo_valid = 1'b0;
+    end else if (!starve_on && dry) begin
+      dry = 1'b0;
+      release u_a.u_dut.u_c2h.fifo_valid;
+      release u_b.u_dut.u_c2h.fifo_valid;
+    end
+  end
+
+  function automatic void f_starve(bit on);
+    starve_on = on;
+  endfunction
+
   function automatic longint unsigned f_n_irq();
     return n_irq;
   endfunction
@@ -156,6 +177,9 @@ module ss_dma_uvm_tb;
     virtual function void set_port(int unsigned lat, int unsigned reads);
       u_a.u_mem.set_port(lat, reads);
       u_b.u_mem.set_port(lat, reads);
+    endfunction
+    virtual function void starve(bit on);
+      f_starve(on);
     endfunction
     virtual function bit twin_on();
       return f_twin();
