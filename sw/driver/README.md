@@ -43,9 +43,10 @@ adds two ioctls that the release build doesn't have, so recovery can be tested o
 A bench run starts `run-driver.sh` through `fetch-run.sh`: the run's `--script` is that file's text
 and one line, `ss_fetch_run <seconds> <mode> <commit> [poll] [debug]`, which fetches the commit and runs the
 script there. Each run ends with one `SSDRV_RESULT` line and unloads the module, also when its time
-limit ends it. The bench guard around it (`sw/bench/kit-run.sh`) then prints `KIT_RESULT`. **A run
-passes only if both say `pass`.** A tool stuck inside the kernel (state D) can't be ended: the driver
-then stays loaded, and nobody starts another run until that is looked at.
+limit, SIGINT or SIGHUP ends it. The bench guard around it (`sw/bench/kit-run.sh`) then prints `KIT_RESULT`. **A run
+passes only if both say `pass`.** Two cases leave the driver loaded: the script gets SIGKILL,
+or a tool is stuck inside the kernel (state D) and can't be ended. The next run then refuses to start
+(`driver_loaded`), and nobody starts another until that is looked at.
 
 | Modes | Image on the card | What they do |
 |---|---|---|
