@@ -9,6 +9,8 @@ One file per Subaya bench run on the Splash Kit (`hw-<run id>.md`), written by w
 - **The UART transcript and its judgement:** the transcript in full, and `fpga/prog/uart-check`'s line for it.
 - **Who was at the bench:** for any step that programs the board or needs eyes on it (CLAUDE.md "Approvals"), and what they saw.
 
+The timing runs of ss CT.B follow rules fixed before the first one: [`../ct-rules.md`](../ct-rules.md).
+
 Programmer logs carry host paths and the device serial number; the records quote only the lines they need.
 
 | Run | Date | What | Result |
