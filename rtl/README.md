@@ -19,4 +19,4 @@ Synthesisable SlotShield product RTL, in SystemVerilog, and nothing else.
 - A change merges only when it is KAT-green on RyuSim + UVM (see
   [`CONTRIBUTING.md`](../CONTRIBUTING.md)).
 
-Blocks: `keccak/` (ss 2, design 1630: the Keccak-f[1600] permutation and the SHA-3/SHAKE sponge), `poly/` (ss 3, design 1629: NTT and polynomial arithmetic), `dma/` (ss 4, design 1670: the scatter-gather DMA between PF_PCIE and the engine streams), `mlkem/` (ss 5, design 1738: the ML-KEM-768 engine; 5.A: the job format and the program).
+Blocks: `keccak/` (ss 2, design 1630: the Keccak-f[1600] permutation and the SHA-3/SHAKE sponge), `poly/` (ss 3, design 1629: NTT and polynomial arithmetic), `dma/` (ss 4, design 1670: the scatter-gather DMA between PF_PCIE and the engine streams), `mlkem/` (ss 5, design 1738: the ML-KEM-768 engine; 5.A: the job format and the program), `cluster/` (ss 7.D, design 1828: eight of those engines behind one DMA).

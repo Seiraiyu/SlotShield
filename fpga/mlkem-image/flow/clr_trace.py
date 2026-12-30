@@ -17,7 +17,7 @@ of them: from the Q of every cleared flop, through the logic, to the next flop, 
      pins of its own banks' RAMs, and the data pins of the answer's word 1, may be reached outside them. So not
      another engine, not the collector, not the DMA, and no state or enable of its own banks. One walk each.
 
-It also fails if a uSRAM is left anywhere but in the seed files and the polynomial slots: nothing else may rely
+It also fails if the copies of a reset register aren't fed alike (one_reset below), or if a uSRAM is left anywhere but in the seed files and the polynomial slots: nothing else may rely
 on reading one a cycle after a write (README, "Reading a word just written").
 
 --open <k> leaves engine k's gate open: the negative. It must fail, or the walk proves nothing.
@@ -196,14 +196,28 @@ def walk(start):
     return end
 
 
-def reset_of(n):
-    """The flop or net at the root of flop n's reset, or None if it has no reset."""
-    x = cells[n][1]['ALn'][0]
-    if value(x) is not None:
-        return None
+def root(x):
+    """The cell or net that net x comes from, through clock buffers and inverters."""
     while x in drive and cells[drive[x]][0] in ('GB', 'RGB', 'INV_BA', 'CFG1'):
         x = cells[drive[x]][1]['A'][0]
     return drive.get(x, x)
+
+
+def reset_of(n):
+    """The flop or net at the root of flop n's reset, or None if it has no reset."""
+    x = cells[n][1]['ALn'][0]
+    return None if value(x) is not None else root(x)
+
+
+def one_reset(where):
+    """Synthesis may copy a reset register, and then one copy clears the flops and another closes the gate. The
+    copies in where must be fed alike (D, enable, clock, reset), so that they fall on the same clock edge."""
+    regs = [n for n in flops if re.match(re.escape(where) + r'\w*$', n)]
+    fed = {tuple(root(p[k][0]) if value(p[k][0]) is None else value(p[k][0]) for k in ('D', 'EN', 'SLn', 'CLK', 'ALn'))
+           for p in (cells[n][1] for n in regs)}
+    if len(fed) != 1:
+        fail(f'the copies of {where} are fed differently, or there are none: {regs} {fed}')
+    copies.append(f'{where}: {len(regs)}')
 
 
 def show(title, pins):
@@ -243,7 +257,7 @@ odd = sorted({f'{n} ({t})' for n, (t, _) in cells.items() if n.startswith(CLUSTE
 if odd:
     fail(f'cells inside the cluster that this script does not know: {odd}')
 reset = {n: reset_of(n) for n in flops}
-bad = []
+bad, copies = [], []
 
 # ---- 1. the soft reset: every flop whose reset comes out of the cluster's own reset registers ----
 cleared = [n for n in flops if (reset[n] or '').startswith(CLUSTER)]
@@ -252,6 +266,7 @@ print(f'{len(cells)} cells, {len(flops)} flops, {len(cleared)} of them cleared b
 stray = sorted({r for r in map(reset.get, cleared) if not re.search(r'/rst_[bde]_n_q\w*$', r)})
 if stray:
     fail(f'reset by something else than rst_b, rst_d or rst_e: {stray}')
+one_reset(CLUSTER + 'rst_d_n_q')
 settle(gate(CLUSTER, 'rst_d_n_q'))
 outside = {e for e in walk(q_of(cleared)) if not e[0].startswith(CLUSTER)}
 show('Soft reset: outside the cluster, with its gate closed', outside)
@@ -264,6 +279,8 @@ for e in engines:
     mine = [n for n in cleared if re.match(re.escape(here) + r'rst_e_n_q\w*$', reset[n])]
     if len(mine) < 1000 or not all(n.startswith((here + 'u_eng/', here + 'u_keccak/')) for n in mine):
         fail(f'engine {e}: rst_e_n_q clears {len(mine)} flops, and must clear the engine and its Keccak core only')
+    one_reset(here + 'rst_e_n_q')
+    one_reset(here + 'rst_b_n_q')
     shut = gate(here, 'rst_e_n_q')
     settle([] if e == opened else shut)
     out = {p for p in walk(q_of(mine)) if not p[0].startswith((here + 'u_eng/', here + 'u_keccak/'))}
@@ -274,6 +291,7 @@ for e in engines:
         print(f'\nEngine {e} reset ({len(mine)} flops cleared): {len(out)} pins outside the engine')
     bad += [f'engine {e}: {n} {k}' for n, k in out if not (n.startswith(here) and BANK.match(f'{n[len(here):]} {k}'))]
 
+print('\nReset registers and their copies, each fed alike:', '; '.join(copies))
 print('\nCLR_TRACE', f'FAIL: {len(bad)} pins that must not be reached: {sorted(bad)[:20]}' if bad else
       f'pass: {len(engines)} engines, {len(outside)} pins outside the cluster, {total} outside the engines, all allowed')
 sys.exit(bool(bad))
