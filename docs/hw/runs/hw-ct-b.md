@@ -128,3 +128,62 @@ rules and new samples.
 `sw/lib/out/ss-ct-study ct-aa.raw shape`, `... crops` and `... size 20 1000`. The coin flips are seeded, so the figures come
 out the same. The file must have sha256 `9e84060aa0e49ca7b14a93d3804425873d73c56418680d19def81eb2c63ff119`. **Subaya
 deletes it 180 days after the run,** in late June 2027, so it must be bundled with the other evidence before then. Code at dce0cd7.
+
+## Second session
+
+Rules: [`../ct-rules.md`](../ct-rules.md) version 2 at K = 12c86fbc1233c3fde2f0c0a714f2188680b88c84, pushed before the first run.
+Cleared by the coxswain for 2026-12-30, 08:45 to 10:15 UTC: `ct-a`, `ct-b` and `ct-c` with seed 4000, a preflight before
+each and a closing one. Image, driver build and command are those of run 571, except for K.
+
+| Run | What | Outcome by the rules |
+|---|---|---|
+| 573 | preflight | accepted |
+| 574 | `ct-a`, seed 4000 | **valid session**: AA `pass`, KNOWN and INJECT `detected`, sweep without a finding |
+
+### Run 573: preflight
+
+    KIT_SYS=${KIT_SYS:-/sys}
+    KIT_PROC=${KIT_PROC:-/proc}
+    KIT_ART=${KIT_ART:-../artifact}
+    KIT_JOURNAL=${KIT_JOURNAL:-journalctl -kb --no-pager -o short-precise}
+    KIT_BAD='soft lockup|hard LOCKUP|blocked for more than|rcu.*(stall|self-detected)|BUG:|Oops|general protection|Call Trace|Hardware Error|severity=Uncorrect|DPC:|Link Down|DMAR: \[(DMA (Read|Write)|INTR-REMAP)'
+    /proc/pressure/cpu:some avg10=0.00 avg60=0.00 avg300=0.00 total=9016120043
+    /proc/pressure/cpu:full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+    /proc/pressure/io:some avg10=0.16 avg60=0.06 avg300=0.01 total=28941626463
+    /proc/pressure/io:full avg10=0.16 avg60=0.06 avg300=0.01 total=26382854751
+    /proc/pressure/memory:some avg10=0.00 avg60=0.00 avg300=0.00 total=3835752254
+    /proc/pressure/memory:full avg10=0.00 avg60=0.00 avg300=0.00 total=3809250803
+    0.00 0.00 0.00 1/808 3161167
+    MemAvailable:   29500916 kB
+    KIT_PRE result=pass card=0000:85:00.0 load=0.00 speed=5.0 width=4 driver=none aer_uncor=0
+
+### Run 574: `ct-a`, seed 4000
+
+    /proc/pressure/cpu:some avg10=0.00 avg60=0.00 avg300=0.00 total=9016123720
+    /proc/pressure/cpu:full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+    /proc/pressure/io:some avg10=0.25 avg60=0.09 avg300=0.02 total=28941626463
+    /proc/pressure/io:full avg10=0.25 avg60=0.09 avg300=0.02 total=26382854751
+    /proc/pressure/memory:some avg10=0.00 avg60=0.00 avg300=0.00 total=3835752254
+    /proc/pressure/memory:full avg10=0.00 avg60=0.00 avg300=0.00 total=3809250803
+    0.00 0.00 0.00 1/806 3161267
+    MemAvailable:   29494172 kB
+    SSLIB_RESULT mode=info image=2 regs=3 slots=256 drvmode=2 errors=0
+    SSLIB_RESULT mode=ct-sweep rounds=16 jobs=368 findings=0 errors=0
+    SSLIB_RESULT mode=ct cmp=aa seed=4000 load=1 clk_mhz=100 jobs=1002396 n=982396 crop_us=192.52 p90_us=291.25 p99_us=321.43 t_all=-1.51 t_p99=-1.57 t_p90=-0.85 t_var=-1.32 t_tail=-0.23 t_crop=-0.23 t_share=0.78 diff_ns=-0.33 ci99=3.81 resolve_ns=8.68 shrink=0.836 kept=0.388 resolve_all_ns=569.61 relabel_sd=1.038 verdict=pass errors=0
+    SSLIB_RESULT mode=ct cmp=known seed=4000 load=1 clk_mhz=100 jobs=175286 n=155286 crop_us=139.64 p90_us=139.64 p99_us=158.38 t_all=-0.38 t_p99=1.41 t_p90=10.31 t_var=0.28 t_tail=0.24 t_crop=10.31 t_share=-2.48 diff_ns=17.22 ci99=4.30 resolve_ns=9.80 shrink=0.904 kept=0.904 resolve_all_ns=181.70 known_cycles=2 verdict=detected errors=0
+    SSLIB_RESULT mode=ct cmp=inject seed=4000 load=1 clk_mhz=100 jobs=420000 n=400000 crop_us=193.44 p90_us=288.97 p99_us=318.52 t_all=0.51 t_p99=0.14 t_p90=-0.06 t_var=-1.28 t_tail=2.38 t_crop=47.32 t_share=-0.21 diff_ns=120.87 ci99=6.58 resolve_ns=14.70 shrink=0.976 kept=0.407 resolve_all_ns=840.33 inject=100 verdict=detected errors=0
+    SSLIB_RESULT mode=info image=2 regs=3 slots=256 drvmode=2 errors=0
+    SSDRV_CAPTURE name=ct-aa.hist.csv bytes=103457 sha256=f5e490aa5ac01a7fb1283b973eec78c1bd42a39b0c3aae89b01af6f1aecf2804
+    SSDRV_CAPTURE name=ct-aa.raw bytes=3929632 sha256=63c472128828597d9ac4c40ee36b6a1d62426e05dfbc8140349d310178c30e1d
+    SSDRV_CAPTURE name=ct-inject.hist.csv bytes=95803 sha256=f9121ed8bd199cbd74f0a5ab8fe0d1145ffeb152698ea0f41d51fead2b0ad4ff
+    SSDRV_CAPTURE name=ct-inject.raw bytes=1600048 sha256=d3dc188dd33ee592b65e3b8bf1a260663e47b1561b2abc87d6aca875ea6720ee
+    SSDRV_CAPTURE name=ct-known.hist.csv bytes=19955 sha256=638f02174603a2b52005b90abf4cacc0e7747b5a3a97277f13f8fcd20cbb19b0
+    SSDRV_CAPTURE name=ct-known.raw bytes=621192 sha256=efc823b3d1397815495f379b7442f98cf48ebc5e245284174067b6aace4a79fd
+    SSDRV_CAPTURE name=tool-ct-aa.txt bytes=334 sha256=60615a1952a73f37656e769c170426f3d5a35a27a9fc5b7327684d4435300099
+    SSDRV_CAPTURE name=tool-ct-inject.txt bytes=335 sha256=e6dc48bcfd57d2f76442cb617c97fdde0e2fdb68a05552ec6366bdaa5c7c3ce0
+    SSDRV_CAPTURE name=tool-ct-known.txt bytes=336 sha256=5e53f3796df21962e9983a4ac6a8f9ab635fbc92b965e2f3bf4e6526add586df
+    SSDRV_CAPTURE name=tool-ct-sweep.txt bytes=66 sha256=d522852fc75ffcb935362eaed13701ec39256f25831d04a3a34d0af366f16780
+    SSDRV_RESULT mode=ct-a result=pass seed=4000 iommu=DMA-FQ speed=5GT/s width=x4 info=0 ct-sweep=0 ct-aa=0 aa_verdict=pass aa_load=0.00:0.00 aa_cpu_wait=576ms/232s ct-known=0 known_verdict=detected known_load=0.00:0.00 known_cpu_wait=45ms/25s ct-inject=0 inject_verdict=detected inject_load=0.00:0.10 inject_cpu_wait=247ms/97s info-after=0 ct_jobs=1598050 ct_irqs=1598050 kernel_bad=0 dmar=0 probe=2 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off
+    KIT_RESULT step=ct-a result=pass rc=0 seconds=361 kernel_bad=0 aer_uncor=0:0
+
+All listed captures equal the fetched files (`kit-captures.sh`).
