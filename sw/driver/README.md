@@ -38,7 +38,7 @@ adds `SS_IOC_DBG_HOLD`: the ring core stops writing C2H tails until the next res
 and recovery can be tested on the card (`slotshield-tool recover`).
 
 A bench run starts `run-driver.sh` through `fetch-run.sh`: the run's `--script` is that file's text
-and one line, `ss_fetch_run <mode> <commit> [poll] [debug]`, which fetches the commit and runs the
+and one line, `ss_fetch_run <seconds> <mode> <commit> [poll] [debug]`, which fetches the commit and runs the
 script there. The modes: `build`, `info`, `loop`, `procs`, `recover` (debug), `reload`, `modes`
 (interrupts, then poll) and `handback` (the driver, a VFIO sweep, the driver again). Each ends with
 one `SSDRV_RESULT` line and unloads the module whatever happens. The runs are in
