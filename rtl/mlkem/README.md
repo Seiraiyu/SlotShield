@@ -60,7 +60,7 @@ The four-state simulations support this: there those registers start as X, and t
 
 | Path | Build 1049 | Build 1071 | Meaning |
 |---|---|---|---|
-| `rst_e_n_q` → gate → DMA | +5.326 ns | met | the ordinary path that closes the gate. **This is the one that must be met.** It is part of every image's normal setup check, so an image that meets timing meets it. We didn't extract its own slack from build 1071 |
+| `rst_e_n_q` → gate → DMA | +5.326 ns | met | the ordinary path that closes the gate. **This is the one that must be met.** It is part of every image's normal setup check, and build 1073, the image that build 1071 describes, meets timing. We didn't extract this path's own slack |
 | `rst_e_n_q` → reset pin of the sender's `f_rd_q` → Q → `o_tlast` → write enable of `SsDmaC2h`'s length queue | +0.237 ns | **−0.063 ns** | the latest path into the DMA through a reset pin. In build 1071 it comes too late, and that is harmless: the gate holds that enable at 0 |
 | reset pins to flops inside the engine | −2.761 ns | −3.146 ns | the cases above. They also show that the option worked: without any path through a reset pin, the report would prove nothing |
 
