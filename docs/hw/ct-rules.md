@@ -46,6 +46,9 @@ the kit was used to tune it.
   - a comparison with a final verdict (from a valid run after a valid `ct-a`) keeps it and is never measured again, even if the new `ct-a` is void;
   - a comparison that was ever detected gets its one repeat, seed 5000, if it hasn't had it;
   - a comparison with neither has its first run, seed 4000.
+- **"The runs end"** means no further run and no new session under these rules, even if seed 6000 is unused. A new
+  session is only for a reboot of bc2 or for the 3 hours running out. What the coxswain then decides is what
+  happens outside these rules.
 
 ## What is tested, and where the crop goes
 
@@ -93,7 +96,8 @@ So a delay that spares the jobs below the crop could be several hundred ns and g
 
 ## What each outcome means, and the only thing that may follow
 
-Read from the top. The first line that fits is the outcome.
+Read from the top. The first line that fits is the outcome. The last three rows are for a comparison's first run. A
+repeat's verdict line isn't used: "After a repeat" decides.
 
 | Outcome | How it shows | What follows |
 |---|---|---|
@@ -110,8 +114,11 @@ session, not a pass. In every other comparison, a `pass` or `detected` with erro
 samples couldn't be saved. The next paragraph covers it, for AA too, if the setup fault is its only `CHECK FAILED` line.
 
 **Two exceptions to "invalid":**
-- `detail=setup_fault_...` because the samples couldn't be saved (`could not write the samples`): the verdict beside it stands. But the script stops
-  there, so later comparisons are missing. Find the cause and tell the coxswain first. Then:
+- `detail=setup_fault_...` because the samples couldn't be saved (`could not write the samples`): the verdict beside it stands.
+  This exception holds only if nothing else is wrong: `KIT_RESULT` has `detail=command`, and the `SSDRV_RESULT` line has
+  `kernel_bad=0 dmar=0 card_lost=0 card_reset_lines=0`. Otherwise the run is invalid. The script's interrupt check is
+  skipped in this case, and the record says so.
+  The script also stops there, so later comparisons are missing. Find the cause and tell the coxswain first. Then:
 
   | Samples lost in | What follows |
   |---|---|
