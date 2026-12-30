@@ -16,6 +16,10 @@
                         card, every job comes back (loopback; plan 6.C)
        reset N          (debug driver builds) N soft resets with jobs in flight: none gets another
                         job's answer, and the jobs after each reset are good (engine; plan 6.D)
+       nudge N          (debug driver builds) N soft resets, 5 to 50 ms apart, while other programs
+                        use the card. It sends no jobs, and counts only (engine; plan 8.C)
+       hold [S]         (debug driver builds) one wedged card under other programs' jobs, until the
+                        driver has reset it, or for S seconds, 30 if not given (engine; plan 8.C)
        kill N           N clients killed with jobs in flight: the next client's jobs are good, and
                         the driver never resets the card (engine; plan 6.D)
        cycles N         the engine's own job_cycles over N x 24 golden jobs, per operation (engine)
@@ -561,6 +565,57 @@ static int m_reset(ss_ctx *c, unsigned long n) {
   return result("reset", fig, rd.errors);
 }
 
+/* nudge: the card belongs to somebody else's load, and only the resets are ours. The driver must count
+   exactly n. A timeout, or one reset more, means that the card didn't come through one of them. */
+static int m_nudge(ss_ctx *c, unsigned long n) {
+  struct ss_info a, b;
+  uint64_t s = seed ? seed : 1;
+  unsigned long i, busy = 0;
+  char fig[128];
+  int r = 0;
+  if (n == 0 || engine_only(c, "nudge") || ss_info(c, &a)) return result("nudge", "", 1);
+  for (i = 0; i < n; i++) {
+    uint64_t ns = 5000000 + xs(&s) % 45000000;
+    nanosleep(&(struct timespec){0, (long)ns}, NULL);
+    if (ss_info(c, &b)) break;
+    busy += b.inflight > 0;
+    if ((r = dbg_reset(c)) != 0) {
+      printf("CHECK FAILED nudge: %s%s\n", strerror(-r), r == -ENOTTY ? ": not a debug build of the driver" : "");
+      break;
+    }
+  }
+  if (ss_info(c, &b) || i != n || b.resets - a.resets != n || b.timeouts != a.timeouts || (b.flags & SS_INFO_DEAD)) {
+    printf("CHECK FAILED %lu of %lu resets done; the driver counts %llu, and %llu timeouts, flags %u\n", i, n,
+           (unsigned long long)(b.resets - a.resets), (unsigned long long)(b.timeouts - a.timeouts), b.flags);
+    r = 1;
+  }
+  snprintf(fig, sizeof fig, "resets=%lu with_jobs_in_flight=%lu", i, busy);
+  return result("nudge", fig, r != 0);
+}
+
+/* hold: after a ring's worth of other programs' answers the card stops, their jobs pass the driver's
+   deadline, and the driver resets the card, which ends the hold. */
+static int m_hold(ss_ctx *c, unsigned long secs) {
+  struct ss_info a, b;
+  uint64_t end = now_ns() + (secs ? secs : 30) * SEC;
+  char fig[96];
+  int r;
+  if (engine_only(c, "hold") || ss_info(c, &a)) return result("hold", "", 1);
+  if ((r = hold(c)) != 0) {
+    printf("CHECK FAILED hold: %s\n", strerror(-r));
+    return result("hold", "", 1);
+  }
+  do {
+    nanosleep(&(struct timespec){0, 1000000}, NULL);
+    r = ss_info(c, &b);
+  } while (!r && b.resets == a.resets && !(b.flags & SS_INFO_DEAD) && now_ns() < end);
+  r = r || b.resets != a.resets + 1 || b.timeouts == a.timeouts || (b.flags & SS_INFO_DEAD);
+  if (r) printf("CHECK FAILED the driver counted no timeout, or not one reset, in time (is there a load?)\n");
+  snprintf(fig, sizeof fig, "resets=%llu timeouts=%llu", (unsigned long long)(b.resets - a.resets),
+           (unsigned long long)(b.timeouts - a.timeouts));
+  return result("hold", fig, r != 0);
+}
+
 /* kill: n times, a child process with its own open file puts 64 jobs on the card and is killed with
    SIGKILL up to 4 ms later. The driver must let its jobs finish and drop them: the 24 jobs this
    process sends next get their own answers, nothing stays in flight, and no reset happens. */
@@ -725,6 +780,8 @@ static int run(const char *mode, const char *word) {
   else if (!strcmp(mode, "latency")) rc = m_latency(c, arg);
   else if (!strcmp(mode, "recover")) rc = m_recover(c);
   else if (!strcmp(mode, "reset")) rc = m_reset(c, arg);
+  else if (!strcmp(mode, "nudge")) rc = m_nudge(c, arg);
+  else if (!strcmp(mode, "hold")) rc = m_hold(c, arg);
   else if (!strcmp(mode, "kill")) rc = m_kill(c, arg);
   else if (!strcmp(mode, "cycles")) rc = m_cycles(c, arg);
   else if (!strcmp(mode, "ct-sweep")) rc = m_ct_sweep(c, arg);
@@ -759,8 +816,8 @@ static int m_procs(unsigned p, const char *mode, const char *arg) {
 
 static int usage(void) {
   fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F]\n"
-                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | recover | reset N | kill N | cycles N |\n"
-                  "       ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
+                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | recover | reset N | nudge N |\n"
+                  "       hold [S] | kill N | cycles N | ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
   return 2;
 }
 
