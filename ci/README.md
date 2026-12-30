@@ -2757,8 +2757,8 @@ The ranges come from different sets of jobs, so compare the size, not the spread
 | `mlkem-uvm-errors` | bad packets among good jobs | sim 35199 | 4c68bed | pass, `checks=173 errors=0` | `0b3438354e8707b04d999ef2e2c1ed27107841da695c09f28c33ccf389d4f3a2` |
 | `mlkem-uvm-pairs` | all 25 ordered pairs of ops, 4 rounds | sim 35200 | 4c68bed | pass, `checks=529 errors=0` | `d4be9d4ddf1db6ac8571b6579d4374ccda36f5d36beacec270bfd138c67af4c1` |
 | `mlkem-uvm-rate` | **the cycle gate**: 24 jobs, mean 5,877 cycles a job | sim 35201 | 4c68bed | pass, `checks=141 errors=0` | `d8f8ce91e74b3b99bea29a2c648decd59c00392b4da6134033d13a5db3e25eb1` |
-| `mlkem-uvm-resets-s0` | 16 soft resets at 8 kinds of moment inside an overlap | sim 35144 | 48f32d7 | pass, `checks=205 errors=0` | `fe6f8cedce41b92d58307525f0ce2a13ba1fc08634d1d99ac9decc25c36e07f0` |
-| `mlkem-uvm-resets-s1` | 16 soft resets at 8 kinds of moment inside an overlap | sim 35143 | 48f32d7 | pass, `checks=205 errors=0` | `6d5c36f0a3858e0b6bfa9a05fd9222ae46dd4fc500f4a463a3dc173628cbed27` |
+| `mlkem-uvm-resets-s0` | 16 soft resets aimed at 8 kinds of moment (what they hit: below) | sim 35144 | 48f32d7 | pass, `checks=205 errors=0` | `fe6f8cedce41b92d58307525f0ce2a13ba1fc08634d1d99ac9decc25c36e07f0` |
+| `mlkem-uvm-resets-s1` | the same, another stretch of random jobs | sim 35143 | 48f32d7 | pass, `checks=205 errors=0` | `6d5c36f0a3858e0b6bfa9a05fd9222ae46dd4fc500f4a463a3dc173628cbed27` |
 | `mlkem-uvm-ni` | two engines in lockstep, different secrets, overlapping neighbours | sim 35202 | 4c68bed | pass, `checks=111 errors=0` | `0df98f3d23454a56c7ffad4e26b0b7e88c27741f467ff124734b2b4be3ff65f2` |
 | `mlkem-sys-smoke` | the engine behind the real DMA | sim 35154 | 48f32d7 | pass, `checks=14408 errors=0` | `ab245699b9fc15b7366cbf93ac1354b100ddd6c9a1c253176d0d9d4ff774a44e` |
 | `mlkem-sys-reset` | resets there | sim 35155 | 48f32d7 | pass, `checks=9701 errors=0` | `cfe8f46d9776ee007d8f46360b6a4572a2d07683110c8bf95b9014cdfa62e8a3` |
@@ -2780,6 +2780,10 @@ The ranges come from different sets of jobs, so compare the size, not the spread
 | `ct-harness` | the timing harness on the fake card | host 35122 | 453fc33 | pass | `0a6e62b53ddae08a4221117c39518db0ff56b0d32d6c1ee1b3b275f24b7c9727` |
 | `prov-kat` | the OpenSSL provider on the fake card | host 35128 | 624ee81 | pass | `38e071903de941e74356a9c59679fca07f7a9c535cab00632ef24ac1b47c6eac` |
 | `cluster-probe-tb` | 7.A's probe bench, with the new engine in it | sim 35175 | 48f32d7 | pass, `checks=6 errors=0` | `471fe612eb1e645f6a177d0b8700b2c1942f890c70d0c3dcbd3ae82db2c0afe6` |
+
+**What the reset jobs hit.** Of the 32 resets, 31 came at the moment they were aimed at. The other, in shard 0, aimed at "computing while an input bank wipes" (place 3) and came after that moment had passed; the test asks for at least one hit per place in each shard. Five of the eight moments (places 1 to 4 and 7) require two or three activities at once, such as computing while an answer leaves: 20 resets were aimed at those, and 19 hit. The other three require only one: a request loading (place 0, never inside an overlap), the slots wiping (5) and computing (6). At places 5 and 6 something else may have been going on too, but the test doesn't record it, so we don't count those resets. After every one of the 32, the next two answers were right and on time.
+
+**What the lockstep bench compares for keygen.** The two engines get the same `d` and a different `z`, because ρ comes from `d` and must be the same for both. So this bench shows that keygen's timing doesn't depend on `z`. That it doesn't depend on `d`, beyond the public ρ, rests on two other things: the RTL's construction (no data input at the sequencer, public addresses) and the exact time line, which predicts every answer's cycle from the op and ρ alone.
 
 **The negatives,** each red for its own reason:
 
