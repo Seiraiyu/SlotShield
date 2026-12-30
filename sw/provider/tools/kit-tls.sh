@@ -24,7 +24,7 @@
 #   haproxy  8 threads through the gate, 20 reloads under load, and up to 256 new threads at once
 #   tunnels  OpenVPN: 100 sessions with one renegotiation each, then the same with the card at both ends
 #   happens  (debug driver) `resets` and `gone` for HAProxy
-#   vpnpens  (debug driver) the same for OpenVPN
+#   vpnpens  (debug driver) OpenVPN beside another program's jobs, which the resets hit, and `gone` for OpenVPN
 # KIT_S is the unpacked archive, KIT_TOOL the command for slotshield-tool, KIT_HELPER the root helper's,
 # KIT_KERNEL the command that prints the kernel log since the driver was loaded, KIT_LOST the pattern of the
 # driver's lines about a card that must not be used again.
@@ -54,7 +54,7 @@ quit() { # our load, nginx, the scratch directory: on every way out. Background 
   # shellcheck disable=SC2046
   for j in $LOADER $BG; do kill $j $(kids $j) 2>/dev/null; done
   # shellcheck disable=SC2086
-  [ -z "$BG" ] || wait $BG 2>/dev/null # one that holds the card must be gone before the driver is unloaded
+  [ -z "$LOADER$BG" ] || wait $LOADER $BG 2>/dev/null # one that holds the card must be gone before the driver is unloaded
   down
   rm -rf "$W"
 }
@@ -67,6 +67,10 @@ is() { # is <what> <got> <wanted>
 most() { # most <what> <got> <limit>
   N=$((N + 1))
   if [ "${2:-x}" -le "$3" ] 2>/dev/null; then echo "ok   $1: $2, limit $3"; else BAD=$((BAD + 1)); echo "CHECK FAILED $1: ${2:-nothing}, limit $3"; fi
+}
+safe() { # before the card is disturbed on purpose, and before the next round of that: has everything been right so far?
+  # is() and most() only count. A step that goes on after a failed check would hide the state in which it failed
+  [ $BAD = 0 ] || { note "ends here, because a check has failed"; return 1; }
 }
 note() { echo "KITTLS step=$STEP $*"; }
 part() { # part <n>: n of the 10,000, scaled down with KIT_N, but at least 20
@@ -417,6 +421,7 @@ reloads() {
 resets() {
   WORKERS=4
   for policy in fail software; do
+    safe || return
     start $policy "$MODULE" || return
     load -n 50 -P 4 > /dev/null
     mark
@@ -478,6 +483,7 @@ gone() {
   for policy in fail software; do
     start $policy "$MODULE" || return
     clean "$policy: before"
+    safe || return
     pids=$(serving)
     mark
     busy 3 "$policy" || return
@@ -505,7 +511,8 @@ gone() {
     fi
     most "$policy: ms for a handshake without the card" "$ms" 250
     back "$policy" || return
-    again "$policy: the card back after the load" "$pids" || return
+    again "$policy: the card back after the load" "$pids"
+    safe || return
     if [ $policy = fail ]; then # with software, the client would never notice
       $HELPER remove > "$W/helper" 2>&1
       is "fail: the card is taken away from an idle server" $? 0
@@ -514,7 +521,8 @@ gone() {
       load -n 200 > "$W/idle" 2>&1
       is "fail: the card was away while the server was idle: handshakes" "$(field handshakes "$W/idle") $(field failed "$W/idle")" "200 0"
       is "fail: and the provider never took it for lost" "$(rose fallbacks failures downs)" ""
-      again "fail: the card back after the idle time" "$pids" || return
+      again "fail: the card back after the idle time" "$pids"
+      safe || return
     fi
     down
     $HELPER remove > "$W/helper" 2>&1
@@ -527,12 +535,14 @@ gone() {
     is "$policy: handshakes of ${APP:-nginx} started without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 20)
     pids=$(serving)
     back "$policy, started without it" || return
-    again "$policy: started without the card, which then came" "$pids" || return
+    again "$policy: started without the card, which then came" "$pids"
+    safe || return
     down
   done
 }
 limit() { # the provider's promise is 150 ms for one operation, retries included
   for sig in none plain restart; do
+    safe || return
     conf software "$MODULE"
     $KIT_TOOL hold > "$W/hold" 2>&1 &
     h=$!
@@ -550,6 +560,7 @@ limit() { # the provider's promise is 150 ms for one operation, retries included
     if [ $sig = restart ]; then most "signals restart: the slowest, us" "$(field max_us "$W/cost")" 1500000
     else most "signals $sig: the slowest, us" "$(field max_us "$W/cost")" 170000; fi
   done
+  safe || return
   WORKERS=1
   start software "$MODULE" || return
   load -n 50 > /dev/null
@@ -663,7 +674,7 @@ hidden() { # what a chroot does to the device: it was there at the start, and a 
 happens() {
   APP=haproxy
   resets
-  if [ $BAD = 0 ]; then gone; fi
+  safe && gone
 }
 vpn_busy() { # vpn_busy <sessions> <s>: in the background, each handshake within so many seconds
   ( VPN_WAIT=$2 vpn "$1" 1 > "$W/vpn" 2>&1 ) &
@@ -681,8 +692,11 @@ vpnpens() {
   APP=openvpn
   few=$(part 40)
   for policy in fail software; do
-    # A handshake now and then hardly ever meets a reset. So another program keeps the card busy beside OpenVPN,
-    # with counters of its own, and the resets hit whatever is on the card
+    safe || return
+    # Another program keeps the card busy beside OpenVPN, with counters of its own, so that the resets hit jobs. They
+    # are its jobs: OpenVPN has one on the card for some 0.2 ms now and then, and resets come 5 to 50 ms apart. This shows
+    # that OpenVPN works beside another program's resets, not that one of its own handshakes survives a reset. The line
+    # says if one did meet a reset (retries)
     start $policy "$MODULE" || return
     sed "s|$STATS|$W/beside.stats|; s/^on_card_failure = fail/on_card_failure = software/" "$R/conf/openssl.cnf" > "$W/beside.cnf"
     mark
@@ -699,11 +713,12 @@ vpnpens() {
     wait $BG 2>/dev/null
     BG=
     vpn_done
-    note "policy=$policy resets=$(($(driver resets) - r)) handshakes=$DONE failed=$LOST moved=\"$(rose)\""
-    is "$policy: sessions under the resets" "$([ "${DONE:-0}" -gt 0 ] && echo yes)" yes
+    note "policy=$policy resets=$(($(driver resets) - r)) handshakes=$DONE failed=$LOST retries=$(($(count retries) - m_retries)) moved=\"$(rose)\""
+    is "$policy: sessions beside the resets" "$([ "${DONE:-0}" -gt 0 ] && echo yes)" yes
     if [ $policy = fail ]; then most "fail: handshakes lost, one per failure at most" "$LOST" "$(($(count failures) - m_failures))"
     else is "software: no handshake lost" "$LOST" 0; fi
     tunnel "$policy: after the resets" 20
+    safe || return
 
     pids=$(serving)
     vpn_busy "$few" 3

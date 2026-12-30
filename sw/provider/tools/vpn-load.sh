@@ -19,7 +19,7 @@ trap 'exit 143' TERM INT HUP
 groups() { sed -n 's/.*Control Channel: .*key agreement: \([^,]*\).*/\1/p' "$1"; }
 pair() { # pair <k> <sessions>
   c=
-  trap '[ -z "$c" ] || kill -KILL $c 2>/dev/null; exit 1' TERM
+  trap '[ -z "$c" ] || { kill -KILL $c; wait $c; } 2>/dev/null; exit 1' TERM
   s=0
   at=$(printf ':%04X 00000000:0000' "$(sed -n 's/^rport //p' "$C$1.conf")")
   while [ $s -lt "$2" ]; do

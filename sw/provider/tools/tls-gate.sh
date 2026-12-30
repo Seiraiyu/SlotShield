@@ -28,7 +28,14 @@ DEV=${SS_GATE_DEV:-/dev/slotshield0}
 [ $# -gt 0 ] || { echo "usage: tls-gate.sh <client> [argument...]"; exit 2; }
 PATH=$(cd "$(dirname "$0")" && pwd):$PATH
 W=$(mktemp -d "${TMPDIR:-/tmp}/gate.XXXXXX") || exit 2
-trap 'rm -rf "$W"' EXIT
+P=
+quit() { # a cancelled run: a client may have the card open. It is a background job, so it ignores SIGINT, and gets a SIGTERM from us
+  trap '' TERM INT HUP
+  [ -z "$P" ] || { kill -TERM $P; wait $P; } 2>/dev/null
+  rm -rf "$W"
+}
+trap quit EXIT
+trap 'exit 143' TERM INT HUP
 H=0
 WHY=
 no() { WHY="$WHY${WHY:+; }$*"; }
@@ -88,6 +95,7 @@ while kill -0 $P 2>/dev/null; do
 done
 wait $P
 RC=$?
+P=
 cat "$W/client"
 i=0
 C=$(driver "$W/i") || C="0 0 0 0 0"
