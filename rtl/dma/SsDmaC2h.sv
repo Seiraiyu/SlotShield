@@ -432,10 +432,11 @@ module SsDmaC2h #(
         wleft_q   <= wbeat ? (wleft_q - 6'd1) : wleft_q;
         st_word_q <= st_word_q;
       end
-      // A started burst with no beat to send: count, and give up at STARVE.
+      // A started burst with no beat to send: count, and give up at STARVE. Not in a cycle that has a
+      // beat after all: WVALID is then up on it, and WDATA must hold until it is taken (AXI4 A3.2.1).
       if ((state == S_DW) && !fifo_valid && !starved_q) dry_q <= dry_q + ST_W'(1);
       else dry_q <= '0;
-      starved_q <= starved_q || (dry_q == ST_W'(STARVE));
+      starved_q <= starved_q || ((dry_q == ST_W'(STARVE)) && !fifo_valid);
     end
   end
 
