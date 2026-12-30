@@ -2716,7 +2716,11 @@ Plan 1813: build 1050 on the Splash Kit. **The ML-KEM-768 engine gives the right
 | 32100 | 9f33c52 | pass: the text as sent, without its comments, fits a Subaya step | `c5402a093905d8f925149a00cbd5b642fae865fe1d877a27b13eda76d3df151e` |
 | 32106 | 84b63b4 | pass | `9da61a63a3789710b87bd4577d62215d9691104a50ca9a9c506b3253988a2fc8` |
 | 32109 | 51e3fa6 | pass | `f2b17780dfe282ad295d8b3b2e88c605331590c066a66ca00f3cafb46df5e14b` |
-| 32120 | fd7499e | pass: `kit-ready.sh` refuses a starved host | `c594c83b9ca3a0cc1930fa9ab36b1c51ad68a40ea121b777c39626ec094bcd73` |
+| 32120 | fd7499e | pass: `kit-ready.sh` refuses a starved host. **The kit runs from 509 on used this version** | `c594c83b9ca3a0cc1930fa9ab36b1c51ad68a40ea121b777c39626ec094bcd73` |
+| 32558 | ad4ee54 | **red**, PR #87's review: the old guard counts an empty, cut or shortened kernel log as clean and misses a lost card, and `kit-ready.sh` takes a line with a figure twice. One failure is only the new case's doing: the fake log has no times, so the old guard blames an old line on the run | `7f029f7ae40dbd0102956ee25cc57ca8dd6f1fdb27fe1a46a1696c025df1be1e` |
+| 32572 | 765d6f5 | **red**: the new checks pass, but the longest step is 4,106 of 4,096 characters | `e27ad43d42293d01d8b5756a67d81aec386a5a7c0c496e05cc654137da1b0afc` |
+| 32574 | c20a036, tag `evidence/ss-5d-mutant`, never merged | **red**: the guard without the preflight's `tool_running` and link-width checks fails exactly their two cases | `f50aba3c866e219f23c0a08c7c0a5e1f79695e7622962cf6526ab2326bff4a78` |
+| 32601 | 991e729 | pass, 68 cases: the longest step is 3,730 characters, and each fault pattern in the guard's list has a case | `ebc79201cc9d92e7e9bfda38775bbd4abcc79d89ae02ead458f227b03cf6831d` |
 
 **The programmed file's hash.** Subaya now records the sha256 of the `.job` it programs (`suya hw show 518`: build 1050's), which it didn't for run 335. That shows afterwards what was programmed. `kit_gate` checks it before, so a wrong file never reaches the kit.
 
