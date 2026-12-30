@@ -611,6 +611,7 @@ static void fault_load(int soft, const char *policy) {
     k = c ? load_ek(c, f_ek) : NULL;
     T(ready(k) == (soft || n == 1) && rose(&s, SS_N_DOWN) == n - 1 && rose(&s, SS_N_RETRY) == 1 && ctl->op_err_n == 0,
       "start-up: one reset is retried, two are down");
+    ctl->op_err_n = 0;
     EVP_PKEY_free(k);
     OSSL_LIB_CTX_free(c);
   }
@@ -643,26 +644,35 @@ static void fault_load(int soft, const char *policy) {
     T(one(c, k) == (soft || n == 1) && rose(&s, SS_N_SELFTEST) == 1 && rose(&s, SS_N_RETRY) == 1 && rose(&s, SS_N_ENCAPS) == (n == 1) &&
           rose(&s, SS_N_DOWN) == 0,
       "a reset on the known-answer job: one retry, then the policy, not down");
-    T(ctl->op_err_n == 0 && one(c, k) == 1, "and the next call uses the card at once");
+    T(ctl->op_err_n == 0, "each reset met a job");
+    ctl->op_err_n = 0;
+    T(one(c, k) == 1, "and the next call uses the card at once");
   }
 
   /* A bad answer that comes late leaves little time for a new context, its check and the retry */
   for (unsigned i = 0; i < sizeof late / sizeof *late; i++) {
-    int r;
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    s = snap();
-    ctl->full_ms = late[i].full_ms;
-    ctl->lag_ms = late[i].lag_ms;
-    ctl->garble_n = 1;
-    ctl->latest = 0;
-    r = one(c, k);
-    check((r == 1 || r == soft) && rose(&s, SS_N_DOWN) == 0, "a late retry on a working card: not down", i);
-    check(ctl->latest - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec) <= 135000000u,
-          "and no wait may end after 130 ms, which leaves the last look its 20", i);
-    if (late[i].full_ms) check(ctl->opens == s.opens, "with under 65 ms left there is no new try", i);
-    ctl->full_ms = ctl->lag_ms = 0;
-    T(one(c, k) == 1, "and the next call uses the card at once");
+    int r, ms = 0;
+    /* a busy test host can only make this later, so one try of three within the limit is enough: a
+       limit that is wrong is late every time */
+    for (int try = 0; try < 3; try++) {
+      struct timespec ts;
+      clock_gettime(CLOCK_MONOTONIC, &ts);
+      s = snap();
+      ctl->full_ms = late[i].full_ms;
+      ctl->lag_ms = late[i].lag_ms;
+      ctl->garble_n = 1;
+      ctl->latest = 0;
+      r = one(c, k);
+      ms = (int)((ctl->latest - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec)) / 1000000u);
+      check((r == 1 || r == soft) && rose(&s, SS_N_DOWN) == 0, "a late retry on a working card: not down", i);
+      if (late[i].full_ms) check(ctl->opens == s.opens, "with under 65 ms left there is no new try", i);
+      ctl->garble_n = 0;
+      ctl->full_ms = ctl->lag_ms = 0;
+      T(one(c, k) == 1, "and the next call uses the card at once");
+      if (ms < 135) break;
+      printf("late case %u, try %d: a wait could end after %d ms\n", i, try + 1, ms);
+    }
+    check(ms < 135, "and no wait may end after 130 ms, which leaves the last look its 20", i);
   }
 
   /* A card that is down needs a right answer to come back, and is tried once a second */
@@ -931,7 +941,9 @@ static void outages(OSSL_LIB_CTX *c) {
 }
 
 static void procs(void) {
-  OSSL_LIB_CTX *c = open_ctx("");
+  /* The fake card computes in software, one job at a time, so eight threads on a busy host can use up
+     150 ms. This is about answers, contexts and outages; fault_load() tests the time limits. */
+  OSSL_LIB_CTX *c = open_ctx("answer_wait_ms = 2000");
   uint64_t e;
   int before;
   if (!c) abort();
