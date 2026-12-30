@@ -5,6 +5,8 @@
      ss-fakectl <file> new                  a fresh file, every knob at 0
      ss-fakectl <file> set <knob> <value>   one of the names below
      ss-fakectl <file> info                 the driver's counters, worded as `slotshield-tool info` does
+     ss-fakectl <file> nudge <n>            n resets under other processes' load, as slotshield-tool's
+     ss-fakectl <file> hold                 the card stops after 256 more answers; the driver resets it 1 s later
      ss-fakectl <file> visit <n>            n encaps jobs from a process that isn't the server's */
 #include <errno.h>
 #include <fcntl.h>
@@ -12,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "ss_prov.h"
@@ -43,6 +46,35 @@ static int visit(const char *file, int n) {
   return 0;
 }
 
+static void nap_ms(long ms) { nanosleep(&(struct timespec){ms / 1000, ms % 1000 * 1000000}, NULL); }
+
+static int nudge(struct ss_fake_ctl *c, int n) {
+  int from = c->resets;
+  for (int i = 0; i < n; i++) { /* the next job fails as if it had been on the card */
+    int last = c->resets;
+    nap_ms(5 + rand() % 45);
+    c->op_err = EIO;
+    c->op_err_n = 1;
+    for (int ms = 0; c->resets == last && ms < 5000; ms++) nap_ms(1);
+  }
+  printf("resets %d of %d\n", c->resets - from, n);
+  return c->resets - from != n;
+}
+
+static int hold(struct ss_fake_ctl *c) {
+  int from = c->done;
+  for (int ms = 0; c->done - from < 256; ms++) {
+    if (ms == 30000) return 1; /* no load */
+    nap_ms(1);
+  }
+  c->mode = SS_FAKE_STUCK;
+  nap_ms(1000);
+  c->timeouts++;
+  c->resets++;
+  c->mode = SS_FAKE_OK;
+  return 0;
+}
+
 int main(int argc, char **argv) {
   struct ss_fake_ctl *c;
   int fd, make = argc == 3 && !strcmp(argv[2], "new");
@@ -57,6 +89,8 @@ int main(int argc, char **argv) {
   if (c == MAP_FAILED) return 1;
   if (argc == 5 && !strcmp(argv[2], "set")) return set(c, argv[3], atoi(argv[4]));
   if (argc == 4 && !strcmp(argv[2], "visit")) return visit(argv[1], atoi(argv[3]));
+  if (argc == 4 && !strcmp(argv[2], "nudge")) return nudge(c, atoi(argv[3]));
+  if (argc == 3 && !strcmp(argv[2], "hold")) return hold(c);
   if (argc == 3 && !strcmp(argv[2], "info")) {
     int over = c->done + c->lost, jobs = c->jobs;
     printf("the fake card, inflight %d\nsubmitted %d, completed %d, timeouts %d, resets %d\n", jobs - over, jobs, c->done,

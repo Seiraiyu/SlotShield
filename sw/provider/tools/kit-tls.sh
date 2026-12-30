@@ -1,0 +1,425 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 The SlotShield authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# kit-tls.sh <step>: ss 8.C's checks of the provider on the real card (design 1829, "On the kit"). It
+# runs on the bench host from run-driver.sh's tls-<step> modes, which have unpacked the archive, loaded
+# the driver and checked the link; ci/host/tls-kit.sh rehearses every step on the card fake.
+#   probe    what kind of machine is this? Reads only: CPU, clock, idle states, libraries, load
+#   nist     every NIST ML-KEM-768 case and 1,000 random chains through OpenSSL, on the driver's count too
+#   hands    N handshakes from each of the four clients, through the gate
+#   ubuntu   Ubuntu's own nginx and OpenSSL, 1,000 handshakes through the gate (NGINX_DEB=<version>:<sha256>)
+#   load     handshakes/s with 1, 2 and 4 workers on one core, for the card, liboqs and OpenSSL's ML-KEM
+#   cost     CPU time per encapsulation, for the same three; and liboqs's speed against the 35,000 cycles
+#            that the design allows the baseline
+#   kills    100 workers killed under load
+#   reloads  20 reloads of nginx under load
+#   resets   (debug driver) 100 card resets under load, with both policies
+#   gone     the card taken away under load and brought back, with both policies; and nginx started without it
+#   limit    (debug driver) how long a held card can hold up one operation, when signals arrive too
+# KIT_S is the unpacked archive, KIT_TOOL the command for slotshield-tool, KIT_HELPER the root helper's.
+# KIT_DEV and KIT_N (the handshakes of `hands`; the other counts shrink with it) have defaults for the kit.
+# Prints ok/CHECK FAILED lines, KITTLS lines with what was measured, and last
+#   KITTLS_RESULT step=<step> result=pass|fail checks=<n> errors=<n>       Exit 0 only for pass.
+set -u
+STEP=$1
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+: "${KIT_S:?}" "${KIT_TOOL:?}"
+S=$KIT_S
+HELPER=${KIT_HELPER:-}
+GATE_DEV=${KIT_DEV:-/dev/slotshield0}
+MODULE=${KIT_MODULE:-$S/lib/slotshield.so}
+SRV_ENV=${KIT_ENV:-}
+FULL=${KIT_N:-10000}
+NEED=2.34 # the archive's STACK_NEEDS
+W=$(mktemp -d "${TMPDIR:-/tmp}/kit-tls.XXXXXX") || exit 2
+R=$W/run STATS=$W/stats CONF_CHECK=$W/provcheck.err
+INFO="$KIT_TOOL info"
+. "$ROOT/sw/provider/tools/tls-serve.sh"
+fresh() { :; }
+N=0 BAD=0 LOADER=
+quit() { # our load, nginx, the scratch directory: on every way out
+  trap '' TERM INT HUP
+  calm > /dev/null 2>&1
+  down
+  rm -rf "$W"
+}
+trap quit EXIT
+trap 'exit 143' TERM INT HUP
+is() { # is <what> <got> <wanted>
+  N=$((N + 1))
+  if [ "$2" = "$3" ]; then echo "ok   $1: $2"; else BAD=$((BAD + 1)); echo "CHECK FAILED $1: got $2, want $3"; fi
+}
+most() { # most <what> <got> <limit>
+  N=$((N + 1))
+  if [ "${2:-x}" -le "$3" ] 2>/dev/null; then echo "ok   $1: $2, limit $3"; else BAD=$((BAD + 1)); echo "CHECK FAILED $1: ${2:-nothing}, limit $3"; fi
+}
+note() { echo "KITTLS step=$STEP $*"; }
+part() { # part <n>: n of the 10,000, scaled down with KIT_N, but at least 20
+  x=$(($1 * FULL / 10000))
+  if [ $x -lt 20 ]; then echo 20; else echo $x; fi
+}
+field() { sed -n "s/.* $1=\([^ ]*\).*/\1/p" "$2" | tail -n 1; }
+driver() { sh -c "$INFO" 2>/dev/null | sed -n "s/.*$1 \([0-9]*\).*/\1/p" | head -n 1; }
+start() { up "$@" || { is "nginx starts" no yes; logs; return 1; }; }
+logs() { tail -n 20 "$R/logs/error.log" 2>/dev/null; }
+nap() { # nap <least ms> <most ms>
+  sleep "$(awk -v a="$1" -v b="$2" -v s="$(od -An -N4 -tu4 /dev/urandom)" 'BEGIN { srand(s); printf "%.3f", (a + rand() * (b - a)) / 1000 }')"
+}
+
+# --- a load that runs until it is told to stop -------------------------------------------------------
+busy() { # busy <processes>: rounds of 500 handshakes, one TLS_RESULT line each in $W/rounds
+  rm -f "$W/stop"
+  : > "$W/rounds"
+  ( while [ ! -e "$W/stop" ]; do $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 500 -P "$1" 2>> "$W/load.err"; done > "$W/rounds" ) &
+  LOADER=$!
+  i=0
+  while [ ! -s "$W/rounds" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done # one round done: it is under way
+}
+calm() { # let the round finish, and add up: DONE, LOST, SLOWEST
+  [ -n "$LOADER" ] || return 0
+  : > "$W/stop"
+  wait $LOADER
+  LOADER=
+  # shellcheck disable=SC2046
+  set -- $(awk '/^TLS_RESULT/ { for (i = 2; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] }
+                  h += v["handshakes"]; f += v["failed"]; if (v["max_us"] + 0 > m) m = v["max_us"] } END { print h + 0, f + 0, m + 0 }' "$W/rounds")
+  DONE=$1 LOST=$2 SLOWEST=$3
+}
+
+# --- the machine --------------------------------------------------------------------------------------
+cpus() { # the performance cores' first threads, but not CPU 0, which takes interrupts: "2 4 6 8"
+  p=$(cat /sys/devices/cpu_core/cpus 2>/dev/null || cat /sys/devices/system/cpu/online)
+  for r in $(echo "$p" | tr , ' '); do
+    for x in $(seq "${r%-*}" "${r#*-}"); do
+      t=$(cat "/sys/devices/system/cpu/cpu$x/topology/thread_siblings_list" 2>/dev/null || echo "$x")
+      if [ "${t%%[-,]*}" = "$x" ] && [ "$x" != 0 ]; then echo "$x"; fi
+    done
+  done
+}
+split() { # one core for the server, up to four for the clients
+  # shellcheck disable=SC2046
+  set -- $(cpus)
+  S_CPU=${1:-0}
+  shift
+  C_CPUS=$(echo "${1:-0} ${2:-} ${3:-} ${4:-}" | xargs | tr ' ' ,)
+  ON="taskset -c $S_CPU"
+  C_ON="taskset -c $C_CPUS"
+}
+jiffies() { # jiffies <cpu>[,<cpu>...]: "busy all" of those CPUs since boot
+  awk -v l=",$1," '/^cpu[0-9]/ && index(l, "," substr($1, 4) ",") { b += $2 + $3 + $4 + $7 + $8 + $9; a += $2 + $3 + $4 + $5 + $6 + $7 + $8 + $9 }
+                   END { printf "%.0f %.0f\n", b, a }' /proc/stat
+}
+percent() { # percent <"busy all" before> <after>
+  # shellcheck disable=SC2086
+  set -- $1 $2
+  echo $((100 * ($3 - $1) / ($4 - $2 > 0 ? $4 - $2 : 1)))
+}
+host() { note "host_load=$(cut -d' ' -f1 /proc/loadavg) nice=$(nice) mem_available_kib=$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo)"; }
+
+probe() {
+  grep -m1 'model name' /proc/cpuinfo
+  note "avx2=$(grep -qw avx2 /proc/cpuinfo && echo yes || echo no) aes=$(grep -qw aes /proc/cpuinfo && echo yes || echo no) cores=$(cpus | xargs | tr ' ' ,) p_cpus=$(cat /sys/devices/cpu_core/cpus 2>/dev/null) e_cpus=$(cat /sys/devices/cpu_atom/cpus 2>/dev/null) server_cpu=$S_CPU client_cpus=$C_CPUS"
+  c=/sys/devices/system/cpu/cpu$S_CPU
+  note "governor=$(cat $c/cpufreq/scaling_governor 2>/dev/null) preference=$(cat $c/cpufreq/energy_performance_preference 2>/dev/null) khz=$(cat $c/cpufreq/scaling_min_freq 2>/dev/null)-$(cat $c/cpufreq/scaling_max_freq 2>/dev/null) turbo_off=$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null)"
+  for d in "$c"/cpuidle/state*; do
+    [ -r "$d/name" ] || continue
+    note "idle_state=$(cat "$d/name") wakes_in_us=$(cat "$d/latency") off=$(cat "$d/disable")"
+  done
+  g=$(getconf GNU_LIBC_VERSION)
+  g=${g#* }
+  is "glibc $g is new enough for the archive ($NEED)" "$(printf '%s\n%s\n' "$NEED" "$g" | sort -V | head -n 1)" "$NEED"
+  is "the archive's nginx runs" "$("$S/bin/nginx" -v 2>&1)" "nginx version: nginx/1.30.9"
+  is "AVX2, for the baseline" "$(grep -qw avx2 /proc/cpuinfo && echo yes)" yes
+  note "openssl=\"$(openssl version 2>/dev/null)\" $(awk '{ print "perf_event_paranoid=" $1 }' /proc/sys/kernel/perf_event_paranoid) schedstat=$([ -r /proc/2/schedstat ] && echo readable || echo no)"
+  if command -v apt-cache > /dev/null; then
+    apt-cache policy nginx | sed -n 's/^  Candidate: /KITTLS step=probe ubuntu_nginx=/p'
+    apt-cache show nginx 2>/dev/null | grep -E '^(Version|SHA256|Depends):' | head -n 3
+  fi
+  if ss -Hltn 'sport = :8443' 2>/dev/null | grep -q .; then is "port 8443 is free" no yes; else is "port 8443 is free" yes yes; fi
+  host
+}
+
+# --- does it work? --------------------------------------------------------------------------------------
+nist() {
+  mkdir "$W/t"
+  a=$(driver submitted) b=$(driver completed)
+  # shellcheck disable=SC2086
+  env $SRV_ENV "$S/bin/ss-prov-test" kat "$MODULE" slotshield "$ROOT/verif/kat/vectors" "$W/t" > "$W/nist" 2>&1
+  is "ss-prov-test kat: exit" $? 0
+  tail -n 5 "$W/nist"
+  STATS=$W/t/stats
+  s=0
+  for c in keygens encaps decaps checks selftests retries refused; do s=$((s + $(count $c))); done
+  "$S/bin/slotshield-provstat" "$STATS" | xargs | sed "s/^/KITTLS step=nist /"
+  is "the driver's submitted jobs are the provider's" $(($(driver submitted) - a)) $s
+  is "and its completed ones" $(($(driver completed) - b)) $s
+  is "no fallback, no retry" "$(count fallbacks) $(count retries)" "0 0"
+}
+through() { # through <what> <client...>
+  w=$1
+  shift
+  gate "$@" > "$W/gate" 2>&1
+  is "$w: the gate" $? 0
+  grep -E '^(GATE|TLS)_RESULT' "$W/gate" || tail -n 20 "$W/gate"
+}
+hands() {
+  start fail "$MODULE" || return
+  through ss-tlsload "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$FULL" -P 4
+  through s_client sh "$S/bin/s_client.sh" "$FULL" "$S/bin/openssl" "$R/certs/ca.crt"
+  through Go "$S/bin/tlsgo" -ca "$R/certs/ca.crt" -n "$FULL"
+  through oqs-provider "$S/bin/ss-tlsload34" -C "$R/certs/ca.crt" -n "$FULL" -P 4 -m "$S/lib34/oqsprovider" -l oqs-provider-0.12.0
+}
+ubuntu() { # a server that we didn't build; unpacked here, nothing installed
+  if [ -z "${KIT_NGINX:-}" ]; then
+    (cd "$W" && apt-get download "nginx=${NGINX_DEB%:*}" > apt.log 2>&1 && mv nginx_*.deb nginx.deb) || { is "apt-get download nginx" failed ok; cat "$W/apt.log"; return; }
+    is "the package's sha256" "$(sha256sum < "$W/nginx.deb" | cut -d' ' -f1)" "${NGINX_DEB##*:}" 
+    [ $BAD = 0 ] && dpkg -x "$W/nginx.deb" "$W/deb" || return
+    KIT_NGINX=$W/deb/usr/sbin/nginx
+  fi
+  "$KIT_NGINX" -V 2>&1 | grep -E 'version|OpenSSL'
+  mkdir "$R/tmp"
+  cp -r "$S" "$W/stack" # its directories for temporary files are the system's: name our own
+  { sed '/^http {/q' "$S/conf/nginx.conf"
+    for x in client_body proxy fastcgi uwsgi scgi; do echo "    ${x}_temp_path tmp/$x;"; done
+    sed '1,/^http {/d' "$S/conf/nginx.conf"; } > "$W/stack/conf/nginx.conf"
+  A=$S S=$W/stack NGINX=$KIT_NGINX
+  start fail "$MODULE" && through "Ubuntu's nginx" "$A/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$(part 1000)" -P 4
+}
+
+# --- how fast, and at what cost? ------------------------------------------------------------------------
+sides() { # each side's name, policy, module and settings: A the card, B liboqs, C OpenSSL's own
+  SET=
+  case $1 in
+    A) so=$MODULE prov=slotshield ;;
+    B) so=$S/lib/slotshield_swref.so prov=slotshield_swref SET=${KIT_AVX2-require_avx2 = 1} ;;
+    C) so=$W/none.so prov=default ;; # no such module: OpenSSL goes on with its own ML-KEM
+  esac
+}
+rates() {
+  host
+  for side in A B C; do
+    sides $side
+    for WORKERS in 1 2 4; do
+      start fail "$so" || return
+      load -n 50 -P 2 > /dev/null
+      was=
+      if [ $WORKERS = 4 ]; then few="1 2 4"; else few="1 3 6"; fi # eight processes in all, and the last step doubles
+      for p in $few; do
+        [ $side = C ] || mark
+        s0=$(jiffies "$S_CPU") c0=$(jiffies "$C_CPUS")
+        if [ $side = A ]; then G=gate; else G=; fi # every rate of the card's has the gate's word for it
+        # shellcheck disable=SC2086
+        $G $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$(part 10000)" -P $p > "$W/rate" 2>&1
+        is "side $side, $WORKERS workers, $p clients" $? 0
+        s1=$(jiffies "$S_CPU") c1=$(jiffies "$C_CPUS")
+        r=$(field per_s "$W/rate")
+        c=$(percent "$c0" "$c1")
+        # the rate is the server's only if twice the clients don't change it, and they have room to spare
+        k=$(awk -v r="$r" -v w="${was:-0}" -v c="$c" 'BEGIN { d = w ? (r - w) / w : 1; print (d < 0.05 && d > -0.05 && c < 80) ? "yes" : "no" }')
+        note "side=$side workers=$WORKERS clients=$p per_s=$r p50_us=$(field p50_us "$W/rate") p99_us=$(field p99_us "$W/rate") server_core_busy=$(percent "$s0" "$s1")% client_cores_busy=$c% server_limited=$k moved=\"$([ $side = C ] || rose)\""
+        case $r$c in *[!0-9]* | '') is "a rate and the clients' load were measured" "$r $c" "numbers" ;; esac
+        was=$r
+      done
+      down
+    done
+  done
+  host
+}
+cost() {
+  host
+  for round in 1 2 3; do
+    for side in A B C; do
+      sides $side
+      conf fail "$so"
+      for p in 1 4; do
+        n=$(part 40000)
+        [ $side = A ] || n=$((n * 10))
+        [ $side$p != A4 ] || n=$((n / 4))
+        [ $p = 1 ] && at="taskset -c $S_CPU" || at="taskset -c $C_CPUS"
+        # shellcheck disable=SC2086
+        $at env $SRV_ENV OPENSSL_CONF="$R/conf/openssl.cnf" "$S/bin/ss-kemcost" -e $prov -n $n -P $p > "$W/cost" 2>&1
+        is "side $side, $p at a time, round $round" $? 0
+        sed -n "s/^KEMCOST_RESULT/KITTLS step=cost side=$side round=$round/p" "$W/cost"
+        grep -q '^KEMCOST_RESULT' "$W/cost" || tail -n 5 "$W/cost"
+        if [ $side$p = B1 ]; then most "liboqs's cycles per encapsulation, round $round" "$(field cycles "$W/cost")" "${KIT_CYCLES:-35000}"; fi
+        if [ $side = A ] && [ -z "$SRV_ENV" ]; then is "both of the driver's threads were counted" "$(field threads "$W/cost")" 2; fi
+      done
+    done
+  done
+  host
+}
+
+# --- what if something breaks? --------------------------------------------------------------------------
+clean() { # clean <what>: is everything as before? the same nginx, and a run that the gate accepts
+  through "$1, a clean run afterwards" "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$(part 1000)" -P 4
+}
+kills() {
+  WORKERS=4
+  start fail "$MODULE" || return
+  load -n 50 -P 4 > /dev/null
+  mark
+  r=$(driver resets) t=$(driver timeouts)
+  busy 4
+  k=0 tries=$(part 100)
+  while [ $k -lt "$tries" ]; do
+    nap 20 100
+    kill -KILL "$(workers | shuf -n 1)" 2>/dev/null && k=$((k + 1))
+  done
+  calm
+  sleep 1
+  note "killed=$k handshakes=$DONE failed=$LOST slowest_us=$SLOWEST moved=\"$(rose)\""
+  most "connections lost, four clients with one each" "$LOST" $((4 * k))
+  is "faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
+  is "the driver's resets and timeouts" "$(($(driver resets) - r)) $(($(driver timeouts) - t))" "0 0"
+  is "nginx has its workers" "$(workers | wc -l)" 4
+  is "nginx's log has every kill" "$(grep -c 'exited on signal 9' "$R/logs/error.log")" "$k"
+  clean kills
+}
+reloads() {
+  WORKERS=4
+  start fail "$MODULE" || return
+  load -n 50 -P 4 > /dev/null
+  mark
+  busy 4
+  k=0
+  while [ $k -lt 20 ]; do
+    # shellcheck disable=SC2086
+    env $SRV_ENV OPENSSL_CONF="$R/conf/openssl.cnf" "$S/bin/nginx" -p "$R" -e logs/error.log -c conf/nginx.conf -s reload > "$W/reload" 2>&1 ||
+      { is "reload $k" failed ok; cat "$W/reload"; }
+    k=$((k + 1))
+    nap 200 500
+  done
+  calm
+  i=0
+  while [ "$(workers | wc -l)" != 4 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  note "reloads=$k handshakes=$DONE failed=$LOST slowest_us=$SLOWEST moved=\"$(rose)\""
+  is "faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
+  is "nginx reloaded each time" "$(grep -c 'signal 1 (SIGHUP) received' "$R/logs/error.log")" 20
+  is "only the new workers are left" "$(workers | wc -l)" 4
+  clean reloads
+}
+resets() {
+  WORKERS=4
+  for policy in fail software; do
+    start $policy "$MODULE" || return
+    load -n 50 -P 4 > /dev/null
+    mark
+    busy 4
+    $KIT_TOOL nudge "$(part 100)" > "$W/nudge" 2>&1
+    is "$policy: slotshield-tool nudge" $? 0
+    cat "$W/nudge"
+    calm
+    note "policy=$policy handshakes=$DONE failed=$LOST slowest_us=$SLOWEST moved=\"$(rose)\""
+    is "$policy: some jobs were on the card at a reset" "$([ -n "$(rose retries)" ] && echo yes)" yes
+    if [ $policy = fail ]; then
+      # the server can't answer without the card's half, so each of these is one alert and nothing else
+      is "fail: handshakes lost are those whose retry failed too" "failures+$LOST" "$(x=$(rose failures); echo "${x:-failures+0}")"
+      is "fail: no fallback" "$(rose fallbacks)" ""
+    else
+      is "software: no handshake lost" "$LOST" 0
+      is "software: no failure" "$(rose failures)" ""
+      last=$(sed -n 's/.*fallbacks=\([0-9]*\) so far.*/\1/p' "$R/logs/error.log" | tail -n 1)
+      most "software: the log's last count of fallbacks" "${last:-0}" "$(count fallbacks)"
+    fi
+    clean "$policy: resets"
+    down
+  done
+}
+back() { # the card returns
+  $HELPER rescan > "$W/helper" 2>&1 && $HELPER drv-bind >> "$W/helper" 2>&1
+  is "$1: the card is back" $? 0
+  i=0
+  while [ ! -e "$GATE_DEV" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  sleep 1.5 # a card that was marked down is looked at again after a second
+}
+gone() {
+  WORKERS=4
+  for policy in fail software; do
+    start $policy "$MODULE" || return
+    clean "$policy: before"
+    mark
+    busy 4
+    $HELPER remove > "$W/helper" 2>&1
+    is "$policy: the card is taken away under load" $? 0
+    sleep 2
+    t0=$(date +%s%3N)
+    load -n 20 > "$W/without" 2>&1
+    ms=$((($(date +%s%3N) - t0) / 20))
+    calm
+    note "policy=$policy handshakes=$DONE failed=$LOST slowest_us=$SLOWEST ms_each_without_card=$ms moved=\"$(rose)\""
+    if [ $policy = fail ]; then
+      is "fail: handshakes without the card" "$(field handshakes "$W/without")" 0
+      is "fail: what the client gets" "$(grep -o 'alert illegal parameter' "$W/without" | head -n 1)" "alert illegal parameter"
+    else
+      is "software: handshakes without the card" "$(field handshakes "$W/without")" 20
+      is "software: none lost, not even at the moment itself" "$LOST" 0
+      is "software: no failure" "$(rose failures)" ""
+      most "software: the slowest handshake, us" "$SLOWEST" 400000
+      gate "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 20 > "$W/gate" 2>&1
+      is "software: the gate rejects a run without the card" $? 1
+      grep '^GATE_RESULT' "$W/gate"
+    fi
+    most "$policy: ms for a handshake without the card" "$ms" 250
+    down
+    # nginx starts while there is no card
+    start $policy "$MODULE" || return
+    check_start > "$W/check"
+    is "$policy: slotshield-provcheck without the card" $? $([ $policy = fail ] && echo 1 || echo 0)
+    load -n 20 > "$W/without" 2>&1
+    is "$policy: handshakes of an nginx started without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 20)
+    back "$policy"
+    clean "$policy: the same nginx with the card back"
+    down
+  done
+}
+limit() { # the provider's promise is 150 ms for one operation, retries included
+  for sig in none plain restart; do
+    conf software "$MODULE"
+    $KIT_TOOL hold > "$W/hold" 2>&1 &
+    h=$!
+    sleep 0.2
+    # shellcheck disable=SC2086
+    env $SRV_ENV OPENSSL_CONF="$R/conf/openssl.cnf" "$S/bin/ss-kemcost" -e slotshield -n 2000 $([ $sig = none ] || echo "-s $sig") > "$W/cost" 2>&1
+    is "signals $sig: exit" $? 0
+    wait $h
+    is "signals $sig: the card was held, and the driver reset it" $? 0
+    sed -n 's/^KEMCOST_RESULT/KITTLS step=limit/p' "$W/cost"
+    # nginx's own handlers don't have SA_RESTART. A program whose handlers do waits until the driver gives up, after 1 s
+    if [ $sig = restart ]; then most "signals restart: the slowest, us" "$(field max_us "$W/cost")" 1500000
+    else most "signals $sig: the slowest, us" "$(field max_us "$W/cost")" 170000; fi
+  done
+  WORKERS=1
+  start software "$MODULE" || return
+  load -n 50 > /dev/null
+  ( while [ ! -e "$W/enough" ]; do kill -USR1 $(workers); sleep 0.01; done ) 2>/dev/null & # "reopen your logs"
+  u=$!
+  $KIT_TOOL hold > "$W/hold" 2>&1 &
+  h=$!
+  sleep 0.2
+  load -n 2000 > "$W/held" 2>&1
+  is "nginx, signals: handshakes" $? 0
+  wait $h
+  is "nginx, signals: the card was held, and the driver reset it" $? 0
+  : > "$W/enough"
+  wait $u
+  note "nginx signals=USR1 slowest_us=$(field max_us "$W/held") p50_us=$(field p50_us "$W/held")"
+  most "nginx, signals: the slowest handshake, us" "$(field max_us "$W/held")" 200000
+  clean limit
+}
+
+split
+mkdir -p "$R/conf" "$R/certs" "$R/html" "$R/logs"
+if [ "$STEP" != probe ]; then
+  OPENSSL=$S/bin/openssl sh "$S/bin/tls-certs.sh" "$R/certs" localhost > "$W/certs.log" 2>&1 || { cat "$W/certs.log"; exit 2; }
+  echo "SlotShield: X25519MLKEM768" > "$R/html/index.html"
+fi
+case $STEP in
+  probe | nist | hands | ubuntu | cost | kills | reloads | resets | gone | limit) $STEP ;;
+  load) rates ;;
+  *) echo "kit-tls.sh: no step $STEP"; exit 2 ;;
+esac
+[ $BAD = 0 ] || logs
+if [ $BAD = 0 ] && [ $N -gt 0 ]; then V=pass; else V=fail; fi
+echo "KITTLS_RESULT step=$STEP result=$V checks=$N errors=$BAD"
+[ $V = pass ]
