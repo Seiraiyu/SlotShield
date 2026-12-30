@@ -1,0 +1,103 @@
+# Bench runs of ss 8.C: hybrid TLS on the kit
+
+> **Draft.** Sessions 0 and 1 are done. Session 2's figures are missing (`…`), and how they will be judged was written
+> down before they were measured. Session 3 hasn't run.
+
+**Hybrid TLS works on the card.** An unmodified nginx on bc2 served 41,000 X25519MLKEM768 handshakes to four different clients, 1,000 of them from Ubuntu's own nginx and OpenSSL. None failed, none fell back to software, and the driver counted exactly one card job per handshake, plus the provider's self-tests.
+
+**Does the card save the server CPU time?** … (A: … ns of CPU per encapsulation; B, the best software: … ns)
+
+| | |
+|---|---|
+| Image | build 1050: **one engine at 100 MHz**, `.job` sha256 `3c59da3d92a12f539de67d4dc860160ce2f94ce442ef8e0cab730f6e107736c6`. ss 7's image has more engines and must be measured again |
+| Scripts | sessions 0 and 1: 4fd4a6b (tag `evidence/ss-8c-kit`). Sessions 2 and 3: 61f9a61 (tag `evidence/ss-8c-kit-2`), after an independent review's 14 findings |
+| Archive | nginx 1.30.9, OpenSSL 3.5.10, liboqs 0.17.0 and our provider, built on Subaya and given to each run with `--input host:<run>:stack`. Sessions 0 and 1: run 35099, `STACK_SUMS` `6b546789e25f988815353520cbcb95b3ec3e5d2d34ac153683f0bd29ec67b802`. Sessions 2 and 3: run 35146, `062bab41c982f6e0b7e71bded448c2618257f25c8657bf20fdaa190e384dcb93` |
+| Host | bc2: Intel Core Ultra 5 250K Plus, performance cores 0–5, efficiency cores 6–17, AVX2; glibc 2.43; its own OpenSSL is 3.5.5 |
+| Clock and sleep | governor `powersave`, preference `performance`, 0.8–5.3 GHz, turbo on. Idle states C1, C2 and C3 take 1, 127 and 1,048 µs to wake from, by the kernel's figures. Nothing was changed |
+| Placement | nginx on core 1, clients on cores 2–5, `nice` 10. The driver's two threads can't be pinned without root |
+
+**The three sides.** **A** is the card. **B** is liboqs with AVX2, in a provider that is ours except for the ML-KEM code: the software baseline. **C** is OpenSSL's own ML-KEM, which is what a server gets today without us.
+
+## Session 0: the machine (2026-12-30)
+
+| Run | What | Result | bench.log sha256 |
+|---|---|---|---|
+| 580, 581 | preflight | pass. 581 repeated 580 because my script had lost its output | |
+| 582 | `tls-probe` | pass, 4 of 4 checks: the archive runs here, AVX2 is there, port 8443 is free | `aa5b9c6cc6bf4b33c607339e1f2c14131e58167ccb628fdd3a480ae9d4e7707c` |
+
+## Session 1: does it work? (2026-12-30, 13:05 to 13:10:41 UTC)
+
+| Run | What | Result | bench.log sha256 |
+|---|---|---|---|
+| 584 | `tls-nist` | pass: 167 NIST cases and 1,000 random chains through OpenSSL; the driver and the provider both count 5,253 jobs | `caf4c65cff49c58cec799973fe9acb2b407b78eb63d9be0010187b841a6aef7d` |
+| 586 | `tls-hands` | pass: 10,000 handshakes each from `ss-tlsload`, OpenSSL's `s_client`, Go 1.27.5 and oqs-provider 0.12.0; the gate accepts all four | `336fa532162b9ef1894cf9b442b68305ab0846fc2260416c0db971c82553d673` |
+| 587, 588 | preflight | **refused** by `kit-ready.sh`: another program was loading bc2's disk (`io_full` 34% and 35%, limit 20%; `mem_full` 3.08% and 1.05%, limit 1%). Nothing was started | |
+| 590 | `tls-ubuntu` | pass: 1,000 handshakes with Ubuntu's nginx 1.28.3-2ubuntu1.16 and OpenSSL 3.5.5, neither built by us | `1488eec3a645ceecf7de3c9cc657f6e8dca30ace9faad87bba1722721564be2d` |
+
+583, 585 and 589 are the preflights that passed. No run had a reset, a timeout, a bad kernel line or a PCIe error. The logs also print handshake rates. Don't quote them: the box was shared.
+
+## Session 2: what does it cost, and how fast is it?
+
+| Run | What | Result | Host load | bench.log sha256 |
+|---|---|---|---|---|
+| … | `tls-cost` | … | … | … |
+| … | `tls-load` | … | … | … |
+
+### CPU time per encapsulation
+
+`ss-kemcost` does what TLS does with a client's share, reading the key and encapsulating, through OpenSSL and without TLS around it. Nanoseconds of CPU per encapsulation, the middle of three rounds, with the lowest and highest in brackets:
+
+| Side | Processes | the process (`user` + `sys`) | the driver's threads | **`host_ns`** | `net_ns` | clock |
+|---|---|---|---|---|---|---|
+| A, the card | 1 | … | … | **…** | … | … |
+| A, the card | 4 | … | … | **…** | … | … |
+| B, liboqs | 1 | … | – | **…** | … | … |
+| B, liboqs | 4 | … | – | **…** | … | … |
+| C, OpenSSL | 1 | … | – | **…** | … | … |
+| C, OpenSSL | 4 | … | – | **…** | … | … |
+
+- **`host_ns`** adds up the process and the driver's two threads.
+- **`net_ns`** is what the whole machine did more during the run than in a pause of the same length after it. It holds everything, a neighbour's work too.
+- **Is B a fair baseline?** liboqs must need at most 35,000 cycles: … (clock … GHz, the core's fastest … GHz).
+
+**How to read it, decided before the measurement:**
+
+| If | Then the answer is |
+|---|---|
+| A's and B's `host_ns` differ by more than the gap between A's `host_ns` and A's `net_ns`, and A's is smaller | the card saves the server CPU time, on this image |
+| they differ by more than that gap, and A's is larger | the card costs the server CPU time, on this image |
+| they differ by less than that gap | **not shown** |
+
+**What must stand beside these numbers:**
+
+1. **A's `host_ns` is a lower bound.** The hard interrupt is only in `net_ns`, and the kernel's way into and out of idle is in neither. So `net_ns` stands beside it.
+2. **A small difference shows nothing.** Within the gap between `host_ns` and `net_ns`, the answer is "not shown", as in the table above.
+3. **There is no cycle count for A.** Its threads may have run on another type of core at another clock.
+4. **Only the sum of `user` and `sys` is reliable.** The kernel estimates how it splits.
+5. **We don't know which cores the driver's threads ran on.** An efficiency core needs more time for the same work.
+6. **The two sides meet the processor in different states.** A sleeps while the card works, so its clock may drop and its caches may cool; B runs in a tight loop that keeps its caches warm. What A's sleeps cost a busy server's caches wasn't measured.
+7. **CPU time isn't energy.** These figures don't say which side needs fewer joules; ss 9 measures that. They hold for one engine at 100 MHz, build 1050.
+
+### Handshakes per second
+
+Every worker shares one server core. Each side's best worker count, and what set the rate:
+
+| Side | Workers | Clients | Handshakes/s | p50 / p99 | Server core busy | Set by |
+|---|---|---|---|---|---|---|
+| A, the card | … | … | … | … | … | … |
+| B, liboqs | … | … | … | … | … | … |
+| C, OpenSSL | … | … | … | … | … | … |
+
+- **Set by** is the script's `limit=`. `server`: the core was at least 95% busy, and twice the clients changed the rate by under 5%. `card`: the same, but the core had time left, so its workers waited for the card. `clients`: more clients still changed the rate, or their cores were at least 80% busy, so the rate is only "at least".
+- **Who did the work was checked each time:** A passes the gate, B's provider counted one encapsulation by liboqs per handshake, and C had no provider of ours.
+- **Client and server share this machine,** and so its power limit. ss 9 needs its client on another one.
+
+## Session 3: what if something breaks?
+
+Not run yet.
+
+## What this doesn't show
+
+- Any figure for ss 7's image, or energy (ss 9).
+- A client on another machine, or a server for real users.
+- HAProxy and OpenVPN, which use threads (8.D).
