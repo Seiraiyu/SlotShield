@@ -232,7 +232,7 @@ module ss_cluster_tb #(
         stirring = 1'b0;
       end
       while (stirring) begin
-        repeat ($urandom_range(3000, 200)) @(negedge clk);
+        repeat ((test == "resets") ? $urandom_range(16000, 500) : $urandom_range(3000, 200)) @(negedge clk);
         if (test == "resets") begin
           erst = 8'(1) << $urandom_range(N_ENG - 1);
           @(negedge clk);
@@ -253,7 +253,11 @@ module ss_cluster_tb #(
       `SS_CHECK_EQ(sum, n_ok, "the engines' job counters add up");
       for (int unsigned e = 0; e < N_ENG; e++) `SS_CHECK(jobs[e] != 0, $sformatf("engine %0d did no job", e));
     end
-    if (test == "resets") `SS_CHECK(n_fault != 0, "no reset hit a job");
+    if (test == "resets") begin            // both must happen often, or the run shows little
+      `SS_CHECK(n_fault >= n_in / 16, $sformatf("resets hit only %0d of %0d jobs", n_fault, n_in));
+      `SS_CHECK(n_ok >= n_in / 2, $sformatf("only %0d of %0d jobs were computed", n_ok, n_in));
+      `SS_CHECK_EQ(sum, n_ok, "the engines' job counters add up");
+    end
     if (test == "rate") begin
       $display("CLUSTER_RATE engines=%0d answers=%0d cycles=%0d mean=%0d limit=%0d", N_ENG, n_out - n_skip, t_last - t_first,
                (t_last - t_first) / (n_out - n_skip), limit);
@@ -273,8 +277,12 @@ module ss_cluster_tb #(
       for (int unsigned i = 0; i < 6; i++) one(i, 0);
       drain();
     end
-    if (test == "slow") begin
-      `SS_CHECK(off != '0, "no engine went off after three deadlines in a row");
+    if (test == "slow") begin              // one deadline answers up to two jobs, so 8 an engine is enough for three
+      `SS_CHECK_EQ(off, 0, "KEYGEN and ENCAPS in between: no engine has three deadlines in a row yet");
+      for (int unsigned i = 0; i < 8 * N_ENG; i++) one(2, 0);
+      drain();
+      $display("CLUSTER slow: off=%b faults=%h", off, faults);
+      `SS_CHECK_EQ(off, 8'((1 << N_ENG) - 1), "DECAPS only: every engine is off after three deadlines in a row");
       erst = '1;
       @(negedge clk);
       erst = '0;
