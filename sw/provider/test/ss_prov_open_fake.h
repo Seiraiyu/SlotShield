@@ -20,6 +20,7 @@ struct ss_fake_ctl {
   _Atomic int loopback;           /* new contexts get a loopback image */
   _Atomic int mode;               /* enum ss_fake_mode */
   _Atomic int losses;             /* raise it to lose the card: contexts open now are dead for good */
+  _Atomic int lose_in;            /* the n-th job from now takes the card with it, as if losses rose */
   _Atomic int op_err, op_err_n;   /* the next n jobs complete with this errno */
   _Atomic int lag_ms;             /* every answer takes this long, and other processes' jobs finish meanwhile */
   _Atomic int full_ms;            /* the ring is full for this long before it takes a job */

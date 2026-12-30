@@ -499,6 +499,10 @@ static void fault_run(int soft, const char *policy) {
     POLICY("two failed jobs: the policy");
     T(ctl->op_err_n == 0 && rose(&s, SS_N_RETRY) == 1 && rose(&s, SS_N_DOWN) == 0, "one retry only, and not down");
   }
+  s = snap(); /* a failed job has no answer. The card fake once spoiled it all the same, 4 GiB further on (host run 34501) */
+  ctl->op_err = EIO;
+  ctl->op_err_n = ctl->corrupt_n = 1;
+  T(one(c, k) == -1 && ctl->corrupt_n == 0 && rose(&s, SS_N_RETRY) == 1, "a failed job has no answer to spoil: the wrong bit is in the next one");
   s = snap();
   ctl->garble_n = 1;
   T(one(c, k) == 1 && rose(&s, SS_N_RETRY) == 1 && ctl->opens == s.opens + 1 && rose(&s, SS_N_SELFTEST) == 1 &&
@@ -554,6 +558,30 @@ static void fault_run(int soft, const char *policy) {
   T(rose(&s, SS_N_DOWN) == 1 && rose(&s, SS_N_RETRY) == 0, "down, without a retry");
   ctl->mode = SS_FAKE_OK;
   nap_ms(1100);
+  T(one(c, k) == 1, "back again");
+  s = snap();
+  ctl->losses++; /* gone and back while this process had nothing to do: its context is dead, the card isn't */
+  T(one(c, k) == 1 && rose(&s, SS_N_ENCAPS) == 1 && rose(&s, SS_N_RETRY) == 0 && rose(&s, SS_N_SELFTEST) == 1 &&
+        rose(&s, SS_N_DOWN) == 0,
+    "a card that was away while we were idle: a new context, checked, and the job is done");
+  for (int try = 0; try < 3; try++) { /* a crowded test host only adds time, so one try of three is enough */
+    ctl->lag_ms = 30;
+    s = snap();
+    ctl->losses++;
+    ctl->lose_in = 2; /* the new context passes its self-test, and then the card goes for good */
+    t0 = now_ms();
+    POLICY("lost twice in one operation: the policy");
+    dt = now_ms() - t0;
+    T(rose(&s, SS_N_DOWN) == 1 && rose(&s, SS_N_SELFTEST) == 1 && rose(&s, SS_N_RETRY) == 0 && ctl->lose_in == 0 &&
+          ctl->opens == s.opens + 1,
+      "one down, after one new context and no more");
+    ctl->lag_ms = 0;
+    nap_ms(1100);
+    T(one(c, k) == 1, "and back a second later");
+    if (dt < 150) break;
+  }
+  printf("lost twice in one operation: %d ms\n", (int)dt);
+  T(dt < 150, "within the 150 ms of one operation");
 
   memcpy(bad_ek, f_ek, sizeof bad_ek);
   bad_ek[0] = 0xFF; /* the first coefficient becomes 0xFFF, above q */
@@ -948,6 +976,7 @@ static void outages(OSSL_LIB_CTX *c) {
   ctl->mode = SS_FAKE_GONE;
   ctl->losses++;
   T(go(ALL) == 0, "lost under load: every thread fails");
+  s.opens = ctl->opens; /* each may have looked for a new card once, before the first one marked it down */
   nap_ms(1100);
   ctl->open_ms = 20; /* long enough for every thread to come by while one is trying */
   T(go(ALL) == 0, "still lost a second later");

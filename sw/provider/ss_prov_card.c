@@ -102,6 +102,7 @@ static int known_answer(struct ss_prov *p, ss_ctx *x, const struct budget *b, in
     struct ss_mlkem768_op o = {SS_OP_ENCAPS, ss_selftest_ek, ss_selftest_m, c, k, 0};
     int rc;
     if (!enough(b)) {
+      SS_COUNT(p, SLOW);
       *load = 1;
       return ETIMEDOUT;
     }
@@ -136,7 +137,10 @@ static ss_ctx *open_checked(struct ss_prov *p, const struct budget *b, int *err,
   ss_ctx *x;
   *load = !enough(b);
   *err = ETIMEDOUT;
-  if (*load) return NULL;
+  if (*load) {
+    SS_COUNT(p, SLOW);
+    return NULL;
+  }
   if (!(x = ss_prov_open(p->device))) {
     *err = errno ? errno : EIO;
     return NULL;
@@ -187,13 +191,19 @@ static struct thread_ctx *get(struct ss_prov *p, const struct budget *b) {
 
 static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
   const struct budget all = {now_ns() + p->slot_wait_ns + p->answer_wait_ns, p->slot_wait_ns, p->answer_wait_ns - PROBE_NS};
-  for (int try = 0;; try++) {
+  for (int try = 0, lost = 0;; try++) {
     struct ss_mlkem768_op o = {b->op, b->a, b->b, b->x, b->y, 0};
     unsigned seen;
     int rc;
     struct thread_ctx *t = get(p, &all);
-    if (!t || !enough(&all)) return SS_BE_FAIL;
-    if (try) SS_COUNT(p, RETRY); /* the same m and key give the same answer: there is no second secret */
+    if (!t) return SS_BE_FAIL;
+    if (!enough(&all)) { /* a new thread's self-test, or the first try, took too long */
+      SS_COUNT(p, SLOW);
+      return SS_BE_FAIL;
+    }
+    /* The same m and key give the same answer: there is no second secret. After a dead context this isn't
+       counted: the card that is there now never saw the first try, and the gate compares with its driver */
+    if (try && !lost) SS_COUNT(p, RETRY);
     limits(t->c, &all);
     seen = t->outage;
     rc = ss_mlkem768_batch(t->c, &o, 1);
@@ -215,8 +225,10 @@ static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
     } else {
       drop(t);
     }
-    /* a context that died in an earlier outage: the card may be back, so try a new one */
-    if (rc == -ENODEV && seen == atomic_load(&p->outage)) {
+    /* A context whose card went away. The card may be back already, and an idle process learns of it only now,
+       so try a new context first: if the card is still gone, get() finds out and marks it down */
+    lost = rc == -ENODEV;
+    if (lost && try && seen == atomic_load(&p->outage)) {
       mark_down(p, rc, seen);
       return SS_BE_FAIL;
     }

@@ -5,8 +5,9 @@
 # tls-gate.sh: did the card do the ML-KEM work of this run? (design 1829, "Proof that the card did the
 # work"). It runs a TLS client and compares three counts that come from three places:
 #   the client     H handshakes, all with X25519MLKEM768, none failed
-#   the provider   card encaps + H exactly, software fallbacks + 0 (slotshield-provstat)
-#   the driver     submitted and completed + H + the provider's self-tests and retries, exactly
+#   the provider   card encaps + H exactly, software fallbacks + 0 (slotshield-provstat). With the card at
+#                  both ends (SS_GATE_OPS), the client's keygens and decaps + H too
+#   the driver     submitted and completed + H for each of those operations + the provider's self-tests and retries, exactly
 # A run in which the driver reset the card is rejected and says so, even when the provider's one retry hid
 # it from the client: the driver doesn't count the jobs that a reset fails as completed, so the counts
 # can't agree, and a card that needed a reset is something to look at.
@@ -14,18 +15,27 @@
 # 2 s first, and looks once a second for other processes that have the device open.
 #
 #   SS_GATE_STATS=<stats file> SS_GATE_SERVER=<server's pid> SS_GATE_INFO=<command> [SS_GATE_DEV=<node>]
+#   [SS_GATE_OPS="encaps keygens decaps"]
 #   tls-gate.sh <client> [argument...]
 # SS_GATE_INFO prints the driver's counters: "slotshield-tool info". The client's output must have one
 # line "TLS_RESULT client=... handshakes=<n> failed=<n> group=<name>". slotshield-provstat is looked for
 # beside this script, then in PATH.
 # Last line: GATE_RESULT result=pass|reject handshakes=... reason=...   Exit 0, or 1 when rejected.
 set -u
+OPS=${SS_GATE_OPS:-encaps}
 : "${SS_GATE_STATS:?}" "${SS_GATE_SERVER:?}" "${SS_GATE_INFO:?}"
 DEV=${SS_GATE_DEV:-/dev/slotshield0}
 [ $# -gt 0 ] || { echo "usage: tls-gate.sh <client> [argument...]"; exit 2; }
 PATH=$(cd "$(dirname "$0")" && pwd):$PATH
 W=$(mktemp -d "${TMPDIR:-/tmp}/gate.XXXXXX") || exit 2
-trap 'rm -rf "$W"' EXIT
+P=
+quit() { # a cancelled run: a client may have the card open. It is a background job, so it ignores SIGINT, and gets a SIGTERM from us
+  trap '' TERM INT HUP
+  [ -z "$P" ] || { kill -TERM $P; wait $P; } 2>/dev/null
+  rm -rf "$W"
+}
+trap quit EXIT
+trap 'exit 143' TERM INT HUP
 H=0
 WHY=
 no() { WHY="$WHY${WHY:+; }$*"; }
@@ -85,6 +95,7 @@ while kill -0 $P 2>/dev/null; do
 done
 wait $P
 RC=$?
+P=
 cat "$W/client"
 i=0
 C=$(driver "$W/i") || C="0 0 0 0 0"
@@ -96,18 +107,23 @@ rose() { echo $(($(stat_of "$1" "$W/s1") - $(stat_of "$1" "$W/s0"))); }
 grep '^TLS_RESULT ' "$W/client" > "$W/r"
 H=$(num ' handshakes=' "$W/r")
 H=${H:-0}
-E=$(rose encaps) S=$(rose selftests) T=$(rose retries) K=$(rose fallbacks)
+E=$(rose encaps) G=$(rose keygens) D=$(rose decaps) S=$(rose selftests) T=$(rose retries) K=$(rose fallbacks)
 # shellcheck disable=SC2086
 set -- $B $C
 SUB=$(($6 - $1)) CMP=$(($7 - $2)) TMO=$(($8 - $3)) RST=$(($9 - $4))
-FIG="card_encaps=$E fallbacks=$K selftests=$S retries=$T driver_submitted=$SUB driver_completed=$CMP timeouts=$TMO resets=$RST"
+FIG="card_encaps=$E card_keygens=$G card_decaps=$D fallbacks=$K selftests=$S retries=$T driver_submitted=$SUB driver_completed=$CMP timeouts=$TMO resets=$RST"
 [ $RC = 0 ] || no "the client exited $RC"
 [ "$H" -gt 0 ] || no "no handshakes"
 [ "$(num ' failed=' "$W/r")" = 0 ] || no "handshakes failed"
 grep -q ' group=X25519MLKEM768\( \|$\)' "$W/r" || no "not X25519MLKEM768"
-[ "$E" = "$H" ] || no "the provider's card did $E encaps"
+WANT=$((S + T))
+for o in encaps keygens decaps; do
+  n=$(rose $o) w=0
+  case " $OPS " in *" $o "*) w=$H ;; esac
+  WANT=$((WANT + w))
+  [ "$n" = "$w" ] || no "the provider's card did $n $o$([ $w = "$H" ] || echo ", not $w")"
+done
 [ "$K" = 0 ] || no "$K fell back to software"
-WANT=$((H + S + T))
 if [ $RST != 0 ] || [ $TMO != 0 ]; then no "the driver reset the card: resets +$RST, timeouts +$TMO"
 elif [ $SUB != $WANT ] || [ $CMP != $WANT ]; then no "the driver should have $WANT jobs"; fi
 finish

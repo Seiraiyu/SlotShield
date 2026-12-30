@@ -33,11 +33,14 @@ that the card does the work is the counters: `slotshield-provstat`, and the driv
 | `ss_prov_stats.c`, `slotshield_provstat.c` | the counters, and `slotshield-provstat <file>`, which prints them |
 | `slotshield_provcheck.c` | `slotshield-provcheck`: exits 0 only if ML-KEM-768 goes to a provider that is ready |
 | `ss_prov_selftest.h` | the known answer each new card context must give; written by `gen_selftest.py` from a NIST case |
-| `conf/openssl-card.cnf`, `conf/nginx.conf` | example configurations for OpenSSL and nginx |
+| `conf/openssl-card.cnf`, `conf/nginx.conf`, `conf/haproxy.cfg` | example configurations for OpenSSL, nginx and HAProxy |
+| `conf/openvpn-server.conf`, `conf/openvpn-client.conf` | the two ends of a test tunnel |
+| `tools/slotshield-start.sh` | `slotshield-start.sh <server> [argument...]` starts a server only if `slotshield-provcheck` passes |
+| `tools/vpn-load.sh` | OpenVPN's load client: new sessions and renegotiations, counted from its log |
 | `tools/ss_tlsload.c` | `ss-tlsload`, the load client: full TLS 1.3 handshakes from several processes, checking the certificate and the group in each. Its rate counts from when all processes are ready to the end of the last handshake |
 | `tools/ss_kemraw.c` | `ss-kemraw`: the bare liboqs call in cycles, without OpenSSL or our provider, from the same library file as the software twin |
 | `tools/ss_kemcost.c` | `ss-kemcost`: CPU time per encapsulation through OpenSSL, the driver's threads included, and how long one can take when signals arrive |
-| `tools/tls-serve.sh`, `tools/kit-tls.sh` | start and question an nginx; every check that runs on the kit (`run-driver.sh tls-<step>`), rehearsed on the fake card by `ci/host/tls-kit.sh` |
+| `tools/tls-serve.sh`, `tools/kit-tls.sh` | start and question a server (nginx, HAProxy or OpenVPN); every check that runs on the kit (`run-driver.sh tls-<step>`), rehearsed on the fake card by `ci/host/tls-kit.sh` |
 | `tools/tls-gate.sh` | did the card do the work of this run? See below |
 | `tools/tls-certs.sh` | a test CA and server certificate, ECDSA P-384 |
 | `test/` | `ss-prov-test`; the fake card with faults to switch on, and `ss-fakectl`, which switches them from a shell; the interoperability clients (`go/`, `s_client.sh`, `ss_oqs_interop.c`); `bad_share.py` |
@@ -59,6 +62,40 @@ even if the provider's retry hid it from the client.
 SS_GATE_STATS=<stats file> SS_GATE_SERVER=<nginx master's pid> SS_GATE_INFO="slotshield-tool info" \
   tls-gate.sh ss-tlsload -C ca.crt -n 10000 -P 4
 ```
+
+### HAProxy and OpenVPN
+
+Both run unmodified (HAProxy 3.4.11 and OpenVPN 2.7.10 are what we test), with the same `OPENSSL_CONF`. Neither
+says anything when `slotshield.so` is missing, so start them through `slotshield-start.sh`, or with
+`slotshield-provcheck` in the service's start step.
+
+- **HAProxy** is one process with many threads, and a thread sleeps while the card does its job. So `nbthread`
+  has to be larger than the number of cores.
+- **HAProxy's log can't count handshakes.** It drops a line when another thread is writing one. Use the counters.
+- **A server should need no restart when a lost card comes back,** and that goes for nginx too. A process that did
+  nothing while the card was away finds the new one at its first job. So far this is tested on the fake card only.
+- **When a lost card comes back**, one thread tests it, and the policy still serves the others until the test has
+  passed. So a few handshakes at that moment can fail, or run on the CPU with `software`.
+- **OpenVPN** does its TLS in one thread, one handshake at a time. Its client can use the card too; then the card
+  also does the client's key generation and decapsulation.
+
+**Many new threads at once can run out of time.** A thread's first handshake is two jobs, a self-test and its own,
+and both must fit into the time of one operation (150 ms by default, below), of which a job may wait 50 ms for a
+free slot. If more threads start at the same moment than the card can serve in that time, some of them fail their
+first handshake (or, with `software`, do it on the CPU), counted as `slow` or `busy`. One engine at 100 MHz does
+about 7,800 jobs a second, which by calculation is enough for roughly 400 new threads or workers at the same moment.
+That limit hasn't been measured, but 256 new threads at once had no failure (run 710, `docs/hw/runs/hw-ss-8d.md`).
+A server with more needs a larger `slot_wait_ms` and `answer_wait_ms`.
+
+**The same happens later if the load stays above what the card can do.** Every job then waits behind too many others,
+not only a thread's first. The card fake shows it, and it is far slower than the card, 2 to 3 ms a job: with 64 threads
+that all kept asking, 271 to 382 of 800 handshakes failed at the default limits, so several per thread (`tls-apps`,
+three runs). Longer waits help against a short rush. Against a load that stays too high, only fewer handshakes or
+`on_card_failure = software` do.
+
+**With a `chroot`, the device must be visible inside it.** A thread opens `/dev/slotshield0` on its first handshake,
+after the server has changed its root. `slotshield-provcheck` runs before that and can't notice. Under `fail` every
+handshake then fails, and the log says `card down (No such file or directory)`.
 
 ### Settings
 
@@ -101,5 +138,5 @@ handshakes/s and four 4,735 (run 603, `docs/hw/runs/hw-ss-8c.md`). Another image
 
 `OPENSSL_DIR=<built OpenSSL 3.5 tree> sh sw/provider/build.sh [test]`, with `OQS_DIR=<liboqs build
 tree>` for the twin. On Subaya: `ci/run prov-kat`, `prov-secrets`, and with nginx `tls-smoke`,
-`tls-interop`, `tls-negative` and `tls-stack` (which builds the archive for the bench host).
+`tls-interop`, `tls-negative`, `tls-apps` (HAProxy and OpenVPN) and `tls-stack` (which builds the archive for the bench host).
 `ci/host/prov-deps.sh` fetches everything from outside by checksum.

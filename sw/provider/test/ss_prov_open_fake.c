@@ -18,6 +18,7 @@
 
 struct wrap {
   ss_ctx *in;
+  int fd;               /* the stand-in for the device node, or -1 */
   int losses;           /* ctl's count when this opened */
   uint64_t ghost;       /* jobs "another process" finished */
   uint64_t due, room;   /* when the answer is ready, and when the ring takes the job (lag_ms, full_ms) */
@@ -102,6 +103,7 @@ static int w_submit(void *b, const struct ss_job *j, unsigned n) {
     w->last = j[0];
     w->due = now_ns() + (uint64_t)ctl()->lag_ms * 1000000u;
     ctl()->jobs += r;
+    if (take(&ctl()->lose_in) && !ctl()->lose_in) ctl()->losses++;
     w->out += r;
   }
   return r;
@@ -155,6 +157,7 @@ static void w_close(void *b) {
   enter();
   ss_close(w->in);
   leave();
+  if (w->fd >= 0) close(w->fd);
   free(w);
 }
 
@@ -163,19 +166,26 @@ static const struct ss_backend w_ops = {w_info, w_submit, w_reap, w_fd, w_close}
 ss_ctx *ss_prov_open(const char *device) {
   struct wrap *w;
   ss_ctx *c = NULL;
-  (void)device;
+  int fd = -1;
   sleep_ns((uint64_t)ctl()->open_ms * 1000000u);
   if (ctl()->open_err) {
     errno = ctl()->open_err;
     return NULL;
   }
-  if (!(w = calloc(1, sizeof *w))) return NULL;
+  /* with a `device` setting, that file must be there and stays open, as the real node does */
+  if (device[0] && (fd = open(device, O_RDWR | O_CLOEXEC)) < 0) return NULL;
+  if (!(w = calloc(1, sizeof *w))) {
+    if (fd >= 0) close(fd);
+    return NULL;
+  }
+  w->fd = fd;
   w->losses = ctl()->losses;
   enter();
   w->in = ss_fake_open(!ctl()->loopback, 4, NULL);
   leave();
   if (w->in) c = ss_open_backend(&w_ops, w);
   if (!c) {
+    if (fd >= 0) close(fd);
     free(w);
     errno = ENOMEM;
     return NULL;
