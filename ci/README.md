@@ -3262,6 +3262,12 @@ their own record under `docs/hw/runs/`. The commits are on `evidence/ss-ct-b`.
 | `drv-build` (Task 8, the commit for the second session) | 34441 | d3b3928 | `5b2bbbb94c43de21ffb5154d45d8e673f5712d5403b2d91742e31e10b76a719b` | pass |
 | `reuse-lint` (Task 8, the commit for the second session) | 34440 | d3b3928 | `23bff1c21ac0534555ccb4acaeecaabaeebf0c383c455eccfac621bf45d35b05` | pass |
 | `secret-scan` (Task 8, the commit for the second session) | 34437 | d3b3928 | `d4fcedf0639c2ecddd60c6336c748806a8afd4cdbde634c1eee412aab11f73cc` | pass |
+| `sw-build` (Task 8, after the review) | 34477 | 722bc68 | `140688f85689d944cd47aa95c85d77ea72124b368f3f68d279632cfedc60414a` | pass |
+| `ct-harness` (Task 8, after the review) | 34476 | 722bc68 | `e10ff04f34161c3830554e5ea90b908fecaa41412771d9f04ac238d1bf798e1e` | pass |
+| `bench-build` (Task 8, after the review) | 34478 | 722bc68 | `166e6732201abc4571f2cc31fdbbc9dc87768189da437af8ed681708936cb660` | pass |
+| `drv-build` (Task 8, after the review) | 34480 | 722bc68 | `5453e8a1354ea5d5ab816cfc12bfceb94dce5437f471cb0d90cb97fcef19cf68` | pass |
+| `reuse-lint` (Task 8, after the review) | 34479 | 722bc68 | `490ecdd5d13d41c871e21fcfca3e685b6d09c6324a6ecd499c2f756e2e9652af` | pass |
+| `secret-scan` (Task 8, after the review) | 34481 | 722bc68 | `bd7ff6ffa9f0d48fd80fdeca256df552e469c22957d251a0f41e92b0f6bcc6ce` | pass |
 
 ## Subaya and RyuSim issues
 
