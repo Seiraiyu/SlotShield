@@ -64,6 +64,13 @@ case $m in
     if [ -e "$FAKE/wrong-mode" ]; then dm=9; fi
     im=1
     if [ -e "$FAKE/engine" ]; then im=2; fi
+    # the driver's counters: probe's job, and after a kat the 167 jobs more in kat-count
+    n="1 0"
+    if grep -q '^kat' "$FAKE/tool-calls"; then
+      if [ "$dm" = 2 ]; then n="168 167"; else n="168 0"; fi
+      if [ -e "$FAKE/kat-count" ]; then n=$(cat "$FAKE/kat-count"); fi
+    fi
+    echo "submitted ${n% *}, completed ${n% *}, timeouts 0, resets 0, ring errors 0, irqs ${n#* }"
     echo "SSLIB_RESULT mode=info image=$im regs=3 slots=256 drvmode=$dm errors=0" ;;
   loop)
     if [ "$2" = 100000 ]; then
@@ -347,7 +354,28 @@ check "handback: the order of calls" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')"
 : > "$T/engine"
 run kat "$A"
 expect "kat: the engine image, every NIST case" 0 "result=pass" "info=0" "kat=0"
-check "kat: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;kat;"
+check "kat: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;kat;info;"
+# The thread's 10 ms backstop finishes every job even if no interrupt ever comes, so kat counts them
+expect "kat: an interrupt per job" 0 "kat_jobs=167" "kat_irqs=167"
+kat_count() { # <name> <exit> <completed> <irqs> [words]: a kat whose last info shows these counters
+  echo "$3 $4" > "$T/kat-count"
+  run kat "$A" ${5:-}
+  if [ "$2" = 0 ]; then expect "$1" 0 "result=pass"; else expect "$1" 1 "detail=interrupts" "kat=0"; fi
+  rm "$T/kat-count"
+}
+kat_count "kat: no interrupt at all fails it" 1 168 0
+kat_count "kat: one interrupt, then none, fails it" 1 168 1
+kat_count "kat: under one interrupt for two jobs fails it" 1 168 83
+kat_count "kat: some completions share an interrupt" 0 168 84
+kat_count "kat: more interrupts than jobs fails it" 1 168 169
+kat_count "kat: no jobs counted fails it" 1 1 0
+kat_count "kat: poll mode, no interrupts" 0 168 0 poll
+kat_count "kat: an interrupt in poll mode fails it" 1 168 1 poll
+run einfo "$A"
+expect "einfo: the engine image, interrupts" 0 "result=pass" "info=0"
+check "einfo: info only" "$(tr '\n' ';' < "$T/tool-calls")" "info;"
+run einfo "$A" poll
+expect "einfo: the engine image, poll" 0 "result=pass" "info=0"
 run chains "$A"
 expect "chains: 8 processes" 0 "result=pass" "chains=0"
 check "chains: 100,000 chains in 8 processes" "$(tail -n 1 "$T/tool-calls")" "procs 8 chains 12500"
@@ -381,6 +409,9 @@ expect "info: the engine image where loopback is expected fails it" 1 "detail=in
 rm "$T/engine"
 run kat "$A"
 expect "kat: the loopback image fails it" 1 "detail=info_fields"
+run einfo "$A"
+expect "einfo: the loopback image fails it" 1 "detail=info_fields"
+run kat "$A"
 check "kat: no KAT on the wrong image" "$(grep -c '^kat' "$T/tool-calls")" 0
 
 # bad input
