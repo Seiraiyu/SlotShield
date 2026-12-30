@@ -42,10 +42,10 @@ static void thread_end(void *vt) {
   OPENSSL_free(t);
 }
 
-/* May a repeated line go out? Once a minute, whichever line it is */
-static int log_due(struct ss_prov *p) {
-  uint64_t now = now_ns(), last = atomic_load(&p->last_log);
-  return (!last || now - last >= LOG_NS) && atomic_compare_exchange_strong(&p->last_log, &last, now);
+/* May a repeated line go out? Once a minute for each `at` */
+static int log_due(_Atomic uint64_t *at) {
+  uint64_t now = now_ns(), last = atomic_load(at);
+  return (!last || now - last >= LOG_NS) && atomic_compare_exchange_strong(at, &last, now);
 }
 
 /* Down, or still down: counted and logged once, then at most a line a minute. `seen` is p->outage from
@@ -58,7 +58,7 @@ static void mark_down(struct ss_prov *p, int err, unsigned seen) {
   first = atomic_exchange(&p->down_until, now_ns() + DOWN_NS) == 0;
   atomic_compare_exchange_strong(&p->outage, &seen, seen + 1);
   if (first) SS_COUNT(p, DOWN);
-  if (first || log_due(p))
+  if (first || log_due(&p->last_log))
     ss_prov_log("card down (%s); on_card_failure = %s", strerror(err < 0 ? -err : err), p->software ? "software" : "fail");
 }
 
@@ -197,6 +197,7 @@ static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
     int rc;
     struct thread_ctx *t = get(p, &all);
     if (!t) return SS_BE_FAIL;
+    if (lost && log_due(&p->last_away)) ss_prov_log("the card was away; it is back and gave a right answer");
     if (!enough(&all)) { /* a new thread's self-test, or the first try, took too long */
       SS_COUNT(p, SLOW);
       return SS_BE_FAIL;
@@ -226,7 +227,8 @@ static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
       drop(t);
     }
     /* A context whose card went away. The card may be back already, and an idle process learns of it only now,
-       so try a new context first: if the card is still gone, get() finds out and marks it down */
+       so try a new context first: if the card is still gone, get() finds out and marks it down. This is the
+       operation's second and last try, as after a reset: a reset right after the return fails it (README) */
     lost = rc == -ENODEV;
     if (lost && try && seen == atomic_load(&p->outage)) {
       mark_down(p, rc, seen);
@@ -250,7 +252,7 @@ int ss_be_run(struct ss_prov *p, const struct ss_be_op *o) {
   if (r == SS_BE_FAIL && p->software) {
     r = ss_soft_run(p, o);
     if (r != SS_BE_FAIL) SS_COUNT(p, FALLBACK);
-    if (log_due(p))
+    if (log_due(&p->last_log))
       ss_prov_log("ML-KEM-768 ran on the CPU: fallbacks=%llu so far",
                   (unsigned long long)atomic_load(&p->st->n[SS_N_FALLBACK]));
   }
