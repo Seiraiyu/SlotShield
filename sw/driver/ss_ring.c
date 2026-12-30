@@ -70,7 +70,7 @@ int ss_ring_id_version(u64 id)
 {
 	u32 v = (u32)id;
 
-	if ((u32)(id >> 32) != SS_ID_MAGIC || v < 2 || v > 3)
+	if ((u32)(id >> 32) != SS_ID_MAGIC || v < 2 || v > 4)
 		return -1;
 	return (int)v;
 }

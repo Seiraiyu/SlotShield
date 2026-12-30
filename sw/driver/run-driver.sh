@@ -133,7 +133,7 @@ kernel() { # the run window's kernel lines that matter, and the count of bad one
     > "$OUT/kernel.txt" || true
   BAD=$(grep -cE "BUG:|Oops|$WARN|Call Trace|general protection|Key was rejected|module verification" "$OUT/kernel.txt" || true)
   DMAR=$(grep -cE 'DMAR: \[(DMA (Read|Write)|INTR-REMAP)' "$OUT/kernel.txt" || true)
-  PROBE=$(grep -cE 'slotshield[0-9]+: SSPC v3,' "$OUT/kernel.txt" || true)
+  PROBE=$(grep -cE 'slotshield[0-9]+: SSPC v[34],' "$OUT/kernel.txt" || true)
   # probe's one reset when BAR0's ID read all ones (plan 6.C Task 20): done (rc 0), and refused or failed
   IDRESET=$(grep -c 'function reset: 0;' "$OUT/kernel.txt" || true)
   IDRESET_FAIL=$(grep -cE 'function reset: -[0-9]+;' "$OUT/kernel.txt" || true)
@@ -280,7 +280,7 @@ info() { # load, then the link and the driver's view of the card
   want=2
   case " $OPTS " in *" poll "*) want=1 ;; esac
   case $(grep '^SSLIB_RESULT' "$OUT/tool-info.txt") in
-    *" image=$IMG regs=3 "*" drvmode=$want errors=0") ;;
+    *" image=$IMG regs=3 "*" drvmode=$want errors=0" | *" image=$IMG regs=4 "*" drvmode=$want errors=0") ;;
     *) fin fail info_fields ;;
   esac
 }

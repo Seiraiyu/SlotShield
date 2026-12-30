@@ -96,7 +96,7 @@ case $m in
       if [ -e "$FAKE/kat-count" ]; then n=$(cat "$FAKE/kat-count"); fi
     fi
     echo "submitted ${n% *}, completed ${n% *}, timeouts 0, resets 0, ring errors 0, irqs ${n#* }"
-    echo "SSLIB_RESULT mode=info image=$im regs=3 slots=256 drvmode=$dm errors=0" ;;
+    echo "SSLIB_RESULT mode=info image=$im regs=$(cat "$FAKE/regs") slots=256 drvmode=$dm errors=0" ;;
   loop)
     if [ "$2" = 100000 ]; then
       sleep 1
@@ -167,6 +167,7 @@ check() { # check <name> <got> <want>
 
 probe='2026-12-28T10:00:00-0500 bc2 kernel: slotshield 0000:85:00.0: slotshield0: SSPC v3, loopback image, 256 slots, interrupt mode'
 echo "$probe" > "$T/probe-line"
+echo 3 > "$T/regs"
 : > "$T/kernel.txt"
 : > "$T/make.txt"
 echo 1 > "$T/busy-rc"
@@ -192,6 +193,15 @@ run info "$A"
 expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=2 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off"
 check "info: unload, load, bind, lnk, then unload and lnk at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload lnk "
 check "info: drv-load gets the commit and no words" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
+echo "$probe" | sed 's/v3/v4/' > "$T/probe-line"
+echo 4 > "$T/regs"
+run info "$A"
+expect "info: register map v4 too" 0 "result=pass" "probe=2"
+echo 5 > "$T/regs"
+run info "$A"
+expect "info: a map this script doesn't know fails it" 1 "detail=info_fields"
+echo "$probe" > "$T/probe-line"
+echo 3 > "$T/regs"
 run info "$A" poll
 expect "info poll: poll mode" 0 "result=pass"
 check "info poll: drv-load gets poll" "$(grep '^drv-load' "$T/calls")" "drv-load $A poll"

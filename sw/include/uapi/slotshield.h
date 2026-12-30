@@ -33,7 +33,7 @@
 
 struct ss_info {
 	__u32 uapi_version;
-	__u32 regs_version; /* BAR0 ID's low half: 2 or 3 */
+	__u32 regs_version; /* BAR0 ID's low half: 2 to 4 */
 	__u64 bar0_id;
 	__u32 image;	    /* SS_IMAGE_* */
 	__u32 mode;	    /* SS_MODE_* */
