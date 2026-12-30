@@ -63,7 +63,7 @@ set groups {
   hio_read      {u_user/u_mlkem/u_eng/u_hio/f_rd_q*:CLK}   {u_user/u_mlkem/u_keccak/*:D}
   seed_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_words/u_seeds/*R_DATA*:D}
   slot_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_pf/*R_DATA*:D}
-  fr_read       {u_user/u_mlkem/u_eng/u_frame/f_rd_q*:CLK} {u_dma/*:*}
+  fr_read       {u_user/u_mlkem/u_send/f_rd_q*:CLK} {u_dma/*:*}
   c2h_read      {u_dma/u_c2h/u_infifo/mem_*:*_CLK} {*}
   h2c_read      {u_dma/u_h2c/u_rdbuf/mem_*:*_CLK}  {*}
 }
