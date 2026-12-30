@@ -4,7 +4,7 @@ ss 5's ML-KEM-768 engine (design 1738): our own SystemVerilog, written from FIPS
 
 **Status: plan 5.B, the engine, KAT-green in UVM on RyuSim 2.4.3-88c1df4.** All 167 NIST ML-KEM-768 cases pass through `SsMlkemTop`, and the constant-time greps show only D1 and D2. It measures 175.2 MHz against a 5.0 ns constraint (Libero build 1018), so 200 MHz isn't met. Results and run ids: `ci/README.md`, "ss 5.B results". Plan 5.C put the engine behind ss 4's DMA: every NIST case passes through the rings in simulation, and the image (`fpga/mlkem-image`, build 1050) meets timing at 100 MHz (`ci/README.md`, "ss 5.C results"). Plan 5.D proved it on the kit at 100 MHz: every NIST case (run 520), 100,000 random chains (run 526) and 8,000 soft resets (run 528), with the simulated cycle counts (`docs/hw/runs/hw-505-528.md`).
 
-**Plan 7.B (design 1828) made it overlap.** Up to six units work at the same time inside one job, and while a job computes, the next one loads and the last one's answer leaves. The numbers are in `ci/README.md`, "ss 7.B results"; "How the overlap works" below explains it. Everything above this line is about the engine before the overlap.
+**Plan 7.B (design 1828) made it overlap.** Up to six units work at the same time inside one job, and while a job computes, the next one loads and the last one's answer leaves. All 167 NIST cases pass with jobs overlapping. It takes a new job every 5,877 cycles on average for an equal mix of keygen, encaps and decaps, needs 28,101 4LUT and reaches 183.9 MHz alone (build 1070). It hasn't run on the kit yet. The numbers are in `ci/README.md`, "ss 7.B results"; "How the overlap works" below explains it. Everything above this line is about the engine before the overlap.
 
 | File | What it is |
 |------|------------|
@@ -53,22 +53,22 @@ The four-state simulations support this: there those registers start as X, and t
 **What shows it:**
 
 - `mlkem-clr` runs the real loader, sender, gate and C2H with the engine's reset deliberately late, and `neg-mlkem-clr-nogate` fails without the gate. An ordinary simulation has no delays and can't show the fault: `mlkem-sys-reset` only shows that a reset during an answer is right in logic.
-- `mlkem-image-async` (build 1049) times the paths with SmartTime's "break at asynchronous pins" switched off, so a path may go in at a reset pin and out at Q.
+- `mlkem-image-async` (build 1071) times the paths with SmartTime's "break at asynchronous pins" switched off, so a path may go in at a reset pin and out at Q.
 - `clr_trace.py`, on that build's netlist, shows what those paths can reach.
 
-**What the timing report shows** (build 1049, the worse of the two slow corners, slow_lv_ht, 10 ns):
+**What the timing report shows** (the worse of the two slow corners, slow_lv_ht, 10 ns; build 1049 has the old engine, build 1071 the overlapped one):
 
-| Path | Slack | Meaning |
-|---|---|---|
-| `rst_e_n_q` → gate → DMA | +5.326 ns | the ordinary path that closes the gate. **This is the one that must be met** |
-| `rst_e_n_q` → reset pin of the sender's `f_rd_q[1]` (then in `SsMlkemFrame`) → Q → `o_tlast` → write enable of `SsDmaC2h`'s length queue | +0.237 ns | the latest path into the DMA through a reset pin. It is in time in this build, and the gate holds that enable at 0 anyway |
-| reset pins to flops inside the engine | −2.761 ns | the cases above. They also show that the option worked: without any path through a reset pin, the report would prove nothing |
+| Path | Build 1049 | Build 1071 | Meaning |
+|---|---|---|---|
+| `rst_e_n_q` → gate → DMA | +5.326 ns | met | the ordinary path that closes the gate. **This is the one that must be met.** It is part of every image's normal setup check, so an image that meets timing meets it. We didn't extract its own slack from build 1071 |
+| `rst_e_n_q` → reset pin of the sender's `f_rd_q` → Q → `o_tlast` → write enable of `SsDmaC2h`'s length queue | +0.237 ns | **−0.063 ns** | the latest path into the DMA through a reset pin. In build 1071 it comes too late, and that is harmless: the gate holds that enable at 0 |
+| reset pins to flops inside the engine | −2.761 ns | −3.146 ns | the cases above. They also show that the option worked: without any path through a reset pin, the report would prove nothing |
 
 **Don't rely on the second row.** It changes with every placement: in build 1041, before the queues became flops, the latest such path (through `o_tready`) was 0.178 ns late. The gate is what makes it harmless, late or not, because its other input already holds the output at 0. When the reset is released, Q of a cleared flop doesn't change, so nothing moves behind the gate as it opens.
 
 **`o_tdata_sec` and `o_tlast` leave the engine without a gate**, so it is *not* true that nothing cleared reaches the DMA except through `SsMlkemClrGate`. `o_tlast` even feeds the logic in front of `SsDmaC2h`'s control: the length queue's write enables and count, and `in_cnt_q`. What is true, and what `clr_trace.py` checks: **with both gate outputs at 0, only payload pins can still be reached**, 70 of them: the bypass registers and the LSRAMs' write data pins of C2H's input FIFO, which takes nothing in that cycle because no beat is offered. No write enable and no address is among them. The script fails on a netlist whose gate ignores `rst_e_n_q`, on one where a write enable of the length queue ignores `o_tvalid`, and on one where that same cell has a type the script doesn't know (all three tried by editing build 1049's netlist).
 
-**The whole-card reset** (`axi_rst_n`) causes the report's worst paths: −7.717 ns, a path of 17.429 ns, at the worst corner (slow_lv_ht). They need two cycles and get them: `rst_sync` is two flops, so the reset stays low for at least two cycles (20 ns) even if the PLL's lock drops for one. That leaves 2.28 ns. The list stops at 1,000 paths, worst first. Its release is timed in the normal report: all 3,774 recovery checks are constrained and met, worst slack 4.637 ns.
+**The whole-card reset** (`axi_rst_n`) causes the report's worst paths: −7.717 ns in build 1049, a path of 17.429 ns, and −7.141 ns in build 1071, at the worst corner (slow_lv_ht). They need two cycles and get them: `rst_sync` is two flops, so the reset stays low for at least two cycles (20 ns) even if the PLL's lock drops for one. That leaves 2.28 ns. The list stops at 1,000 paths, worst first. Its release is timed in the normal report: all 3,774 recovery checks are constrained and met, worst slack 4.637 ns.
 
 ## Reading a word just written
 
@@ -104,7 +104,7 @@ The queues in `SsMlkemHashIo` and `SsMlkemSend` and `SsDmaC2h`'s length queue ar
 | `SsMlkemSend` queue: `f_data_sec`, `f_last` | flops | 520 per engine (8 of them were flops before) | the same |
 | `SsDmaC2h` `lq_mem` | flops | 384, once | the same |
 | `SsDmaFifo` data and last, in C2H and H2C | LSRAM | 6 blocks, once (2 of them were LSRAM before) | the RTL already reads through a clocked register. The one-bit `last` too: the loopback image uses the same module at 2,048 deep, where flops would cost 2,048 |
-| seed file, polynomial slots | uSRAM, as before | 52 blocks per engine before the overlap; twelve slots and a third seed copy need more | no answer uses such a read (below) |
+| seed file, polynomial slots | uSRAM, as before | 66 blocks per engine: 48 for the twelve slots, 18 for the three seed copies (52 before the overlap) | no answer uses such a read (below) |
 
 With ss 7's eight engines the two queues cost 8,512 flops, 2.8% of the device. `clr_trace.py` fails if it finds a uSRAM anywhere but in the seed file and the slots; build 1049 has exactly those 52.
 
