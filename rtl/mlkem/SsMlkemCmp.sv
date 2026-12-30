@@ -6,7 +6,7 @@
 //   SELECT  d = a ^ ((a ^ b) & flag): K = K' or K-bar by mask arithmetic (Algorithm 18)
 //   MASK    d = d & ~flag: zero c, K under a failed 7.2 or 7.3 check
 //   COPY    d = a
-// Word k is read at t = 1 + k (t = 1 the cycle after i_start; MASK reads d through role A), arrives
+// Word k is read at t = 1 + k (t = 1 the cycle after i_start; MASK reads d through port a), arrives
 // at t = 3 + k and is written at t = 4 + k. o_done at t = n + 4: ssMlkemPkg::LAT_MOVE_C = 4.
 // The flags (ek: 7.2, dk: 7.3, reject: c' != c) are secret. They are cleared when a job begins and
 // set by CMP and by DECODE's modulus check (i_dec_*). Their only readers are SELECT's and MASK's

@@ -29,13 +29,13 @@ module SsMlkemCodec (
   output var logic                o_busy,
   output var logic                o_done,
   output var logic                o_bad_sec,    // DECODE, d = 12: some value was >= q (7.2)
-  // poly side: ENCODE reads role F port a, DECODE writes role D port a
+  // poly side: ENCODE reads slot a, DECODE writes slot d (SsMlkemPolyFile's cd ports)
   output var logic [6:0]          o_p_rd_addr,
   input  var logic [23:0]         i_p_rd_data_sec,
   output var logic                o_p_wr_en,
   output var logic [6:0]          o_p_wr_addr,
   output var logic [23:0]         o_p_wr_data_sec,
-  // word side: DECODE reads role A, ENCODE writes role D
+  // word side: DECODE reads, ENCODE writes (SsMlkemWords' cd ports)
   output var ssMlkemPkg::space_e  o_w_rd_sp,
   output var logic [8:0]          o_w_rd_addr,
   input  var logic [63:0]         i_w_rd_data_sec,
