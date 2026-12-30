@@ -78,8 +78,8 @@ case $m in
       echo "SSLIB_RESULT mode=loop errors=1"
       exit "$(cat "$FAKE/busy-rc")"
     fi
-    if [ -e "$FAKE/hang-loop" ]; then # only its own SIGTERM ends it, and it says so
-      trap 'echo tool-ended >> "$FAKE/calls"; exit 143' TERM
+    if [ -e "$FAKE/hang-loop" ]; then # only its own signal ends it, and it says so
+      trap 'echo tool-ended >> "$FAKE/calls"; exit 143' TERM INT HUP
       sleep 20
     fi
     echo "SSLIB_RESULT mode=loop bytes=1 errors=0" ;;
@@ -115,7 +115,7 @@ run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every comman
     SSDRV_MAKEKO="$T/bin/makeko" SSDRV_KO="$T/slotshield.ko" SSDRV_BUILDLIB=true \
     SSDRV_TOOL="$T/bin/tool" SSDRV_LOOPBACK="$T/bin/loopback" SSDRV_DEV=/dev/null \
     SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 SSDRV_JWAIT=0 SSDRV_SYS="$T/sys" \
-    ${LIMIT:+timeout -k 30 "$LIMIT"} sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
+    ${LIMIT:+env --default-signal=INT,HUP timeout -s "${SIG:-TERM}" -k 30 "$LIMIT"} sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
   LAST=$(grep '^SSDRV_RESULT' "$T/out.txt" | tail -n 1)
 }
 expect() { # expect <name> <exit status> <text the verdict line must hold>...
@@ -427,6 +427,13 @@ mkdir -p "$T/sys/module"
 LIMIT=2 run loop "$A"
 expect "a time limit: the run ends with a verdict" 124 "result=fail" "detail=timeout" "busmaster=off"
 check "a time limit: the tool is ended, then the driver unloaded" "$(tail -n 3 "$T/calls" | tr '\n' ' ')" "tool-ended drv-unload lnk "
+# dash runs no exit trap on SIGINT or SIGHUP either. (env above: a shell can't trap a signal that was
+# ignored when it started, as SIGINT is in a background job)
+for sig in INT HUP; do
+  SIG=$sig LIMIT=2 run loop "$A"
+  expect "SIG$sig: the run ends with a verdict" 124 "result=fail" "detail=interrupted" "busmaster=off"
+  check "SIG$sig: the tool is ended, then the driver unloaded" "$(tail -n 3 "$T/calls" | tr '\n' ' ')" "tool-ended drv-unload lnk "
+done
 rm "$T/hang-loop"
 : > "$T/hang-load"
 LIMIT=2 run info "$A"
@@ -479,6 +486,11 @@ check "fetch-run: a driver still loaded: run-driver.sh didn't start" "$(grep -c 
 rmdir "$T/sys/module/slotshield"
 fetch info "$C"
 expect "fetch-run: no time limit is refused" 1 "SSDRV_RESULT" "result=fail detail=no_limit"
+for lim in 0 00; do # timeout takes 0 as no limit
+  fetch "$lim" info "$C"
+  expect "fetch-run: a time limit of $lim is refused" 1 "SSDRV_RESULT mode=info" "result=fail detail=no_limit"
+  check "fetch-run: a time limit of $lim: run-driver.sh didn't start" "$(grep -c '^ran' "$T/out.txt")" 0
+done
 check "fetch-run: the text a run sends fits Subaya's 4096 characters" "$(($(wc -m < "$D/fetch-run.sh") < 3700))" 1
 fetch 60 info "$A"
 case $out in
