@@ -16,7 +16,7 @@ One context per thread. Build: `sh sw/lib/build.sh` (writes `out/`). On Subaya: 
 |------|-------|
 | `slotshield.h` | the public API |
 | `test/` | the card fake behind the driver's real ring core (`ss_fake.c`), `ss-ring-test`, `ss-lib-test`, `ss-ct-test` (the timing harness) |
-| `tools/` | `slotshield-tool` (info, kat, chains, statuses, loop, rate, latency, cycles, procs, recover, reset, kill, ct-sweep, ct, ct-judge) and the checks it shares with `ss-lib-test` |
+| `tools/` | `slotshield-tool` (info, kat, chains, statuses, loop, rate, latency, cycles, procs, recover, reset, nudge, hold, kill, ct-sweep, ct, ct-judge) and the checks it shares with `ss-lib-test` |
 
 `slotshield-tool --fake engine kat` runs every NIST ML-KEM-768 case on ss 5's engine program in C.
 Without `--fake` the same command uses the card, as plan 6.D did (`docs/hw/runs/hw-532-563.md`).

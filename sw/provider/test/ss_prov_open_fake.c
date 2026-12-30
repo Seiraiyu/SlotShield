@@ -121,15 +121,19 @@ static int w_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint6
   enter();
   r = ss_reap(w->in, out, max, min, ns);
   leave();
-  if (r > 0) {
-    ctl()->done += r;
-    w->out -= r;
-  }
+  if (r > 0) w->out -= r;
   for (int i = 0; i < r; i++) {
     uint8_t *rsp = (uint8_t *)(uintptr_t)w->last.out;
     if (take(&ctl()->op_err_n)) {
       out[i].err = ctl()->op_err;
       out[i].len = 0;
+    }
+    if (out[i].err == EIO || out[i].err == ETIMEDOUT) { /* the driver reset the card, with this job on it */
+      ctl()->lost++;
+      ctl()->resets++;
+      if (out[i].err == ETIMEDOUT) ctl()->timeouts++;
+    } else {
+      ctl()->done++;
     }
     if (!out[i].len) continue; /* no answer to spoil */
     if (take(&ctl()->garble_n)) rsp[0] ^= 1;
@@ -146,7 +150,8 @@ static int w_fd(void *b) {
 static void w_close(void *b) {
   struct wrap *w = b;
   ctl()->closes++;
-  ctl()->done += w->out; /* the driver counts a job that nobody waited for when the card finishes it */
+  /* a job that nobody waited for: the driver counts it when the card finishes it, and a lost card never does */
+  *(gone(w) ? &ctl()->lost : &ctl()->done) += w->out;
   enter();
   ss_close(w->in);
   leave();

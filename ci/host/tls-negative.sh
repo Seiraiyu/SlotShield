@@ -8,6 +8,7 @@
 #   2. In service, under both policies: every fault of the design's failure table
 #   3. Key shares that no real client sends: each refused, and none of them blamed on the card
 #   4. Runs that the gate must reject
+#   5. The load client when it can't start all its processes, when it is killed, and when nginx is silent
 # Subaya host lane, nightly. Ends with one line: REPO_CHECK name=tls-negative result=pass|fail|error
 set -u
 JOB=tls-negative
@@ -22,15 +23,6 @@ t() { # t <what> <got> <wanted>
 hs() { # hs <n>: n handshakes one after another: "<done>/<n>"
   load -n "$1" > "$W/hs" 2>&1
   echo "$(sed -n 's/^TLS_RESULT .* handshakes=\([0-9]*\) .*/\1/p' "$W/hs")/$1"
-}
-mark() { for c in encaps fallbacks retries busy slow refused failures downs; do eval "m_$c=\$(count $c)"; done; }
-rose() { # the counters that moved since mark, in one line
-  l=
-  for c in encaps fallbacks retries busy slow refused failures downs; do
-    d=$(($(count $c) - $(eval "echo \$m_$c")))
-    [ $d = 0 ] || l="$l $c+$d"
-  done
-  echo "${l# }"
 }
 
 echo "== 1. at start"
@@ -142,18 +134,22 @@ gate $L -n 20 > "$W/gate" 2>&1
 t "gate, a clean run first" "$(grep -o 'result=pass handshakes=20' "$W/gate")" "result=pass handshakes=20"
 (started; ctl set op_err $EIO; ctl set op_err_n 2) &
 reject "one fallback in the middle" "1 fell back to software" $L -n 400
-wait
+wait $! # not all of our children: nginx is one
+(started; ctl set op_err $EIO; ctl set op_err_n 1) &
+reject "a reset that the retry hid from the client" "the driver reset the card: resets +1, timeouts +0" $L -n 400
+wait $!
+t "and the client saw nothing of it" "$(grep -o 'handshakes=400 failed=0' "$W/gate")" "handshakes=400 failed=0"
 (started; "$B/ss-fakectl" "$CTL" visit 3) &
 reject "another process's jobs" "the driver should have 400 jobs" $L -n 400
-wait
+wait $!
 : > "$W/device"
 GATE_DEV=$W/device
 (started; exec sleep 3 < "$W/device") &
 reject "another process with the device open" "opened $W/device during the run" $L -n 3000
-wait
+wait $!
 sleep 6 < "$W/device" &
 reject "the same before the run" "has $W/device open" $L -n 20
-wait
+wait $!
 GATE_DEV=
 reject "a client that fails" "handshakes failed" $L -n 20 -N otherhost
 reject "a client that says nothing" "no single result line" true
@@ -166,6 +162,48 @@ up fail "$S/lib/slotshield_swref.so"
 reject "the software twin" "the driver should have" $L -n 20
 down
 KEEP=
+
+echo "== 5. the load client itself"
+# the third fork fails, or the parent dies in it: two processes have started and wait for the others
+cat > "$W/third.c" <<'END'
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <unistd.h>
+pid_t fork(void) {
+  static int n;
+  pid_t (*real)(void) = (pid_t (*)(void))dlsym(RTLD_NEXT, "fork");
+  if (++n < 3) return real();
+  usleep(500000); /* the two are at the barrier */
+  if (getenv("DIE")) kill(getpid(), SIGKILL);
+  errno = EAGAIN;
+  return -1;
+}
+END
+cc -shared -fPIC -o "$W/third.so" "$W/third.c" -ldl || die error "the fork shim doesn't build"
+up software "$FAKE"; hs 1 > /dev/null
+for die in "" 1; do
+  a=$(sent)
+  env ${die:+DIE=1} LD_PRELOAD="$W/third.so" $L -n 200 -P 4 > "$W/third" 2>&1
+  t "ss-tlsload $([ -n "$die" ] && echo killed || echo "a failed fork"): exit" $? "$([ -n "$die" ] && echo 137 || echo 2)"
+  sleep 2
+  t "ss-tlsload $([ -n "$die" ] && echo killed || echo "a failed fork"): handshakes that its processes made" $(($(sent) - a)) 0
+done
+down
+python3 -I -c '
+import socket, time
+s = socket.create_server(("127.0.0.1", 8444))
+time.sleep(20)' &
+MUTE=$!
+sleep 0.5
+timeout 10 $L -p 8444 -n 1 -T 1 > "$W/mute" 2>&1
+t "ss-tlsload, a silent server: exit" $? 1
+t "ss-tlsload, a silent server: why" "$(grep -o 'no answer from the server in time' "$W/mute")" "no answer from the server in time"
+t "ss-tlsload, a silent server: result" "$(grep -o 'handshakes=0 failed=1' "$W/mute")" "handshakes=0 failed=1"
+kill $MUTE
+wait $MUTE 2>/dev/null
 
 echo "TLS_NEGATIVE checks=$N errors=$BAD"
 at "done"

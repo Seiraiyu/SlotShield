@@ -15,13 +15,7 @@ set -u
 JOB=tls-interop
 . "$(dirname "$0")/tls-lib.sh"
 tls_setup oqs nginx oqsclient go
-G=$W/tlsgo
-(cd "$ROOT/sw/provider/test/go" && GOFLAGS=-mod=readonly GOTOOLCHAIN=local GOPROXY=off GOCACHE=$W/gocache CGO_ENABLED=0 \
-  "$D/go/bin/go" build -o "$G" .) || die error "the Go client doesn't build"
-# the same load client on OpenSSL 3.4.8
-cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror "-I$D/ossl34/include" -o "$W/tlsload34" \
-  "$ROOT/sw/provider/tools/ss_tlsload.c" "-L$D/ossl34" "-Wl,-rpath,$D/ossl34" -lssl -lcrypto || die error "ss-tlsload on OpenSSL 3.4.8"
-at "built the clients"
+clients
 
 BAD=
 try() { # try <what> <client...>
@@ -31,11 +25,11 @@ try() { # try <what> <client...>
 }
 up fail "$FAKE" || die fail "nginx didn't start"
 try ss-tlsload "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 1000 -P 4
-try s_client sh "$ROOT/sw/provider/test/s_client.sh" 20 "$S/bin/openssl" "$R/certs/ca.crt"
+try s_client sh "$S/bin/s_client.sh" 20 "$S/bin/openssl" "$R/certs/ca.crt"
 n=$(grep -c '^TLSv1.3 X25519MLKEM768 .* 200$' "$R/logs/access.log")
 [ "$n" = 20 ] || { BAD="$BAD access-log($n)"; tail -n 3 "$R/logs/access.log"; }
-try go "$G" -ca "$R/certs/ca.crt" -n 200
-try oqs-provider "$W/tlsload34" -C "$R/certs/ca.crt" -n 200 -m "$D/oqsprov/b/lib/oqsprovider" -l oqs-provider-0.12.0
+try go "$S/bin/tlsgo" -ca "$R/certs/ca.crt" -n 200
+try oqs-provider "$S/bin/ss-tlsload34" -C "$R/certs/ca.crt" -n 200 -m "$S/lib34/oqsprovider" -l oqs-provider-0.12.0
 down
 
 conf fail "$FAKE"

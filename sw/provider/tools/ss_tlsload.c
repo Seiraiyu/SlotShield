@@ -20,7 +20,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -32,6 +34,7 @@
 static const char *host = "127.0.0.1", *port = "8443", *ca, *group = "X25519MLKEM768", *name = "localhost", *module,
                   *label = "ss-tlsload";
 static struct addrinfo *at;
+static unsigned long limit = 10; /* seconds that the server may be silent */
 
 struct shared {
   _Atomic uint64_t next, end; /* the next handshake to do; when the last one ended */
@@ -68,7 +71,10 @@ static SSL_CTX *context(void) {
 static int dial(unsigned who) {
   int fd = socket(at->ai_family, SOCK_STREAM | SOCK_CLOEXEC, 0);
   const struct sockaddr_in *to = (const struct sockaddr_in *)(const void *)at->ai_addr;
+  const struct timeval tv = {.tv_sec = (time_t)limit};
   if (fd < 0) return -1;
+  if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv) || setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv))
+    goto bad; /* the second one limits connect() too */
   if (at->ai_family == AF_INET && ntohl(to->sin_addr.s_addr) >> 24 == 127) {
     /* closed connections keep their port for a minute, so each process gets a loopback address of its own */
     struct sockaddr_in me = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(0x7f010001u + who)};
@@ -94,7 +100,10 @@ static uint32_t handshake(SSL_CTX *c, unsigned who) {
   why = "no memory";
   if (!(s = SSL_new(c)) || !SSL_set_fd(s, fd) || !SSL_set1_host(s, name) || !SSL_set_tlsext_host_name(s, name)) goto out;
   why = "handshake";
-  if (SSL_connect(s) != 1) goto out;
+  if (SSL_connect(s) != 1) {
+    if (SSL_want_read(s)) why = "no answer from the server in time";
+    goto out;
+  }
   why = "certificate";
   if (SSL_get_verify_result(s) != X509_V_OK) goto out;
   why = "group";
@@ -135,9 +144,11 @@ int main(int argc, char **argv) {
   struct shared *sh;
   size_t len;
   uint64_t t0;
+  double secs;
+  pid_t self = getpid();
   int o, ready[2], go[2];
   char x;
-  while ((o = getopt(argc, argv, "h:p:n:P:C:g:N:m:l:")) != -1) switch (o) {
+  while ((o = getopt(argc, argv, "h:p:n:P:C:g:N:m:l:T:")) != -1) switch (o) {
       case 'h': host = optarg; break;
       case 'p': port = optarg; break;
       case 'n': n = number(optarg, 100000000); break;
@@ -147,11 +158,13 @@ int main(int argc, char **argv) {
       case 'N': name = optarg; break;
       case 'm': module = optarg; break;
       case 'l': label = optarg; break;
+      case 'T': limit = number(optarg, 3600); break;
       default: ca = NULL, optind = argc + 1;
     }
   if (!ca || optind != argc) {
     fprintf(stderr, "usage: ss-tlsload -C <CA file> [-h host] [-p port] [-n handshakes] [-P processes] [-g group]\n"
-                    "                  [-N name in the certificate] [-m <dir>/<provider>] [-l label]\n");
+                    "                  [-N name in the certificate] [-m <dir>/<provider>] [-l label]\n"
+                    "                  [-T seconds that the server may be silent, 10]\n");
     return 2;
   }
   signal(SIGPIPE, SIG_IGN);
@@ -166,8 +179,16 @@ int main(int argc, char **argv) {
   if (pipe2(ready, O_CLOEXEC) || pipe2(go, O_CLOEXEC)) return 2;
   for (unsigned long p = 0; p < procs; p++) {
     pid_t pid = fork();
-    if (pid < 0) return 2;
+    if (pid < 0) { /* those that have started must not do the load without the rest */
+      perror("ss-tlsload: fork");
+      atomic_store(&sh->next, n);
+      close(go[1]);
+      while (wait(NULL) > 0) {}
+      return 2;
+    }
     if (pid == 0) {
+      /* `go` closes when the parent dies too: that isn't the start */
+      if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != self) _exit(2);
       SSL_CTX *c = context();
       if (!c) {
         ERR_print_errors_fp(stderr);
@@ -207,8 +228,9 @@ int main(int argc, char **argv) {
     if (j > i) printf("  %7u us and up: %u\n", lo == 64 ? 0 : lo, j - i);
     i = j;
   }
+  secs = sh->end > t0 ? (double)(sh->end - t0) / 1e9 : 0; /* 0: every process died before its first one ended */
   printf("TLS_RESULT client=%s handshakes=%lu failed=%lu group=%s processes=%lu seconds=%.3f per_s=%.0f p50_us=%u p99_us=%u max_us=%u\n",
-         label, ok, n - ok, ok ? group : "none", procs, (double)(sh->end - t0) / 1e9, (double)ok * 1e9 / (double)(sh->end - t0),
+         label, ok, n - ok, ok ? group : "none", procs, secs, secs > 0 ? (double)ok / secs : 0,
          ok ? us[ok / 2] : 0, ok ? us[ok - 1 - ok / 100] : 0, top);
   return ok != n;
 }

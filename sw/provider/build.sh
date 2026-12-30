@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # build.sh: build the OpenSSL provider and its tests (plan 8.A) into sw/provider/out/ (or SS_OUT).
 #   sh sw/provider/build.sh [test]
-# Always: slotshield.so (the card, through the driver), slotshield-provstat, slotshield-provcheck and
-# ss-tlsload, the TLS load client.
-# With OQS_DIR (a liboqs build tree): slotshield_swref.so, the software twin.
+# Always: slotshield.so (the card, through the driver), slotshield-provstat, slotshield-provcheck,
+# ss-tlsload, the TLS load client, and ss-kemcost, which measures what an encapsulation costs the CPU.
+# With OQS_DIR (a liboqs build tree): slotshield_swref.so, the software twin, and ss-kemraw, which times
+# the same liboqs without OpenSSL or our provider around it.
 # With "test": fake/slotshield.so (the same provider on the card fake), ss-prov-test and ss-fakectl, and
 # with OQS_DIR ss-oqs-interop. SS_LDFLAGS adds linker flags to the programs (an rpath).
 # OPENSSL_DIR is an OpenSSL 3.5 source tree with its libraries built in it; without it, the system's
@@ -41,8 +42,9 @@ CARD="$CORE $(objs ss_prov.o ss_prov_card.o ss_lib.o ss_mlkem768.o)"
   $CC $STRICT $INC -o "$O/slotshield-provstat" "$D/slotshield_provstat.c" "$O/obj/ss_prov_stats.o"
   $CC $STRICT $INC $OSSL_INC -o "$O/slotshield-provcheck" "$D/slotshield_provcheck.c" ${SS_LDFLAGS:-} $OSSL_LIB
   $CC $STRICT $INC $OSSL_INC -o "$O/ss-tlsload" "$D/tools/ss_tlsload.c" ${SS_LDFLAGS:-} ${OPENSSL_DIR:+-L$OPENSSL_DIR} -lssl -lcrypto
+  $CC $STRICT $INC $OSSL_INC -o "$O/ss-kemcost" "$D/tools/ss_kemcost.c" ${SS_LDFLAGS:-} $OSSL_LIB
 }
-echo "build.sh: built slotshield.so, its two tools and ss-tlsload with $CC"
+echo "build.sh: built slotshield.so, its two tools, ss-tlsload and ss-kemcost with $CC"
 
 if [ -n "${OQS_DIR:-}" ]; then
   cc_o ss_prov_swref_main.o "$D/ss_prov.c" -DSS_PROV_NAME='"slotshield_swref"'
@@ -50,7 +52,10 @@ if [ -n "${OQS_DIR:-}" ]; then
   # shellcheck disable=SC2086
   $CC $MOD -o "$O/slotshield_swref.so" $CORE $(objs ss_prov_swref_main.o ss_prov_swref.o) \
     "$OQS_DIR/lib/liboqs.a" $OSSL_LIB -lpthread
-  echo "build.sh: built slotshield_swref.so"
+  # shellcheck disable=SC2086
+  $CC $STRICT "-I$OQS_DIR/include" -o "$O/ss-kemraw" "$D/tools/ss_kemraw.c" "$OQS_DIR/lib/liboqs.a" -lpthread \
+    -Wl,--wrap=PQCP_MLKEM_NATIVE_MLKEM768_X86_64_enc_derand_oqs -Wl,--wrap=PQCP_MLKEM_NATIVE_MLKEM768_C_enc_derand_oqs
+  echo "build.sh: built slotshield_swref.so and ss-kemraw"
 fi
 
 if [ "${1:-}" = test ]; then
@@ -70,7 +75,7 @@ if [ "${1:-}" = test ]; then
     $CC $MOD -o "$O/fake/slotshield.so" $CARD $FAKE $OSSL_LIB -lpthread
     $CC $STRICT $INC $OSSL_INC $FI -o "$O/ss-fakectl" "$D/test/ss_fakectl.c" $FAKE $(objs ss_lib.o ss_mlkem768.o) -lpthread
     $CC $STRICT $INC $OSSL_INC $FI -rdynamic -o "$O/ss-prov-test" "$D/test/ss_prov_test.c" \
-      $(objs ss_prov_stats.o ss_vectors.o ss_mlkem.o ss_fips202.o) $OSSL_LIB -lpthread
+      $(objs ss_prov_stats.o ss_vectors.o ss_mlkem.o ss_fips202.o) ${SS_LDFLAGS:-} $OSSL_LIB -lpthread
   }
   if [ -n "${OQS_DIR:-}" ]; then
     # shellcheck disable=SC2086
