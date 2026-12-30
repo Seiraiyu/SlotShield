@@ -84,7 +84,7 @@ struct ss_ring_stats {
 	u64 timeouts;
 	u64 resets;
 	u64 ring_errors;
-	u64 mid_answer;			/* resets that found (part of) an answer without its status */
+	u64 mid_answer;		/* resets that found (part of) an answer without its status */
 };
 
 struct ss_ring {
