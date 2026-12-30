@@ -203,23 +203,33 @@ A's lines also give `card_used=`, the rate as a share of 7,819/s. The scheduler'
 
 ### What does sleeping cost?
 
-Not run yet (`tls-sleep`; with session 3 or in a slot of its own). It tests the guess above: does a caller's CPU time per encapsulation grow because it sleeps longer? `ss-kemcost` sleeps 140 or 512 µs before each encapsulation, as long as a card's job takes with one process and with four. The software side needs no card, so if it gets dearer too, neither the card nor our driver is the cause.
+Not run yet (`tls-sleep`; with session 3 or in a slot of its own). It tests the guess above: does a caller's CPU time per encapsulation grow because it sleeps longer? `ss-kemcost` sleeps 140 or 512 µs before each encapsulation, as long as a card's job takes with one process and with four. The software side needs no card, so it shows what sleeping alone can cost.
 
 **How to read it, decided before the measurement.** All figures are `user` + `sys` per encapsulation, in the same round, 4,000 per process:
 
-- **The jump** is A with four processes minus A with one, neither with an added sleep. In run 601 it was 12.5 µs. Below 6 µs in any round, the jump wasn't reproduced, and the test says nothing.
+- **The jump** is A with four processes minus A with one, neither with an added sleep. In run 601 it was 12.5 µs. Below 6 µs in a round, the jump wasn't reproduced, and the round says nothing.
 - **B's step** is B with one process at 512 µs minus the same at 140 µs. Both make the same calls and differ only in how long they sleep.
+- **A's step** is the same difference for A with one process.
 
-| B's step, as a share of the jump | Then the round says |
-|---|---|
-| at least two thirds | a longer sleep alone makes software about as much dearer: it's enough to explain most of the jump |
-| at most one third | a longer sleep explains little of it. Look at what four callers share: the driver's mutex, and the cores that they move between |
-| between them | it explains a part |
+| B's step, as a share of the jump | A's step | Then the round says |
+|---|---|---|
+| at least two thirds | at least one third of the jump | a longer sleep is enough to explain most of the jump |
+| at least two thirds | less | a longer sleep makes software dearer. **For the card's caller that isn't shown** |
+| at most one third | any | a longer sleep explains little of the jump, as far as software can show it. Look at what else changes with four callers: the driver's mutex, the moves between cores, and the pinning (below) |
+| between them | any | it may explain a part |
 
 - **All three rounds must say the same,** or the answer is "not shown".
-- **Two checks beside it, which don't change the verdict.** A with one process at 512 minus 140 µs shows whether the card's path pays for a longer sleep too; every job there also sleeps while the card works. B with four processes shows whether their number matters without a card.
-- **The clock must be `ok` in every line with one process.** It is measured in a busy loop, so it doesn't show how slow a core is just after waking. That is part of the price that is measured here, not an error.
-- **What it can't show:** which part of the price is caches, idle state or clock. And software touches other memory than the card's path does, so B's step is a comparison, not a share of A's bill.
+- **A round without a verdict:** if one of its lines fails, or a line with one process doesn't say `clock=ok`, the round says nothing, and so the answer is "not shown".
+- **The sleeps are checked first.** The real length isn't printed. It is 1,000,000 × processes / `per_s` minus the time of one encapsulation (`p50_us`), in µs. If it is more than 20% away from 140 or 512 in a line that a step uses, the round says nothing.
+
+**What it can't show, whatever comes out:**
+
+- **It doesn't clear the driver.** A dearer B shows that sleeping alone can cost this much, not that nothing else adds to A's jump.
+- **B's step can be too big for A.** liboqs runs about 7.7 µs of AVX2 code after waking, on a clock that is still rising, with cold tables, and perhaps while the core powers its wide vector units up. The card's caller runs mostly other code.
+- **A's step can be too small.** Its job sleeps twice, and only the part before the submit follows the long sleep. The part after the answer still follows a wait of about 140 µs.
+- **The two sleeps aren't the same kind.** The kernel knows when a timer ends and picks the idle state by it. It can't know when the card's interrupt comes. And B is woken by a timer on its own core, A by the driver's thread, usually from another core. So for the same 512 µs they may sleep in different idle states.
+- **The jump also contains a change of place.** A with one process is pinned to core 1; A with four may move between cores 2–5. B with four processes, asleep for 140 and 512 µs, is measured the same way and stands beside the verdict without changing it.
+- **Which part of the price is caches, idle state or clock.** The clock is measured in a busy loop, so it doesn't show how slow a core is just after waking. The idle states that the cores really used aren't recorded.
 
 ## Session 3: what if something breaks?
 
