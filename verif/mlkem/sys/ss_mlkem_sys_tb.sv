@@ -153,6 +153,9 @@ module ss_mlkem_sys_tb;
     virtual function void set_port(int unsigned lat, int unsigned reads);
       u_mem.set_port(lat, reads);
     endfunction
+    virtual function void starve(bit on);   // dma-starve's, in ss_dma_uvm_tb only
+      if (on) `SS_CHECK(0, "ss_mlkem_sys_tb can't starve C2H")
+    endfunction
     virtual function bit twin_on();
       return 1'b0;
     endfunction

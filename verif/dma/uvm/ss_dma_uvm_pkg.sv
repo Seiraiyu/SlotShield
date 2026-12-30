@@ -7,6 +7,7 @@
 //   ss_dma_sg_test      dma-sg-random        ss_dma_ni_test      dma-noninterference
 //   ss_dma_wrap_test    dma-ring-wrap
 //   ss_dma_irq_test     dma-irq (ss 6.B)     ss_dma_ahead_test   dma-ahead (ss 7.C)
+//   ss_dma_starve_test  dma-starve (ss 7.C)
 // Frontdoor only: registers through BAR0 and the register model; no uvm_hdl paths. Verification code:
 // never ships. No time units are declared (env 1.B's rule).
 `include "uvm_macros.svh"
@@ -40,4 +41,5 @@ package ss_dma_uvm_pkg;
   `include "ss_dma_ni_test.svh"
   `include "ss_dma_irq_test.svh"
   `include "ss_dma_ahead_test.svh"
+  `include "ss_dma_starve_test.svh"
 endpackage
