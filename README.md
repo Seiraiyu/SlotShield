@@ -187,8 +187,11 @@ On our path, the `--uart-expect` patterns above pass or fail the run themselves.
 
 ### Host software
 
-The Linux driver (`sw/driver/`) and the OpenSSL provider (`sw/provider/`) aren't
-written yet. Their build and install steps go here when they are.
+The Linux driver is in [`sw/driver/`](sw/driver/README.md), the library in
+[`sw/lib/`](sw/lib/README.md) and the OpenSSL provider in
+[`sw/provider/`](sw/provider/README.md); each README says how to build it. The provider has
+run only on a fake card so far. The steps for a whole server go here when it has served TLS
+on the kit.
 
 ## Repository layout
 
