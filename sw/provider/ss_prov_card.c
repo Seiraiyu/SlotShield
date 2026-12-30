@@ -20,6 +20,7 @@
 struct thread_ctx {
   ss_ctx *c;
   pid_t pid;
+  unsigned outage; /* p->outage when it was opened */
 };
 
 static uint64_t now_ns(void) {
@@ -45,9 +46,15 @@ static int log_due(struct ss_prov *p) {
   return (!last || now - last >= LOG_NS) && atomic_compare_exchange_strong(&p->last_log, &last, now);
 }
 
-/* Down, or still down: counted and logged once, then at most a line a minute */
-static void mark_down(struct ss_prov *p, int err) {
-  int first = atomic_exchange(&p->down_until, now_ns() + DOWN_NS) == 0;
+/* Down, or still down: counted and logged once, then at most a line a minute. `seen` is p->outage from
+   when the failing context was opened. If it has moved on, another thread has reported this outage
+   already and the card may be back: a stale context says nothing about it. down_until is set before
+   outage is raised, so that nobody can open a context in between. */
+static void mark_down(struct ss_prov *p, int err, unsigned seen) {
+  int first;
+  if (atomic_load(&p->outage) != seen) return;
+  first = atomic_exchange(&p->down_until, now_ns() + DOWN_NS) == 0;
+  atomic_compare_exchange_strong(&p->outage, &seen, seen + 1);
   if (first) SS_COUNT(p, DOWN);
   if (first || log_due(p))
     ss_prov_log("card down (%s); on_card_failure = %s", strerror(err < 0 ? -err : err), p->software ? "software" : "fail");
@@ -88,10 +95,12 @@ static ss_ctx *open_checked(struct ss_prov *p, uint64_t end, int *err) {
   return NULL;
 }
 
-/* This thread's context, or NULL: the card is down, or loaded (then *err is EBUSY) */
+/* This thread's context, or NULL: the card is down, or loaded (then *err is EBUSY). A context from
+   before the last outage is replaced, so every thread checks a returning card before its next job. */
 static struct thread_ctx *get(struct ss_prov *p, uint64_t end, int *err) {
   struct thread_ctx *t = pthread_getspecific(p->key);
-  uint64_t down = atomic_load(&p->down_until);
+  uint64_t down = atomic_load(&p->down_until), again;
+  unsigned outage = atomic_load(&p->outage);
   *err = ENODEV;
   if (!t) {
     if (!(t = OPENSSL_zalloc(sizeof *t))) return NULL;
@@ -101,15 +110,22 @@ static struct thread_ctx *get(struct ss_prov *p, uint64_t end, int *err) {
     }
   }
   if (t->c && t->pid != getpid()) drop(t); /* the parent's: closing our copy doesn't touch its jobs */
-  if (down && now_ns() < down) return NULL;
+  if (t->c && t->outage != outage) drop(t);
+  if (down) { /* once a second one thread tries the card; the policy serves the others meanwhile */
+    if (now_ns() < down) return NULL;
+    again = now_ns() + DOWN_NS;
+    if (!atomic_compare_exchange_strong(&p->down_until, &down, again)) return NULL;
+    down = again;
+  }
   if (!t->c) {
     if (!(t->c = open_checked(p, end, err))) {
-      if (*err != EBUSY) mark_down(p, *err);
+      if (*err != EBUSY) mark_down(p, *err, outage);
       return NULL;
     }
     t->pid = getpid();
+    t->outage = outage;
   }
-  if (down && atomic_exchange(&p->down_until, 0)) ss_prov_log("card back");
+  if (down && atomic_compare_exchange_strong(&p->down_until, &down, 0)) ss_prov_log("card back");
   return t;
 }
 
@@ -131,6 +147,7 @@ static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
   uint64_t end = now_ns() + p->slot_wait_ns + p->answer_wait_ns;
   for (int try = 0;; try++) {
     struct ss_mlkem768_op o = {b->op, b->a, b->b, b->x, b->y, 0};
+    unsigned seen;
     int err, rc;
     struct thread_ctx *t = get(p, end, &err);
     if (!t) {
@@ -138,6 +155,7 @@ static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
       return SS_BE_FAIL;
     }
     limits(p, t->c, end);
+    seen = t->outage;
     rc = ss_mlkem768_batch(t->c, &o, 1);
     if (rc == 0) {
       if (o.result == SS_OK) return SS_BE_OK;
@@ -152,14 +170,14 @@ static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
       int alive = moving(t->c);
       drop(t);
       if (alive) SS_COUNT(p, SLOW);
-      else mark_down(p, rc);
+      else mark_down(p, rc, seen);
       return SS_BE_FAIL;
     } else {
       drop(t);
     }
-    if (rc == -ENODEV) {
-      drop(t);
-      mark_down(p, rc);
+    /* a context that died in an earlier outage: the card may be back, so try a new one */
+    if (rc == -ENODEV && seen == atomic_load(&p->outage)) {
+      mark_down(p, rc, seen);
       return SS_BE_FAIL;
     }
     if (try || now_ns() >= end) return SS_BE_FAIL;
@@ -202,7 +220,7 @@ int ss_be_init(struct ss_prov *p) {
     ss_prov_log("ML-KEM-768 on the card; on_card_failure = %s", p->software ? "software" : "fail");
     return 1;
   }
-  mark_down(p, err); /* fail: refuse until a card is there; software: the CPU does it until then */
+  mark_down(p, err, 0); /* fail: refuse until a card is there; software: the CPU does it until then */
   return 1;
 }
 
