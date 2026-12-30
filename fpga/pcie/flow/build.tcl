@@ -26,6 +26,7 @@ import_files -hdl_source {./SsPcieTop.sv}
 import_files -hdl_source {./SsPcieUser.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaAxiMux.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaC2h.sv}
+import_files -hdl_source {../../rtl/dma/SsDmaFetch.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaFifo.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaH2c.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaLoop.sv}
