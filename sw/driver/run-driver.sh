@@ -11,8 +11,9 @@
 #   build     build slotshield.ko against bc2's running kernel, and sw/lib, as the bench user; nothing
 #             is loaded. bc2 has the kernel's Module.symvers, so modpost must be silent
 #   info      load and bind: the link must be 5GT/s x4, /dev/slotshield0 group slotshield mode 0660,
-#             and slotshield-tool info must show the mode's image (loopback, or the engine for kat,
-#             chains, statuses and emodes), register map v3 and the driver mode
+#             and slotshield-tool info must show the loopback image, register map v3 and the driver
+#             mode. Every mode below starts with these checks, the engine modes with the engine image
+#   einfo     (engine image; plan 6.D) info on the engine image
 #   loop      info, then 10 GiB of random loopback packets (slotshield-tool loop 10240)
 #   procs     info, then 8 processes of 1.25 GiB each (procs 8 loop 1280)
 #   recover   (debug) info, then slotshield-tool recover, then loop 1024
@@ -20,19 +21,19 @@
 #             bind and info cycles; then loop 1024
 #   modes     rate 200000 and latency 10000 in interrupt mode, with the MSI count, then in poll mode
 #   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
-#   kat       (engine image; plan 6.D) info, then every NIST ML-KEM-768 case and both check sets
+#   kat       (engine) info, then every NIST ML-KEM-768 case and both check sets. The jobs must come
+#             back by interrupt (irq_check below), or in poll mode with none
 #   chains    (engine) info, then 100,000 random chains against the golden model in 8 processes
 #   statuses  (engine) info, then every engine status from bad raw jobs, and good jobs after them
 #   emodes    (engine) rate 20000 (encaps) and latency 2000 in interrupt mode, with the MSI count,
 #             then in poll mode
 # poll loads the driver with irq=0; debug builds it with SS_DEBUG=y. Every mode unloads the module
-# when it ends, whatever happened (an exit trap, and one for the guard's time limit), and fails on any
-# DMAR fault, or a kernel oops, BUG,
-# WARN or signature refusal, in the run's window of the kernel log. Every mode but build must also
-# find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log the bench user can't
-# read fails the run rather than passing it with nothing seen (PR #74's review). id_reset and
-# id_reset_fail count probe's one reset of a card whose BAR0 ID read all ones (Task 20): done, and
-# refused or failed; they are reported, not judged.
+# when it ends, whatever happened (an exit trap, and one for the guard's time limit). It fails on any
+# DMAR fault, kernel oops, BUG, WARN or signature refusal in its part of the kernel log. Every mode
+# but build must also find the driver's probe line there ("slotshield0: SSPC v3"), so a kernel log
+# the bench user can't read fails the run rather than passing it with nothing seen (PR #74's review).
+# id_reset and id_reset_fail count probe's one reset of a card whose BAR0 ID read all ones (Task 20):
+# done, and refused or failed; they are reported, not judged.
 # While loaded, lspci must show BusMaster+ and RlxdOrd-; after every unload, BusMaster- (busmaster=off;
 # none when nothing was loaded).
 # Before every load the card's IOMMU group must translate (iommu=DMA or DMA-FQ): it is the backstop
@@ -261,6 +262,25 @@ info() { # load, then the link and the driver's view of the card
   esac
 }
 
+count() { # count <completed|irqs> <file>: a counter of the driver's, from slotshield-tool info
+  sed -n "s/^submitted.* $1 \([0-9]*\).*/\1/p" "$OUT/$2"
+}
+
+irq_check() { # irq_check <name>: did the jobs since info come back by interrupt?
+  # The driver's thread also reaps every 10 ms, so with a dead interrupt every answer is right, only
+  # late. At most one interrupt a job; fewer when completions share one, but at least one for two
+  # jobs. Counted from info on: a load can start with one the bridge still held (hw run 543's record)
+  tool info-after info || fin fail info_after
+  j=$(($(count completed tool-info-after.txt) - $(count completed tool-info.txt)))
+  m=$(($(count irqs tool-info-after.txt) - $(count irqs tool-info.txt)))
+  add "$1_jobs=$j $1_irqs=$m"
+  case " $OPTS " in
+    *" poll "*) lo=0 hi=0 ;;
+    *) lo=$(((j + 1) / 2)) hi=$j ;;
+  esac
+  if [ "$j" -le 0 ] || [ "$m" -lt "$lo" ] || [ "$m" -gt "$hi" ]; then fin fail interrupts; fi
+}
+
 irqs() { # the MSI count of slotshield's vector, summed over the CPUs
   awk '/slotshield/ { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+$/) s += $i; else break }
        END { print s + 0 }' "$IRQS"
@@ -364,7 +384,8 @@ case $MODE in
   reload) lib; reload ;;
   modes) lib; modes 200000 10000 ;;
   handback) lib; handback ;;
-  kat) IMG=2; lib; info; tool kat kat || fin fail kat ;;
+  einfo) IMG=2; lib; info ;;
+  kat) IMG=2; lib; info; tool kat kat || fin fail kat; irq_check kat ;;
   chains) IMG=2; lib; info; tool chains procs 8 chains 12500 || fin fail chains ;;
   statuses) IMG=2; lib; info; tool statuses statuses || fin fail statuses ;;
   emodes) IMG=2; lib; modes 20000 2000; tool cycles cycles 200 || fin fail cycles ;;
@@ -378,7 +399,7 @@ case $MODE in
     tool kat kat || fin fail kat_after_reset
     ;;
   *)
-    echo "usage: run-driver.sh build|info|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes|ereset <commit> [poll] [debug]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes|ereset <commit> [poll] [debug]"
     exit 2
     ;;
 esac

@@ -8,8 +8,8 @@
 # sw/driver/run-driver.sh there, with captures in the run's own out/. kit_run (sw/bench/kit-run.sh,
 # from the same commit) is around it: it won't start with the driver loaded, ends the run after
 # <seconds>, and reads the kernel log from before the load until after the unload. Its KIT_RESULT is
-# the last line. Its text isn't sent: with it, a step would pass Subaya's 4096 characters. The module itself is built only
-# by the root helper's drv-load, from a commit it checks for itself.
+# the last line. The guard's text isn't sent, because a step may have at most 4096 characters.
+# The module itself is built only by the root helper's drv-load, from a commit it checks for itself.
 ss_fetch_run() {
   lim=$1
   shift
