@@ -3210,6 +3210,17 @@ host run on Subaya. The commits are on `evidence/ss-ct-a`, the mutations' on the
 | `ct-harness` (Task 6, `evidence/ss-ct-mut-order`) | 33691 | 088bbcd | `401436f047d77fa941d4cbf8e5139dfa886a45ed16cf86eb0ab920929067cd47` | fail, as it must: "every second job 50 ns slower" |
 | `sw-build` (Task 6, `evidence/ss-ct-mut-resolve`) | 33689 | 2d6f57d | `c332668067667d2562b61f0acb63b25276c7e0ddc9ec2ccd329105a3048c0d10` | fail, as it must: "nothing found, too little resolution" |
 | `ct-harness` (Task 6, `evidence/ss-ct-mut-cycles`) | 33690 | 1ae49a4 | `d71318843919f77e35d7de5868a7a889469a82f6493a328172e311af22c037ed` | fail, as it must: "classes with different public sampling are refused" |
+| `sw-build` (Task 7, final) | 33697 | 9425f17 | `ec88072efee68e625a76addd3ed76f90512b94864ba49b2f7e103150cc9be518` | pass |
+| `ct-harness` (Task 7, final) | 33694 | 9425f17 | `7ec7ce8994b0f66074b41c0d653d150a1e8c2a5bd9a24eca97de36a7be0d8782` | pass |
+| `bench-build` (Task 7, final) | 33693 | 9425f17 | `d2700d9f88c0801204e8f08ea359e4a305fb762e380a4a837b103fbd96c83a59` | pass |
+| `drv-build` (Task 7, final) | 33698 | 9425f17 | `a5bebe4f5767e9d42c94ccf3b4dfa48634393d69a434428315a61d35ab954a6e` | pass |
+| `reuse-lint` (Task 7, final) | 33699 | 9425f17 | `3c8b21a862ddd80fcafb933cd10735c95d27074432386af8118b7fab2101241f` | pass |
+| `secret-scan` (Task 7, final) | 33696 | 9425f17 | `3f1cce2853e79909099cfb5ffe7de634d79053fe7bd09b920788c29ab955fb46` | pass |
+| `mlkem-prog` (Task 7, final) | 33695 | 9425f17 | `e7a999f2d9b303f59045f8e911421abbf6ea18ce60bf022a79155b5770dad31b` | pass |
+
+**What this proves:** that the harness finds the leaks we plant, passes clean jobs and calls noise
+inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
+CT.A ran on the kit. That is plan CT.B.
 
 ## Subaya and RyuSim issues
 
