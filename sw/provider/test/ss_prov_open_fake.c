@@ -103,6 +103,7 @@ static int w_submit(void *b, const struct ss_job *j, unsigned n) {
     w->last = j[0];
     w->due = now_ns() + (uint64_t)ctl()->lag_ms * 1000000u;
     ctl()->jobs += r;
+    if (take(&ctl()->lose_in) && !ctl()->lose_in) ctl()->losses++;
     w->out += r;
   }
   return r;
