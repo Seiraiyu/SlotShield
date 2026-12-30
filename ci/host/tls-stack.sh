@@ -6,14 +6,14 @@
 # touching the system"): unmodified nginx and OpenSSL, our provider and its software twin, the load
 # client, the gate. Every program finds its libraries in ../lib beside itself, so it runs from any
 # directory. The archive is unpacked somewhere else and tried there before it is kept. It holds no
-# keys and nothing of the card fake. Subaya host lane, nightly; writes out/tls-stack.tar.gz.
+# keys and nothing of the card fake. Subaya host lane, nightly; writes /out/tls-stack.tar.gz.
 # Ends with one line: REPO_CHECK name=tls-stack result=pass|fail|error
 set -u
 JOB=tls-stack
 . "$(dirname "$0")/tls-lib.sh"
 tls_setup oqs nginx
 (cd "$S" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | xargs sha256sum) > "$W/sums" && mv "$W/sums" "$S/SHA256SUMS"
-O=${SS_TLS_OUT:-$ROOT/out}
+O=${SUBAYA_OUT:-/out} # the lane's artifact directory: a glob's leading out/ means this one
 mkdir -p "$O"
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' -C "$S" -cf - . | gzip -n > "$O/tls-stack.tar.gz" ||
   die error "tar"
