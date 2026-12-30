@@ -2449,7 +2449,7 @@ all-ones BAR0 after vfio-pci's release (a finding for ss 9, `docs/hw/runs/hw-339
 
 ## ss 5.C results
 
-Plan 1785, the engine behind the DMA. Nothing here has run on a card: plan 5.D programs the kit.
+Plan 1785, the engine behind the DMA. Nothing in this section ran on a card. Plan 5.D did that: "ss 5.D results".
 
 ### Tasks 1-5: the KAT tool, its bench script and the shell's seam
 
@@ -2551,7 +2551,7 @@ The two builds' timing reports, pin reports and utilisation are identical; only 
 | Setup and hold checks, constrained / unconstrained | 16,723 / 0 each |
 | SDC errors (synthesis, placer, timing), combinational loops, violating paths | none |
 | 4LUT, DFF, Math, LSRAM, uSRAM | 26,902 (9.0%), 9,802 (3.3%), 46 (5.0%), 6 (0.6%), 78 (2.8%) |
-| BAR0 ID | `0x5353504300000003` (SSPC v3) **expected**, from `rtl/dma/ssDmaPkg.sv` and read in the system bench. No card has shown it yet: 5.D reads it on the kit |
+| BAR0 ID | `0x5353504300000003` (SSPC v3) from `rtl/dma/ssDmaPkg.sv`, read in the system bench, and on the kit in run 518 ("ss 5.D results") |
 
 **The size adds up.** The engine alone (build 1018) is 24,079 4LUTs and 67 uSRAMs, and the loopback shell (build 939) is 3,759 and 11. The image has 26,902 4LUTs in build 1032, a little less than the sum, and exactly 78 uSRAMs. Its 6 LSRAMs are the engine's 4 and the DMA's 2, because the loopback FIFO's 8 are gone.
 
@@ -2649,7 +2649,7 @@ An attribute can't change what a simulation does, and the counts below equal tho
 | Build | Job | What it is for | Verdict | Log sha256 |
 |---|---|---|---|---|
 | 1049 | `mlkem-image-async` | timing through reset pins, and the netlist after place and route | pass; no SmartTime command failed | `134c6b93c6ee897d7da3c1c891e2b31c0635df701bef72cc542139de74b73679` |
-| **1050** | `mlkem-image` | **the image plan 5.D programs**, once PR #84 is merged | timing **met**, worst slack 2.209 ns; the flow matches `build.tcl` | `152ea85f27bebcb0486e5d0189bc1227a588a19cd405874f0016a64a717fb0df` |
+| **1050** | `mlkem-image` | **the image on the kit** since run 518 (plan 5.D) | timing **met**, worst slack 2.209 ns; the flow matches `build.tcl` | `152ea85f27bebcb0486e5d0189bc1227a588a19cd405874f0016a64a717fb0df` |
 
 **Build 1049's report describes build 1050's image.** The two have the same fabric digest (`a58721b6bb01dcf2c0a299fdefc923b5ba6a47883be476b97d48a40f67094ce3`) and entire bitstream digest (`7b2815058a12f537f8519f59bf09ca6f05707702d4d7ec837f0961881376bf9a`), and their setup, hold and violation reports don't differ in any line but the date.
 
@@ -2687,7 +2687,42 @@ The system bench joins the real `SsDmaTop` and the image's own `SsPcieUser`. Eve
 - **PERST#**, and any reset of the link or the device while jobs run.
 - **Any delay.** A signal that arrives late looks the same as one that arrives in time. That is how PR #84's finding 1 got past every run above; `mlkem-clr` models it for the one path where it mattered.
 
-The loopback image has the same shell and has run on the kit (build 932). For the engine image, plan 5.D is the first test of all of these.
+The loopback image has the same shell and has run on the kit (build 932). For the engine image, plan 5.D was the first test of these ("ss 5.D results").
+
+## ss 5.D results
+
+Plan 1813: build 1050 on the Splash Kit. **The ML-KEM-768 engine gives the right answers in silicon**, through the real PCIe core and DMA rings. The record, with every command and every capture's sha256, is [`docs/hw/runs/hw-505-528.md`](../docs/hw/runs/hw-505-528.md).
+
+| Bench run | What | Result |
+|---|---|---|
+| 518 | the `.job`'s hash checked, build 1050 programmed and verified, the card enumerated | pass: 5 GT/s x4 with no reboot, BAR0 ID `0x5353504300000003` |
+| 520 | every NIST case | pass, `cases=167 checks=1630 errors=0` |
+| 522 | a `dk` with a flipped hash bit, a request with a bad magic | pass, `cases=4 checks=37 errors=0`: both refused, the next job right |
+| 524 | 1,000 random chains (keygen, encaps, decaps, tampered decaps) | pass, `cases=4000 checks=41000 errors=0` |
+| 526 | 100,000 random chains | pass, `cases=400000 checks=4100000 errors=0`, 151 s |
+| 528 | 8,000 soft resets with a job in the card, four good jobs after each | pass, `cases=32000 checks=321000 errors=0 resets=8000 hits=8000` |
+
+- **One cycle count per operation, as simulated:** keygen 6,903, encaps 9,693, decaps 14,545 (tampered ciphertexts included), ek check 405, dk check 386, with the public sampling left out. That is evidence of constant time, not a proof; the argument is the RTL's construction.
+- **No DMAR fault, uncorrectable PCIe error or kernel fault** in any run. Each run's guard reads the kernel log only while its script runs, so run 529 read it again for the whole time, programming included. It has two bursts of correctable link errors during programming, and no fault.
+- **The resets limit how often a hang can happen; they don't prove it never does.** 0 failures in 8,000 is a rate below about 1 in 2,700 (95% confidence), if the resets were independent, and only for this card at this temperature. For the 5,000 that hit a stuck answer, the case PR #84's review was about, it is 1 in 1,700. The argument for every card is the timing report and the netlist (`rtl/mlkem/README.md`, "The soft reset and the DMA").
+- **Not measured here:** throughput and latency. The 151 s include the host checking every answer twice. ss 6.D's `emodes` measure both.
+
+**The guard around the runs** (`sw/bench/kit-run.sh`, `kit-text.sh` and `kit-ready.sh`; `sw/bench/README.md` says what each does) is tested by `bench-build`:
+
+| Run | Commit | Result | Log sha256 |
+|---|---|---|---|
+| 32088 | 90924ff | **red**: 25 cases fail, because `kit-run.sh` does not exist yet | `6e19f212cbf52c79a9938e46d7337128f2c0943a1fc937f647c0146e147ac6e9` |
+| 32095 | 7ebcbb5 | pass: the guard | `6c689832b4380cc36729db0da82f4d84e761a6b3a7a3a6381a0b92b1d85efd3c` |
+| 32100 | 9f33c52 | pass: the text as sent, without its comments, fits a Subaya step | `c5402a093905d8f925149a00cbd5b642fae865fe1d877a27b13eda76d3df151e` |
+| 32106 | 84b63b4 | pass | `9da61a63a3789710b87bd4577d62215d9691104a50ca9a9c506b3253988a2fc8` |
+| 32109 | 51e3fa6 | pass | `f2b17780dfe282ad295d8b3b2e88c605331590c066a66ca00f3cafb46df5e14b` |
+| 32120 | fd7499e | pass: `kit-ready.sh` refuses a starved host. **The kit runs from 509 on used this version** | `c594c83b9ca3a0cc1930fa9ab36b1c51ad68a40ea121b777c39626ec094bcd73` |
+| 32558 | ad4ee54 | **red**, PR #87's review: the old guard counts an empty, cut or shortened kernel log as clean and misses a lost card, and `kit-ready.sh` takes a line with a figure twice. One failure is only the new case's doing: the fake log has no times, so the old guard blames an old line on the run | `7f029f7ae40dbd0102956ee25cc57ca8dd6f1fdb27fe1a46a1696c025df1be1e` |
+| 32572 | 765d6f5 | **red**: the new checks pass, but the longest step is 4,106 of 4,096 characters | `e27ad43d42293d01d8b5756a67d81aec386a5a7c0c496e05cc654137da1b0afc` |
+| 32574 | c20a036, tag `evidence/ss-5d-mutant`, never merged | **red**: the guard without the preflight's `tool_running` and link-width checks fails exactly their two cases | `f50aba3c866e219f23c0a08c7c0a5e1f79695e7622962cf6526ab2326bff4a78` |
+| 32601 | 991e729 | pass, 68 cases: the longest step is 3,730 characters, and each fault pattern in the guard's list has a case | `ebc79201cc9d92e7e9bfda38775bbd4abcc79d89ae02ead458f227b03cf6831d` |
+
+**The programmed file's hash.** Subaya now records the sha256 of the `.job` it programs (`suya hw show 518`: build 1050's), which it didn't for run 335. That shows afterwards what was programmed. `kit_gate` checks it before, so a wrong file never reaches the kit.
 
 ## ss 2W results (RyuSim 2.4.2, the #898 revert)
 
@@ -3019,8 +3054,9 @@ UVM negatives (18):
 | RyuSimAlt#921 | the engine's UVM bench doesn't build on 2.4.1 or 2.4.2: `ryu_schedule.1.cpp` includes `ryu_cls.p_uvm_pkg.hpp`, which schedules an NBA on an incomplete `TimeSlotScheduler`. Reduced to `uvm-smoke` + one `SsMlkemTop` instance (sims 25189, 25196). **Fixed in 2.4.3**: the bench builds and runs (sim 28866 on) |
 | RyuSimAlt#920 | an element of an unpacked array of queues passed to a `ref` argument binds a const `SvQueue` (23-line repro, sims 24867/24864). **Fixed in 2.4.3**: `mlkem-uvm-errors` passes (sim 29505) |
 | RyuSimAlt#922 | a false "combinational cycle" warning for an element-wise OR chain over an array in a generate (sims 25206/25207; diagnostic only). `SsMlkemPolyFile` uses a function instead (David: keep) |
+| subaya-platform #1244 | open: `suya ci run` refuses a commit by SHA when only a tag points at it (422, "not on a branch or tag"). `ci/run` sends the SHA for Libero jobs, so push a branch, not only an `evidence/` tag, before a build |
 | subaya-platform #1241 | open: an invalid `.subaya/project.toml` on `main` is refused without a visible error. Two `pcie-diag` App blocks were on `main`; PR #68 removes one (7a1661f). After any manifest change merges, run `suya app list` and look for "not synced" on stderr: its exit code stays 0 |
-| subaya-platform #1200 | open (friction): `suya hw run --script-source repo` runs the script at the build's commit, so a bench script newer than the build can't run against its bitstream (run 319). ss 4.C used inline `--script` logic instead (`hw-318-322.md`) |
+| subaya-platform #1200 | open (friction): `suya hw run --script-source repo` runs the script at the build's commit, so a bench script newer than the build can't run against its bitstream (run 319). ss 4.C used inline `--script` logic instead (`hw-318-322.md`). ss 5.D sent its guard inline too, and met the limit of 4,096 characters a step |
 | subaya-platform #1197 | open: `suya hw run` programs only a build's own artifact, so a vendor reference `.job` (AN4597's Splash Kit PCIe endpoint, the A/B check for ss 4.C's untrained link) can't be programmed through Subaya. Waiting; not routed around (`hw-317.md`) |
 | subaya-platform #1195 | open (platform friction, low priority): `suya hw` can't read PolarFire transceiver lane status (RX electrical-idle or signal detect, CDR lock) on a bench run. SmartDebug over the FlashPro JTAG would read it with no rebuild, but Subaya doesn't reach it and our bench rule keeps us inside Subaya. So ss 4.C's per-lane question (does the kit hear the host at all?) needs another diagnostic build: a DRI reader in `pcie-diag`, waiting on the PolarFire DRI User Guide for the protocol (runs 313–316) |
 | subaya-platform #1186 | a new App has to exist on `main` before its first CI build: `ci/run pcie-diag` refused ("Subaya's Apps come from the default branch"), and `suya app add` opened a bot PR to `main` (SlotShield #65) rather than registering it. `top` has to be on `main` too, although the branch's `[[apps]]` block had it: after #65, `ci/run pcie-diag` at 7cb08d4 was refused with "Subaya refused the run (422): This FPGA build names no top-level entity. Pass --top <entity> … or set it once: suya app set <app> --top <entity>". So a second bot PR (`suya app set pcie-diag --top SsPcieDiagTop --commit-generic BUILD_COMMIT`, SlotShield #66) was needed. Subaya confirmed it as bug subaya-platform #1187: `[[apps]].top` syncs from `main` only, while `commit_generic` and the other `[apps.build]` keys come from the built commit (#1143). Until it is fixed, `suya app set --top` and its bot PR are the path. ss 4.C's `pcie-diag` waited on both PR cycles |
