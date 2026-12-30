@@ -2834,7 +2834,7 @@ The ranges come from different sets of jobs, so compare the size, not the spread
 
 ## ss 7.C results: a faster DMA and driver path
 
-**The path between host and card now carries 180,073 jobs/s, against 106,337 before and a bar of 150,000.** These are 1,600-byte loopback jobs on the kit, through the driver, **with no ML-KEM work in them**. A job costs the host 2.5 µs of CPU time at full rate instead of 7.8. Every NIST case still passes through the new DMA in simulation.
+**The path between host and card now carries 180,073 jobs/s, against 106,337 before (kit run 350) and a bar of 150,000.** The table below compares with 106,451 to 109,300 instead: the same old path, measured again in kit runs 619 to 623. These are 1,600-byte loopback jobs on the kit, through the driver, **with no ML-KEM work in them**. A job costs the host 2.5 µs of CPU time at full rate instead of 7.8. Every NIST case still passes through the new DMA in simulation.
 
 Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "Interrupts"; `sw/driver/README.md`, "What a job costs". The kit runs, with every figure and what they don't show: `docs/hw/runs/hw-649-706.md`; the ones before the change: `docs/hw/runs/hw-614-630.md`.
 
@@ -2948,9 +2948,20 @@ Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "
 
 **What differed from the plan, and why:**
 - **The hold-off stays 20 µs,** though the plan's rule picks 50. The rule had no limit on latency. The coxswain decided it on 2026-12-30; the reasons, and the rule for 7.E, are in the run record.
-- **A soft reset may take longer than before.** The DMA has more reads in flight, and a reset waits for them. With the same seed the longest wait was 302 cycles, against 213 on `main` (sims 35844 and 35852). `dma-plain-reset` allowed about 301, so it failed, on the test's limit and not on the DMA. It now allows 450. The longest wait we calculate is 360.
-- **HEAD and TAIL are checked by two named counters, not an array.** That form is a workaround for a simulator bug, [RyuSimAlt #1079](https://github.com/Seiraiyu/RyuSimAlt/issues/1079). David allowed it on 2026-12-30. The check itself is as strong: four mutants, HEAD and TAIL wrong on each channel, each fail first at it (sims 35836, 35837, 35840, 35841).
+- **A soft reset may take longer than before.** The DMA has more reads in flight, and a reset waits for them. With the same seed the longest wait was 302 cycles, against 213 on `main` (sims 35844 and 35852, in the table below). `dma-plain-reset` allowed about 301, so it failed, on the test's limit and not on the DMA. It now allows 450. The longest wait we calculate is 360.
+- **HEAD and TAIL are checked by two named counters, not an array.** That form is a workaround for a simulator bug, [RyuSimAlt #1079](https://github.com/Seiraiyu/RyuSimAlt/issues/1079). David allowed it on 2026-12-30. The check itself is as strong: four mutants, HEAD and TAIL wrong on each channel, each fail first at it (sims 35836, 35837, 35840, 35841, in the table below).
 - **The driver's review found a real fault in C2H's give-up.** If the data came back in the very cycle C2H gave up, a beat already offered turned into zeros. That breaks AXI and the packet. Fixed in f9a156c, and `dma-starve` now covers it. The review also found that the driver's thread could rest while a request was still in its buffer, unwiped; fixed in 2eb9de4.
+
+**The runs behind those two points.** The four mutants are scratch commits, kept under tags so that the runs can be repeated.
+
+| Run | Job | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| sim 35844 | `dma-plain-reset`, seed 2, 7.C's DMA | fbbd6ca | fail, on the old limit | `e227345fe32938caf84455fdf85d4f9c5fb9d4f8d3457ad0fe83f0965a3a9838` |
+| sim 35852 | `dma-plain-reset`, seed 2, 7.B's DMA (then `main`) | 24e24e9 | pass | `5391d5487d4bf2cf64475d950c96c3b3585ba6c7a647227f8d815fe77e7b2a0f` |
+| sim 35836 | `dma-plain-smoke`, H2C HEAD jumps by 2 once | 9374814, `evidence/ss-7c-mutant-1` | fail, as it must | `e946bf7d4705294f7fd6adb22ed635a481f09a6558ab9e09d9caadd85ada2438` |
+| sim 35837 | `dma-plain-smoke`, C2H HEAD jumps by 2 once | 0e24a5f, `evidence/ss-7c-mutant-2` | fail, as it must | `5ff4639f393730d72f0918213e4dd05fb81157d16b5eb27544e439fa6b0e7e6a` |
+| sim 35840 | `dma-plain-sg`, H2C TAIL one too far | 3912923, `evidence/ss-7c-mutant-3` | fail, as it must | `9d3774a926260c0882b4685879955e0d0ba26862aa852122d755add123225f48` |
+| sim 35841 | `dma-plain-backpressure`, C2H TAIL one too far | 1d5a821, `evidence/ss-7c-mutant-4` | fail, as it must | `59d1f8539f9fdd50df014ada11cfe3167129125e4eb1756dcca7e9f7f3c1e821` |
 
 **What 7.D and 7.E take from here:**
 - the loopback shell with the DMA is 6,258 4LUT;
@@ -2961,7 +2972,7 @@ Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "
 
 **What this doesn't show:**
 - **The engine image with the new DMA hasn't been on the kit.** 7.E brings it there.
-- **A slow SUBMIT during a removal of the driver.** The driver's reviewer traced that path by reading; no run holds a SUBMIT in its copy while the removal goes on.
+- **A slow SUBMIT during a removal of the driver.** An independent Claude session, which reviewed the driver, traced that path by reading; no run holds a SUBMIT in its copy while the removal goes on.
 - **ss CT's timing runs are for the old path.** They used build 1050 and the old driver, so ss 9 must repeat them on the final image and driver.
 - **Handshakes, and joules.** Those are ss 8's and ss 9's.
 
