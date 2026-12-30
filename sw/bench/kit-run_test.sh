@@ -24,7 +24,7 @@ fresh() { # a healthy card behind its root port, a clean kernel log, one .job
     printf 'DLP 0\nTOTAL_ERR_FATAL 2\n' > "$p/aer_dev_fatal" # an old count: only a rise may fail a run
   done
   echo systemd > "$T/proc/1/comm"
-  echo 'kernel: vfio-pci 0000:85:00.0: reset done' > "$T/kernel.txt"
+  printf 'kernel: Linux version 7.0\nkernel: vfio-pci 0000:85:00.0: reset done\n' > "$T/kernel.txt"
   printf 'the job\n' > "$T/art/out/SsPcieTop.job"
 }
 cat > "$T/journal" <<'EOS'
@@ -70,16 +70,32 @@ for l in 'watchdog: BUG: soft lockup - CPU#3 stuck for 26s!' \
          'pcieport 0000:80:1d.0: DPC: containment event' \
          'pcieport 0000:80:1d.0: pciehp: Slot(1): Link Down' \
          'DMAR: [DMA Read NO_PASID] Request device [85:00.0] fault addr 0x15000000'; do
-  fresh; echo "kernel: $l" >> "$T/kernel.txt"; run 'kit_run t 20 true'
+  fresh; echo "kernel: $l" > "$T/new.txt"; run "kit_run t 20 sh -c 'cat $T/new.txt >> $T/kernel.txt'"
   expect "kernel log: $l" 1 "detail=kernel"
 done
-fresh; echo 'kernel: pcieport 0000:80:1d.0: PCIe Bus Error: severity=Correctable, type=Physical Layer' >> "$T/kernel.txt"
-run 'kit_run t 20 true'
+fresh; echo 'kernel: pcieport 0000:80:1d.0: PCIe Bus Error: severity=Correctable, type=Physical Layer' > "$T/new.txt"
+run "kit_run t 20 sh -c 'cat $T/new.txt >> $T/kernel.txt'"
 expect "a correctable error is recorded, not failed" 0 "result=pass"
 fresh; run "kit_run t 20 sh -c 'printf \"TOTAL_ERR_FATAL 3\\n\" > $T/sys/devices/pci0000:80/0000:80:1d.0/aer_dev_fatal'"
 expect "a rise in the port's error count fails it" 1 "detail=aer"
 fresh; J=false; run 'kit_run t 20 true'; J=
 expect "an unreadable kernel log fails it" 1 "detail=no_kernel_log"
+fresh; echo 'kernel: Oops: an old one' >> "$T/kernel.txt"; run 'kit_run t 20 true'
+expect "a bad line from before the run isn't blamed on it" 0 "result=pass"
+# A log that reads without an error but isn't the whole log must not count as clean
+fresh; J=true; run 'kit_run t 20 touch ran'; J=
+expect "an empty kernel log refuses the run" 1 "rc=none detail=no_kernel_log"
+if [ -e "$T/run/ran" ]; then echo "FAIL the command ran without a kernel log"; fails=$((fails + 1)); fi
+fresh; run "kit_run t 20 sh -c ': > $T/kernel.txt'"
+expect "a kernel log that empties during the run fails it" 1 "rc=0 seconds=0 kernel_bad=0 aer_uncor=4:4 detail=no_kernel_log"
+fresh; run "kit_run t 20 sh -c 'printf \"a\nb\nc\n\" > $T/kernel.txt'"
+expect "a kernel log that lost its start fails it" 1 "detail=no_kernel_log"
+fresh; run "kit_run t 20 sh -c 'echo \"kernel: Linux version 7.0\" > $T/kernel.txt'"
+expect "a kernel log that got shorter fails it" 1 "detail=no_kernel_log"
+fresh; run "kit_run t 20 rm $T/sys/bus/pci/devices/0000:85:00.0"
+expect "a card gone at the end fails it" 1 "detail=card_gone"
+fresh; run "kit_run remove 20 rm $T/sys/bus/pci/devices/0000:85:00.0"
+expect "a card gone at the end of remove is what remove is for" 0 "result=pass"
 
 H=$(sha256sum "$T/art/out/SsPcieTop.job" | cut -d' ' -f1)
 fresh; run "kit_gate $H && echo went-on"
@@ -99,6 +115,10 @@ fresh; echo '2.5 GT/s PCIe' > "$DEV/current_link_speed"; run kit_preflight
 expect "preflight: a slow link" 1 "detail=link"
 fresh; mkdir "$T/sys/module/slotshield"; run kit_preflight
 expect "preflight: the driver is loaded" 1 "detail=driver_loaded"
+fresh; echo 1 > "$DEV/current_link_width"; run kit_preflight
+expect "preflight: a narrow link" 1 "detail=link"
+fresh; mkdir "$T/proc/7"; echo ssdma-loop > "$T/proc/7/comm"; run kit_preflight
+expect "preflight: a bench tool is running" 1 "detail=tool_running"
 
 # Subaya refuses a step over 4096 characters. The longest line we send is Task 4's pre-script.
 n=$(kit "kit_gate $H && kit_run remove 60 sh sw/bench/run-loopback.sh remove" | wc -c)
@@ -144,6 +164,7 @@ for l in cpu:some io:full memory:full MemAvail KIT_PRE; do
   judge "ready: two $l lines" 1 "/$l/p"
 done
 judge "ready: an unreadable figure" 1 '/io:full/s/avg60=20.00/avg60=x/'
+judge "ready: a figure twice in one line" 1 '/io:full/s/avg60=20.00/avg60=20.00 avg60=90.00/'
 judge "ready: a figure cut off" 1 '/memory:full/s/ avg300.*//'
 judge "ready: bc2 as it was in run 508" 1 '/cpu:some/s/avg60=[0-9.]*/avg60=2.91/
 /io:full/s/avg60=[0-9.]*/avg60=88.37/
