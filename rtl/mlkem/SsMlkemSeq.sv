@@ -124,7 +124,8 @@ module SsMlkemSeq (
           o_wipe_addr <= '0;
           resp_q      <= 1'b0;
           pc_q        <= start_pc;
-          if (i_job_rdy && !o_respond && i_job_err) begin     // o_respond: the bank pointers move this cycle
+          // not in o_respond's cycle: the bank pointers move at its end
+          if (i_job_rdy && !o_respond && i_job_err) begin
             st_q        <= S_ERR;
           end else if (i_job_rdy && !o_respond) begin
             st_q        <= S_FETCH;

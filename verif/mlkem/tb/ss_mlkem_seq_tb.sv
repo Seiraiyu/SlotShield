@@ -144,9 +144,11 @@ module ss_mlkem_seq_tb;
     string       test;
     bit [255:0]  rho;
     int          smp, job;
-    int unsigned sum = 0, n = 0, t0;
+    int unsigned sum, n, t0;
     if (!$value$plusargs("test=%s", test)) test = "model";
     tb_start("ss_mlkem_seq_tb", test);
+    sum = 0;
+    n   = 0;
     for (int unsigned i = 0; i < PROG_LEN; i++) begin
       dur[i] = 1;
       at[i]  = 0;
@@ -162,10 +164,10 @@ module ss_mlkem_seq_tb;
     @(negedge clk);
     `SS_CHECK_EQ(n_start, 0, "a bad packet starts nothing")
     for (int unsigned i = 0; i < 5 * N_JOBS; i++) begin
-      logic [7:0] o = OPS[i % 5];
+      automatic logic [7:0] o = OPS[i % 5];
       for (int unsigned k = 0; k < 8; k++) rho[32*k +: 32] = $urandom;
       for (int unsigned pc = f_first(o); pc < PROG_LEN; pc++) begin
-        uop_t u = uop_t'(PROG[pc]);
+        automatic uop_t u = uop_t'(PROG[pc]);
         if (u.kind == U_RESPOND) break;
         if (test == "random") dur[pc] = ($urandom_range(1) == 0) ? $urandom_range(11, 1) : $urandom_range(700, 1);
         else dur[pc] = 32'(ss_mlkem_model_unit(int'(pc), rho));
