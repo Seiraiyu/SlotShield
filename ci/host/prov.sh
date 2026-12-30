@@ -55,6 +55,8 @@ judge() { # wait for every run; any that didn't pass fails the check
     echo "$b/$so: $(grep '^PROV_RESULT' "$D/log" || echo 'no result line')"
     if [ "$(tail -n 1 "$D/log")" = "exit 0" ] && grep -q "^PROV_RESULT mode=$m provider=$n .*errors=0\$" "$D/log"; then
       "$W/$b/slotshield-provstat" "$D/stats" | tr '\n' ' '; echo
+      # how late a wait could end, limit 130 ms and bound 145, and at which try: a slow drift shows here
+      if [ $m = fault ]; then grep '^late case' "$D/log" || { out fail "no late-retry times"; exit 1; }; fi
     else
       tail -n 60 "$D/log"; BAD="$BAD $b/$so:$m"
     fi
