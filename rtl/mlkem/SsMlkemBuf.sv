@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SsMlkemBuf: one 64-bit word memory, DEPTH words, one write port and one read port, read data
 // RD_LAT (2) edges after the address (design 1738, "Components"; plan 5.B). IBUF and OBUF are
-// 512 deep (LSRAM); the seed file is two 32-deep copies (SsMlkemSeeds). The same template as ss 3's
+// 512 deep (LSRAM); the seed file is three 32-deep copies (SsMlkemSeeds). The same template as ss 3's
 // SsPolyRam, so Libero infers a RAM with its output pipeline register. Addresses are public; the
 // contents are secret.
 `default_nettype none
