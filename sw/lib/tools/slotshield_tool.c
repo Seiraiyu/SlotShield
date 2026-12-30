@@ -14,6 +14,7 @@
        latency N        N jobs one at a time: p50 and p99 in microseconds
                         Both also print the CPU time a job costs, in microseconds (ss 7.C): the
                         caller's in user space and in the kernel, and the driver's two threads'
+       hold US          (debug driver builds) the card's interrupt hold-off, until the driver reloads
        times N          (debug driver builds) rate N, and where the driver's time went
        recover          (debug driver builds) a wedged card: jobs time out, the driver resets the
                         card, every job comes back (loopback; plan 6.C)
@@ -320,11 +321,21 @@ static int hold(ss_ctx *c) {
   return ioctl(ss_fd(c), SS_IOC_DBG_HOLD) ? -errno : 0;
 }
 
-/* The driver's debug tuning (SS_IOC_DBG_TUNE); the fake has none, and says yes */
+/* The driver's debug tuning (SS_IOC_DBG_TUNE), or the hold-off on the fake's ring core */
 static int tune(ss_ctx *c, uint32_t us, uint32_t timing) {
   struct ss_dbg_tune t = {us, timing};
-  if (fk) return 0;
+  if (fk) return us == SS_DBG_KEEP ? 0 : ss_ring_irq_hold(&fk->ring, us);
   return ioctl(ss_fd(c), SS_IOC_DBG_TUNE, &t) ? -errno : 0;
+}
+
+static int m_hold(ss_ctx *c, unsigned long us) {
+  char fig[64];
+  struct ss_info i;
+  int r = tune(c, us > 1023 ? 1024 : (uint32_t)us, 0);
+  if (r) printf("hold: refused (%s): a v3 image, more than 1023 us, or not a debug build of the driver\n", strerror(-r));
+  if (!r && !fk && (ss_info(c, &i) || i.irq_hold_us != us)) r = -EIO;
+  snprintf(fig, sizeof fig, "us=%lu", us);
+  return result("hold", fig, r != 0);
 }
 
 /* times: rate with the driver's counters on. Per job, in nanoseconds; the shares overlap as the UAPI says. */
@@ -816,6 +827,7 @@ static int run(const char *mode, const char *word) {
   else if (!strcmp(mode, "loop")) rc = m_loop(c, arg);
   else if (!strcmp(mode, "rate")) rc = m_rate(c, arg);
   else if (!strcmp(mode, "latency")) rc = m_latency(c, arg);
+  else if (!strcmp(mode, "hold")) rc = m_hold(c, arg);
   else if (!strcmp(mode, "times")) rc = m_times(c, arg);
   else if (!strcmp(mode, "recover")) rc = m_recover(c);
   else if (!strcmp(mode, "reset")) rc = m_reset(c, arg);
@@ -857,7 +869,7 @@ static int m_procs(unsigned p, const char *mode, const char *arg) {
 
 static int usage(void) {
   fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F]\n"
-                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | times N | recover | reset N | kill N | cycles N |\n"
+                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | hold US | times N | recover | reset N | kill N | cycles N |\n"
                   "       ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
   return 2;
 }
