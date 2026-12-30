@@ -228,7 +228,9 @@ static void ss_ring_fill(struct ss_ring *r)
 	r->c_tail = (u16)r->n;
 	/* the C2H descriptors are in memory before the card may fetch them */
 	ss_wmb();
-	if (r->irq_mask)	/* the soft reset cleared IRQ_EN and IRQ_PEND */
+	if (r->irq_hold_us)	/* the soft reset cleared IRQ_HOLD, IRQ_EN and IRQ_PEND */
+		ss_wr(r, SSDMA_OFF_R_IRQ_HOLD, r->irq_hold_us);
+	if (r->irq_mask)
 		ss_wr(r, SSDMA_OFF_R_IRQ_EN, r->irq_mask);
 	ss_wr(r, SSDMA_OFF_R_CTRL, SS_CTRL_EN);
 	r->hold = 0;
@@ -280,6 +282,20 @@ void ss_ring_unreserve(struct ss_ring *r)
 	ss_wipe(r->m.buf[0][ss_slot(r, r->h_tail)], SS_RING_BUF_BYTES);
 }
 
+u32 ss_ring_room(const struct ss_ring *r, u32 max)
+{
+	u32 n = r->n - (u16)(r->h_tail - r->h_head), i;
+
+	if (r->dead)
+		return 0;
+	if (n > max)
+		n = max;
+	for (i = 0; i < n; i++)
+		if (r->jobs[ss_slot(r, (u16)(r->h_tail + i))].state)
+			break;
+	return i;
+}
+
 int ss_ring_commit(struct ss_ring *r, void *owner, void *priv, u32 len)
 {
 	u32 s = ss_slot(r, r->h_tail);
@@ -295,6 +311,7 @@ int ss_ring_commit(struct ss_ring *r, void *owner, void *priv, u32 len)
 	j->gen++;
 	j->owner = owner;
 	j->priv = priv;
+	j->len = (u16)len;
 	j->hdr_tag = ss_get32(b + 4);
 	j->deadline_ns = ss_now(r) + r->timeout_ns;
 	j->state = SS_JOB_POSTED;
@@ -304,6 +321,21 @@ int ss_ring_commit(struct ss_ring *r, void *owner, void *priv, u32 len)
 	r->inflight++;
 	r->st.submitted++;
 	return 0;
+}
+
+int ss_ring_post(struct ss_ring *r, void *owner, void *priv, u32 len, u8 **buf, u64 *bus)
+{
+	u32 s = ss_slot(r, r->h_tail);
+	u8 *b = *buf;
+	u64 a = *bus;
+
+	if (!ss_ring_reserve(r))
+		return r->dead ? -ENODEV : -EBUSY;
+	*buf = r->m.buf[0][s];
+	*bus = r->m.buf_bus[0][s];
+	r->m.buf[0][s] = b;
+	r->m.buf_bus[0][s] = a;
+	return ss_ring_commit(r, owner, priv, len);
 }
 
 void ss_ring_doorbell(struct ss_ring *r)
@@ -339,11 +371,18 @@ static int ss_ring_recover(struct ss_ring *r, int why)
 	return 0;
 }
 
-static int ss_any_expired(const struct ss_ring *r)
+/*
+ * Has a job passed its deadline? The scan reads every slot, so it runs at most once a millisecond
+ * (ss 7.C): a job may be found up to that much late.
+ */
+static int ss_any_expired(struct ss_ring *r)
 {
 	u64 now = ss_now(r);
 	u32 i;
 
+	if (now < r->scan_ns)
+		return 0;
+	r->scan_ns = now + 1000000u;
 	for (i = 0; i < r->n; i++) {
 		const struct ss_ring_job *j = &r->jobs[i];
 
@@ -364,7 +403,8 @@ static int ss_reap_h2c(struct ss_ring *r)
 			break;
 		if (st & SSDMA_ST_ERR)
 			return -EIO;
-		ss_wipe(r->m.buf[0][s], SS_RING_BUF_BYTES);
+		/* the request's own bytes: the rest was zero when the slot was filled */
+		ss_wipe(r->m.buf[0][s], r->jobs[s].len);
 		r->jobs[s].state |= SS_JOB_SENT;
 		ss_job_settle(&r->jobs[s]);
 		r->h_head++;
@@ -403,7 +443,8 @@ static int ss_reap_c2h_one(struct ss_ring *r)
 	r->st.completed++;
 	ss_deliver(r, j, 0, rsp, len);
 	ss_job_settle(j);
-	ss_wipe(rsp, SS_RING_BUF_BYTES);
+	/* the card wrote len bytes; the rest was zero when the buffer was posted */
+	ss_wipe(rsp, len);
 	ss_desc_put(ss_desc(r, 1, s), r->m.buf_bus[1][s], SS_RING_BUF_BYTES, 0);
 	r->c_head++;
 	r->c_tail++;
@@ -454,29 +495,37 @@ int ss_ring_irq_enable(struct ss_ring *r, u32 mask)
 	return 0;
 }
 
+int ss_ring_irq_hold(struct ss_ring *r, u32 us)
+{
+	if (r->dead)
+		return -ENODEV;
+	if (r->version < 4)
+		return -EOPNOTSUPP;
+	if (us > SS_RING_HOLD_MAX)
+		return -EINVAL;
+	r->irq_hold_us = us;
+	ss_wr(r, SSDMA_OFF_R_IRQ_HOLD, us);
+	return 0;
+}
+
 int ss_ring_irq(struct ss_ring *r)
 {
 	u64 resets = r->st.resets, pend;
-	int got, more;
+	int got, rc;
 
-	got = ss_ring_reap(r);
-	if (got < 0)
-		return got;
+	if (r->dead)
+		return -ENODEV;
+	ss_wr(r, SSDMA_OFF_R_IRQ_PEND, SSDMA_IRQ_C2H);
 	pend = ss_rd(r, SSDMA_OFF_R_IRQ_PEND);
 	if (pend == ~0ull)	/* the link is down or the card was reprogrammed */
 		return ss_ring_lost(r, -ENODEV);
-	if (pend) {
-		ss_wr(r, SSDMA_OFF_R_IRQ_PEND, pend);
-		(void)ss_rd(r, SSDMA_OFF_R_IRQ_PEND);	/* flushes the posted clear */
-	}
-	more = ss_ring_reap(r);
-	if (more < 0)
-		return more;
-	got += more;
+	got = ss_ring_reap(r);
+	if (got < 0)
+		return got;
 	if ((pend & SSDMA_IRQ_HALT) && r->st.resets == resets) {
-		more = ss_ring_recover(r, -EIO);
-		if (more < 0)
-			return more;
+		rc = ss_ring_recover(r, -EIO);	/* its soft reset clears the bit */
+		if (rc < 0)
+			return rc;
 	}
 	return got;
 }
