@@ -328,6 +328,31 @@ int ss_mlkem_prog_find(unsigned kind, unsigned op) {
   return -1;
 }
 
+int ss_mlkem_prog_cycles(unsigned op, const uint8_t rho[32], uint32_t *sample_cycles, uint32_t *job_cycles) {
+  static uint8_t xof[SS_SAMPLE_NTT_MAX];
+  int pc = start_of(op);
+  uint32_t job = 0, smp = 0;
+  if (pc < 0) return -1;
+  for (; pc < SS_PROG_LEN && ss_prog[pc].kind != SSMLKEM_U_RESPOND && ss_prog[pc].kind != SSMLKEM_U_END; pc++) {
+    const ss_uop *u = &ss_prog[pc];
+    uint32_t c = u->lat;
+    if (u->kind == SSMLKEM_U_SAMPLE) {
+      uint8_t in[34];
+      ss_poly a;
+      memcpy(in, rho, 32);
+      in[32] = u->tail0;
+      in[33] = u->tail1;
+      ss_shake128(xof, sizeof xof, in, sizeof in);
+      c += sample_unit_cycles((unsigned)(ss_mlkem_sample_ntt_stream(&a, xof, sizeof xof) / 3));
+      smp += c;
+    }
+    job += c; /* one unit at a time: the job is the plain sum */
+  }
+  *sample_cycles = smp;
+  *job_cycles = job;
+  return 0;
+}
+
 static uint64_t sat(uint64_t v, uint64_t max) { return v > max ? max : v; }
 
 size_t ss_mlkem_prog_job(const uint8_t *req, size_t req_len, uint8_t *rsp) {
