@@ -42,7 +42,8 @@
 |---|---|---|---|---|
 | 592 | `tls-cost` | **fail**: the baseline check (below) | 0.00 before, 0.97 after | `0d5b2428aa798ac8e169858c7e463d205c06d634def8338b429b3d572b4cab2e` |
 | … | `tls-cost`, slot 2b | … | … | … |
-| … | `tls-load` | … | … | … |
+| 594 | `tls-load` | **fail**: the cores' load couldn't be measured (below) | 0.64 before, 1.75 after | `23f14ae114a84129e3de14cd74e9b7168f116c7e07295fbaf488442af7eca9dd` |
+| … | `tls-load`, slot 2b | … | … | … |
 
 ### Run 592: a failed run, and what it showed
 
@@ -133,7 +134,21 @@ Every worker shares one server core. Each side's best worker count, and what set
 | B, liboqs | … | … | … | … | … | … |
 | C, OpenSSL | … | … | … | … | … | … |
 
-- **Set by** is the script's `limit=`. `server`: the core was at least 95% busy, and twice the clients changed the rate by under 5%. `card`: the same, but the core had time left, so its workers waited for the card's answer. With 1 or 2 workers that doesn't show that the card is full. `clients`: more clients still changed the rate, or their cores were at least 80% busy, so the rate is only "at least". The core's load is taken over the client's run, its start and end included, which lowers it by a few points: where that could be why a core reads 85–94%, the table says "not settled" instead of `card`.
+**Run 594 failed, so none of its rates are quoted.** All 27 loads ran without a failed handshake, and the gate passed the card's nine. But on 7 lines the window over which the cores' load was taken didn't match the client's run: by up to 5.9 s in runs of about 10 s, mostly with a single client. The window was right around the client, so `/proc/stat` seems to have miscounted time while cores slept. Two changes for slot 2b:
+- **The window comes from a clock, and a core's load from the scheduler's own count** (`/proc/schedstat`). If bc2 doesn't have that count, or it stands still, the step fails; it doesn't go back to `/proc/stat`. Each line also prints the window by `/proc/stat`, which tests the explanation.
+- **Twelve clients with 1 and 2 workers, eight with 4.** Six and four left open whether more would raise the rate. All clients stay on performance cores 2–5, the same for A, B and C.
+
+**What sets a rate, decided before the measurement.** Run 594 said `clients` on every line, even where the server's core was 99% busy: it only asked whether more clients had raised the rate since the line before. Now, in this order:
+
+| `limit=` | When | What it means |
+|---|---|---|
+| `server` | the server's core ran something at least 95% of the time | the core is full: this is the server's rate |
+| `clients` | the clients' cores were at least 80% busy, or the rate is at least 5% above the line with fewer clients, or it is the first line | more or faster clients might give more: the rate is "at least" |
+| `card` (A only) | neither, and the rate is at least 90% of 7,819/s, what this one engine did alone (run 557) | the engine is full |
+| `waiting` | none of these | the workers sleep although there is work. On A they wait for an answer: the engine's 118 µs, the transfer, the interrupt and the wake-up. It doesn't say which of these it is |
+
+A's lines also give `card_used=`, the rate as a share of 7,819/s. The scheduler's count leaves out an interrupt that finds a core idle, so A's core load is a little too low.
+
 - **Who did the work was checked each time:** A passes the gate, B's provider counted one encapsulation by liboqs per handshake, and C had no provider of ours.
 - **Client and server share this machine,** and so its power limit. ss 9 needs its client on another one.
 
