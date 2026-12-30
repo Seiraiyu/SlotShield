@@ -12,4 +12,4 @@ Host software for the card.
 
 Coding style is the kernel's in `driver/` (checked by `checkpatch.pl --strict` in `drv-build`) and
 `docs/coding-standard.md`'s C rules elsewhere. Builds and tests run on Subaya: `sw-build` (`pr`) for
-`lib/`, `drv-build` (`pr`) for `driver/`, `bench-build` (`pr`) for `bench/`.
+`lib/`, `prov-kat` and `prov-secrets` (`nightly`) for `provider/`, `drv-build` (`pr`) for `driver/`, `bench-build` (`pr`) for `bench/`.
