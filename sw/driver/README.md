@@ -17,12 +17,31 @@ only each packet's tag, never its contents: framing ML-KEM jobs is libslotshield
 
 Parameters: `ring_log2` (default 8: 256 jobs in flight), `job_timeout_ms` (1000), `poll_us`
 (completion polling interval in poll mode), `irq` (bool, default 1: use the card's MSI when its
-image is register map v3; 0 forces poll mode).
+image is register map v3 or v4; 0 forces poll mode), `irq_hold_us` (default 20, at most 1023: on a v4
+image, the least time between two interrupts; 0 turns it off).
 
-Interrupt mode (plan 6.B), on a v3 image: the MSI's threaded handler reaps, clears `IRQ_PEND`,
-reads it back and reaps again; the kernel thread reaps every 10 ms while jobs are in flight, as a
-watchdog for deadlines and lost MSIs. Poll mode on a v2 image, with `irq=0`, or if the MSI can't be
-set up; the probe log names the mode. `SS_IOC_INFO` reports `mode` and `irqs`.
+Interrupt mode (plan 6.B, reworked in ss 7.C), on a v3 or v4 image: the MSI's threaded handler clears
+`IRQ_PEND`'s completion bit, reads `IRQ_PEND` once and reaps. The kernel thread reaps every 10 ms, as a
+watchdog for deadlines and lost MSIs, and rests after a second without a job. Poll mode on a v2 image,
+with `irq=0`, or if the MSI can't be set up; the probe log names the mode. `SS_IOC_INFO` reports `mode`,
+`irqs` and `irq_hold_us`.
+
+**What a job costs, and why the code looks as it does** (ss 7.C). A register read takes over a
+microsecond, because it crosses PCIe and back, and a wake-up of a sleeping thread costs a few more. At
+150,000 jobs/s there are 6.7 µs a job for everything done under one lock. So:
+- **One register read an interrupt.** It flushes the clear to the card, pushes the statuses sent before
+  it into memory, and shows a halt.
+- **Interrupts are shared.** With `irq_hold_us`, the first answer interrupts at once and the ones in the
+  next 20 µs share the next interrupt. With one engine, answers are 60 µs or more apart, so nothing is
+  shared and nothing is lost. Jobs sent one after another less than 20 µs apart, as on the loopback
+  image, can wait for the hold-off.
+- **One wake-up per file per reap,** however many of its jobs finished.
+- **SUBMIT copies outside the ring's lock.** It copies requests into spare buffers under a mutex of its
+  own (`d->sub`), then trades them for the slots' empty ones under `d->lock`. A slow page fault in a
+  request holds up other SUBMITs, not completions.
+- **SUBMIT doesn't wake the watchdog thread** unless it rests.
+- **Deadlines are scanned once a millisecond,** and buffers are wiped by the length used: the rest was
+  zero when the buffer was posted (`ss-ring-test` checks every length).
 
 The module has no `MODULE_DEVICE_TABLE`, so nothing auto-loads it and it never loads at boot. It
 does have an `id_table`, so once it is loaded it binds the card at once if no other driver has it.
@@ -34,11 +53,16 @@ and loads it; `drv-bind` binds the card to it; `drv-unload` removes it. The help
 commit reachable from a branch head of our repository, so a fork's commit is refused (David,
 2026-12-27, choice 1; the helper's header says what that trusts). bc2 runs Secure Boot with kernel lockdown, so an unsigned
 build will not load there. `poll` loads it with `irq=0`; `debug` builds it with `SS_DEBUG=y`, which
-adds two ioctls that the release build doesn't have, so recovery can be tested on the card:
+adds four ioctls that the release build doesn't have, so recovery can be tested and time measured on
+the card:
 - `SS_IOC_DBG_HOLD`: the ring core stops writing C2H tails until the next reset, so jobs time out
   (`slotshield-tool recover`);
 - `SS_IOC_DBG_RESET`: the driver treats the card as faulty at once. It resets the card, ends the jobs
-  in flight with `EIO` and carries on (`slotshield-tool reset`).
+  in flight with `EIO` and carries on (`slotshield-tool reset`);
+- `SS_IOC_DBG_TUNE`: sets the interrupt hold-off, and zeroes the time counters and turns them on or off
+  (`slotshield-tool hold`, `times`);
+- `SS_IOC_DBG_TIMES`: reads those counters: time in SUBMIT, copying, the interrupt handler, waiting for
+  the lock, and register reads.
 
 A bench run starts `run-driver.sh` through `fetch-run.sh`: the run's `--script` is that file's text
 and one line, `ss_fetch_run <seconds> <mode> <commit> [poll] [debug]`, which fetches the commit and runs the
@@ -52,6 +76,8 @@ or a tool is stuck inside the kernel (state D) and can't be ended. The next run 
 |---|---|---|
 | `build` | any | build the module and the library; nothing is loaded |
 | `info`, `loop`, `procs`, `recover` (needs `debug`), `reload`, `modes`, `handback` | loopback | plan 6.C; the runs are in `docs/hw/runs/hw-339-356.md` |
+| `cost` (refuses `debug`) | loopback | ss 7.C: jobs per second and latency, in one process and in four, each with the CPU time a job costs: the caller's and the driver threads' apart |
+| `times` (needs `debug`) | loopback | ss 7.C: where the driver's time goes; on a v4 image also at each hold-off |
 | `einfo` | engine | load, bind, and check the link, the device node and the image |
 | `kat` | engine | every NIST ML-KEM-768 case. Its jobs must come back by interrupt, or in poll mode without one |
 | `chains` | engine | 100,000 random chains against the golden model, in 8 processes |
