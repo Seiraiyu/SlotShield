@@ -27,5 +27,27 @@ int ss_mlkem_model_job(const svBitVecVal *req, int req_bytes, svBitVecVal *rsp) 
   return (int)n;
 }
 
+/* For ss_mlkem_seq_tb: micro-op pc's unit cycles, and the counters a job of op must report, for rho. */
+static void get_rho(const svBitVecVal *v, uint8_t rho[32]) {
+  for (unsigned i = 0; i < 32; i++) rho[i] = (uint8_t)(v[i / 4] >> (8 * (i % 4)));
+}
+
+int ss_mlkem_model_unit(int pc, const svBitVecVal *rho) {
+  uint8_t r[32];
+  get_rho(rho, r);
+  return (int)ss_mlkem_prog_unit(pc, r);
+}
+
+int ss_mlkem_model_cycles(int op, const svBitVecVal *rho, int *sample_cycles, int *job_cycles) {
+  uint8_t r[32];
+  uint32_t s = 0, j = 0;
+  int rc;
+  get_rho(rho, r);
+  rc = ss_mlkem_prog_cycles((unsigned)op, r, &s, &j);
+  *sample_cycles = (int)s;
+  *job_cycles = (int)j;
+  return rc;
+}
+
 /* Program faults seen so far (an operand outside its memory, an empty slot read, ...): must stay 0. */
 int ss_mlkem_model_faults(void) { return (int)ss_prog_faults; }
