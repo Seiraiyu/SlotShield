@@ -1,6 +1,6 @@
 # Bench runs of ss 8.C: hybrid TLS on the kit
 
-> **Draft.** Sessions 0 and 1 are done. Session 2's figures are missing (`…`), and how they will be judged was written
+> **Draft.** Sessions 0 and 1 are done. Session 2's final figures are missing (`…`), and how they will be judged was written
 > down before they were measured. Session 3 hasn't run.
 
 **Hybrid TLS works on the card.** An unmodified nginx on bc2 served 41,000 X25519MLKEM768 handshakes to four different clients, 1,000 of them from Ubuntu's own nginx and OpenSSL. None failed, none fell back to software, and the driver counted exactly one card job per handshake, plus the provider's self-tests.
@@ -40,8 +40,46 @@
 
 | Run | What | Result | Host load | bench.log sha256 |
 |---|---|---|---|---|
-| … | `tls-cost` | … | … | … |
+| 592 | `tls-cost` | **fail**: the baseline check (below) | 0.00 before, 0.97 after | `0d5b2428aa798ac8e169858c7e463d205c06d634def8338b429b3d572b4cab2e` |
+| … | `tls-cost`, slot 2b | … | … | … |
 | … | `tls-load` | … | … | … |
+
+### Run 592: a failed run, and what it showed
+
+`tls-cost`, 14:04 to 14:07 UTC, bc2 quiet (load 0.00 before it). **It failed one check of three rounds: liboqs needed 40,874 to 41,101 cycles, and the limit is 35,000.** Everything else passed: no failures, both driver threads counted, no reset, no bad kernel line. Nanoseconds of CPU per encapsulation, the mean of three rounds (lowest to highest):
+
+| Side | Processes | `host_ns` | `net_ns` |
+|---|---|---|---|
+| A, the card | 1 | 11,939 (11,796–12,159) | 9,917 (5,250–15,750) |
+| A, the card | 4 | 25,414 (25,408–25,417) | 21,667 (20,750–22,250) |
+| B, liboqs | 1 | 7,739 (7,723–7,764) | 7,792 (7,750–7,825) |
+| B, liboqs | 4 | 8,131 (8,059–8,226) | 8,188 (8,113–8,282) |
+
+**The rule below, which was committed before the run (3cd8002), says "not shown": no saving can be claimed.** A's `net_ns` is below its `host_ns` in five of six rounds, so the machine's figure is too coarse to be a bound. The sixth says that the card costs more. The figures themselves point against the card: 1.5 times B with one process, 3.1 times with four.
+- **Why `net_ns` is so coarse for A isn't known.** The kernel may count busy time in ticks and miss short wake-ups. That is a guess; nobody has tested it.
+- **B's gap was at most 1.2%,** so the box was quiet.
+- **The clock was right:** 5.29 GHz against the core's fastest, 5.3.
+
+**Outside the rule, for information: C, OpenSSL's own ML-KEM.** The two process counts point in opposite directions, so neither may be quoted alone:
+
+| Processes | A, the card | C, OpenSSL |
+|---|---|---|
+| 1 | 11,939 ns | 19,487 ns (19,456–19,515) |
+| 4 | 25,414 ns | 20,211 ns (20,185–20,239) |
+
+### Slot 2b: is the baseline as fast as it should be?
+
+**What was wrong with the check.** The 35,000 comes from design 1829, which took it from SUPERCOP's 26,306 to 31,235 cycles on recent Intel cores. Those are figures for the bare library call. Run 592 timed the whole path: OpenSSL reads the key in, our provider runs, `getrandom()` is called, and only then liboqs. So `tls-cost` now times both on the same core with the same liboqs: the bare call with `ss-kemraw`, the whole path as before. **The limit's value doesn't change.** It is held against the bare call.
+
+**How the result will be read, decided before the measurement:**
+
+| Bare liboqs call | Meaning | Then |
+|---|---|---|
+| at most 35,000 cycles in all three rounds, by the AVX2 code | the library is as fast as it should be; run 592's check compared two different things | the baseline stands. The rest of the 41,000 is OpenSSL's and our provider's, which A pays too |
+| more than 35,000 in any round, by the AVX2 code | the library is slower here than the published figures | **A and B aren't compared.** Find the cause, fix it, and repeat side B of `tls-cost` and `tls-load` |
+| not the AVX2 code | the baseline isn't what design 1829 asks for | the same |
+
+**Whatever the bare call says, A is compared with B's whole path**, because A goes through the same path. The new `tls-cost` run is judged by the rule below, unchanged. Run 592 stays in this record as failed, with both ways of applying the limit.
 
 ### CPU time per encapsulation
 
@@ -58,7 +96,7 @@
 
 - **`host_ns`** adds up the process and the driver's two threads.
 - **`net_ns`** is what the whole machine did more during the run than in a pause of the same length after it. It holds everything, a neighbour's work too.
-- **Is B a fair baseline?** liboqs must need at most 35,000 cycles: … (clock … GHz, the core's fastest … GHz).
+- **Is B a fair baseline?** the bare liboqs call must need at most 35,000 cycles: … (clock … GHz, the core's fastest … GHz).
 
 **How to read it, decided before the measurement.** One process and four are judged separately, and each round by itself. **A's gap** is its `net_ns` minus its `host_ns`: the hard interrupts, and whatever else `host_ns` can't see.
 
