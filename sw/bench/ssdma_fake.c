@@ -177,6 +177,7 @@ static void fk_reset(struct ssdma_fake *f) {
     f->open = 0;
   }
   f->irq_en = 0;
+  f->irq_hold = 0;
   f->irq_pend = 0;
   f->irq_line = 0;
 }
@@ -192,6 +193,7 @@ static uint64_t fk_rd(void *ctx, uint32_t off) {
   int ch;
   off &= 0xff8u; /* the 4 KiB window aliases; 64-bit words */
   f->cycles += 50;
+  f->rds++;
   switch (off) {
   case SSDMA_OFF_R_ID: return 0x5353504300000000ull | (uint64_t)f->version;
   case SSDMA_OFF_R_SCRATCH: return f->scratch;
@@ -203,6 +205,7 @@ static uint64_t fk_rd(void *ctx, uint32_t off) {
   case SSDMA_OFF_R_STATUS: return (uint64_t)f->halted[0] << 8 | (uint64_t)f->halted[1] << 9;
   case SSDMA_OFF_R_CYCLES: return f->cycles;
   case SSDMA_OFF_R_IRQ_EN: return f->version >= 3 ? f->irq_en : 0;
+  case SSDMA_OFF_R_IRQ_HOLD: return f->version >= 4 ? f->irq_hold : 0;
   case SSDMA_OFF_R_IRQ_PEND: return f->ones ? ~0ull : f->version >= 3 ? f->irq_pend : 0;
   default: break;
   }
@@ -232,6 +235,10 @@ static void fk_wr(void *ctx, uint32_t off, uint64_t v) {
     if (off == SSDMA_OFF_R_IRQ_EN) f->irq_en = v & 3u;
     else f->irq_pend &= ~(v & 3u);
     fk_irq(f);
+    return;
+  }
+  if (off == SSDMA_OFF_R_IRQ_HOLD) {
+    if (f->version >= 4) f->irq_hold = v & 0x3ffu;
     return;
   }
   if (off == SSDMA_OFF_R_CTRL) {
@@ -279,7 +286,7 @@ int ssdma_fake_init(struct ssdma_fake *f, struct ssdma_dev *d, size_t arena_len,
   f->arena_len = arena_len;
   f->log2[0] = 1;
   f->log2[1] = 1;
-  f->version = 3;
+  f->version = 4;
   d->ctx = f;
   d->rd = fk_rd;
   d->wr = fk_wr;

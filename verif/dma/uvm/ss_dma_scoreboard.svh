@@ -3,10 +3,12 @@
 // ss_dma_scoreboard: what the DMA must have done, checked two ways (design 1670, "Testing approach";
 // decision 20). The host model (ss_dma_host) tells it every descriptor it posts.
 //  - On the wire, from ss_axi_slv_agent's monitor (twin A's DMA port), as each burst finishes:
-//    descriptor fetches read the next ring slot (4 beats); H2C data reads walk each posted buffer in
+//    descriptor fetches read the next 1 to 8 posted ring slots (4 beats each) and never run past the
+//    end of the ring or an aligned group of 8 (ss 7.C); H2C data reads walk each posted buffer in
 //    order and return the posted words; C2H data writes fill each posted buffer from its start with
 //    the H2C stream, full strobes; each status write is one beat at slot + 0x10 with strobe 0x0F and
-//    the word the descriptor earned; every response is OKAY.
+//    the word the descriptor earned, in ring order. The next C2H buffer's data may be written before
+//    this one's status (ss 7.C), so a closed buffer waits in wcs_* for it. Every response is OKAY.
 //  - In memory, as ss_dma_tb's reap_* do, when the host reaps: each status word, both twins equal;
 //    every C2H buffer against the H2C stream; EOP where a packet ends; a buffer without EOP is full.
 // wire_on = 0 stops the wire checks (the errors test's injected faults); restart() forgets everything
@@ -35,7 +37,8 @@ class ss_dma_scoreboard extends uvm_scoreboard;
   longint unsigned c_out;             // bytes of C2H buffers posted and not yet reaped
 
   // Wire state.
-  int unsigned     h_fetch, c_fetch;  // descriptor fetches seen
+  int unsigned     h_fetch, c_fetch;  // descriptors fetched
+  int unsigned     h_reads, c_reads;  // and the reads that took
   longint unsigned wh_addr[$];        // H2C buffers whose data reads are still due
   int unsigned     wh_len[$];
   bit              wh_eop[$];
@@ -49,7 +52,9 @@ class ss_dma_scoreboard extends uvm_scoreboard;
   longint unsigned wc_addr[$];        // C2H buffers, in ring order
   int unsigned     wc_len[$];
   int unsigned     wc_off;
-  bit              wc_eop;            // the last C2H data beat ended a packet
+  int unsigned     wcs_len[$];        // C2H buffers closed (full, or a packet ended), status write due
+  bit              wcs_eop[$];
+  int unsigned     c_status;          // C2H status writes seen
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -67,10 +72,12 @@ class ss_dma_scoreboard extends uvm_scoreboard;
     exp_w.delete(); exp_last.delete(); hq_len.delete(); hq_eop.delete(); cq_addr.delete(); cq_len.delete();
     h_posted = 0; c_posted = 0; h_done = 0; c_done = 0; c_cons = 0; h_bytes_done = 0; c_out = 0;
     h_fetch = 0; c_fetch = 0; h_status = 0;
+    h_reads = 0; c_reads = 0;
     wh_addr.delete(); wh_len.delete(); wh_eop.delete(); wh_off = 0;
     ws_len.delete(); ws_eop.delete();
     wr_w.delete(); wc_w.delete(); wc_last.delete();
-    wc_addr.delete(); wc_len.delete(); wc_off = 0; wc_eop = 1'b0;
+    wc_addr.delete(); wc_len.delete(); wc_off = 0;
+    wcs_len.delete(); wcs_eop.delete(); c_status = 0;
   endfunction
 
   // One H2C descriptor: its buffer, and the words it holds in twin A's memory.
@@ -104,6 +111,20 @@ class ss_dma_scoreboard extends uvm_scoreboard;
     return (c2h ? c_ring : h_ring) + 64'((idx & ((1 << (c2h ? c_log2 : h_log2)) - 1)) * 32);
   endfunction
 
+  // One descriptor batch: from the next slot, whole descriptors, only posted ones, inside one aligned
+  // group of 8 slots (or the ring, if it is smaller).
+  protected function void fetch(ss_axi_item it, bit c2h, ref int unsigned idx, input int unsigned posted);
+    int unsigned n   = (int'(it.len) + 1) / 4;
+    int unsigned sz  = 1 << (c2h ? c_log2 : h_log2);
+    int unsigned grp = (sz < 8) ? sz : 8;
+    chk((it.addr == 32'(slot(c2h, idx))) && (it.len[1:0] == 2'd3) && ((idx % grp) + n <= grp) && (idx + n <= posted),
+        "DMA_WIRE", $sformatf("%s descriptor fetch %0d: %s, expected slot %08h, %0d posted", c2h ? "C2H" : "H2C", idx,
+                              it.convert2string(), slot(c2h, idx), posted));
+    idx += n;
+    if (c2h) c_reads++;
+    else h_reads++;
+  endfunction
+
   // ── the wire ──
   virtual function void write(ss_axi_item it);
     if (!wire_on) return;
@@ -112,16 +133,8 @@ class ss_dma_scoreboard extends uvm_scoreboard;
     chk(it.rlast_ok, "DMA_WIRE", {"RLAST misplaced: ", it.convert2string()});
     if (!it.write) begin
       case (it.id)
-        4'(ssDmaPkg::ID_H2C_DESC): begin
-          chk((it.addr == 32'(slot(1'b0, h_fetch))) && (it.len == 8'd3), "DMA_WIRE",
-              $sformatf("H2C descriptor fetch %0d: %s, expected slot %08h", h_fetch, it.convert2string(), slot(1'b0, h_fetch)));
-          h_fetch++;
-        end
-        4'(ssDmaPkg::ID_C2H_DESC): begin
-          chk((it.addr == 32'(slot(1'b1, c_fetch))) && (it.len == 8'd3), "DMA_WIRE",
-              $sformatf("C2H descriptor fetch %0d: %s, expected slot %08h", c_fetch, it.convert2string(), slot(1'b1, c_fetch)));
-          c_fetch++;
-        end
+        4'(ssDmaPkg::ID_H2C_DESC): fetch(it, 1'b0, h_fetch, h_posted);
+        4'(ssDmaPkg::ID_C2H_DESC): fetch(it, 1'b1, c_fetch, c_posted);
         4'(ssDmaPkg::ID_H2C_DATA): h2c_data(it);
         default: chk(1'b0, "DMA_WIRE", {"read with an unknown ID: ", it.convert2string()});
       endcase
@@ -178,24 +191,31 @@ class ss_dma_scoreboard extends uvm_scoreboard;
     h_status++;
   endfunction
 
-  protected function void c2h_write(ss_axi_item it);
-    if (wc_addr.size() == 0) begin
-      chk(1'b0, "DMA_WIRE", {"C2H write with no buffer posted: ", it.convert2string()});
+  // The status write of the oldest closed C2H buffer.
+  protected function void c2h_status(ss_axi_item it);
+    bit [31:0] exp;
+    if (wcs_len.size() == 0) begin
+      chk(1'b0, "DMA_WIRE", {"C2H status write with no buffer closed: ", it.convert2string()});
       return;
     end
-    if (it.addr == 32'(slot(1'b1, c_posted - wc_addr.size()) + 16)) begin
-      // The status write that closes the oldest open buffer.
-      bit [31:0] exp;
-      exp = ssDmaPkg::ST_DONE | (wc_eop ? ssDmaPkg::ST_EOP : 32'd0) | wc_off;
-      chk((it.len == 8'd0) && (it.strb[0] == 8'h0F) && (it.data[0][31:0] == exp), "DMA_WIRE",
-          $sformatf("C2H status write: %s data %08h strb %02h, expected data %08h", it.convert2string(),
-                    it.data[0][31:0], it.strb[0], exp));
-      chk(wc_eop || (wc_off == wc_len[0]), "DMA_WIRE",
-          $sformatf("C2H closed a %0d-byte buffer at %0d bytes with no packet end", wc_len[0], wc_off));
-      void'(wc_addr.pop_front());
-      void'(wc_len.pop_front());
-      wc_off = 0;
-      wc_eop = 1'b0;
+    exp = ssDmaPkg::ST_DONE | (wcs_eop[0] ? ssDmaPkg::ST_EOP : 32'd0) | wcs_len[0];
+    chk((it.addr == 32'(slot(1'b1, c_status) + 16)) && (it.len == 8'd0) && (it.strb[0] == 8'h0F)
+        && (it.data[0][31:0] == exp), "DMA_WIRE",
+        $sformatf("C2H status write %0d: %s data %08h strb %02h, expected at %08h data %08h", c_status,
+                  it.convert2string(), it.data[0][31:0], it.strb[0], slot(1'b1, c_status) + 16, exp));
+    void'(wcs_len.pop_front());
+    void'(wcs_eop.pop_front());
+    c_status++;
+  endfunction
+
+  protected function void c2h_write(ss_axi_item it);
+    bit eop = 1'b0;
+    if ((it.addr >= 32'(c_ring)) && (it.addr < 32'(c_ring + 64'(32 << c_log2)))) begin
+      c2h_status(it);
+      return;
+    end
+    if (wc_addr.size() == 0) begin
+      chk(1'b0, "DMA_WIRE", {"C2H write with no buffer posted: ", it.convert2string()});
       return;
     end
     chk(it.addr == 32'(wc_addr[0] + wc_off), "DMA_WIRE",
@@ -210,12 +230,19 @@ class ss_dma_scoreboard extends uvm_scoreboard;
       chk((it.data[i] == wc_w[0]) && (it.strb[i] == 8'hFF), "DMA_DATA",
           $sformatf("C2H data write %08h beat %0d: got %016h strb %02h, expected %016h", it.addr, i, it.data[i],
                     it.strb[i], wc_w[0]));
-      chk(!wc_eop, "DMA_WIRE", "C2H kept writing a buffer after its packet ended");
-      wc_eop = wc_last[0];
+      chk(!eop, "DMA_WIRE", "C2H kept writing a buffer after its packet ended");
+      eop = wc_last[0];
       void'(wc_w.pop_front());
       void'(wc_last.pop_front());
     end
     wc_off += 8 * it.data.size();
+    if (eop || (wc_off >= wc_len[0])) begin
+      wcs_len.push_back(wc_off);
+      wcs_eop.push_back(eop);
+      void'(wc_addr.pop_front());
+      void'(wc_len.pop_front());
+      wc_off = 0;
+    end
   endfunction
 
   // ── memory, as ss_dma_tb's reap_h2c and reap_c2h ──
@@ -283,8 +310,9 @@ class ss_dma_scoreboard extends uvm_scoreboard;
   // Not counted: a test that did nothing must still end "made no checks".
   virtual function void check_phase(uvm_phase phase);
     if (!wire_on) return;
-    if ((exp_w.size() != 0) || (wr_w.size() != 0) || (wc_w.size() != 0) || (ws_len.size() != 0) || (wh_addr.size() != 0))
-      `uvm_error("DMA_LEFT", $sformatf("left over: %0d words unreaped, %0d unread, %0d unwritten; %0d H2C buffers unread, %0d statuses unwritten",
-                                       exp_w.size(), wr_w.size(), wc_w.size(), wh_addr.size(), ws_len.size()))
+    if ((exp_w.size() != 0) || (wr_w.size() != 0) || (wc_w.size() != 0) || (ws_len.size() != 0) || (wcs_len.size() != 0)
+        || (wh_addr.size() != 0))
+      `uvm_error("DMA_LEFT", $sformatf("left over: %0d words unreaped, %0d unread, %0d unwritten; %0d H2C buffers unread, %0d H2C and %0d C2H statuses unwritten",
+                                       exp_w.size(), wr_w.size(), wc_w.size(), wh_addr.size(), ws_len.size(), wcs_len.size()))
   endfunction
 endclass

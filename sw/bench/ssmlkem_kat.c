@@ -4,7 +4,7 @@
    ss 4's rings, over VFIO as ssdma-loop, or on the in-memory fake with ss 5's program behind it.
      ssmlkem-kat (--bdf 0000:85:00.0 --group /dev/vfio/7 | --fake engine|loopback|v2)
                  [--mode id|nist|chains|red|resets|all] [--chains N] [--seed S] [--vectors DIR]
-     id      setup only: BAR0 ID must be SSPC v3
+     id      setup only: BAR0 ID must be SSPC v3 or v4
      nist    every NIST ML-KEM-768 case and both check sets (167)
      chains  N random keygen, encaps, decaps, tampered decaps chains against the golden model
      red     a damaged dk gives DK_INVALID, a bad magic BAD_HEADER, and the next job passes

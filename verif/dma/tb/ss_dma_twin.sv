@@ -99,8 +99,9 @@ module ss_dma_twin #(
     .bvalid(m_bvalid), .bready(m_bready), .bid(m_bid), .bresp(m_bresp)
   );
 
-  // The DMA port: 32-beat INCR bursts of 8 bytes, at most 5 reads in flight (H2C's 4 + C2H's fetch).
-  ss_axi4_sva #(.MAX_BEATS(32), .MAX_RD_OUT(5), .SIZE8_INCR(1'b1)) u_sva_dma (
+  // The DMA port: 32-beat INCR bursts of 8 bytes, at most 6 reads in flight (H2C's 4 and one
+  // descriptor batch per channel).
+  ss_axi4_sva #(.MAX_BEATS(32), .MAX_RD_OUT(6), .SIZE8_INCR(1'b1)) u_sva_dma (
     .clk(clk), .rst_n(rst_n),
     .awvalid(m_awvalid), .awready(m_awready), .awid(m_awid), .awaddr(m_awaddr), .awlen(m_awlen),
     .awsize(m_awsize), .awburst(m_awburst),
@@ -139,20 +140,54 @@ module ss_dma_twin #(
     else begin $error("a stream still valid after soft reset"); `SS_CHECK(0, "soft reset empties the streams") end
   // The DMA's own invariants (design 1670, "Testing approach"): no read data without credit, and
   // HEAD never passes TAIL. The host recycles a slot when it sees DONE (design 1670, "Completion is in
-  // place"), and DONE lands in memory before its B response, which is when HEAD advances. So for that
-  // window the host may be one slot more than the ring ahead of HEAD. The allowance holds only while
-  // that channel's status write waits for its B (state S_SB: 6 in SsDmaH2c, 9 in SsDmaC2h); at every
-  // other time TAIL - HEAD <= size. HEAD past TAIL wraps to ~2^16 and always fails.
+  // place"), and DONE lands in memory before its B response, which is when HEAD advances. So the host may
+  // be further than the ring ahead of HEAD, by at most one slot per status write that still waits for
+  // its B. h_st_out and c_st_out count those at the port, by write ID; when there are none,
+  // TAIL - HEAD <= size. HEAD past TAIL wraps to ~2^16 and always fails.
+  // Two named counters are a workaround: an assertion that reads an element of a fixed-size array
+  // doesn't build on RyuSim (https://github.com/Seiraiyu/RyuSimAlt/issues/1079). David decided on
+  // 2026-12-30 to allow it; the check is the same as with one array of two.
+  int unsigned h_st_out;           // status writes accepted, B not yet taken
+  int unsigned c_st_out;
+  bit          h_st_kind [$];      // per write ID, oldest first: is it a status write?
+  bit          c_st_kind [$];
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      h_st_out = 0;
+      c_st_out = 0;
+      h_st_kind.delete();
+      c_st_kind.delete();
+    end else begin
+      if (m_awvalid && m_awready) begin
+        bit st;
+        st = u_mem.is_ring(m_awaddr);
+        if (m_awid[0]) begin
+          c_st_kind.push_back(st);
+          if (st) c_st_out++;
+        end else begin
+          h_st_kind.push_back(st);
+          if (st) h_st_out++;
+        end
+      end
+      if (m_bvalid && m_bready) begin
+        if (m_bid[0]) begin
+          if (c_st_kind.pop_front()) c_st_out--;
+        end else begin
+          if (h_st_kind.pop_front()) h_st_out--;
+        end
+      end
+    end
+  end
   a_credit: assert property (@(posedge clk) disable iff (!rst_n)
     u_dut.u_h2c.beat |-> u_dut.u_h2c.buf_ready)
     else begin $error("H2C read beat with no buffer room"); `SS_CHECK(0, "H2C read credit") end
   a_h_head: assert property (@(posedge clk) disable iff (!rst_n)
     16'(u_dut.h_tail - u_dut.h_head)
-      <= (16'd1 << u_dut.h_ring_log2) + ((u_dut.u_h2c.state == u_dut.u_h2c.S_SB) ? 16'd1 : 16'd0))
+      <= (16'd1 << u_dut.h_ring_log2) + 16'(h_st_out))
     else begin $error("H2C HEAD passed TAIL"); `SS_CHECK(0, "H2C head/tail") end
   a_c_head: assert property (@(posedge clk) disable iff (!rst_n)
     16'(u_dut.c_tail - u_dut.c_head)
-      <= (16'd1 << u_dut.c_ring_log2) + ((u_dut.u_c2h.state == u_dut.u_c2h.S_SB) ? 16'd1 : 16'd0))
+      <= (16'd1 << u_dut.c_ring_log2) + 16'(c_st_out))
     else begin $error("C2H HEAD passed TAIL"); `SS_CHECK(0, "C2H head/tail") end
 
   // Soft reset (design 1670; plan 4.A decision 6: "no AXI response can arrive for a request the reset
@@ -181,18 +216,35 @@ module ss_dma_twin #(
       ss_tb_pkg::tb_fail("soft reset with the DMA port busy");
     end
 
-  // ss 6.B (design 1765, "When the card fires"): o_irq is high for one cycle exactly on each rising
-  // edge of |(IRQ_PEND & IRQ_EN), and never two cycles running. The registers are named through the
+  // ss 6.B (design 1765, "When the card fires"): with IRQ_HOLD 0, o_irq is high for one cycle exactly
+  // on each rising edge of |(IRQ_PEND & IRQ_EN), and never two cycles running. With IRQ_HOLD set (v4,
+  // ss 7.C) an edge inside the hold-off is owed: irq_m below is the rule written a second way, from
+  // cycle numbers instead of the RTL's counters. The registers are named through the
   // hierarchy because they are the property's definition; dma-irq checks them from BAR0.
   logic irq_lvl;
   logic irq_lvl_q;
+  logic irq_m;                     // what o_irq must be
+  bit   irq_owed = 1'b0;
+  longint unsigned irq_t = 0;      // now
+  longint unsigned irq_next = 0;   // the first cycle the next interrupt may go
   assign irq_lvl = |(u_dut.u_regs.irq_pend_q & u_dut.u_regs.irq_en_q);
+  assign irq_m   = irq_lvl && (!irq_lvl_q || irq_owed) && (irq_t >= irq_next);
   always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) irq_lvl_q <= 1'b0;
-    else irq_lvl_q <= irq_lvl;
+    if (!rst_n) begin
+      irq_lvl_q <= 1'b0;
+      irq_owed  <= 1'b0;
+      irq_next  <= 0;
+      irq_t     <= 0;
+    end else begin
+      irq_t     <= irq_t + 1;
+      irq_lvl_q <= irq_lvl;
+      irq_owed  <= irq_lvl && (!irq_lvl_q || irq_owed) && !irq_m;
+      if (clr) irq_next <= 0;
+      else if (irq_m) irq_next <= irq_t + 1 + 64'(u_dut.u_regs.irq_hold_q) * 100;
+    end
   end
-  a_irq_edge: assert property (@(posedge clk) disable iff (!rst_n) irq == (irq_lvl && !irq_lvl_q))
-    else begin $error("o_irq is not the rising edge of IRQ_PEND & IRQ_EN"); `SS_CHECK(0, "o_irq on the edge only") end
+  a_irq_edge: assert property (@(posedge clk) disable iff (!rst_n) irq == irq_m)
+    else begin $error("o_irq is not on the rising edge of IRQ_PEND & IRQ_EN, or not held off"); `SS_CHECK(0, "o_irq on the edge only") end
   a_irq_pulse: assert property (@(posedge clk) disable iff (!rst_n) irq |=> !irq)
     else begin $error("o_irq high two cycles running"); `SS_CHECK(0, "o_irq is one cycle") end
 

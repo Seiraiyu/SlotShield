@@ -175,6 +175,15 @@ The PCIe responder block (`pcie-resp-*`) was retired in plan 4.B with `SsPcieAxi
   after that `uvm_pkg` comes from Subaya's per-project cache and a run takes
   about 30 s end to end (sim 22962). Changing uvm-core's files recompiles it.
 - Pick the test with `+UVM_TESTNAME=`: one job per test.
+- **Use `$rose`, `$fell`, `$stable`, `$changed`, `$past` and `$sampled` only inside a concurrent
+  assertion, after `|=>`.** Don't use them in an `always` block or a task, and not in an assertion that
+  is checked at the first clock tick. RyuSim 2.4.3 and 2.4.4 get the other uses wrong **without an
+  error**, so a check built on them can pass and mean nothing:
+  - in procedural code, on a value wider than one bit, they give the wrong answer (RyuSimAlt #1081);
+  - in procedural code, `$sampled` and the others return a value written in the same time step (#1082);
+  - at the first tick they compare with X, not with the variable's default value (#1080).
+
+  In procedural code, keep the last value in a variable of your own and compare with that.
 
 ## How ci/run judges a sim run
 
@@ -2822,6 +2831,139 @@ The ranges come from different sets of jobs, so compare the size, not the spread
 - **Eight engines at once.** 7.D builds the dispatcher and the cluster.
 - **Power.** Overlap makes each job shorter and the engine busier at the same time. What that does to joules per handshake is ss 9's to measure.
 - **Place and route varies.** There is one build of the engine alone, so 183.9 MHz is one sample.
+
+## ss 7.C results: a faster DMA and driver path
+
+**The path between host and card now carries 180,073 jobs/s, against 106,337 before and a bar of 150,000.** These are 1,600-byte loopback jobs on the kit, through the driver, **with no ML-KEM work in them**. A job costs the host 2.5 µs of CPU time at full rate instead of 7.8. Every NIST case still passes through the new DMA in simulation.
+
+Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "Interrupts"; `sw/driver/README.md`, "What a job costs". The kit runs, with every figure and what they don't show: `docs/hw/runs/hw-649-706.md`; the ones before the change: `docs/hw/runs/hw-614-630.md`.
+
+**Tools and driver go together from here:** the driver's interface is UAPI 4, so the tools in this tree need the driver in this tree. The driver still runs the older images (register map v3), such as build 1050.
+
+**The gates:**
+
+| Gate | Limit | Before | Result | Where |
+|---|---|---|---|---|
+| DMA, simulated, a 1,600-byte job | at most 500 cycles | 838 | **474** | `dma-plain-rate` |
+| Clock, loopback image | 100 MHz met, nothing unconstrained | 3.475 ns to spare (build 932) | **met, 3.437 ns to spare** | build 1082 |
+| Clock, engine image | the same | 1.994 ns (build 1073) | **met, 2.513 ns to spare** | build 1083 |
+| Area, loopback image | at most 8,000 4LUT | 3,874 (build 932) | **6,258** | build 1082 |
+| Driver path, loopback, one process | at least 150,000 jobs/s | 106,451 to 109,300 | **180,035 / 180,213 / 180,073** | kit runs 688, 692, 696 |
+| CPU time a job, caller plus driver, in each case of `cost` | lower than before | see below | **lower in all four** | the same, and runs 619 to 623 |
+
+474 cycles are 210,970 jobs/s at 100 MHz. **That simulation's read latency was fitted to one kit figure,** so it isn't independent evidence. The kit gave 198,910 packets/s without the driver (run 702).
+
+**CPU time a job,** µs, medians, caller and driver apart, hold-off 20 µs:
+
+| | Before: caller, driver, sum | Now: caller, driver, sum |
+|---|---|---|
+| Full rate, 1 process | 1.59, 6.26, **7.80** | 1.17, 1.39, **2.54** |
+| Full rate, 4 processes | 1.91, 6.36, **8.27** | 1.23, 1.33, **2.54** |
+| One job at a time, 1 process | 5.32, 6.42, **11.56** | 2.65, 3.56, **6.20** |
+| One job at a time, 4 processes | 8.36, 7.07, **15.43** | 3.27, 1.84, **5.11** |
+
+**Runs.** All sims on RyuSim 2.4.3-88c1df4. The last RTL or bench change is f9a156c, and 2eb9de4 contains it. After 2eb9de4 only one test under `sw/lib/test`, one comment in the driver and documents changed, so the sims stand for the final RTL. dd7b934 merges `main` with ss 8.C, which touches tools and scripts but no RTL and no driver code; the host jobs ran again there.
+
+| Job | What it shows | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|---|
+| `lint-sv` | svlint, 68 files | lint 35870 | 2eb9de4 | pass | `9a3674b98d602082c43541231231dcee52db573d6a7bc5683ab5caec68b720fe` |
+| `dma-plain-rate` | **the rate gate**: 474 cycles for a 1,600-byte job | sim 36036 | 2eb9de4 | pass, `checks=25947 errors=0` | `9cfe0e84d66d579f109b047d7694902307e6d2b60ea770d84518e4458bb4ee0c` |
+| `dma-plain-smoke` | the plain `pr` smoke | sim 35971 | 2eb9de4 | pass, `checks=4136 errors=0` | `82cc3134356e49a16c6776d1e48969572e483cfebd7ba715ddfb4b16dfb49e3f` |
+| `dma-plain-errors` | bad descriptors and bus errors | sim 35973 | 2eb9de4 | pass, `checks=6883 errors=0` | `104072ba23be93d3915b35e1d9bb42574ccebbc6366e1f5231d3e18f9df004c5` |
+| `dma-plain-regs` | the registers | sim 36027 | 2eb9de4 | pass, `checks=236 errors=0` | `fc33c7b2e5754e99000f02add99689b3b802cd5709c1825e68cea55b8c6626d8` |
+| `dma-plain-wrap` | every ring size wraps | sim 36030 | 2eb9de4 | pass, `checks=9408 errors=0` | `09dc3a698aa4b603511349636e973c365653f695c83efec529332de8e09f2501` |
+| `dma-plain-rollover` | counters past 65,535 | sim 36031 | 2eb9de4 | pass, `checks=538954 errors=0` | `87be12b5d1eda3d3b906eb8b925ffc65a988c6d9714797655853e7f9b044ef5e` |
+| `dma-plain-sg` | scatter-gather | sim 36037 | 2eb9de4 | pass, `checks=157178 errors=0` | `93d0bd2a7b94380a94459e4d4d02e0c374c5523802a191c8653c2ad7b964ff28` |
+| `dma-plain-backpressure` | a slow host and a slow stream | sim 36041 | 2eb9de4 | pass, `checks=4299 errors=0` | `6dcc28cc06ec9f7639fc84dea10d65b3c83e7da0e1f52899a765c762b4ab9faf` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 1 | sim 35871 | 2eb9de4 | pass, `checks=44728 errors=0` | `b471f7e45304571b2e75960ade21e73de587d55d01ba9c9bf5a35506b98bbbd9` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 2 | sim 35880 | 2eb9de4 | pass, `checks=41346 errors=0` | `05ba9312058fb4b2c21d926e4475e5032c70d26a1d6dd6f8ee7b063049441e19` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 3 | sim 35872 | 2eb9de4 | pass, `checks=43060 errors=0` | `05befdca88d3a0732fabaca26759c4275b5ac0960d7b270b73e2b39da0238212` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 4 | sim 35884 | 2eb9de4 | pass, `checks=41220 errors=0` | `d63a8a8674127467573d4a481341efc0038d52ed0b75c15886c41a6fb1758af9` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 5 | sim 35881 | 2eb9de4 | pass, `checks=42990 errors=0` | `d71af01826fc1b2b7c1b7e9dc4b0f535399fa3bfcacf0dc70b542bba01bdb5f7` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 6 | sim 35886 | 2eb9de4 | pass, `checks=42058 errors=0` | `dfafd0c036aaf20b19cac38d434167e88ac983b67a34e474eeac7d94ff3b9a2c` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 7 | sim 35885 | 2eb9de4 | pass, `checks=45318 errors=0` | `9b3263a999427bd84c6962d99b609bcaa1638917d320d0a030068eb330a941d7` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 8 | sim 35889 | 2eb9de4 | pass, `checks=42835 errors=0` | `9b079fb608bf8ac4a4261246de9a158f281d1a618d0980b624f5f663d1ea499a` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 9 | sim 35887 | 2eb9de4 | pass, `checks=42192 errors=0` | `aa3c483a2be851d06bea39009a66e45fa9f5107e62f34c8ea35d4c90b22b4a50` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 10 | sim 35893 | 2eb9de4 | pass, `checks=44117 errors=0` | `16b33c7374df4751f69a3c94d658deea7421e76a3753a5509f8dcfdaf1f11118` |
+| `dma-plain-reset` | soft resets with reads and writes in flight, seed 11 | sim 35891 | 2eb9de4 | pass, `checks=43423 errors=0` | `b1c3066b5ce5e1a98f7caeccdd9cc4e7e5fab0e6223466a0ef8c029cf21cb24f` |
+| `dma-smoke` | the UVM `pr` smoke | sim 35896 | 2eb9de4 | pass, `checks=10602 errors=0` | `1b1b18951699781a6e84678e07756574a2a7f6902ef0713eabdc9cbd99ef34fa` |
+| `dma-ahead` | reading ahead: batches, order of statuses and errors, the hold-off | sim 35919 | 2eb9de4 | pass, `checks=107257 errors=0` | `d14384695dd550293e573c17e56e97edfebe7ebd9c404c614170c84070781caa` |
+| `dma-starve` | **a C2H burst whose data never comes**, comes late, or meets a reset | sim 35878 | 2eb9de4 | pass, `checks=26302 errors=0` | `202d1bb06507905ef5472fed1624218aa9df7cbdfa939075beaa96eacab7243c` |
+| `dma-errors` | errors | sim 35972 | 2eb9de4 | pass, `checks=41592 errors=0` | `19eee4b911a04af2bdf07fa2c788485cb65e2db0dd812e119ff93960dbc405f4` |
+| `dma-irq` | interrupts | sim 35978 | 2eb9de4 | pass, `checks=62881 errors=0` | `cf85e70e67455d3d4492e5fb0ed1a0eebd39e6e6d69e4ee5e29ffd73da35ceb1` |
+| `dma-regs` | the register model | sim 36020 | 2eb9de4 | pass, `checks=292 errors=0` | `b234dd9f94e79db650a15beec988d0b20639969594dd8f9b3faa5fa5903db907` |
+| `dma-sg-random` | random scatter-gather, seed 1 | sim 35894 | 2eb9de4 | pass, `checks=417684 errors=0` | `31d32c90848befe1330f001bddebf2e5edd0208ba1e49fb9928556d717fbf035` |
+| `dma-sg-random` | the same, seed 2 | sim 35975 | 2eb9de4 | pass, `checks=408545 errors=0` | `3a6926330d5b642b0e1ff40dc226e5de142cb771d61c2eea1e3e121a30e2f08a` |
+| `dma-ring-wrap` | ring wrap | sim 36001 | 2eb9de4 | pass, `checks=25171 errors=0` | `1b22540b2e23ce7b50873888f42960d1ed3d198e49e72e5d8664bcce77958fd1` |
+| `dma-backpressure` | backpressure, seed 1 | sim 36021 | 2eb9de4 | pass, `checks=10989 errors=0` | `8163a7f4ab3273a9b5de09a8a4d650f16059ed6baddabc28e11cd10b5392aef0` |
+| `dma-backpressure` | the same, seed 2 | sim 36023 | 2eb9de4 | pass, `checks=10992 errors=0` | `e09312b6d30412c0bcb517960560aa1c1349f11036fffbbecca8e6f5f8139f3e` |
+| `dma-noninterference` | two DMAs in lockstep, different data: same timing | sim 36022 | 2eb9de4 | pass, `checks=41264 errors=0` | `bf95c97a35c9850e67ecc8654ac3d2afdf80691da93fa6e19f081d6907962fea` |
+| `mlkem-sys-smoke` | the engine behind the new DMA | sim 36025 | 2eb9de4 | pass, `checks=14292 errors=0` | `54bdfb62dd50c44bc497ec94674e7a8e10c546499ea48e9282a61005ba043455` |
+| `mlkem-sys-nist-s0` | NIST cases through the rings, shard 1 of 4 | sim 36024 | 2eb9de4 | pass, `checks=33337 errors=0` | `308015aa90351b6334f18c807d386d2795e2da0e84313bae90aec7876a00d11d` |
+| `mlkem-sys-nist-s1` | shard 2 | sim 36045 | 2eb9de4 | pass, `checks=32174 errors=0` | `5a6385319b52f5116bef87f200f740149d7b9a7744fa3157ce65c90b7ea63527` |
+| `mlkem-sys-nist-s2` | shard 3 | sim 36043 | 2eb9de4 | pass, `checks=32174 errors=0` | `b97f7f411388472f257d7f392345c4487ca5d4c100b6155a473b422f4dd2c831` |
+| `mlkem-sys-nist-s3` | shard 4 | sim 36054 | 2eb9de4 | pass, `checks=31372 errors=0` | `3756efa6288ab8412332ae8103409ac20209c691e80b37401fc2709fe97cecc8` |
+| `mlkem-sys-reset` | resets there | sim 36039 | 2eb9de4 | pass, `checks=9627 errors=0` | `1685287bb9afb6233e75d5c78ef908da8731da401875cf5d11244be45a10a593` |
+| `mlkem-clr` | a soft reset with the engine's clear arriving late | sim 36042 | 2eb9de4 | pass, `checks=372 errors=0` | `fb3ed8e5a589cf2690a6a1786d5ad4522f4696aa257207744aade84552ccb004` |
+| `pcie-irq` | the interrupt bridge | sim 36068 | 2eb9de4 | pass, `checks=93 errors=0` | `b492789978e2ca9ec4cdeb4fe505415bc2f90d7d2e794364029934ab82cd33ff` |
+| `mlkem-ct-greps` | the constant-time greps | host 36044 | 2eb9de4 | pass | `21b027e00e90c14bfca690a748899c2a31bf03e3d8e790e3c349b78b6e9573cb` |
+| `sw-build` | the library, the ring and every tool mode, on the fake card | host 36083 | dd7b934 | pass | `a777426ae5ea01ec141da1c0d471df410c4c338c4520710c553814e5b565997e` |
+| `drv-build` | the driver builds, checkpatch, the bench script's test | host 36080 | dd7b934 | pass | `c0d446844944c445f8dff24b1ce9e685f020291d7c4da4de92ce4d017d0c7f87` |
+| `tls-smoke` | TLS through it | host 36081 | dd7b934 | pass | `bc73098caf04ba0e07da8c5b1b55ab495cf1dd781599695eea3bdc556a6a86b7` |
+| `prov-kat` | the OpenSSL provider on the fake card | host 36082 | dd7b934 | pass | `d6288d4d8875e025d8ec2213ac4d6e11ed77b3fa9d414537eacf5d0f92288217` |
+| `prov-secrets` | secrets wiped there | host 36085 | dd7b934 | pass | `13caf52ccae080a77b953a0730c0fb3bde168a0ec3bb84c431700cbe416a35ef` |
+| `ct-harness` | the timing harness on the fake card | host 36086 | dd7b934 | pass | `35ad15414587d18dd89967504ff8b18e24d77aee25e00fc41c28bc561d686b85` |
+| `tls-negative` | its reds | host 36087 | dd7b934 | pass | `515d47c9982c43ce2f4ae7db836c830e4e212aec17003a6fa39605a4573aba66` |
+| `tls-interop` | with other TLS stacks | host 36088 | dd7b934 | pass | `d4c100888d777c64315d98e0304bf15995d79b0d74793b788d923a52d1d41133` |
+| `bench-build` | the bench tools | host 36089 | dd7b934 | pass | `99228c39eeb7036e067471ab5375eddb34404e2ede9563b6639707fdd8abdd98` |
+
+**The negatives,** each red for its own reason:
+
+| Job | The fault put in | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|---|
+| `neg-dma-plain-leak` | a secret changes the DMA's timing | sim 36057 | 2eb9de4 | red as designed: `NONINTERFERENCE: control differs` | `f42ff8f221f06ea943a2391a7bdcc04b1fb20bc45c07a6725b5ca71e19f8db70` |
+| `neg-dma-uvm-leak` | the same, in UVM | sim 36060 | 2eb9de4 | red as designed: `NONINTERFERENCE: control differs` | `630a06e9b29e2df3ec6f85b1dc1dec5c03f21460d498cd8e1be90403e70d887e` |
+| `neg-dma-plain-corrupt` | a flipped data bit | sim 36059 | 2eb9de4 | red as designed: `C2H descriptor 1 word 1` | `1bf572b458bb5eaaba4b4467b9f141cdc4e464a9ec57b98ecc9dc62b6e5a9868` |
+| `neg-dma-uvm-corrupt` | the same, in UVM | sim 36062 | 2eb9de4 | red as designed: `DMA_DATA` | `4b4c329d7da29adafa588ef342bfa0bf0a12b152755dbeb6683f34cfb07465f1` |
+| `neg-mlkem-clr-nogate` | no reset gate | sim 36064 | 2eb9de4 | red as designed: `late 11: no beat is offered in the cycle after the clear` | `9c18ae26c18a005ac780408326ffe257b9555fd241612f3c0ddc9a1d30578fcd` |
+| `neg-mlkem-sys-corrupt` | a flipped request bit, with the engine | sim 36066 | 2eb9de4 | red as designed: `DMA_DATA` | `c2955039c49ee19f77c6968ffa91c45d5b3c85be6224370890e7d45a6c3a307f` |
+
+**New tests seen to fail first,** on scratch commits that aren't in the branch (tags `evidence/ss-7c-red-starve`, `-red-reset` and `-red-idle`):
+
+| Job | What it ran on | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|---|
+| `dma-starve` | the new `dma-starve` on the RTL before the fix | sim 35868 | 1689439 | red as it must be: `AXI W changed while waiting`: WDATA goes to zero while WVALID waits for WREADY | `a85470a7dab86443d0101570cd9046170fa1dd91f674afb24f4d25f639d49dcf` |
+| `dma-starve` | C2H gives up only after 1,000,000 cycles | sim 35976 | b3a1734 | red as it must be: `reset while starving: it finishes` | `cbe497a18df58abfa44b691595d8d2a6babceec7b42e22e30eb0cdb1680d6684` |
+| `sw-build` | the driver's old rule for when its thread may rest | host 35963 | 9b9a4ea | red as it must be: `idle: not while a request waits for its status` | `dd022e93aee1b993ca22c278fcbb73ed53b2c7292ff702b9a33df8b3d1127cac` |
+
+**Libero 2026.1, `cox-fpga-1`:**
+
+| Build | Job | Commit | Result | `.job` sha256 |
+|---|---|---|---|---|
+| **1082** | `pcie-regen` | 99ea207 | pass: timing met at 10 ns, worst slack 3.437 ns; unconstrained 0 (setup 9,188, recovery 1,626). 6,258 4LUT, 4,803 DFF. **Measured on the kit** | `a0d04fad2de65199b483aa27c37481b272aa757a50e690678af34a406fde9f91` |
+| **1083** | `mlkem-image` | 99ea207 | pass: timing met at 10 ns, worst slack 2.513 ns; unconstrained 0 (setup 21,900, recovery 4,580). 33,779 4LUT, 14,688 DFF. **Not programmed** | `5e9d4e0804712bfdfa5f06b05cdd6de48a3b28d13730a9c8c5409d6f0101c4b6` |
+| 1084 | `mlkem-image-async` | 99ea207 | pass. `clr_trace.py` on its netlist: `CLR_TRACE pass: 70 pins outside, all payload (2987 cleared flops)`; 66 uSRAMs, all in the seed file and the slots | no `.job`; artifact `84897e4256963e8552b8c3967c09c3bdeb830adabee516f2c0a32a6167b23725` |
+
+**Build 1084's trace describes build 1083's image:** both have the fabric digest `bf429d41a97104ab6f9980ddf314c7534067326f9cad4f0bd0def0a1fc85cb0e`. The trace is run by hand on the netlist; the job's green check doesn't include it.
+
+**What differed from the plan, and why:**
+- **The hold-off stays 20 µs,** though the plan's rule picks 50. The rule had no limit on latency. The coxswain decided it on 2026-12-30; the reasons, and the rule for 7.E, are in the run record.
+- **A soft reset may take longer than before.** The DMA has more reads in flight, and a reset waits for them. With the same seed the longest wait was 302 cycles, against 213 on `main` (sims 35844 and 35852). `dma-plain-reset` allowed about 301, so it failed, on the test's limit and not on the DMA. It now allows 450. The longest wait we calculate is 360.
+- **HEAD and TAIL are checked by two named counters, not an array.** That form is a workaround for a simulator bug, [RyuSimAlt #1079](https://github.com/Seiraiyu/RyuSimAlt/issues/1079). David allowed it on 2026-12-30. The check itself is as strong: four mutants, HEAD and TAIL wrong on each channel, each fail first at it (sims 35836, 35837, 35840, 35841).
+- **The driver's review found a real fault in C2H's give-up.** If the data came back in the very cycle C2H gave up, a beat already offered turned into zeros. That breaks AXI and the packet. Fixed in f9a156c, and `dma-starve` now covers it. The review also found that the driver's thread could rest while a request was still in its buffer, unwiped; fixed in 2eb9de4.
+
+**What 7.D and 7.E take from here:**
+- the loopback shell with the DMA is 6,258 4LUT;
+- the path carries 180,073 jobs/s through the driver and 198,910 without, so for a claim of 100,000 the engines and the dispatcher come first;
+- the hold-off is chosen again in 7.E, by the rule in the run record;
+- `wd_missed=0` over 3,900,000 jobs;
+- registers 0x300 to 0x3FF are reserved for the cluster.
+
+**What this doesn't show:**
+- **The engine image with the new DMA hasn't been on the kit.** 7.E brings it there.
+- **A slow SUBMIT during a removal of the driver.** The driver's reviewer traced that path by reading; no run holds a SUBMIT in its copy while the removal goes on.
+- **ss CT's timing runs are for the old path.** They used build 1050 and the old driver, so ss 9 must repeat them on the final image and driver.
+- **Handshakes, and joules.** Those are ss 8's and ss 9's.
 
 ## ss 5.C results
 

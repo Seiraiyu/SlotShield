@@ -40,7 +40,7 @@ uint64_t ssdma_now_ns(void) {
 
 int ssdma_id_version(uint64_t id) {
   uint32_t v = (uint32_t)id;
-  if ((uint32_t)(id >> 32) != 0x53535043u || v < 2 || v > 3) return -1;
+  if ((uint32_t)(id >> 32) != 0x53535043u || v < 2 || v > 4) return -1;
   return (int)v;
 }
 

@@ -47,6 +47,9 @@ static int wiped(const struct ss_fake *f) {
     for (uint32_t i = 0; i < f->ring.n; i++)
       for (uint32_t k = 0; k < SS_RING_BUF_BYTES; k++)
         if (f->buf[ch][i][k]) return 0;
+  for (int i = 0; i < SS_FAKE_SPARES; i++)
+    for (uint32_t k = 0; k < SS_RING_BUF_BYTES; k++)
+      if (f->spare[i][k]) return 0;
   return 1;
 }
 
@@ -72,7 +75,8 @@ static void t_id(void) {
   T(ss_ring_id_version(0x5353504300000002ull) == 2, "ID SSPC v2 accepted");
   T(ss_ring_id_version(0x5353504300000003ull) == 3, "ID SSPC v3 accepted (plan 6.B)");
   T(ss_ring_id_version(0x5353504300000001ull) < 0, "ID SSPC v1 refused");
-  T(ss_ring_id_version(0x5353504300000004ull) < 0, "ID SSPC v4 refused");
+  T(ss_ring_id_version(0x5353504300000004ull) == 4, "ID SSPC v4 accepted (plan 7.C)");
+  T(ss_ring_id_version(0x5353504300000005ull) < 0, "ID SSPC v5 refused");
   T(ss_ring_id_version(0) < 0 && ss_ring_id_version(~0ull) < 0, "0 and all-ones refused");
 }
 
@@ -555,26 +559,130 @@ static void t_straggler(void) {
   ss_fake_free(&f);
 }
 
-/* plan 6.B Task 13: IRQ_EN, the NAPI-style handler (reap, clear IRQ_PEND, read back, reap) and the
-   halt rule, on the v3 fake. f.card.msi counts the MSIs the card would send. */
+/* Plan 7.C: a job posted from a spare buffer. The spare and the slot's buffer change places, nothing is
+   copied, the room is told right, and a refused post changes nothing the caller can't wipe. */
+static void t_post(void) {
+  static uint8_t out[4][64];
+  struct ss_fake f;
+  struct ss_cpl c[4];
+  uint8_t *b, *slot;
+  uint64_t bus, slot_bus;
+  if (ss_fake_init(&f, 0, 2, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  T(ss_ring_room(&f.ring, 32) == 4 && ss_ring_room(&f.ring, 3) == 3, "post: room for 4, and never more than asked");
+  f.card.stall = 1;
+  b = f.spare[0];
+  bus = f.spare_bus[0];
+  slot = f.buf[0][f.ring.h_tail & 3];
+  slot_bus = f.bus[0][f.ring.h_tail & 3];
+  T(slot != b, "post: two buffers");
+  struct ss_job j[4];
+  uint8_t in[4][64];
+  for (unsigned i = 0; i < 4; i++) {
+    fill(in[i], 64);
+    j[i] = job(i, in[i], 64, out[i], 64);
+  }
+  T(ss_fake_submit(&f, j, 1) == 1, "post: one job goes in");
+  T(f.buf[0][(f.ring.h_tail - 1) & 3] == b && f.bus[0][(f.ring.h_tail - 1) & 3] == bus,
+    "post: the slot now has the spare, address and bus address");
+  T(f.spare[0] == slot && f.spare_bus[0] == slot_bus, "post: and the slot's buffer is the spare");
+  T(memcmp(b + 8, in[0] + 8, 56) == 0, "post: with the request in it");
+  T(ss_ring_room(&f.ring, 32) == 3, "post: room for 3 more");
+  T(ss_fake_submit(&f, j + 1, 3) == 3 && ss_ring_room(&f.ring, 32) == 0, "post: then none");
+  b = f.spare[0];
+  T(ss_ring_post(&f.ring, &f, NULL, 64, &f.spare[0], &f.spare_bus[0]) == -EBUSY && f.spare[0] == b,
+    "post: a full ring refuses and the spare stays the caller's");
+  f.card.stall = 0;
+  ss_ring_doorbell(&f.ring);
+  T(ss_fake_reap(&f, c, 4) == 4 && c[0].err == 0 && c[3].err == 0 && memcmp(out[3], in[3], 64) == 0,
+    "post: all four come back");
+  T(wiped(&f), "post: every buffer and spare is wiped");
+  T(ss_ring_post(&f.ring, &f, NULL, 12, &f.spare[0], &f.spare_bus[0]) == -EINVAL && ss_ring_room(&f.ring, 32) == 4,
+    "post: a bad length is refused and posts nothing");
+  ss_ring_shutdown(&f.ring, -ENODEV);
+  T(ss_ring_room(&f.ring, 32) == 0 &&
+        ss_ring_post(&f.ring, &f, NULL, 64, &f.spare[0], &f.spare_bus[0]) == -ENODEV,
+    "post: a dead ring has no room");
+  ss_fake_free(&f);
+}
+
+/* An answer can reach host memory before its own request's status (the two channels don't wait for each
+   other). Until that status is seen the request stays in its buffer, so the ring isn't idle and the
+   driver's thread must not rest (ss 7.C, the driver's review). */
+static void t_idle(void) {
+  static uint8_t in[256], out[256];
+  struct ss_fake f;
+  struct ss_cpl c;
+  struct ss_job j;
+  uint8_t *req, *st;
+  uint32_t keep, sl, zero = 0;
+  if (ss_fake_init(&f, 0, 2, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  T(ss_ring_idle(&f.ring), "idle: a new ring is");
+  fill(in, sizeof in);
+  j = job(1, in, sizeof in, out, sizeof out);
+  T(ss_fake_submit(&f, &j, 1) == 1 && !ss_ring_idle(&f.ring), "idle: not with a job on the card");
+  sl = (f.ring.h_tail - 1) & 3; /* the job's slot: the image probe has used the first one */
+  req = f.buf[0][sl];
+  st = (uint8_t *)f.mem.desc[0] + sl * 32 + 16; /* the slot's status word: not there yet */
+  memcpy(&keep, st, 4);
+  memcpy(st, &zero, 4);
+  T(ss_fake_reap(&f, &c, 1) == 1 && c.err == 0 && f.ring.inflight == 0, "idle: the answer comes first");
+  T(memcmp(req + 8, in + 8, sizeof in - 8) == 0, "idle: the request is still in its buffer");
+  T(!ss_ring_idle(&f.ring), "idle: not while a request waits for its status");
+  memcpy(st, &keep, 4);
+  T(ss_fake_reap(&f, &c, 1) == 0 && wiped(&f), "idle: its status comes, and the buffer is wiped");
+  T(ss_ring_idle(&f.ring), "idle: now it is");
+  ss_fake_free(&f);
+}
+
+/* Plan 7.C: buffers are wiped by the length used, so jobs that shrink must leave nothing of the longer
+   ones before them, at every length and with answers of another length than the request. */
+static void t_partial_wipe(int engine) {
+  static uint8_t in[SS_MAX_JOB_BYTES], out[SS_MAX_JOB_BYTES];
+  struct ss_fake f;
+  struct ss_cpl c;
+  unsigned bad = 0;
+  if (ss_fake_init(&f, engine, 1, SEC)) {
+    T(0, "the fake starts");
+    return;
+  }
+  for (uint32_t len = SS_MAX_JOB_BYTES; len >= 8; len -= engine ? 1024 : 8) {
+    fill(in, len);
+    if (engine) in[0] ^= 1; /* not the magic: a short error answer to a long request */
+    if (one(&f, in, len, out, sizeof out, &c) || c.err || !wiped(&f)) bad++;
+    if (len <= 1024 && engine) break;
+  }
+  T(bad == 0, engine ? "partial wipes: long requests, short answers" : "partial wipes: every length, falling");
+  ss_fake_free(&f);
+}
+
+/* plan 6.B Task 13: IRQ_EN, the handler (plan 7.C: clear, read, reap; one register read) and the
+   halt rule, then the hold-off, on the v4 fake. f.card.msi counts the MSIs the card would send. */
 static void t_irq(void) {
   static uint8_t in[3][64], out[3][64];
   struct ss_job j[3] = {job(1, in[0], 64, out[0], 64), job(2, in[1], 64, out[1], 64), job(3, in[2], 64, out[2], 64)};
   struct ss_cpl c[3];
   struct ss_fake f;
-  uint64_t msi;
+  uint64_t msi, rds;
   if (ss_fake_init(&f, 0, 3, SEC)) {
     T(0, "the fake starts");
     return;
   }
   for (int k = 0; k < 3; k++) fill(in[k], 64);
-  T(f.ring.version == 3, "irq: the fake is a v3 card");
+  T(f.ring.version == 4, "irq: the fake is a v4 card");
   T(ss_ring_irq_enable(&f.ring, SSDMA_IRQ_C2H | SSDMA_IRQ_HALT) == 0, "irq: enabled");
   T(f.card.irq_en == 3 && f.card.irq_pend == 0, "irq: IRQ_EN written; what the image probe left in IRQ_PEND cleared");
   msi = f.card.msi;
   T(ss_fake_submit(&f, j, 3) == 3 && f.card.msi == msi + 1 && f.card.irq_pend == SSDMA_IRQ_C2H,
     "irq: three jobs, one MSI, IRQ_PEND[0]");
+  rds = f.card.rds;
   T(ss_ring_irq(&f.ring) == 3, "irq: the handler delivers all three");
+  T(f.card.rds == rds + 1, "irq: with one register read (plan 7.C)");
   T(f.card.irq_pend == 0, "irq: and clears IRQ_PEND");
   T(ss_fake_reap(&f, c, 3) == 3 && c[0].err == 0 && c[2].err == 0, "irq: REAP returns them");
   T(ss_fake_submit(&f, j, 1) == 1 && f.card.msi == msi + 2, "irq: the next job makes a fresh MSI");
@@ -593,6 +701,13 @@ static void t_irq(void) {
   T(ss_fake_submit(&f, j, 1) == 1 && ss_ring_irq(&f.ring) == 1 && ss_fake_reap(&f, c, 1) == 1 && c[0].err == 0 &&
         memcmp(out[0], in[0], 64) == 0,
     "irq: the next job is good");
+  T(ss_ring_irq_hold(&f.ring, 20) == 0 && f.card.irq_hold == 20, "irq: the hold-off is written");
+  T(ss_ring_irq_hold(&f.ring, 1024) == -EINVAL && f.card.irq_hold == 20, "irq: more than 1023 us is refused");
+  T(ss_ring_dbg_reset(&f.ring) == 0 && f.card.irq_hold == 20 && f.card.irq_en == 3,
+    "irq: a recovery writes the hold-off again");
+  T(ss_ring_irq_hold(&f.ring, 0) == 0 && f.card.irq_hold == 0, "irq: and 0 turns it off");
+  f.ring.version = 3;
+  T(ss_ring_irq_hold(&f.ring, 20) == -EOPNOTSUPP && f.card.irq_hold == 0, "irq: a v3 card has no hold-off");
   f.ring.version = 2;
   T(ss_ring_irq_enable(&f.ring, SSDMA_IRQ_C2H) == -EOPNOTSUPP, "irq: a v2 card has no interrupt");
   f.ring.version = 3;
@@ -622,6 +737,10 @@ int main(void) {
   t_stuck_load();
   t_unload_fails();
   t_straggler();
+  t_post();
+  t_idle();
+  t_partial_wipe(0);
+  t_partial_wipe(1);
   t_irq();
   printf("RING_RESULT checks=%u errors=%u\n", checks, fails);
   return fails || checks == 0;

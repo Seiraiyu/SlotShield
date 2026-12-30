@@ -64,7 +64,7 @@ run engine enum
 expect "enum: the link and SSPC v3" 0 "mode=enum result=pass"
 run engine all 8 3
 expect "all: NIST, 8 chains and the red jobs" 0 "loop_all=0"
-if grep -q '^SSMLKEM_RESULT mode=all id=0x5353504300000003 .*errors=0 ' "$T/run/out/ssmlkem-all.txt"; then
+if grep -q '^SSMLKEM_RESULT mode=all id=0x5353504300000004 .*errors=0 ' "$T/run/out/ssmlkem-all.txt"; then
   echo "ok   all: the tool's verdict is in the capture"
 else
   echo "FAIL all: no SSMLKEM_RESULT ... errors=0 in out/ssmlkem-all.txt"

@@ -122,7 +122,7 @@ if [ ! -f "$DRV/slotshield.ko" ]; then
 fi
 modinfo_line=$(strings "$DRV/slotshield.ko" | grep -E '^(license|description)=' | tr '\n' ' ')
 echo "slotshield.ko: $(wc -c < "$DRV/slotshield.ko") bytes; $modinfo_line"
-if strings "$DRV/slotshield.ko" | grep -q 'SS_IOC_DBG_HOLD and SS_IOC_DBG_RESET are available'; then
+if strings "$DRV/slotshield.ko" | grep -q 'the SS_IOC_DBG_\* ioctls are available'; then
   out fail "the release build carries the debug ioctls"
   exit 1
 fi
@@ -142,14 +142,15 @@ if ! make -C "$DRV" KDIR="$K" W=1 KBUILD_MODPOST_WARN=1 SS_DEBUG=y > "$W/debug.l
   out fail "the debug build (SS_DEBUG=y) does not build cleanly"
   exit 1
 fi
-if ! strings "$DRV/slotshield.ko" | grep -q 'SS_IOC_DBG_HOLD and SS_IOC_DBG_RESET are available'; then
+if ! strings "$DRV/slotshield.ko" | grep -q 'the SS_IOC_DBG_\* ioctls are available'; then
   out fail "the debug build does not carry the debug ioctls"
   exit 1
 fi
 nm "$DRV/slotshield.ko" > "$W/debug.nm" || { out error "nm failed"; exit 1; }
-if ! grep -q ' ss_ioctl_dbg_hold' "$W/debug.nm" || ! grep -q ' ss_ioctl_dbg_reset' "$W/debug.nm"; then
+if ! grep -q ' ss_ioctl_dbg_hold' "$W/debug.nm" || ! grep -q ' ss_ioctl_dbg_reset' "$W/debug.nm" \
+   || ! grep -q ' ss_ioctl_dbg_tune' "$W/debug.nm" || ! grep -q ' ss_ioctl_dbg_times' "$W/debug.nm"; then
   grep 'ss_ioctl' "$W/debug.nm"
-  out fail "the debug build does not have both debug ioctl handlers as symbols"
+  out fail "the debug build does not have the debug ioctl handlers as symbols"
   exit 1
 fi
 grep 'ss_ioctl_dbg_' "$W/debug.nm"

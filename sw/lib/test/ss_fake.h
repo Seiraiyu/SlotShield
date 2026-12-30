@@ -15,6 +15,8 @@
 #include "slotshield.h"
 #include "uapi/slotshield.h"
 
+#define SS_FAKE_SPARES 32
+
 struct ss_fake {
   struct ssdma_fake card; /* knobs: card.stall, card.halt, card.tagflip, card.corrupt */
   struct ssdma_dev dev;
@@ -24,6 +26,8 @@ struct ss_fake {
   struct ss_ring_job *jobs;
   uint8_t **buf[2];
   uint64_t *bus[2];
+  uint8_t *spare[SS_FAKE_SPARES]; /* as the driver's (ss 7.C): SUBMIT fills them, ss_ring_post swaps them in */
+  uint64_t spare_bus[SS_FAKE_SPARES];
   struct ss_cpl *q; /* finished, not yet reaped: q[qh..qt) */
   size_t qh, qt, qcap;
   int late;          /* knob (plan 6.D): a stuck card writes one last answer just before its DMA ends */

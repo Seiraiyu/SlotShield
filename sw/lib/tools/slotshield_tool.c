@@ -12,6 +12,14 @@
        loop MIB         MIB of random loopback packets, 8 B to 4 KiB, every byte compared (loopback)
        rate N           N jobs as fast as they go: 1600-byte echoes (loopback) or encaps (engine)
        latency N        N jobs one at a time: p50 and p99 in microseconds
+                        Both also print the CPU time a job costs, in microseconds (ss 7.C): the
+                        caller's in user space and in the kernel, and the driver's two threads'
+       holdoff US       (debug driver builds) the card's interrupt hold-off, until the driver reloads
+       times N          (debug driver builds) rate N, and where the driver's time went
+       times-low N      the same with latency N: one job at a time, so no later job's interrupt can
+                        hide one that was missed (wd_missed)
+       idle N           (debug driver builds) N jobs, each after two quiet seconds: does SUBMIT wake
+                        the driver's resting thread, and how long does the job take?
        recover          (debug driver builds) a wedged card: jobs time out, the driver resets the
                         card, every job comes back (loopback; plan 6.C)
        reset N          (debug driver builds) N soft resets with jobs in flight: none gets another
@@ -31,16 +39,19 @@
        ct-judge A [B]   the verdict from a run's samples and its repeat's, which must have another
                         seed and the same options. dec, enc and next only: the controls are judged
                         in the run itself. No card
-       procs P MODE ARG MODE in P processes at once, each with its own context
+       procs P MODE ARG MODE in P processes at once, each with its own context; the CPU times are
+                        then totals over all of them, in milliseconds
 
    Ends with: SSLIB_RESULT mode=<mode> <figures> errors=<n>; exit 0 only with errors=0.
    rate and latency record numbers with no bar: the targets are ss 9's. */
+#include <dirent.h>
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -66,6 +77,56 @@ static uint64_t now_ns(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (uint64_t)t.tv_sec * SEC + (uint64_t)t.tv_nsec;
+}
+
+/* CPU time so far, in nanoseconds: the caller's (or its finished children's), and the driver's threads',
+   "slotshield<N>" and "irq/<n>-slotshield<N>", from /proc/<pid>/schedstat. The kernel cuts a thread's
+   name to 15 characters. No such thread (the fake card, poll mode): 0. */
+struct cpu {
+  uint64_t user, sys, irq, thr;
+};
+static int counted; /* in one of procs' children: the driver's threads serve all of them, so the parent counts */
+
+static struct cpu cpu_now(int who) {
+  struct cpu t = {0, 0, 0, 0};
+  struct rusage u;
+  struct dirent *e;
+  DIR *d;
+  if (getrusage(who, &u) == 0) {
+    t.user = (uint64_t)u.ru_utime.tv_sec * SEC + (uint64_t)u.ru_utime.tv_usec * 1000;
+    t.sys = (uint64_t)u.ru_stime.tv_sec * SEC + (uint64_t)u.ru_stime.tv_usec * 1000;
+  }
+  if (counted || !(d = opendir("/proc"))) return t;
+  while ((e = readdir(d))) {
+    char p[300], name[32] = "";
+    unsigned long long ns = 0;
+    FILE *f;
+    if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+    snprintf(p, sizeof p, "/proc/%s/comm", e->d_name);
+    if (!(f = fopen(p, "r"))) continue;
+    if (!fgets(name, sizeof name, f)) name[0] = 0;
+    fclose(f);
+    int irq = !strncmp(name, "irq/", 4) && strstr(name, "-slots") != NULL;
+    if (!irq && (strncmp(name, "slotshield", 10) || name[10] < '0' || name[10] > '9')) continue;
+    snprintf(p, sizeof p, "/proc/%s/schedstat", e->d_name);
+    if (!(f = fopen(p, "r"))) continue;
+    if (fscanf(f, "%llu", &ns) != 1) ns = 0;
+    fclose(f);
+    if (irq) t.irq += ns;
+    else t.thr += ns;
+  }
+  closedir(d);
+  return t;
+}
+
+/* " cpu_user=... cpu_sys=... drv_irq=... drv_thr=..." since a, each divided by div nanoseconds */
+static void cpu_fig(char *fig, size_t n, int who, const struct cpu *a, double div) {
+  struct cpu b = cpu_now(who);
+  size_t at = strlen(fig);
+  snprintf(fig + at, n - at, " cpu_user=%.2f cpu_sys=%.2f", (double)(b.user - a->user) / div, (double)(b.sys - a->sys) / div);
+  at = strlen(fig);
+  if (!counted)
+    snprintf(fig + at, n - at, " drv_irq=%.2f drv_thr=%.2f", (double)(b.irq - a->irq) / div, (double)(b.thr - a->thr) / div);
 }
 
 static uint64_t xs(uint64_t *s) {
@@ -204,8 +265,10 @@ static int m_rate(ss_ctx *c, unsigned long n) {
   uint64_t s = seed, bytes = 0, t0;
   unsigned long done = 0, errors = 0;
   unsigned img = image(c);
-  char fig[128];
+  char fig[256];
+  struct cpu a;
   if (img == SS_IMAGE_ENGINE && engine_ops(c, ops, WIN, ek, ct, k)) return result("rate", "", 1);
+  a = cpu_now(RUSAGE_SELF);
   t0 = now_ns();
   while (done < n && errors == 0) {
     unsigned w = n - done < WIN ? (unsigned)(n - done) : WIN;
@@ -219,6 +282,7 @@ static int m_rate(ss_ctx *c, unsigned long n) {
     done += w;
   }
   snprintf(fig, sizeof fig, "jobs=%lu jobs_per_s=%.0f", done, (double)done * 1e9 / (double)(now_ns() - t0));
+  cpu_fig(fig, sizeof fig, RUSAGE_SELF, &a, 1e3 * (double)(done ? done : 1));
   return result("rate", fig, errors);
 }
 
@@ -233,9 +297,11 @@ static int m_latency(ss_ctx *c, unsigned long n) {
   uint64_t *ns = calloc(n ? n : 1, sizeof *ns), s = seed, bytes = 0;
   unsigned long errors = 0;
   unsigned img = image(c);
-  char fig[128];
+  char fig[256], cost[128] = "";
+  struct cpu a;
   if (!ns || n == 0) return result("latency", "", 1);
   if (img == SS_IMAGE_ENGINE && engine_ops(c, op, 1, ek, ct, k)) return result("latency", "", 1);
+  a = cpu_now(RUSAGE_SELF);
   for (unsigned long i = 0; i < n && errors == 0; i++) {
     uint64_t t0 = now_ns();
     if (img == SS_IMAGE_LOOPBACK) {
@@ -246,8 +312,11 @@ static int m_latency(ss_ctx *c, unsigned long n) {
     }
     ns[i] = now_ns() - t0;
   }
+  cpu_fig(cost, sizeof cost, RUSAGE_SELF, &a, 1e3 * (double)n); /* before the sort, which is no job's */
   qsort(ns, n, sizeof *ns, cmp_u64);
-  snprintf(fig, sizeof fig, "jobs=%lu p50_us=%.1f p99_us=%.1f", n, ns[n / 2] / 1e3, ns[(n * 99) / 100] / 1e3);
+  snprintf(fig, sizeof fig, "jobs=%lu p50_us=%.1f p99_us=%.1f max_us=%.1f", n, ns[n / 2] / 1e3, ns[(n * 99) / 100] / 1e3,
+           ns[n - 1] / 1e3);
+  strcat(fig, cost);
   free(ns);
   return result("latency", fig, errors);
 }
@@ -259,6 +328,101 @@ static int hold(ss_ctx *c) {
     return 0;
   }
   return ioctl(ss_fd(c), SS_IOC_DBG_HOLD) ? -errno : 0;
+}
+
+/* The driver's debug tuning (SS_IOC_DBG_TUNE), or the hold-off on the fake's ring core */
+static int tune(ss_ctx *c, uint32_t us, uint32_t timing) {
+  struct ss_dbg_tune t = {us, timing};
+  if (fk) return us == SS_DBG_KEEP ? 0 : ss_ring_irq_hold(&fk->ring, us);
+  return ioctl(ss_fd(c), SS_IOC_DBG_TUNE, &t) ? -errno : 0;
+}
+
+static int m_holdoff(ss_ctx *c, unsigned long us) {
+  char fig[64];
+  struct ss_info i;
+  int r = tune(c, us > 1023 ? 1024 : (uint32_t)us, 0);
+  if (r) printf("holdoff: refused (%s): a v3 image, more than 1023 us, or not a debug build of the driver\n", strerror(-r));
+  if (!r && !fk && (ss_info(c, &i) || i.irq_hold_us != us)) r = -EIO;
+  snprintf(fig, sizeof fig, "us=%lu", us);
+  return result("holdoff", fig, r != 0);
+}
+
+/* times: rate, or latency when low, with the driver's counters on. Per job, in nanoseconds; the shares overlap as the UAPI says. */
+static int m_times(ss_ctx *c, unsigned long n, int low) {
+  struct ss_dbg_times t = {0};
+  const char *mode = low ? "times-low" : "times";
+  char fig[320];
+  double j;
+  int r, e;
+  if ((r = tune(c, SS_DBG_KEEP, 1))) {
+    printf("times: refused (%s): not a debug build of the driver\n", strerror(-r));
+    return result(mode, "", 1);
+  }
+  e = low ? m_latency(c, n) : m_rate(c, n);
+  if (!fk && ioctl(ss_fd(c), SS_IOC_DBG_TIMES, &t)) e = 1;
+  if (tune(c, SS_DBG_KEEP, 0)) e = 1;
+  j = t.jobs ? (double)t.jobs : 1;
+  snprintf(fig, sizeof fig,
+           "jobs=%llu submits=%llu irqs=%llu mmio_reads=%llu ticks=%llu submit_ns=%.0f copy_ns=%.0f irq_ns=%.0f "
+           "irq_wait_ns=%.0f mmio_ns=%.0f wd_jobs=%llu wd_missed=%llu",
+           (unsigned long long)t.jobs, (unsigned long long)t.submits, (unsigned long long)t.irqs,
+           (unsigned long long)t.mmio_reads, (unsigned long long)t.ticks, (double)t.submit_ns / j, (double)t.copy_ns / j,
+           (double)t.irq_ns / j, (double)t.irq_wait_ns / j, (double)t.mmio_ns / j,
+           (unsigned long long)t.wd_jobs, (unsigned long long)t.wd_missed);
+  return result(mode, fig, (unsigned long)(e != 0));
+}
+
+/* The kernel thread's rounds since the counters were last tuned; 0 on the fake, which has no thread */
+static uint64_t ticks(ss_ctx *c) {
+  struct ss_dbg_times t = {0};
+  if (!fk && ioctl(ss_fd(c), SS_IOC_DBG_TIMES, &t)) return 0;
+  return t.ticks;
+}
+
+/* idle: jobs that each come after two quiet seconds, when the driver's kernel thread rests (after
+   100 ticks of 10 ms or a little more; in poll mode at once). SUBMIT must wake it. In poll mode only
+   that thread finds the answer, so a lost wake-up is a job that never comes back. In interrupt mode
+   the answer comes anyway and only the watchdog would be missing, so the thread's rounds are
+   checked: none in 100 ms before the job, and some within 100 ms after it. */
+static int m_idle(ss_ctx *c, unsigned long n) {
+  static struct ss_mlkem768_op op[1];
+  static uint8_t ek[SS_EK_BYTES], ct[SS_CT_BYTES], k[32];
+  const useconds_t quiet = fk ? 1000 : 1900000, look = fk ? 1000 : 100000;
+  uint64_t *ns = calloc(n ? n : 1, sizeof *ns), s = seed, bytes = 0;
+  unsigned long errors = 0, awake = 0, unwoken = 0;
+  unsigned img = image(c);
+  char fig[256];
+  int r;
+  if (!ns || n == 0) return result("idle", "", 1);
+  if ((r = tune(c, SS_DBG_KEEP, 1))) {
+    printf("idle: refused (%s): not a debug build of the driver\n", strerror(-r));
+    return result("idle", "", 1);
+  }
+  if (img == SS_IMAGE_ENGINE && engine_ops(c, op, 1, ek, ct, k)) return result("idle", "", 1);
+  for (unsigned long i = 0; i < n && errors == 0; i++) {
+    uint64_t a, b, t0;
+    usleep(quiet);
+    a = ticks(c);
+    usleep(look);
+    b = ticks(c);
+    if (a != b) awake++; /* it didn't rest: this job tests nothing */
+    t0 = now_ns();
+    if (img == SS_IMAGE_LOOPBACK) {
+      long e = lb_window(c, 1, 1600, &s, &bytes);
+      errors += e < 0 ? 1 : (unsigned long)e;
+    } else {
+      errors += ss_mlkem768_batch(c, op, 1) != 0 || op[0].result != SS_OK;
+    }
+    ns[i] = now_ns() - t0;
+    usleep(look);
+    if (!fk && ticks(c) == b) unwoken++;
+  }
+  if (tune(c, SS_DBG_KEEP, 0)) errors++;
+  qsort(ns, n, sizeof *ns, cmp_u64);
+  snprintf(fig, sizeof fig, "jobs=%lu awake=%lu unwoken=%lu p50_us=%.1f max_us=%.1f", n, awake, unwoken, ns[n / 2] / 1e3,
+           ns[n - 1] / 1e3);
+  free(ns);
+  return result("idle", fig, errors + awake + unwoken);
 }
 
 /* recover: plan 6.C's recovery check, on a debug build of the driver. With the hold on, the card
@@ -778,6 +942,10 @@ static int run(const char *mode, const char *word) {
   else if (!strcmp(mode, "loop")) rc = m_loop(c, arg);
   else if (!strcmp(mode, "rate")) rc = m_rate(c, arg);
   else if (!strcmp(mode, "latency")) rc = m_latency(c, arg);
+  else if (!strcmp(mode, "holdoff")) rc = m_holdoff(c, arg);
+  else if (!strcmp(mode, "times")) rc = m_times(c, arg, 0);
+  else if (!strcmp(mode, "times-low")) rc = m_times(c, arg, 1);
+  else if (!strcmp(mode, "idle")) rc = m_idle(c, arg);
   else if (!strcmp(mode, "recover")) rc = m_recover(c);
   else if (!strcmp(mode, "reset")) rc = m_reset(c, arg);
   else if (!strcmp(mode, "nudge")) rc = m_nudge(c, arg);
@@ -796,11 +964,14 @@ static int run(const char *mode, const char *word) {
 
 static int m_procs(unsigned p, const char *mode, const char *arg) {
   unsigned long errors = 0;
-  char fig[96];
+  char fig[256];
+  struct cpu a = cpu_now(RUSAGE_CHILDREN);
+  uint64_t t0 = now_ns();
   fflush(stdout);
   for (unsigned i = 0; i < p; i++) {
     pid_t pid = fork();
     if (pid == 0) {
+      counted = 1;
       seed += (uint64_t)(i + 1) * 1000003u;
       _exit(run(mode, arg));
     }
@@ -810,14 +981,16 @@ static int m_procs(unsigned p, const char *mode, const char *arg) {
     int st;
     if (wait(&st) < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) errors++;
   }
-  snprintf(fig, sizeof fig, "procs=%u of=%s", p, mode);
+  snprintf(fig, sizeof fig, "procs=%u of=%s wall=%.1f", p, mode, (double)(now_ns() - t0) / 1e6);
+  cpu_fig(fig, sizeof fig, RUSAGE_CHILDREN, &a, 1e6);
   return result("procs", fig, errors);
 }
 
 static int usage(void) {
   fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F]\n"
-                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | recover | reset N | nudge N |\n"
-                  "       hold [S] | kill N | cycles N | ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
+                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | holdoff US | times N | times-low N | idle N |\n"
+                  "       recover | reset N | nudge N | hold [S] | kill N | cycles N |\n"
+                  "       ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
   return 2;
 }
 

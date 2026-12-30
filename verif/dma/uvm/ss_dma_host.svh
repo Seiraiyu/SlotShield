@@ -253,7 +253,7 @@ class ss_dma_host extends uvm_object;
   // Wait until STATUS shows the channel halted, then check ERR and that the halt cleared its enable.
   task expect_halt(bit c2h, bit [7:0] code, int unsigned idx, string what);
     uvm_reg_data_t v = 0;
-    for (int i = 0; (i < 400) && !v[c2h ? 9 : 8]; i++) rd(rm.status, v);
+    for (int i = 0; (i < 4000) && !v[c2h ? 9 : 8]; i++) rd(rm.status, v);
     check(v[c2h ? 9 : 8], {what, ": channel halted"});
     expect_reg(c2h ? rm.c2h.err : rm.h2c.err, {32'd0, 16'(idx), 8'd0, code}, {what, ": ERR code and index"});
     rd(rm.ctrl, v);
