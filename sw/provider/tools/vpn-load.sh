@@ -35,10 +35,15 @@ pair() { # pair <k> <sessions>
       i=$((i + 1))
     done
     sleep 0.2 # the server gets this end's last message, and then its goodbye, which takes a second
-    kill -TERM $c 2>/dev/null
+    up=yes
+    kill -TERM $c 2>/dev/null || up=no
     wait $c
+    rc=$?
     c=
     groups "$W/$1.log" > "$W/$1.now"
+    if [ "$(wc -l < "$W/$1.now")" -le "$REN" ]; then # one block, so that two pairs can't mix their lines
+      printf '%s\n' "$(echo "vpn-load: pair $1, session $s: still running: $up, exit $rc, after $i tries. Its log ends:"; tail -n 25 "$W/$1.log")" >&2
+    fi
     cat "$W/$1.now" >> "$W/$1.all"
     n=$(wc -l < "$W/$1.now")
     echo "$n $((n > REN ? 0 : REN + 1 - n)) $((n > 0))" >> "$W/$1.count"
