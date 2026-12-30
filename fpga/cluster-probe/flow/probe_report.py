@@ -10,6 +10,8 @@
   PROBE_USED    a line of Libero's resource table after its netlist compile (interface LUTs included)
   PROBE_TIMING  the card's clock: verdict, constraint, worst slack, Fmax, setup checks without a constraint
   PROBE_PATH    its five worst register-to-register paths
+  PROBE_PART_CYCLE  a path with less than a full cycle, and the Fmax it allows
+  PROBE_FMAX    the result: the lowest of all these
 
 Exits 1, "not a measurement", when the engine count is wrong, an engine has lost cells (Synplify removed or
 merged something, so the build doesn't stand for a full cluster), or a setup check has no constraint.
@@ -29,7 +31,7 @@ KIND = {**{c: 'lut' for c in ('CFG1', 'CFG2', 'CFG3', 'CFG4', 'ARI1')}, 'SLE': '
 MOD = re.compile(r'^module\s+(\\?\S+?)\s*(\(|$)')
 CELL = re.compile(r'^\s*([A-Za-z_]\w*)\s+(.*)$')
 NAME = re.compile(r'(\\\S+|[A-Za-z_]\w*)\s*\(\s*(\.|$)')    # the instance name: before the port list
-bad = []
+bad, fmax = [], []
 
 
 def netlist(path):
@@ -101,7 +103,7 @@ def timing(xml, cover):
                      for t in q.findall('table')[:1] for r in rows(t)]
     if not worst or not worst[3]:
         bad.append(f'no slack for {CLOCK}')
-        return
+        return None
     period, slack = float(worst[1]), float(worst[3])
     free = next(int(r[2]) for r in rows(ET.parse(cover).getroot()) if r and r[0] == 'Total Setup')
     verdict = 'unknown' if free else 'met' if slack >= 0 else 'failed'
@@ -111,6 +113,31 @@ def timing(xml, cover):
         bad.append(f'{free} setup checks have no constraint')
     for r in paths:
         print(f'PROBE_PATH slack={r[4]} {r[1]} -> {r[2]}')
+        part_cycle(r[1], r[2], period, float(r[4]), float(r[8]))
+    fmax.append(1000 / (period - slack))
+    return period
+
+
+def part_cycle(start, end, period, slack, least):
+    """A path that has only half a cycle loses twice as much per MHz, so its Fmax isn't 1 / (period - slack).
+    Libero's own minimum period shows one: for a full-cycle path it is period - slack, less the jitter."""
+    if least > period - slack + 0.01:
+        print(f'PROBE_PART_CYCLE slack={slack} fmax={1000 / least:.1f} MHz {start} -> {end}')
+        fmax.append(1000 / least)
+
+
+def more_paths(rpt, period):
+    """The same check over paths100.rpt, for every clock with the card clock's period."""
+    text = rpt.read_text(errors='replace')
+    if f'Clock Domain {CLOCK}\n' not in text:
+        return
+    text, n = text.split(f'Clock Domain {CLOCK}\n', 1)[1].split('\nClock Domain ')[0], 0
+    for m in re.finditer(r'^Path \d+\n((?: +.*\n)+)', text, re.M):
+        f = dict(re.findall(r'^ +(From|To|Slack \(ns\)|Minimum Period \(ns\)): +(\S+)', m[1], re.M))
+        if len(f) == 4:
+            n += 1
+            part_cycle(f['From'], f['To'], period, float(f['Slack (ns)']), float(f['Minimum Period (ns)']))
+    print(f'PROBE_PATHS100 {n} paths of {CLOCK} read')
 
 
 def main():
@@ -126,7 +153,11 @@ def main():
                 print('PROBE_USED ' + ' '.join(line.replace('|', ' ').split()) + ' %')
     xml, cover = d / 'SsPcieTop_max_timing_multi_corner.xml', d / 'SsPcieTop_timing_constraints_coverage.xml'
     if xml.exists() and cover.exists():
-        timing(xml, cover)
+        period = timing(xml, cover)
+        if period and (d / 'paths100.rpt').exists():
+            more_paths(d / 'paths100.rpt', period)
+        if fmax:
+            print(f'PROBE_FMAX {min(fmax):.1f} MHz')
     else:
         print('PROBE_TIMING none: this build has no timing report')
     if bad:
