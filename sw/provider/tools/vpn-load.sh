@@ -7,7 +7,8 @@
 # session, that many renegotiations, end. <sessions> is for all pairs together. The clients read the
 # OpenSSL configuration VPN_CONF (default: none, so OpenSSL's own ML-KEM); VPN_ENV adds settings to their
 # environment. A handshake counts when OpenVPN logs its "Control Channel" line, with the group. One that
-# doesn't come within VPN_WAIT seconds (10) is failed. Its last line is what tls-gate.sh reads:
+# doesn't come within VPN_WAIT seconds (10) is failed. VPN_KEEP=<file> keeps every client's whole log in <file>.<k>,
+# also when nothing failed: OpenVPN can repeat a handshake by itself, and then none is missing here. Its last line is what tls-gate.sh reads:
 #   TLS_RESULT client=openvpn handshakes=<n> failed=<n> group=<name> sessions=<n> renegotiations=<n> ...
 set -u
 [ $# = 5 ] || { echo "usage: vpn-load.sh <openvpn> <client config prefix> <pairs> <sessions> <renegotiations>" >&2; exit 2; }
@@ -42,6 +43,7 @@ pair() { # pair <k> <sessions>
     rc=$?
     c=
     groups "$W/$1.log" > "$W/$1.now"
+    [ -z "${VPN_KEEP:-}" ] || sed "s/^/pair $1, session $s: /" "$W/$1.log" >> "$VPN_KEEP.$1"
     if [ "$(wc -l < "$W/$1.now")" -le "$REN" ]; then # one block, so that two pairs can't mix their lines
       printf '%s\n' "$(echo "vpn-load: pair $1, session $s: still running: $up, exit $rc, after $i tries. Its log ends:"; tail -n 25 "$W/$1.log")" >&2
     fi

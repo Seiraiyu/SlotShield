@@ -31,7 +31,7 @@ case \$1 in
 esac
 END
 K='bc2 kernel: slotshield 0000:85:00.0:'
-echo "$K slotshield0: SSPC v3, engine image, 256 slots, interrupt mode" > "$W/kernel"
+echo "$K slotshield0: SSPC v4, engine image, 256 slots, interrupt mode, hold-off 20 us" > "$W/kernel"
 if grep -qw avx2 /proc/cpuinfo; then LIBPATH=x86_64; else LIBPATH=c; fi # which code liboqs should choose here
 step() { # step <step> [setting...]
   s=$1

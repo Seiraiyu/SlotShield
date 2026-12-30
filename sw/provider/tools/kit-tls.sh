@@ -521,6 +521,7 @@ gone() {
       load -n 200 > "$W/idle" 2>&1
       is "fail: the card was away while the server was idle: handshakes" "$(field handshakes "$W/idle") $(field failed "$W/idle")" "200 0"
       is "fail: and the provider never took it for lost" "$(rose fallbacks failures downs)" ""
+      is "fail: its log says that the card was away" "$(grep -q 'card was away' "$R/logs/error.log" && echo yes)" yes
       again "fail: the card back after the idle time" "$pids"
       safe || return
     fi
@@ -682,7 +683,8 @@ happens() {
   safe && gone
 }
 vpn_busy() { # vpn_busy <sessions> <s>: in the background, each handshake within so many seconds
-  ( VPN_WAIT=$2 vpn "$1" 1 > "$W/vpn" 2>&1 ) &
+  rm -f "$W"/vpn-logs.*
+  ( export VPN_KEEP="$W/vpn-logs"; VPN_WAIT=$2 vpn "$1" 1 > "$W/vpn" 2>&1 ) &
   LOADER=$!
 }
 vpn_done() { # LIVE: was it still running when we came?
@@ -742,7 +744,8 @@ vpnpens() {
       is "software: none lost, not even at the moment itself" "$LOST" 0
       is "software: none repeated either: encapsulations on the card and the CPU" "$(($(count encaps) - m_encaps + $(count fallbacks) - m_fallbacks))" "$DONE"
       is "software: no failure" "$(rose failures)" ""
-      [ "$LOST" = 0 ] || tail -n 40 "$W/vpn"
+      is "software: the clients' logs are kept, with every handshake" "$(cat "$W"/vpn-logs.* | grep -c 'Control Channel: .* agreement: X25519MLKEM768')" "$DONE"
+      [ $BAD = 0 ] || grep -hE 'Control Channel: |TLS Error|TLS handshake|SIG[A-Z]|Restart' "$W"/vpn-logs.* | cut -c1-200 # which one broke, or came twice?
     fi
     VPN_WAIT=3 vpn 4 0 > "$W/without" 2>&1
     is "$policy: handshakes without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 4)

@@ -975,8 +975,11 @@ static void outages(OSSL_LIB_CTX *c) {
   s = snap(); /* all of them hit the same loss together, and all come back together */
   ctl->mode = SS_FAKE_GONE;
   ctl->losses++;
+  ctl->open_ms = 20; /* long enough for all of them to look before the first one marks it down */
   T(go(ALL) == 0, "lost under load: every thread fails");
-  s.opens = ctl->opens; /* each may have looked for a new card once, before the first one marked it down */
+  ctl->open_ms = 0;
+  T(ctl->opens - s.opens <= CREW, "and none looks for a new card more than once");
+  s.opens = ctl->opens;
   nap_ms(1100);
   ctl->open_ms = 20; /* long enough for every thread to come by while one is trying */
   T(go(ALL) == 0, "still lost a second later");
