@@ -54,18 +54,22 @@ proc once {what script {file ""}} {
   if {$file ne ""} { set f [open $file a]; puts $f $r; close $f }
   puts $log "ok $what"; flush $log
 }
-set groups {
-  reset_to_dma  {u_user/u_mlkem/rst_e_n_q*:*} {u_dma/*:*}
-  engine_to_dma {u_user/u_mlkem/*:*}          {u_dma/*:*}
-  async_control {u_user/u_mlkem/rst_e_n_q*:*} {u_user/u_mlkem/*:D}
+set wrap {u_user/u_cluster/l_eng*.l_on.u_eng}
+set groups [subst -nocommands {
+  reset_to_dma  {u_user/u_cluster/rst_d_n_q*:*} {u_dma/*:*}
+  cluster_to_dma {u_user/u_cluster/*:*}       {u_dma/*:*}
+  async_control {$wrap/rst_e_n_q*:*}          {$wrap/u_eng/*:D}
+  gate_to_banks {$wrap/rst_e_n_q*:*}          {$wrap/u_banks/*:*}
   usram_write   {*RAM64x12_IP:W_CLK}          {*}
   lq_read       {u_dma/u_c2h/lq_rp*:CLK}      {u_dma/*:*}
-  hio_read      {u_user/u_mlkem/u_eng/u_hio/f_rd_q*:CLK}   {u_user/u_mlkem/u_keccak/*:D}
-  seed_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_words/u_seeds/*R_DATA*:D}
-  slot_read     {u_user/u_mlkem/u_eng/*:CLK}  {u_user/u_mlkem/u_eng/u_pf/*R_DATA*:D}
-  fr_read       {u_user/u_mlkem/u_send/f_rd_q*:CLK} {u_dma/*:*}
+  hio_read      {$wrap/u_eng/u_hio/f_rd_q*:CLK} {$wrap/u_keccak/*:D}
+  seed_read     {$wrap/u_eng/*:CLK}           {$wrap/u_eng/u_words/u_seeds/*R_DATA*:D}
+  slot_read     {$wrap/u_eng/*:CLK}           {$wrap/u_eng/u_pf/*R_DATA*:D}
   c2h_read      {u_dma/u_c2h/u_infifo/mem_*:*_CLK} {*}
   h2c_read      {u_dma/u_h2c/u_rdbuf/mem_*:*_CLK}  {*}
+}]
+for {set k 0} {$k < 8} {incr k} {
+  lappend groups gate_to_banks_$k "u_user/u_cluster/l_eng*$k*.l_on.u_eng/rst_e_n_q*:*" "u_user/u_cluster/l_eng*$k*.l_on.u_eng/u_banks/*:*"
 }
 foreach {name from to} $groups { setup "set $name" "create_set -name {$name} -source {$from} -sink {$to}" }
 foreach {corner how} {slow_lv_lt max slow_lv_ht max fast_hv_lt min} {
