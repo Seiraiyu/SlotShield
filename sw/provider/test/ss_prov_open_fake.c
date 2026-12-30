@@ -21,6 +21,7 @@ struct wrap {
   int losses;           /* ctl's count when this opened */
   uint64_t ghost;       /* jobs "another process" finished */
   uint64_t due, room;   /* when the answer is ready, and when the ring takes the job (lag_ms, full_ms) */
+  uint64_t work;        /* how long the last submit computed: a real one only queues the job */
   struct ss_job last;   /* the provider sends one job at a time */
 };
 
@@ -82,17 +83,20 @@ static int w_info(void *b, struct ss_info *i) {
 
 static int w_submit(void *b, const struct ss_job *j, unsigned n) {
   struct wrap *w = b;
+  uint64_t t0;
   int r;
   if (gone(w)) return -ENODEV;
   if (ctl()->mode == SS_FAKE_BUSY) return 0;
   if (ctl()->full_ms) {
     if (!w->room) w->room = now_ns() + (uint64_t)ctl()->full_ms * 1000000u;
     if (now_ns() < w->room) return 0;
-    w->room = 0;
+    ctl()->full_ms = 0; /* the ring is the card's, so the next context finds it with room */
   }
+  t0 = now_ns();
   enter();
   r = ss_submit(w->in, j, n);
   leave();
+  w->work = now_ns() - t0;
   if (r > 0) {
     w->last = j[0];
     w->due = now_ns() + (uint64_t)ctl()->lag_ms * 1000000u;
@@ -104,9 +108,9 @@ static int w_submit(void *b, const struct ss_job *j, unsigned n) {
 static int w_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint64_t ns) {
   struct wrap *w = b;
   int r;
-  uint64_t now = now_ns(), until = now + ns, seen = ctl()->latest;
+  uint64_t now = now_ns(), until = now + ns, end = until - w->work, seen = ctl()->latest;
   if (gone(w)) return -ENODEV;
-  while (seen < until && !atomic_compare_exchange_weak(&ctl()->latest, &seen, until)) {}
+  while (seen < end && !atomic_compare_exchange_weak(&ctl()->latest, &seen, end)) {}
   if (ctl()->mode == SS_FAKE_SLOW || ctl()->mode == SS_FAKE_STUCK || until < w->due) {
     sleep_ns(ns);
     return 0;

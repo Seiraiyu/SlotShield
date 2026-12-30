@@ -658,8 +658,8 @@ static void fault_load(int soft, const char *policy) {
   T(one(c, k) == 1, "a fresh provider for the late retries");
   for (unsigned i = 0; i < sizeof late / sizeof *late; i++) {
     int r, ms = 0;
-    /* a busy test host can only make this later, so one try of three within the limit is enough: a
-       limit that is wrong is late every time */
+    /* The limit is 130 ms. A busy test host adds a few (132 seen under ASan), a try with no time left
+       ends at 165 or later, so 145 tells them apart. One try of three is enough: noise only adds. */
     for (int try = 0; try < 3; try++) {
       struct timespec ts;
       clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -676,10 +676,10 @@ static void fault_load(int soft, const char *policy) {
       ctl->full_ms = ctl->lag_ms = 0;
       T(one(c, k) == 1, "and the next call uses the card at once");
       check(ms > 0, "the late job did wait", i);
-      if (ms < 135) break;
       printf("late case %u, try %d: a wait could end after %d ms\n", i, try + 1, ms);
+      if (ms < 145) break;
     }
-    check(ms < 135, "and no wait may end after 130 ms, which leaves the last look its 20", i);
+    check(ms < 145, "and no wait may end after 130 ms, which leaves the last look its 20", i);
   }
 
   /* A card that is down needs a right answer to come back, and is tried once a second */
