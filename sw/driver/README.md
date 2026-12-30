@@ -43,9 +43,10 @@ adds two ioctls that the release build doesn't have, so recovery can be tested o
 A bench run starts `run-driver.sh` through `fetch-run.sh`: the run's `--script` is that file's text
 and one line, `ss_fetch_run <seconds> <mode> <commit> [poll] [debug]`, which fetches the commit and runs the
 script there. Each run ends with one `SSDRV_RESULT` line and unloads the module, also when its time
-limit ends it. The bench guard around it (`sw/bench/kit-run.sh`) then prints `KIT_RESULT`. **A run
-passes only if both say `pass`.** A tool stuck inside the kernel (state D) can't be ended: the driver
-then stays loaded, and nobody starts another run until that is looked at.
+limit, SIGINT or SIGHUP ends it. The bench guard around it (`sw/bench/kit-run.sh`) then prints `KIT_RESULT`. **A run
+passes only if both say `pass`.** Two cases leave the driver loaded: the script gets SIGKILL,
+or a tool is stuck inside the kernel (state D) and can't be ended. The next run then refuses to start
+(`driver_loaded`), and nobody starts another until that is looked at.
 
 | Modes | Image on the card | What they do |
 |---|---|---|
@@ -57,6 +58,7 @@ then stays loaded, and nobody starts another run until that is looked at.
 | `statuses` | engine | bad jobs get the right engine status, and the good jobs after them are right |
 | `emodes` | engine | encaps rate and latency with interrupts, then with polling, and the engine's cycles |
 | `ereset` (needs `debug`) | engine | 100 clients killed and 10,000 resets, all with jobs in flight, then `kat` |
+| `ct-a`, `ct-b`, `ct-c` (refuse `poll` and `debug`) | engine | the timing harness (`../lib/README.md`): its own checks; decaps and encaps; the job behind another one. `seed=N` picks the coin flips and secrets; repeat a detection with another one. `result=pass` says the run worked: what a comparison found is in `<cmp>_verdict=`. Each capture's size and sha256 are printed: compare them with what `suya hw fetch` returns, because a failed upload is only a warning |
 
 `info` fails on the engine image and `einfo` on the loopback image, on purpose. The engine runs are in
 `docs/hw/runs/hw-532-563.md`.

@@ -54,8 +54,32 @@ EOF
 cat > "$T/bin/tool" <<'EOF'
 #!/bin/sh
 shift 2
+while :; do
+  case $1 in
+    --seed) echo "$2" >> "$FAKE/seeds"; shift 2 ;;
+    --out) echo samples > "$2/ct-$4.raw"; shift 2 ;; # ct's captures
+    *) break ;;
+  esac
+done
 echo "$*" >> "$FAKE/tool-calls"
 m=$1
+if [ -e "$FAKE/setup" ] && [ "$m" = ct ]; then
+  echo "CHECK FAILED $2: setup fault: could not write the samples to out"
+  echo "SSLIB_RESULT mode=ct cmp=$2 verdict=detected errors=1"
+  exit 1
+fi
+if [ -e "$FAKE/finding" ] && [ "$m" = ct ]; then
+  echo "SSLIB_FINDING kind=possible-timing-leak in=$2 op=decaps class=1"
+  echo "SSLIB_RESULT mode=ct cmp=$2 verdict=possible-leak errors=1"
+  exit 1
+fi
+if [ "$m" = ct ]; then
+  v=$(cat "$FAKE/verdict" 2> /dev/null || echo pass)
+  e=0
+  if [ "$v" = repeat ]; then e=1; fi
+  echo "SSLIB_RESULT mode=ct cmp=$2 seed=1 verdict=$v errors=$e"
+  exit "$e"
+fi
 if [ -e "$FAKE/fail-$m" ]; then echo "SSLIB_RESULT mode=$m errors=1"; exit 1; fi
 case $m in
   info)
@@ -66,7 +90,7 @@ case $m in
     if [ -e "$FAKE/engine" ]; then im=2; fi
     # the driver's counters: probe's job, and after a kat the 167 jobs more in kat-count
     n="1 0"
-    if grep -q '^kat' "$FAKE/tool-calls"; then
+    if grep -qE '^(kat|ct)' "$FAKE/tool-calls"; then
       if [ "$dm" = 2 ]; then n="168 167"; else n="168 0"; fi
       if [ -e "$FAKE/kat-count" ]; then n=$(cat "$FAKE/kat-count"); fi
     fi
@@ -78,8 +102,8 @@ case $m in
       echo "SSLIB_RESULT mode=loop errors=1"
       exit "$(cat "$FAKE/busy-rc")"
     fi
-    if [ -e "$FAKE/hang-loop" ]; then # only its own SIGTERM ends it, and it says so
-      trap 'echo tool-ended >> "$FAKE/calls"; exit 143' TERM
+    if [ -e "$FAKE/hang-loop" ]; then # only its own signal ends it, and it says so
+      trap 'echo tool-ended >> "$FAKE/calls"; exit 143' TERM INT HUP
       sleep 20
     fi
     echo "SSLIB_RESULT mode=loop bytes=1 errors=0" ;;
@@ -108,6 +132,7 @@ run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every comman
   rm -rf "$T/run/out"
   : > "$T/calls"
   : > "$T/tool-calls"
+  : > "$T/seeds"
   : > "$T/probes.txt"
   rm -f "$T/vfio"
   RC=0
@@ -115,7 +140,7 @@ run() { # run <mode> [commit] [words]: run-driver.sh in $T/run with every comman
     SSDRV_MAKEKO="$T/bin/makeko" SSDRV_KO="$T/slotshield.ko" SSDRV_BUILDLIB=true \
     SSDRV_TOOL="$T/bin/tool" SSDRV_LOOPBACK="$T/bin/loopback" SSDRV_DEV=/dev/null \
     SSDRV_NODEPERM="$(stat -c '%a %G' /dev/null)" SSDRV_INTERRUPTS="$T/interrupts" SSDRV_SETTLE=0 SSDRV_JWAIT=0 SSDRV_SYS="$T/sys" \
-    ${LIMIT:+timeout -k 30 "$LIMIT"} sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
+    ${LIMIT:+env --default-signal=INT,HUP timeout -s "${SIG:-TERM}" -k 30 "$LIMIT"} sh "$D/run-driver.sh" "$@") > "$T/out.txt" 2>&1 || RC=$?
   LAST=$(grep '^SSDRV_RESULT' "$T/out.txt" | tail -n 1)
 }
 expect() { # expect <name> <exit status> <text the verdict line must hold>...
@@ -386,6 +411,67 @@ lost "a reset that failed at an unload" 2 1 emodes
 run emodes "$A"
 expect "emodes: interrupt then poll on the engine" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0"
 check "emodes: engine-sized runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 20000;latency 2000;info;rate 20000;latency 2000;cycles 200;"
+# ct-a, ct-b, ct-c: the timing harness (design 1827)
+captures() { # the names in the capture lines, which must come before the verdict
+  sed '/^SSDRV_RESULT/,$d' "$T/out.txt" | sed -n 's/^SSDRV_CAPTURE name=\([^ ]*\) .*/\1/p' | tr '\n' ' '
+}
+run ct-a "$A"
+expect "ct-a: the harness's own checks" 0 "result=pass" "ct-sweep=0" "ct-aa=0" "ct-known=0" "ct-inject=0" "ct_jobs=167 ct_irqs=167"
+check "ct-a: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;ct-sweep 16;ct aa;ct known;ct inject;info;"
+check "ct-a: a line for each capture" "$(grep -c '^SSDRV_CAPTURE name=ct-[a-z]*.raw bytes=8 sha256=' "$T/out.txt")" 3
+check "ct-a: the hash is the file's" "$(sed -n 's/^SSDRV_CAPTURE name=ct-aa.raw .*sha256=//p' "$T/out.txt")" "$(echo samples | sha256sum | cut -d' ' -f1)"
+run ct-b "$A"
+expect "ct-b: dec and enc, each with its verdict" 0 "result=pass" "seed=1" "ct-dec=0 dec_verdict=pass" "ct-enc=0 enc_verdict=pass"
+check "ct-b: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;ct dec;ct enc;info;"
+run ct-c "$A"
+expect "ct-c: next" 0 "result=pass" "ct-next=0"
+: > "$T/fail-ct-sweep"
+run ct-a "$A"
+expect "ct-a: a failed sweep stops it" 1 "detail=ct_sweep"
+check "ct-a: no comparison after a failed sweep" "$(grep -c '^ct ' "$T/tool-calls")" 0
+rm "$T/fail-ct-sweep"
+echo repeat > "$T/verdict"
+run ct-b "$A"
+expect "ct-b: a detection stops it" 1 "dec_verdict=repeat" "detail=ct_dec"
+check "ct-b: and its samples' hash is there for the judge" "$(captures)" "ct-dec.raw tool-ct-dec.txt "
+echo inconclusive > "$T/verdict"
+run ct-b "$A"
+expect "ct-b: inconclusive is no error, and says so" 0 "dec_verdict=inconclusive" "enc_verdict=inconclusive"
+check "ct-b: inconclusive prints the captures" "$(captures)" "ct-dec.raw ct-enc.raw tool-ct-dec.txt tool-ct-enc.txt "
+rm "$T/verdict"
+run ct-b "$A" seed=77
+expect "ct-b: a seed for the repeat" 0 "result=pass" "seed=77"
+check "ct-b: every comparison gets it" "$(tr '\n' ' ' < "$T/seeds")" "77 77 "
+check "ct-b: the helper doesn't" "$(grep -c seed "$T/calls")" 0
+run ct-a "$A" seed=77
+check "ct-a: the sweep gets it too" "$(tr '\n' ' ' < "$T/seeds")" "77 77 77 77 "
+for x in seed= seed=x7 seed=-1 seed=0x7 seed=010 seed=1234567890123456789; do
+  run ct-b "$A" "$x"
+  expect "ct-b: $x is refused" 1 "detail=ct_seed"
+  check "ct-b: $x loads nothing" "$(cat "$T/calls")" ""
+done
+run ct-b "$A" sede=7
+expect "ct-b: a misspelt option is refused" 1 "detail=ct_option"
+: > "$T/finding"
+run ct-b "$A"
+expect "ct-b: a wrong cycle count is named for what it is" 1 "detail=possible_timing_leak_ct_dec"
+check "ct-b: with the tool's own line" "$(grep -c '^SSLIB_FINDING .*op=decaps class=1' "$T/out.txt")" 1
+check "ct-b: and its captures" "$(captures)" "ct-dec.raw tool-ct-dec.txt "
+rm "$T/finding"
+: > "$T/setup"
+run ct-b "$A"
+expect "ct-b: a setup fault is named for what it is" 1 "dec_verdict=detected" "detail=setup_fault_ct_dec"
+rm "$T/setup"
+run ct-b "$A" poll
+expect "ct-b: refused in poll mode" 1 "detail=ct_needs_release_irq"
+check "ct-b: nothing loaded" "$(cat "$T/calls")" ""
+run ct-b "$A" debug
+expect "ct-b: refused on a debug build" 1 "detail=ct_needs_release_irq"
+echo "168 0" > "$T/kat-count"
+run ct-b "$A"
+expect "ct-b: no interrupts fails it" 1 "detail=interrupts"
+check "ct-b: with its captures" "$(captures)" "ct-dec.raw ct-enc.raw tool-ct-dec.txt tool-ct-enc.txt "
+rm "$T/kat-count"
 # ereset: jobs in flight when a client dies or the card is reset (plan 6.D Task 18)
 cp "$T/kernel.txt" "$T/kernel.keep"
 run ereset "$A"
@@ -427,6 +513,13 @@ mkdir -p "$T/sys/module"
 LIMIT=2 run loop "$A"
 expect "a time limit: the run ends with a verdict" 124 "result=fail" "detail=timeout" "busmaster=off"
 check "a time limit: the tool is ended, then the driver unloaded" "$(tail -n 3 "$T/calls" | tr '\n' ' ')" "tool-ended drv-unload lnk "
+# dash runs no exit trap on SIGINT or SIGHUP either. (env above: a shell can't trap a signal that was
+# ignored when it started, as SIGINT is in a background job)
+for sig in INT HUP; do
+  SIG=$sig LIMIT=2 run loop "$A"
+  expect "SIG$sig: the run ends with a verdict" 124 "result=fail" "detail=interrupted" "busmaster=off"
+  check "SIG$sig: the tool is ended, then the driver unloaded" "$(tail -n 3 "$T/calls" | tr '\n' ' ')" "tool-ended drv-unload lnk "
+done
 rm "$T/hang-loop"
 : > "$T/hang-load"
 LIMIT=2 run info "$A"
@@ -479,6 +572,11 @@ check "fetch-run: a driver still loaded: run-driver.sh didn't start" "$(grep -c 
 rmdir "$T/sys/module/slotshield"
 fetch info "$C"
 expect "fetch-run: no time limit is refused" 1 "SSDRV_RESULT" "result=fail detail=no_limit"
+for lim in 0 00; do # timeout takes 0 as no limit
+  fetch "$lim" info "$C"
+  expect "fetch-run: a time limit of $lim is refused" 1 "SSDRV_RESULT mode=info" "result=fail detail=no_limit"
+  check "fetch-run: a time limit of $lim: run-driver.sh didn't start" "$(grep -c '^ran' "$T/out.txt")" 0
+done
 check "fetch-run: the text a run sends fits Subaya's 4096 characters" "$(($(wc -m < "$D/fetch-run.sh") < 3700))" 1
 fetch 60 info "$A"
 case $out in

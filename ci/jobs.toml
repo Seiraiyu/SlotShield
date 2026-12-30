@@ -1760,6 +1760,14 @@ sets    = ["pr"]
 timeout = "15m"
 command = "sh ci/host/sw-build.sh"
 
+# ss CT (design 1827; plan CT.A): the timing harness's whole comparisons on the fake card, clean and
+# spoiled. nightly under lean CI; sw-build keeps its statistics and the tool's modes in pr.
+[job."ct-harness"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "10m"
+command = "sh ci/host/ct-harness.sh"
+
 # ss 6.A (design 1765, "Testing"; plan 6.A Task 21): slotshield.ko built with W=1 and -Werror against
 # the upstream kernel pinned in sw/driver/KERNEL (bc2's major.minor), and checkpatch.pl --strict over
 # sw/driver. Fetches and prepares a kernel tree each run (subaya/host has the kernel build tools
