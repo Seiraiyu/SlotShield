@@ -54,17 +54,19 @@ echo "inflight 0"; echo "submitted 5, completed 5, timeouts 0, resets 0"
 END
 BAD=
 if [ "${1:-}" = apps ]; then
-  # the fake is so slow that eight new threads at once can use up the default 100 ms, which the kit's card can't
-  sed -i 's/^answer_wait_ms = 100/answer_wait_ms = 2000/' "$S/conf/openssl-card.cnf"
-  grep -q '^answer_wait_ms = 2000' "$S/conf/openssl-card.cnf" || die error "no answer_wait_ms to raise"
+  # the fake is so slow that eight new threads at once can use up the default 100 ms, which the kit's card can't. And
+  # 256 threads need 512 jobs, over a second
+  sed -i 's/^answer_wait_ms = 100/answer_wait_ms = 10000/' "$S/conf/openssl-card.cnf"
+  grep -q '^answer_wait_ms = 10000' "$S/conf/openssl-card.cnf" || die error "no answer_wait_ms to raise"
   for x in short haproxy tunnels happens vpnpens; do
-    step $x KIT_THREADS="8 16" || BAD="$BAD $x"
+    step $x KIT_THREADS="16 256" || BAD="$BAD $x"
     cat "$W/$x.txt"
     at "$x"
   done
   # an error of the shell or of awk in the bench script must not hide in a pass
   if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
   red "jobs that the driver never saw" tunnels "OpenVPN, the card at the servers: the gate" KIT_TOOL="sh $W/deaf"
+  red "fewer clients than threads, so no burst" haproxy "16 threads: at least 63% of them" KIT_THREADS=16 KIT_CLIENTS=8
   red "no provider, so the CPU did it" short "HAProxy, 8 threads: the gate" KIT_MODULE="$W/no.so"
   red "a card that never went away" vpnpens "fail: handshakes without the card" KIT_HELPER=true
   [ -z "$BAD" ] || die fail "$(echo $BAD)"

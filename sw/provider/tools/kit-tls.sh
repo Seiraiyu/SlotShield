@@ -550,16 +550,32 @@ limit() { # the provider's promise is 150 ms for one operation, retries included
 
 # --- HAProxy and OpenVPN (plan 8.D) -----------------------------------------------------------------------
 BOTH="encaps keygens decaps"
-threads() { # threads <n>: that many new threads at once, at the default time limits
-  THREADS=$1
-  start fail "$MODULE" || return
+threads() { # threads <n>: n new threads, and n clients that each do one handshake, all starting at the same moment
+  # One server core can't show this: it does fewer handshakes a second than the card, so jobs would never queue. For
+  # this one burst, well under a second, the server may use every core
+  was=$ON clients=${KIT_CLIENTS:-$1}
+  THREADS=$1 ON=
+  start fail "$MODULE"
+  c=$?
+  THREADS=8 ON=$was
+  [ $c = 0 ] || return
   mark
-  $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n $(($1 * 8)) -P 32 > "$W/cold" 2>&1
-  is "$1 threads: ss-tlsload" $? 0
-  note "threads=$1 per_s=$(field per_s "$W/cold") p99_us=$(field p99_us "$W/cold") max_us=$(field max_us "$W/cold") moved=\"$(rose encaps fallbacks retries busy slow failures downs)\""
+  first=$(count selftests)
+  rm -f "$W/stop"
+  ( while [ ! -e "$W/stop" ]; do sh -c "$INFO"; done > "$W/seen" 2>&1 ) &
+  BG=$!
+  $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$clients" -P "$clients" > "$W/cold" 2>&1
+  c=$?
+  : > "$W/stop"
+  wait $BG
+  BG=
+  is "$1 threads: ss-tlsload" $c 0
+  first=$(($(count selftests) - first)) # a thread tests itself once, before its first handshake
+  note "threads=$1 clients=$clients first_handshakes=$first within_s=$(field seconds "$W/cold") card_jobs_at_once=$(sed -n 's/.*inflight \([0-9]*\).*/\1/p' "$W/seen" | sort -n | tail -n 1) looks=$(grep -c inflight "$W/seen") p99_us=$(field p99_us "$W/cold") max_us=$(field max_us "$W/cold") moved=\"$(rose)\""
+  # If each connection went to a thread by pure chance, n of them would reach 63% of n threads (1 - 1/e)
+  is "$1 threads: at least 63% of them did a first handshake" "$([ "$first" -ge $((63 * $1 / 100)) ] && echo yes || echo "$first")" yes
   is "$1 threads: faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
   down
-  THREADS=8
 }
 haproxy() {
   APP=haproxy
@@ -568,8 +584,9 @@ haproxy() {
   down
   reloads
   down
-  for n in ${KIT_THREADS:-64 256}; do threads "$n"; done
+  bursts
 }
+bursts() { for n in ${KIT_THREADS:-64 256}; do threads "$n"; done; }
 tunnel() { # tunnel <what> <sessions>: with one renegotiation each
   through "$1" vpn "$2" 1
   is "$1: new sessions and renegotiations" "$(sed -n 's/.* sessions=\([0-9]*\) renegotiations=\([0-9]*\) .*/\1 \2/p' "$W/gate")" "$2 $2"
@@ -588,6 +605,7 @@ short() {
   start fail "$MODULE" || return
   through "HAProxy, 8 threads" "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n "$FULL" -P 4
   down
+  bursts
   APP=openvpn
   start fail "$MODULE" || return
   VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS=$BOTH
