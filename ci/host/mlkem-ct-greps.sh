@@ -7,7 +7,7 @@
 # (docs/coding-standard.md, "Secret-carrying signals end in _sec"; design 1738, "How review checks
 # it"; plan ss 5.B). The first three must print nothing. The fourth must print exactly the engine's
 # two declassification points and nothing else:
-#   D1  SsMlkemFrame:  hdr = i_tdata_sec & {64{hdr_beat}}        the header beat, public by contract
+#   D1  SsMlkemLoad:   hdr = i_tdata_sec & {64{hdr_beat}}        the header beat, public by contract
 #   D2  SsMlkemHashIo: xof_pub = i_out_data_sec & {64{is_sample}} SampleNTT's stream, a function of rho
 # The greps are a review aid, not a proof (instance ports need the PR's hand trace).
 # Ends with one line: REPO_CHECK name=mlkem-ct-greps result=pass|fail
@@ -42,7 +42,7 @@ run "4. a secret into a public name (must be D1 and D2 only)" "$G4"
 [ -n "$G1" ] && FAIL=1
 [ -n "$G2" ] && FAIL=1
 [ -n "$G3" ] && FAIL=1
-D1='^rtl/mlkem/SsMlkemFrame\.sv:[0-9]+:\s*hdr\s*= i_tdata_sec & \{64\{hdr_beat\}\};$'
+D1='^rtl/mlkem/SsMlkemLoad\.sv:[0-9]+:\s*hdr\s*= i_tdata_sec & \{64\{hdr_beat\}\};$'
 D2='^rtl/mlkem/SsMlkemHashIo\.sv:[0-9]+:\s*xof_pub\s*= i_out_data_sec & \{64\{is_sample\}\};$'
 N4=$(printf '%s\n' "$G4" | sed '/^$/d' | wc -l)
 if [ "$N4" -ne 2 ] || ! printf '%s\n' "$G4" | grep -qE "$D1" || ! printf '%s\n' "$G4" | grep -qE "$D2"; then

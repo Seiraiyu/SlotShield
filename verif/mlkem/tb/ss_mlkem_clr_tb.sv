@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
 // ss_mlkem_clr_tb: a soft reset while an answer is on its way out, with the engine's asynchronous clear
-// arriving late (PR #84, finding 1). The real SsMlkemFrame, SsMlkemClrGate and SsDmaC2h, wired as
-// SsMlkemTop and SsDmaTop wire them; the bench is the sequencer, OBUF and the AXI slave.
-// Why a bench of its own: RTL simulation has no delays, so the frame's counter clears the instant its
-// reset falls and the fault can't show. Here the frame's reset comes through an ordinary delayed
+// arriving late (PR #84, finding 1). The real SsMlkemLoad, SsMlkemSend, SsMlkemClrGate and SsDmaC2h, wired as
+// SsMlkemTop and SsDmaTop wire them; the bench is the banks, the sequencer and the AXI slave.
+// Why a bench of its own: RTL simulation has no delays, so the sender's counter clears the instant its
+// reset falls and the fault can't show. Here the engine's reset comes through an ordinary delayed
 // assignment of `late` time units (a clock is 10):
 //   0    as in every other bench
 //   9    late, but inside the cycle
@@ -33,31 +33,35 @@ module ss_mlkem_clr_tb;
   ss_tb_watchdog #(.MAX_CYCLES(2_000_000)) u_wd (.i_clk(clk));
 
   // SsMlkemTop's reset register, then the lateness.
-  logic rst_e_n_q = 1'b0, rst_frame_n = 1'b0;
+  logic rst_e_n_q = 1'b0, rst_eng_n = 1'b0;
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) rst_e_n_q <= 1'b0;
     else rst_e_n_q <= !clr;
   end
-  always @(rst_e_n_q) rst_frame_n <= #(late) rst_e_n_q;
+  always @(rst_e_n_q) rst_eng_n <= #(late) rst_e_n_q;
 
   logic        qv = 1'b0, qr, qr_eng, ql = 1'b0;            // the request
   logic [63:0] qd = '0;
   logic        rv, rv_eng, rv_gated, rr, rl;                // the response
   logic [63:0] rd;
-  logic        idle = 1'b1, go, start = 1'b0, fr_done, wipe_req, ob_sel, ib_we;
-  logic [7:0]  op;
+  logic        held = 1'b0, full = 1'b0, start = 1'b0, ld_done, sd_done, ib_we;
+  logic [7:0]  ld_op, ld_err;
+  logic [31:0] ld_tag;
   logic [8:0]  ib_wa, ob_ra;
   logic [63:0] ib_wd, ob1_q = '0, ob2_q = '0;
   logic [31:0] salt = 32'h1;
 
-  SsMlkemFrame u_frame (
-    .i_clk(clk), .i_rst_n(rst_frame_n),
-    .i_tvalid(qv), .o_tready(qr_eng), .i_tdata_sec(qd), .i_tlast(ql),
-    .o_tvalid(rv_eng), .i_tready(rr), .o_tdata_sec(rd), .o_tlast(rl),
-    .i_idle(idle), .o_go(go), .o_op(op), .o_wipe_req(wipe_req), .i_start(start), .o_done(fr_done),
-    .o_ib_wr_en(ib_we), .o_ib_wr_addr(ib_wa), .o_ib_wr_data_sec(ib_wd),
-    .o_ob_rd_sel(ob_sel), .o_ob_rd_addr(ob_ra), .i_ob_rd_data_sec(ob2_q),
-    .i_job_cycles(32'd6903), .i_sample_cycles(24'd77), .i_status_sec(ST_OK)
+  SsMlkemLoad u_load (
+    .i_clk(clk), .i_rst_n(rst_eng_n),
+    .i_tvalid(qv), .o_tready(qr_eng), .i_tdata_sec(qd), .i_tlast(ql), .i_free(!held),
+    .o_we(ib_we), .o_addr(ib_wa), .o_data_sec(ib_wd),
+    .o_done(ld_done), .o_op(ld_op), .o_tag(ld_tag), .o_err(ld_err)
+  );
+  SsMlkemSend u_send (
+    .i_clk(clk), .i_rst_n(rst_eng_n),
+    .i_full(full), .i_op(ld_op), .i_tag(ld_tag), .i_err(ld_err), .i_word1_sec({32'd6903, 24'd77, ST_OK}),
+    .o_rd_addr(ob_ra), .i_rd_data_sec(ob2_q), .o_done(sd_done),
+    .o_tvalid(rv_eng), .i_tready(rr), .o_tdata_sec(rd), .o_tlast(rl)
   );
   SsMlkemClrGate u_gate (
     .i_run(rst_e_n_q), .i_eng_tready(qr_eng), .o_tready(qr), .i_eng_tvalid(rv_eng), .o_tvalid(rv_gated)
@@ -68,11 +72,16 @@ module ss_mlkem_clr_tb;
     return {s, 23'd0, a};
   endfunction
 
-  // The sequencer's idle flag and OBUF (two cycles from address to data).
-  always @(posedge clk or negedge rst_frame_n) begin
-    if (!rst_frame_n) idle <= 1'b1;
-    else if (go) idle <= 1'b0;
-    else if (fr_done) idle <= 1'b1;
+  // The banks, one job deep: held from the packet's end to its answer's last beat; full from RESPOND
+  // (a bad packet's own end) to that beat. And an output bank: two cycles from address to data.
+  always @(posedge clk or negedge rst_eng_n) begin
+    if (!rst_eng_n) begin
+      held <= 1'b0;
+      full <= 1'b0;
+    end else begin
+      held <= (held || ld_done) && !sd_done;
+      full <= (full || start || (ld_done && (ld_err != ST_OK))) && !sd_done;
+    end
   end
   always @(posedge clk) begin
     ob1_q <= f_word(salt, ob_ra);
