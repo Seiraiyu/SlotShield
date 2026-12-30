@@ -497,9 +497,11 @@ gone() {
     check_start > "$W/check"
     is "$policy: slotshield-provcheck without the card" $? $([ $policy = fail ] && echo 1 || echo 0)
     load -n 20 > "$W/without" 2>&1
-    is "$policy: handshakes of an nginx started without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 20)
+    is "$policy: handshakes of ${APP:-nginx} started without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 20)
     back "$policy" || return
-    clean "$policy: the same nginx with the card back"
+    # with threads, one of them tries the card, and the policy serves the others until it has its answer
+    if [ "${APP:-nginx}" != nginx ]; then load -n 1 > /dev/null; fi
+    clean "$policy: the same ${APP:-nginx} with the card back"
     down
   done
 }
@@ -554,7 +556,7 @@ threads() { # threads <n>: that many new threads at once, at the default time li
   mark
   $C_ON "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n $(($1 * 8)) -P 32 > "$W/cold" 2>&1
   is "$1 threads: ss-tlsload" $? 0
-  note "threads=$1 per_s=$(field per_s "$W/cold") p99_us=$(field p99_us "$W/cold") max_us=$(field max_us "$W/cold") moved=\"$(rose encaps selftests fallbacks retries busy slow failures downs)\""
+  note "threads=$1 per_s=$(field per_s "$W/cold") p99_us=$(field p99_us "$W/cold") max_us=$(field max_us "$W/cold") moved=\"$(rose encaps fallbacks retries busy slow failures downs)\""
   is "$1 threads: faults that the provider saw" "$(rose fallbacks retries busy slow failures downs)" ""
   down
   THREADS=8

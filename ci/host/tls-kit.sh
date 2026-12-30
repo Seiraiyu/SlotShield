@@ -54,6 +54,9 @@ echo "inflight 0"; echo "submitted 5, completed 5, timeouts 0, resets 0"
 END
 BAD=
 if [ "${1:-}" = apps ]; then
+  # the fake is so slow that eight new threads at once can use up the default 100 ms, which the kit's card can't
+  sed -i 's/^answer_wait_ms = 100/answer_wait_ms = 2000/' "$S/conf/openssl-card.cnf"
+  grep -q '^answer_wait_ms = 2000' "$S/conf/openssl-card.cnf" || die error "no answer_wait_ms to raise"
   for x in short haproxy tunnels happens vpnpens; do
     step $x KIT_THREADS="8 16" || BAD="$BAD $x"
     cat "$W/$x.txt"
