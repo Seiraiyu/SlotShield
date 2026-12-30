@@ -375,8 +375,9 @@ handback() {
   tool after loop 256 || fin fail loop_after
 }
 
-ct_fail() { # a possible leak in the engine must not read as a run that broke
+ct_fail() { # neither a possible leak in the engine nor a setup fault may read as a comparison's outcome
   if grep -q '^SSLIB_FINDING' "$OUT/tool-ct-$1.txt"; then fin fail "possible_timing_leak_ct_$1"; fi
+  if grep -q '^CHECK FAILED [a-z ]*: setup fault:' "$OUT/tool-ct-$1.txt"; then fin fail "setup_fault_ct_$1"; fi
   fin fail "ct_$1"
 }
 
