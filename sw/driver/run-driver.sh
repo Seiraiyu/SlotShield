@@ -20,6 +20,9 @@
 #   reload    info; remove the device under a running loop; rescan and bind again; 10 unload, load,
 #             bind and info cycles; then loop 1024
 #   modes     rate 200000 and latency 10000 in interrupt mode, with the MSI count, then in poll mode
+#   cost      (release build) info, then what a job costs in CPU time, with the driver's threads and the
+#             caller apart (ss 7.C): rate 200000 and latency 10000 in one process, then the same in 4
+#             processes (50000 and 10000 jobs each)
 #   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
 #   kat       (engine) info, then every NIST ML-KEM-768 case and both check sets. The jobs must come
 #             back by interrupt (irq_check below), or in poll mode with none
@@ -463,6 +466,15 @@ case $MODE in
     ;;
   reload) lib; reload ;;
   modes) lib; modes 200000 10000 ;;
+  cost)
+    case " $OPTS " in *" debug "*) fin fail cost_needs_release ;; esac
+    lib
+    info
+    tool rate rate 200000 || fin fail rate
+    tool latency latency 10000 || fin fail latency
+    tool rate-4 procs 4 rate 50000 || fin fail rate_4
+    tool latency-4 procs 4 latency 10000 || fin fail latency_4
+    ;;
   handback) lib; handback ;;
   einfo) IMG=2; lib; info ;;
   kat) IMG=2; lib; info; tool kat kat || fin fail kat; irq_check kat ;;
@@ -484,7 +496,7 @@ case $MODE in
     tool kat kat || fin fail kat_after_reset
     ;;
   *)
-    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc <commit> [poll] [debug] [seed=N]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc <commit> [poll] [debug] [seed=N]"
     exit 2
     ;;
 esac
