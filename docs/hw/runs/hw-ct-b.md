@@ -47,3 +47,55 @@ Every result line:
 
 All four listed captures equal the fetched files (`kit-captures.sh`). The files of KNOWN and INJECT don't
 exist, because the run stopped after AA.
+
+### What this run says, and doesn't
+
+**AA found nothing, but it could only have seen 724 ns, so it's no evidence either way.** The counter sweep
+in the same run did pass: 368 jobs, 0 findings.
+
+The coxswain decided on 2026-12-30 that the rerun with seed 3000 stays unused, and released the kit. The
+closing preflight that was cleared didn't run either.
+
+### Why AA was too noisy
+
+This is analysis after the fact, on `ct-aa.raw` of run 571 only: AA, whose two classes are the same kind of
+job. No DEC, ENC or NEXT sample exists.
+
+| Group | Share | Median | 10th to 90th percentile |
+|---|---|---|---|
+| fast (below 230 µs) | 58.3% | 192.2 µs | 191.7 to 196.5 µs |
+| slow | 41.7% | 281.6 µs | 272.1 to 300.2 µs |
+
+- **Two groups, not one wide spread.** The slow one lies about 89 µs higher. The fast one has two narrow
+  peaks of its own, near 192 and 196 µs.
+- **No drift.** The percentiles are the same in all ten blocks of 200,000 jobs.
+- **Neighbours are related.** After a fast job 25% are slow, after a slow one 65%. The correlation is 0.41
+  with the previous job and gone by the tenth.
+- **The p90 crop kept most of the slow group,** so the spread below it was 41 µs.
+
+**The likely cause is the host's wake-up after the interrupt, not the card.** In run 557, same image, encaps
+had p50 139.3 and p99 234.5 µs with interrupts, and 147.7 and 149.9 µs with polling. PCIe link power saving
+(ASPM) is off. A CPU in a deep idle state would fit a fixed step that depends on recent history, but that is
+**not tested**: nobody has read bc2's idle settings.
+
+### How many jobs, at this noise
+
+The figures assume a shift that is equal for every job. "Resolves" is what is found 9 times in 10.
+
+| Crop | Share kept | Resolves at 1,000,000 per class | Per class for 20 ns |
+|---|---|---|---|
+| p90, as the rules say (the run's own figure) | 90% | 724 ns | 1.3 billion |
+| p40, below the slow group (recalculated) | 40% | 6.4 ns | about 100,000 |
+
+The p40 row was checked on the same samples, at a crop of 194.3 µs, by 200 random relabellings:
+
+| Crop | Highest \|t\| with no shift | 20 ns added to one class: found |
+|---|---|---|
+| 194.3 µs | 2.63 | 200 of 200 |
+| 290.4 µs (p90) | 2.62 | 0 of 200 |
+
+Ten separate stretches of 20,000 jobs, each used as a pilot that picks the crop with the best resolution without
+looking at the class, chose p38 to p43. All ten crops resolve 6.4 to 7.1 ns on the whole set.
+
+**This doesn't turn run 571 into a pass.** The crop was found by looking at these samples, so it needs new
+rules and new samples.
