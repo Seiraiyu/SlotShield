@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
 // The engine bench's sequences (plan 5.B). ss 1's ss_kat_rand_seq is used as it is.
-//   ss_mlkem_nist_seq   ss_kat_nist_seq's cases, dealt across +kat_shards=<n> +kat_shard=<k> jobs
+//   ss_mlkem_nist_seq   ss_kat_nist_seq's cases, dealt across +kat_shards=<n> +kat_shard=<k> jobs, and sent
+//                       with the ops mixed, so different ones overlap
 //   ss_mlkem_smoke_seq  one job of each op, a tampered decaps and a failing ekcheck (golden inputs)
 //   ss_mlkem_raw_seq    one packet exactly as given (framing errors)
+//   ss_mlkem_burst_seq  a list of packets, back to back
 //   ss_mlkem_ni_seq     twin pairs for the lockstep test: same public inputs, different secrets
 
 // Every case of each file; with shards > 1 only the cases whose index across all the files, in
-// order, is shard mod shards (ss 3.C's scheme: no gap, no overlap, every count still checked).
+// order, is shard mod shards (ss 3.C's scheme: no gap, no overlap, every count still checked). They are read
+// file by file and sent one from each file in turn, so a keygen, an encaps, a decaps and the two key checks
+// overlap one another in the engine.
 class ss_mlkem_nist_seq extends uvm_sequence #(ss_kat_item);
   `uvm_object_utils(ss_mlkem_nist_seq)
   string       files[$];
@@ -35,6 +39,8 @@ class ss_mlkem_nist_seq extends uvm_sequence #(ss_kat_item);
 
   virtual task body();
     int unsigned seen = 0;
+    ss_kat_item  all[$];
+    int unsigned first[$], n[$];      // each file's part of `all`
     if (files.size() == 0 || files.size() != want_cases.size())
       `uvm_fatal("KAT_ARGS", $sformatf("%0d vector files but %0d case counts", files.size(), want_cases.size()))
     if (shards == 0 || shard >= shards)
@@ -47,6 +53,7 @@ class ss_mlkem_nist_seq extends uvm_sequence #(ss_kat_item);
                                           files[f], cur_cases, want_cases[f]))
       `uvm_info("KAT_FILE", $sformatf("%s: %0d %s cases, shard %0d of %0d", files[f], cur_cases, op_name(cur_op),
                                       shard, shards), UVM_LOW)
+      first.push_back(all.size());
       for (int unsigned i = 0; i < cur_cases; i++, seen++) begin
         ss_kat_case_t c;
         if (seen % shards != shard) continue;
@@ -63,6 +70,14 @@ class ss_mlkem_nist_seq extends uvm_sequence #(ss_kat_item);
           SS_KAT_DECAPS: req.exp_k  = c.k;
           default:       req.exp_ok = c.flag;
         endcase
+        all.push_back(req);
+      end
+      n.push_back(all.size() - first[f]);
+    end
+    for (int unsigned k = 0; n_sent < all.size(); k++) begin
+      foreach (files[f]) begin
+        if (k >= n[f]) continue;
+        req = all[first[f] + k];
         start_item(req);
         finish_item(req);
         n_sent++;
@@ -144,33 +159,70 @@ class ss_mlkem_raw_seq extends uvm_sequence #(ss_kat_item);
   endtask
 endclass
 
-// n_keys rounds, each from one random key: ENCAPS with the same ek and different m; DECAPS with the
-// same dk and an honest c against a tampered c, and an honest c against an unrelated c (design 1738,
-// layer 3). The first job of each pair is the KAT job; the twin's differs only in secret inputs.
+// Packets as given, one behind the other, with no wait between them.
+class ss_mlkem_burst_seq extends uvm_sequence #(ss_kat_item);
+  `uvm_object_utils(ss_mlkem_burst_seq)
+  ss_mlkem_item items[$];
+  bit           stop;      // set by the reset test: send no more
+  bit           done;
+
+  function new(string name = "ss_mlkem_burst_seq");
+    super.new(name);
+  endfunction
+
+  function void add(bit [63:0] w[$]);
+    ss_mlkem_item it = ss_mlkem_item::type_id::create("raw");
+    it.raw   = 1'b1;
+    it.words = w;
+    items.push_back(it);
+  endfunction
+
+  virtual task body();
+    foreach (items[i]) begin
+      if (stop) break;
+      start_item(items[i]);
+      finish_item(items[i]);
+    end
+    done = 1'b1;
+  endtask
+endclass
+
+// n_keys rounds, each from one random key: twins with the same public inputs and different secrets (design 1738,
+// layer 3). KEYGEN: one d, so one rho, and two values of z. ENCAPS: one ek, two values of m. DECAPS: an
+// honest c against a tampered one, against another m's, against another s-hat and z behind the same ek,
+// and against a dk whose hash check fails. The jobs go back to back in a random order, so every job
+// overlaps a neighbour whose secrets differ between the twins too. The first job of each pair is the KAT job.
 class ss_mlkem_ni_seq extends uvm_sequence #(ss_kat_item);
   `uvm_object_utils(ss_mlkem_ni_seq)
   int unsigned n_keys = 2;
   int unsigned n_sent;
+  protected ss_mlkem_item jobs[$];
 
   function new(string name = "ss_mlkem_ni_seq");
     super.new(name);
   endfunction
 
-  local task pair(ss_kat_item a, ss_kat_item b, string what);
+  local function void pair(ss_kat_item a, ss_kat_item b, string what);
     ss_mlkem_item m = ss_mlkem_item::type_id::create(what);
     m.op = a.op; m.origin = what;
+    m.d  = a.d;  m.z = a.z;
     m.ek = a.ek; m.m = a.m; m.dk = a.dk; m.ct = a.ct;
     m.twin = b;
-    start_item(m);
-    finish_item(m);
-    n_sent++;
-  endtask
+    jobs.push_back(m);
+  endfunction
+
+  // The same ek, hash check and rho; every coefficient of s-hat and z are others.
+  local function dk_t other_secret(dk_t dk);
+    other_secret = dk;
+    for (int i = 0; i < 768; i++) other_secret[12*i +: 12] = 12'($urandom_range(3328));
+    other_secret[8*(SS_DK_BYTES - 32) +: 256] = rand32();
+  endfunction
 
   virtual task body();
     for (int unsigned i = 0; i < n_keys; i++) begin
       ss_kat_item a, b;
       ek_t ek;
-      dk_t dk;
+      dk_t dk, dk_bad;
       ct_t c1, c2, c1_bad;
       k_t  k1, k2;
       seed_t d = rand32(), z = rand32(), m1 = rand32(), m2 = rand32();
@@ -179,6 +231,11 @@ class ss_mlkem_ni_seq extends uvm_sequence #(ss_kat_item);
       ss_golden_mlkem768_encaps(ek, m2, c2, k2);
       c1_bad = c1;
       c1_bad[$urandom_range(8*SS_CT_BYTES - 1)] ^= 1'b1;
+      dk_bad = dk;
+      dk_bad[8*(SS_DK_BYTES - 64)] ^= 1'b1;               // the first bit of h = H(ek)
+      a = ss_kat_item::type_id::create("a"); a.op = SS_KAT_KEYGEN; a.d = d; a.z = z;
+      b = ss_kat_item::type_id::create("b"); b.op = SS_KAT_KEYGEN; b.d = d; b.z = m2;
+      pair(a, b, $sformatf("ni key %0d: keygen, z against another z", i));
       a = ss_kat_item::type_id::create("a"); a.op = SS_KAT_ENCAPS; a.ek = ek; a.m = m1;
       b = ss_kat_item::type_id::create("b"); b.op = SS_KAT_ENCAPS; b.ek = ek; b.m = m2;
       pair(a, b, $sformatf("ni key %0d: encaps, m against another m", i));
@@ -187,6 +244,21 @@ class ss_mlkem_ni_seq extends uvm_sequence #(ss_kat_item);
       pair(a, b, $sformatf("ni key %0d: decaps, honest c against tampered c", i));
       b = ss_kat_item::type_id::create("b"); b.op = SS_KAT_DECAPS; b.dk = dk; b.ct = c2;   // another m's c
       pair(a, b, $sformatf("ni key %0d: decaps, honest c against an unrelated c", i));
+      b = ss_kat_item::type_id::create("b"); b.op = SS_KAT_DECAPS; b.dk = other_secret(dk); b.ct = c1;
+      pair(a, b, $sformatf("ni key %0d: decaps, one s-hat and z against others", i));
+      b = ss_kat_item::type_id::create("b"); b.op = SS_KAT_DECAPS; b.dk = dk_bad; b.ct = c1;
+      pair(a, b, $sformatf("ni key %0d: decaps, a good dk against one that fails its hash check", i));
+    end
+    for (int i = jobs.size() - 1; i > 0; i--) begin       // a random order
+      int           j = $urandom_range(i);
+      ss_mlkem_item t = jobs[i];
+      jobs[i] = jobs[j];
+      jobs[j] = t;
+    end
+    foreach (jobs[i]) begin
+      start_item(jobs[i]);
+      finish_item(jobs[i]);
+      n_sent++;
     end
   endtask
 endclass
@@ -208,4 +280,18 @@ function automatic void good_packet(ss_kat_op_e op, bit [31:0] tag, ref bit [63:
   it.dk = dk;
   it.ct = ct;
   req_packet(it, tag, w);
+endfunction
+
+// The same packet with an input that fails its check, or for a decaps (one time in two) a tampered c. A keygen has
+// no such input.
+function automatic void spoil_packet(ref bit [63:0] w[$]);
+  case (w[0][31:24])
+    8'd2, 8'd4: w[1][11:0] = 12'hFFF;                             // a coefficient of ek >= q
+    8'd3: begin
+      if ($urandom_range(1) == 1) w[ssMlkemPkg::IB_DK_H][0] ^= 1'b1;
+      else w[ssMlkemPkg::IB_DE_C + 5][17] ^= 1'b1;
+    end
+    8'd5:       w[ssMlkemPkg::IB_DK_H][0] ^= 1'b1;                // h
+    default: ;
+  endcase
 endfunction

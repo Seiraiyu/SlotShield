@@ -12,7 +12,9 @@
 // and wipe_owed are an engine's ss_mlkem_wipe_check counts, set by the bench top: req_if carries
 // the engine's (engine A's in ss_mlkem_ni_tb), rsp_if twin B's (0 and 0 in ss_mlkem_uvm_tb).
 // role_writes is the same engine's ss_mlkem_role_check count, carried the same way: how many cycles
-// with a slot write the checker looked at, so a test can tell a clean run from a blind checker.
+// with a slot write the checker looked at, so a test can tell a clean run from a blind checker. overlaps
+// counts the cycles with two or more units busy, and inside says what the engine is doing now
+// (ss_mlkem_checks.svh), so the reset test can say what its resets hit.
 interface ss_mlkem_axis_if (input logic clk, input logic rst_n);
   logic        tvalid;
   logic        tready;
@@ -26,6 +28,8 @@ interface ss_mlkem_axis_if (input logic clk, input logic rst_n);
   int unsigned     wipe_done = 0;
   int unsigned     wipe_owed = 0;
   int unsigned     role_writes = 0;
+  int unsigned     overlaps = 0;
+  logic [5:0]      inside = '0;
   logic        fire;
   logic [63:0] fire_data;
   logic        fire_last;

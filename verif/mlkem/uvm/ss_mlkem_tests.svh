@@ -10,6 +10,12 @@ localparam time SS_MLKEM_TIMEOUT = 400_000_000;
 // alone writes for hundreds of cycles, so any test that runs a few whole jobs is far above it.
 localparam int unsigned SS_MLKEM_MIN_ROLE_WRITES = 10_000;
 
+// Two or more units were busy for more than this many cycles: the engine really overlapped its micro-ops.
+localparam int unsigned SS_MLKEM_MIN_OVERLAP = 5_000;
+
+// 7.B's cycle gate (design 1828): 5,983 x 1.1 + 140. Eight engines at 100 MHz then give 119,000 ops/s.
+localparam int unsigned SS_MLKEM_OCC_LIMIT = 6721;
+
 class ss_mlkem_base_test extends ss_base_test;
   `uvm_component_utils(ss_mlkem_base_test)
   ss_mlkem_env env;
@@ -58,10 +64,10 @@ class ss_mlkem_base_test extends ss_base_test;
     phase.drop_objection(this);
   endtask
 
-  // The wipe count (ss_mlkem_wipe_check): the last job's WIPE runs after its response, so wait up to
-  // four wipes' time for every owed wipe to finish, then require done == owed on each engine (twin
-  // B's counts are on rsp_vif in ss_mlkem_ni_tb, 0 and 0 otherwise). Owed counts the reset wipe,
-  // one per job and one per error response.
+  // The wipe count (five ss_mlkem_wipe_checks an engine, added up): the last job's wipes run after its
+  // response, so wait up to four wipes' time for every owed wipe to finish, then require done == owed on
+  // each engine (twin B's counts are on rsp_vif in ss_mlkem_ni_tb, 0 and 0 otherwise). Owed counts, for each
+  // memory, the reset wipe and one for every job that used it.
   task check_wipes();
     int unsigned c = 0;
     while ((req_vif.wipe_done != req_vif.wipe_owed || rsp_vif.wipe_done != rsp_vif.wipe_owed)
@@ -70,7 +76,7 @@ class ss_mlkem_base_test extends ss_base_test;
       c++;
     end
     ss_check(req_vif.wipe_owed > 0 && req_vif.wipe_done == req_vif.wipe_owed,
-             $sformatf("wipes: %0d done of %0d owed (reset, jobs, error responses)",
+             $sformatf("wipes: %0d done of %0d owed (resets and jobs, five memories)",
                        req_vif.wipe_done, req_vif.wipe_owed));
     ss_check(rsp_vif.wipe_done == rsp_vif.wipe_owed,
              $sformatf("twin B's wipes: %0d done of %0d owed", rsp_vif.wipe_done, rsp_vif.wipe_owed));
@@ -80,8 +86,10 @@ class ss_mlkem_base_test extends ss_base_test;
   task check_roles();
     ss_check(req_vif.role_writes > SS_MLKEM_MIN_ROLE_WRITES,
              $sformatf("the role checker watched the slot writes: %0d cycles", req_vif.role_writes));
-    `uvm_info("ROLE", $sformatf("role checker: %0d cycles with a slot write, twin B's %0d",
-                                req_vif.role_writes, rsp_vif.role_writes), UVM_LOW)
+    ss_check(req_vif.overlaps > SS_MLKEM_MIN_OVERLAP,
+             $sformatf("units ran side by side: %0d cycles with two or more busy", req_vif.overlaps));
+    `uvm_info("ROLE", $sformatf("role checker: %0d cycles with a slot write, twin B's %0d; %0d with units side by side",
+                                req_vif.role_writes, rsp_vif.role_writes, req_vif.overlaps), UVM_LOW)
     if (two_engines)
       ss_check(rsp_vif.role_writes > SS_MLKEM_MIN_ROLE_WRITES,
                $sformatf("twin B's role checker watched the slot writes: %0d cycles", rsp_vif.role_writes));
@@ -101,6 +109,21 @@ class ss_mlkem_base_test extends ss_base_test;
     join_any
     disable fork;
     if (r != null) env.cyc.check_pair(q, r);
+  endtask
+
+  // Packets back to back; every answer must be the model's, in order and on time. Returns the answers.
+  task raw_burst(ss_mlkem_burst_seq seq, output ss_mlkem_item rs[$]);
+    fork
+      seq.start(env.agent.sqr);
+    join_none
+    rs.delete();
+    foreach (seq.items[i]) begin
+      ss_mlkem_item q, r;
+      env.raw_req_fifo.get(q);
+      env.raw_rsp_fifo.get(r);
+      env.cyc.check_pair(q, r);
+      rs.push_back(r);
+    end
   endtask
 
   // A raw packet that must get a response with this status (and the model's every word).
@@ -187,7 +210,6 @@ class ss_mlkem_errors_test extends ss_mlkem_base_test;
   virtual task after_jobs();
     bit [63:0]    w[$], g[$];
     bit [7:0]     bad_ops[3] = '{8'd0, 8'd6, 8'hFF};
-    ss_mlkem_item r;
     env.agent.set_raw(1'b1);
     good_packet(SS_KAT_KEYGEN, 32'hE000_0001, g);
     raw_expect("a good keygen first", g, ssMlkemPkg::ST_OK);
@@ -231,6 +253,7 @@ class ss_mlkem_errors_test extends ss_mlkem_base_test;
       env.agent.drv.soft_reset();
       repeat (40000) @(negedge req_vif.clk);
       ss_check(env.raw_rsp_fifo.is_empty(), "soft reset mid-decaps: no response");
+      env.cyc.flush();
     end
     raw_expect("a good keygen after the soft reset", g, ssMlkemPkg::ST_OK);
     // Heavy back-pressure: the latency check subtracts the stalls, so the cycle model still holds.
@@ -240,27 +263,33 @@ class ss_mlkem_errors_test extends ss_mlkem_base_test;
     good_packet(SS_KAT_KEYGEN, 32'hE000_0008, w);
     raw_expect("keygen under 90% back-pressure", w, ssMlkemPkg::ST_OK);
     rsp_vif.bp_pct = 25;
-    // Back to back: two good jobs and a bad one queued without waiting.
+    // Bad packets among good ones, back to back: each bad one is loaded while a good job computes, takes its
+    // turn, and disturbs neither neighbour.
     begin
-      bit [63:0] p[3][$];
-      good_packet(SS_KAT_DKCHECK, 32'hE000_0009, p[0]);
-      p[1] = g; p[1][0][15:0] = 16'h0;
-      good_packet(SS_KAT_ENCAPS, 32'hE000_000A, p[2]);
-      fork
-        for (int i = 0; i < 3; i++) begin
-          ss_mlkem_raw_seq seq = ss_mlkem_raw_seq::type_id::create("raw");
-          seq.words = p[i];
-          seq.start(env.agent.sqr);
-        end
-      join_none
-      for (int i = 0; i < 3; i++) begin
-        ss_mlkem_item q;
-        env.raw_req_fifo.get(q);
-        env.raw_rsp_fifo.get(r);
-        env.cyc.check_pair(q, r);
-        ss_check(r.status == (i == 1 ? ssMlkemPkg::ST_BAD_HEADER : ssMlkemPkg::ST_OK),
-                 $sformatf("back to back job %0d: status 'h%02h", i, r.status));
-      end
+      ss_mlkem_burst_seq seq = ss_mlkem_burst_seq::type_id::create("burst");
+      ss_mlkem_item      rs[$];
+      bit [7:0] want[8] = '{ssMlkemPkg::ST_OK, ssMlkemPkg::ST_BAD_HEADER, ssMlkemPkg::ST_OK, ssMlkemPkg::ST_BAD_LENGTH,
+                            ssMlkemPkg::ST_BAD_LENGTH, ssMlkemPkg::ST_BAD_OP, ssMlkemPkg::ST_DK_INVALID, ssMlkemPkg::ST_OK};
+      good_packet(SS_KAT_DECAPS, 32'hE000_0009, w);
+      seq.add(w);
+      w = g; w[0][15:0] = 16'h0;
+      seq.add(w);
+      good_packet(SS_KAT_ENCAPS, 32'hE000_000A, w);
+      seq.add(w);
+      void'(w.pop_back());                                  // that encaps, one word short
+      seq.add(w);
+      w.delete(); w.push_back(g[0]);                        // a header alone
+      seq.add(w);
+      w = g; w[0][31:24] = 8'd9;
+      seq.add(w);
+      good_packet(SS_KAT_DKCHECK, 32'hE000_000B, w);
+      w[ssMlkemPkg::IB_DK_H][0] ^= 1'b1;
+      seq.add(w);
+      seq.add(g);
+      raw_burst(seq, rs);
+      foreach (rs[i])
+        ss_check(rs[i].status == want[i], $sformatf("back to back packet %0d: status 'h%02h, expected 'h%02h", i,
+                                                    rs[i].status, want[i]));
     end
     raw_expect("a good keygen last", g, ssMlkemPkg::ST_OK);
   endtask

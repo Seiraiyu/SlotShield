@@ -4,12 +4,13 @@
 // dynamic backstop's layers 1 and 2 (design 1738, "The dynamic backstop"; plan 5.B):
 //   - the whole response packet equals the model's, word for word: the header (magic, version, op,
 //     tag echo), the status, sample_cycles and job_cycles (the cycle model, exactly), and the outputs;
-//   - end to end, the last response beat comes job_cycles + words + LAT_E2E_C cycles after the last
-//     request beat, less the cycles the bench held the response back (good jobs);
+//   - the last response beat comes in the cycle ss_mlkem_timeline predicts from public data, for every packet,
+//     overlapped or not, good or bad;
 //   - the model ran with no program fault.
-// It also sets the response's public_cycles to the model's sample_cycles, so ss_kat_latency_check
-// subtracts SampleNTT's rho-only time (SlotShield #20, route A) from a value the engine can't touch.
-// check_pair() is public: the error tests call it on raw packets.
+// It also sets the response's public_cycles to that whole predicted latency, so what ss_kat_latency_check
+// has left is 0 for every job of every op (SlotShield #20, route A, from values the engine can't touch).
+// check_pair() is public: the raw tests call it, once for every packet and in order. After a soft reset,
+// call flush().
 `uvm_analysis_imp_decl(_mreq)
 `uvm_analysis_imp_decl(_mrsp)
 
@@ -18,6 +19,7 @@ class ss_mlkem_cycle_check extends uvm_component;
   uvm_analysis_imp_mreq #(ss_kat_item, ss_mlkem_cycle_check) req_imp;
   uvm_analysis_imp_mrsp #(ss_kat_item, ss_mlkem_cycle_check) rsp_imp;
   ss_mlkem_item reqs[$];
+  ss_mlkem_timeline line;
   int unsigned  n_checks;
   int unsigned  n_jobs;
 
@@ -25,6 +27,14 @@ class ss_mlkem_cycle_check extends uvm_component;
     super.new(name, parent);
     req_imp = new("req_imp", this);
     rsp_imp = new("rsp_imp", this);
+    line    = new();
+    line.flush();
+  endfunction
+
+  // A reset dropped every job inside: none of them answers, and the time line starts again.
+  function void flush();
+    reqs.delete();
+    line.flush();
   endfunction
 
   function void write_mreq(ss_kat_item t);
@@ -76,12 +86,12 @@ class ss_mlkem_cycle_check extends uvm_component;
         `uvm_error("MLKEM_DATA", $sformatf("%s: output word %0d 'h%016h, the model's 'h%016h", who, i, r.words[i], e))
     end
     one(bad == 0, $sformatf("%s: %0d response words differ from the model's", who, bad), "MLKEM_DATA");
-    r.public_cycles = mr[64+8 +: 24];
-    if (nw >= 2 && mr[64 +: 8] < 8'h80) begin
-      longint unsigned got = r.t_rsp_done - q.t_req_done - r.rsp_stalls;
-      longint unsigned want = longint'(mr[64+32 +: 32]) + nw + ssMlkemPkg::LAT_E2E_C;
-      one(got == want, $sformatf("%s: end to end %0d cycles, the model's job_cycles + words + %0d = %0d",
-                                 who, got, ssMlkemPkg::LAT_E2E_C, want));
+    if (nw >= 2) begin
+      longint unsigned want = line.next(q.t_req_done, mr[64 +: 8] >= 8'h80, longint'(mr[64+32 +: 32]), nw, r.rsp_stalls);
+      one(r.t_rsp_done == want,
+          $sformatf("%s: the last response beat came at cycle %0d, %0d after the request; the time line says %0d", who,
+                    r.t_rsp_done, r.t_rsp_done - q.t_req_done, want), "MLKEM_TIMELINE");
+      r.public_cycles = want - q.t_req_done - r.rsp_stalls;
     end
   endfunction
 
