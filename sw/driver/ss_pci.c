@@ -48,8 +48,11 @@ static_assert(SS_RING_BUF_BYTES == SS_MAX_JOB_BYTES);
 static u64 ss_mmio_rd(void *ctx, u32 off)
 {
 	struct ssd *d = ctx;
+	u64 t = ss_t0(d), v = readq(d->bar + off);
 
-	return readq(d->bar + off);
+	ss_t1(&d->t.mmio_ns, t);
+	ss_tn(d, &d->t.mmio_reads, 1);
+	return v;
 }
 
 static void ss_mmio_wr(void *ctx, u32 off, u64 val)
@@ -369,7 +372,7 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		 d->irq ? "interrupt" : "poll");
 #ifdef SS_DEBUG
 	dev_info(&pdev->dev,
-		 "%s: debug build: SS_IOC_DBG_HOLD and SS_IOC_DBG_RESET are available\n",
+		 "%s: debug build: the SS_IOC_DBG_* ioctls are available\n",
 		 d->name);
 #endif
 	return 0;

@@ -12,6 +12,7 @@
 
 #include <linux/interrupt.h>
 #include <linux/kref.h>
+#include <linux/ktime.h>
 #include <linux/list.h>
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
@@ -20,6 +21,7 @@
 #include <linux/wait.h>
 
 #include "ss_ring.h"
+#include "uapi/slotshield.h"
 
 struct ssd {
 	struct kref kref;		/* the PCI binding holds one, every open file one */
@@ -42,6 +44,8 @@ struct ssd {
 	struct miscdevice misc;
 	char name[24];
 	int index;
+	bool timing;			/* count into t: SS_IOC_DBG_TUNE only */
+	struct ss_dbg_times t;		/* each field by its own path, so approximate */
 };
 
 struct ssf {
@@ -64,6 +68,27 @@ struct ssc {
 	u32 len;
 	u8 data[];			/* out_len bytes */
 };
+
+/*
+ * Time counters (ss 7.C). Only a debug build's SS_IOC_DBG_TUNE turns them on; off, each costs one
+ * untaken branch. ss_t0() is 0 when they are off.
+ */
+static inline u64 ss_t0(struct ssd *d)
+{
+	return READ_ONCE(d->timing) ? ktime_get_ns() : 0;
+}
+
+static inline void ss_t1(__u64 *sum, u64 t0)
+{
+	if (t0)
+		*sum += ktime_get_ns() - t0;
+}
+
+static inline void ss_tn(struct ssd *d, __u64 *sum, u64 n)
+{
+	if (READ_ONCE(d->timing))
+		*sum += n;
+}
 
 extern const struct file_operations ss_fops;
 void ss_cdev_done(void *ctx, void *owner, void *priv, int err, const u8 *rsp, u32 len);
