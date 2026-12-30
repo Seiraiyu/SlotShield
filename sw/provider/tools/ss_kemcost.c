@@ -14,7 +14,7 @@
                        just as long after it. The hard interrupt is only in here. So is everything else
                        that runs on a shared host, so look at it only when idle_ns is small
      ghz, cycles       the clock from a chain of multiplications just before and after, and host_ns in
-                       cycles. Meaningful only for one process that is pinned to one core
+                       cycles. Meaningful only for one process that is pinned to one performance core
      p50_us, max_us    wall time of single ones
    -s sends each process a signal every 10 ms, with a handler installed with or without SA_RESTART: a held
    card (slotshield-tool hold) then shows in max_us how long the provider's time limit really is. */
@@ -56,8 +56,10 @@ static uint64_t ns_of(clockid_t c) {
 }
 static uint64_t tv_ns(struct timeval t) { return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_usec * 1000u; }
 
-/* A 64-bit multiplication takes 3 cycles on every x86 core of the last ten years, and each of these
-   needs the one before it, so 30 million of them take 90 million cycles. CPU time, not wall time: a
+/* Each of these multiplications needs the one before it, and one takes 3 cycles, so 30 million take 90
+   million cycles. 3 is uops.info's measurement for "IMUL R64, R64" with the same register twice, on Intel's
+   performance cores (Arrow Lake-P included, where two different registers take 4) and on AMD's Zen.
+   Efficiency cores need 4 or 5, so pin the process to a performance core. CPU time, not wall time: a
    neighbour that takes the core for a while doesn't count. */
 static double ghz(void) {
   uint64_t x = 3, t = ns_of(CLOCK_THREAD_CPUTIME_ID);
