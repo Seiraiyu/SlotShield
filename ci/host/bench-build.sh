@@ -13,7 +13,8 @@
 #   7. build-kat.sh builds ssmlkem-kat; its unit tests pass (mlkem-kat-test, plan 5.C);
 #   8. ssmlkem-kat passes every mode on the fake engine, and fails on a loopback card;
 #   9. run-mlkem-kat.sh's modes pass their test against fakes;
-#   10. fpga/mlkem-image's components/ and constraints/ equal fpga/pcie's (plan 5.C decision 3).
+#   10. fpga/mlkem-image's components/ and constraints/ equal fpga/pcie's (plan 5.C decision 3);
+#   11. kit-run.sh, the guard around every kit run, passes its test against fakes (plan 5.D).
 # Ends with one line: REPO_CHECK name=bench-build result=pass|fail|error
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -102,5 +103,9 @@ for d in components constraints; do
     exit 1
   fi
 done
+if ! sh "$B/kit-run_test.sh"; then
+  out fail "kit-run test"
+  exit 1
+fi
 rm -rf "$TMP"
 out pass

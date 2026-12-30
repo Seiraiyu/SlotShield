@@ -18,11 +18,15 @@ The ss 4 loopback bench tool (design 1670, "Host access on bc2"; plan 4.B). It i
 | `mlkem_kat_test.c`, `build-kat.sh` | its unit tests (`mlkem-kat-test`) and the build of both |
 | `bench-lib.sh` | what every bench script shares: enumerate, bind, link check, kernel log, verdict |
 | `run-mlkem-kat.sh` | the script plan 5.D's bench run executes on bc2: `run-mlkem-kat.sh all 100000 1` runs the NIST cases, 100,000 random chains and the error cases. Any DMAR fault fails it. `resets` is asked for by name: eight soft resets a round with a job in the card (five with a keygen's answer stuck at a chosen beat, three at a random moment of a decaps), four good jobs after each. If it fails, don't retry: program the card again |
+| `kit-run.sh` | the guard around every kit run (plan 5.D): `kit_preflight` (is the card free, at 5 GT/s x4?), `kit_gate` (is this the `.job` we mean to program?) and `kit_run` (a time limit, then the kernel log and PCIe error counts) |
+| `kit-text.sh` | prints `kit-run.sh` without its comments, as a run sends it: Subaya refuses a step over 4,096 characters |
+| `kit-ready.sh` | reads a preflight's log and says whether the shared bench host has room for a kit run (CPU, memory and I/O pressure, free memory). Anything missing refuses |
+| `kit-run_test.sh` | the test of all three, against fakes |
 | `root/ss-pcie-helper` | the root helper (ss 4's four verbs, and plan 6.C's `drv-load`, `drv-unload` and `drv-bind`) and its test against a fake sysfs, a local repository and a fake kernel tree |
 
 ## Checks
 
-`bench-build` (host lane, `pr`; `ci/host/bench-build.sh`) does ten things on every PR:
+`bench-build` (host lane, `pr`; `ci/host/bench-build.sh`) does eleven things on every PR:
 1. regenerates `sw/include/ssdma_regs.h` and compares it with the committed copy;
 2. builds with `-Werror`;
 3. runs `ssdma-test`;
@@ -32,9 +36,10 @@ The ss 4 loopback bench tool (design 1670, "Host access on bc2"; plan 4.B). It i
 7. builds `ssmlkem-kat` and runs its unit tests (`mlkem-kat-test`);
 8. runs `ssmlkem-kat` in every mode on the fake engine, and requires it to fail on a loopback card;
 9. runs `run-mlkem-kat.sh`'s modes against fakes;
-10. compares `fpga/mlkem-image`'s `components/` and `constraints/` with `fpga/pcie`'s: they are copies, and must not drift.
+10. compares `fpga/mlkem-image`'s `components/` and `constraints/` with `fpga/pcie`'s: they are copies, and must not drift;
+11. runs `kit-run_test.sh`: every check of the guard has a case that must fail.
 
-No hardware is involved. The VFIO path first ran on the kit in plan 4.C; `ssmlkem-kat` first runs there in plan 5.D.
+No hardware is involved. The VFIO path first ran on the kit in plan 4.C; `ssmlkem-kat` has run there in every mode in plan 5.D (`docs/hw/runs/hw-505-528.md`).
 
 ## Bench prerequisites on bc2 (David, one-time, sudo; design 1670 phase 6, plan 4.C)
 
@@ -47,4 +52,4 @@ No hardware is involved. The VFIO path first ran on the kit in plan 4.C; `ssmlke
 
 ## Reprogramming
 
-Reprogramming drops the PCIe link. Subaya's bench runs have no step before programming (subaya-platform #1176), so a reprogram takes two runs: a script-only run that calls `sudo -n /usr/local/sbin/ss-pcie-helper remove`, then the programming run with `run-loopback.sh`, which rescans. The first enumeration after the kit is put on its riser is a cold boot of bc2 instead (design 1670).
+Reprogramming drops the PCIe link, so our device is removed from Linux first. One run does it all: `--pre-script` checks the `.job` (`kit_gate`) and detaches the card (`run-loopback.sh remove`), Subaya programs and verifies, and the script rescans. If the card isn't on the bus, leave `remove` out: it fails without a card, and Subaya then doesn't program. Never reboot bc2 while the kit holds an image that failed to program or to enumerate. The commands are in `docs/hw/runs/hw-505-528.md`, the ss 5.D record.
