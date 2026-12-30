@@ -41,6 +41,7 @@ ss_fetch_run() {
   rc=0
   (
     export SSDRV_OUT="$w/out"
+    case ${SUBAYA_INPUTS:-_inputs} in /*) ;; *) export SUBAYA_INPUTS="$w/${SUBAYA_INPUTS:-_inputs}" ;; esac # we leave $w
     . "$s/sw/bench/kit-run.sh"
     kit_run "$1" "$lim" sh -c 'cd "$0" && exec sh sw/driver/run-driver.sh "$@"' "$s" "$@"
   ) || rc=$?
