@@ -111,8 +111,10 @@ repeat's verdict line isn't used: "After a repeat" decides.
 | **Inconclusive** | `verdict=inconclusive` | Final. Not repeated, and the sample isn't enlarged. Go on with the next comparison |
 | **Pass** | `verdict=pass` | Final. Go on |
 
-**The interrupt check is skipped when the detail is `ct_...`,** because the script stops before it. No other line shows it,
-so the record says so for such a run.
+**The interrupt check is skipped whenever a comparison stops the script early:** a detection, a failed control or lost
+samples. The record says so for such a run. If interrupts had died, jobs would wait for the driver's 10 ms backstop, so
+`p90_us` and `crop_us` would show it. Those two come from the pilot. If interrupts died after it, `kept` would drop and
+`resolve_all_ns` would rise instead.
 
 **`pass` with errors.** AA's relabelling check can fail while its line says `verdict=pass errors=1`. That is a void
 session, not a pass. In every other comparison, a `pass` or `detected` with errors above 0 has one possible cause: the
