@@ -162,11 +162,6 @@ int ss_ring_post(struct ss_ring *r, void *owner, void *priv, u32 len, u8 **buf, 
  * kernel memory without bound. Returns how many more the file may submit; at 0 SUBMIT accepts
  * nothing more (it returns 0, "REAP, then retry").
  */
-static inline int ss_ring_file_full(const struct ss_ring *r, u32 inflight, u32 queued)
-{
-	return inflight + queued >= r->n;
-}
-
 static inline u32 ss_ring_file_room(const struct ss_ring *r, u32 inflight, u32 queued)
 {
 	return inflight + queued >= r->n ? 0 : r->n - inflight - queued;
