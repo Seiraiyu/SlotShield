@@ -36,8 +36,13 @@ done
 MAP='github\.com/gitleaks/	gitleaks
 subaya-dev\.com/cli/	Subaya and `suya`
 cdn\.kernel\.org/pub/linux/kernel/	| Linux kernel source 
-github\.com/openssl/openssl/	| OpenSSL | 3.5.10
-github\.com/open-quantum-safe/liboqs/	| liboqs | 0.17.0
+github\.com/openssl/openssl/releases/download/openssl-3\.5\.10/	| OpenSSL | 3.5.10
+github\.com/openssl/openssl/releases/download/openssl-3\.4\.8/	| OpenSSL | 3.4.8
+nginx\.org/download/nginx-1\.30\.9	| nginx | 1.30.9
+github\.com/open-quantum-safe/oqs-provider/	| oqs-provider | 0.12.0
+go\.dev/dl/go1\.27\.5	| Go | 1.27.5
+github\.com/open-quantum-safe/liboqs/archive/refs/tags/0\.17\.0\.	| liboqs | 0.17.0
+github\.com/open-quantum-safe/liboqs/archive/refs/tags/0\.16\.0\.	| liboqs | 0.16.0
 raw\.githubusercontent\.com/usnistgov/ACVP-Server	usnistgov/ACVP-Server
 github\.com/Seiraiyu/SlotShield	-
 api\.github\.com	-
