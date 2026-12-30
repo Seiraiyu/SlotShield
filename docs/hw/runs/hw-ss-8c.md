@@ -66,7 +66,9 @@
 |---|---|
 | A's and B's `host_ns` differ by more than the gap between A's `host_ns` and A's `net_ns`, and A's is smaller | the card saves the server CPU time, on this image |
 | they differ by more than that gap, and A's is larger | the card costs the server CPU time, on this image |
-| they differ by less than that gap | **not shown** |
+| they differ by less than that gap, or the three rounds disagree about which side is cheaper | **not shown** |
+
+One process and four are judged separately. A neighbour can move `net_ns` either way: work during the run raises it, work during the pause lowers it. So every round's `idle_ns`, the pause's share, is given too: …
 
 **What must stand beside these numbers:**
 
