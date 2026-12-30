@@ -33,8 +33,28 @@ that the card does the work is the counters: `slotshield-provstat`, and the driv
 | `ss_prov_stats.c`, `slotshield_provstat.c` | the counters, and `slotshield-provstat <file>`, which prints them |
 | `slotshield_provcheck.c` | `slotshield-provcheck`: exits 0 only if ML-KEM-768 goes to a provider that is ready |
 | `ss_prov_selftest.h` | the known answer each new card context must give; written by `gen_selftest.py` from a NIST case |
-| `conf/openssl-card.cnf` | an example OpenSSL configuration |
-| `test/` | `ss-prov-test`, and the fake card with faults to switch on |
+| `conf/openssl-card.cnf`, `conf/nginx.conf` | example configurations for OpenSSL and nginx |
+| `tools/ss_tlsload.c` | `ss-tlsload`, the load client: full TLS 1.3 handshakes from several processes, checking the certificate and the group in each. Its rate counts from when all processes are ready to the end of the last handshake |
+| `tools/tls-gate.sh` | did the card do the work of this run? See below |
+| `tools/tls-certs.sh` | a test CA and server certificate, ECDSA P-384 |
+| `test/` | `ss-prov-test`; the fake card with faults to switch on, and `ss-fakectl`, which switches them from a shell; the interoperability clients (`go/`, `s_client.sh`, `ss_oqs_interop.c`); `bad_share.py` |
+
+### nginx
+
+Unmodified nginx (1.30.9 is what we test) uses the card when it starts with `OPENSSL_CONF` naming a
+filled-in copy of `conf/openssl-card.cnf`. `conf/nginx.conf` offers X25519MLKEM768 only. nginx's workers
+wait while the card works, so give it about twice as many as it has cores. If root starts it, its workers
+need the driver's group: `user nobody slotshield;`.
+
+**`tls-gate.sh` proves that the card did a run's work.** It wraps a client, and passes only if three
+counts from three places agree: the client's handshakes, all with X25519MLKEM768; the provider's encaps on
+the card, with no fallback; and the driver's own job count. The driver counts every process's jobs, so
+the card must have no other user during the run.
+
+```
+SS_GATE_STATS=<stats file> SS_GATE_SERVER=<nginx master's pid> SS_GATE_INFO="slotshield-tool info" \
+  tls-gate.sh ss-tlsload -C ca.crt -n 10000 -P 4
+```
 
 ### Settings
 
@@ -47,7 +67,7 @@ value the provider refuses every operation.
 | `slot_wait_ms` | 50 | how long a job may wait for a free slot (1 to 10000) |
 | `answer_wait_ms` | 100 | how long it may wait for its answer (70 to 10000; the last 20 are a look at whether the card still works) |
 | `device` | `/dev/slotshield0` | the driver's device node |
-| `stats` | none | a file for the counters, shared by all processes and never reset |
+| `stats` | none | a file for the counters, shared by all processes and never reset. Several programs may use one at the same time. If another program keeps it locked for a second, the provider refuses every operation and logs why |
 | `require_avx2` | 0 | software twin only: refuse every operation on a CPU without AVX2 |
 
 The counters tell a card that couldn't (`failures`, `fallbacks`, `busy`, `slow`, `downs`) from a
@@ -70,5 +90,6 @@ until the driver's own 1 s deadline. Without `SA_RESTART`, the library takes the
 ### Build and test
 
 `OPENSSL_DIR=<built OpenSSL 3.5 tree> sh sw/provider/build.sh [test]`, with `OQS_DIR=<liboqs build
-tree>` for the twin. On Subaya: `ci/run prov-kat` and `ci/run prov-secrets`; `ci/host/prov-deps.sh`
-fetches OpenSSL 3.5.10 and liboqs 0.17.0 by checksum.
+tree>` for the twin. On Subaya: `ci/run prov-kat`, `prov-secrets`, and with nginx `tls-smoke`,
+`tls-interop`, `tls-negative` and `tls-stack` (which builds the archive for the bench host).
+`ci/host/prov-deps.sh` fetches everything from outside by checksum.

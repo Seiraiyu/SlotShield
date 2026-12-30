@@ -21,6 +21,7 @@ struct wrap {
   int losses;           /* ctl's count when this opened */
   uint64_t ghost;       /* jobs "another process" finished */
   uint64_t due, room;   /* when the answer is ready, and when the ring takes the job (lag_ms, full_ms) */
+  int out;              /* jobs sent and not yet answered: 0 or 1 */
   uint64_t work;        /* how long the last submit computed: a real one only queues the job */
   struct ss_job last;   /* the provider sends one job at a time */
 };
@@ -101,6 +102,7 @@ static int w_submit(void *b, const struct ss_job *j, unsigned n) {
     w->last = j[0];
     w->due = now_ns() + (uint64_t)ctl()->lag_ms * 1000000u;
     ctl()->jobs += r;
+    w->out += r;
   }
   return r;
 }
@@ -119,6 +121,10 @@ static int w_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint6
   enter();
   r = ss_reap(w->in, out, max, min, ns);
   leave();
+  if (r > 0) {
+    ctl()->done += r;
+    w->out -= r;
+  }
   for (int i = 0; i < r; i++) {
     uint8_t *rsp = (uint8_t *)(uintptr_t)w->last.out;
     if (take(&ctl()->op_err_n)) {
@@ -140,6 +146,7 @@ static int w_fd(void *b) {
 static void w_close(void *b) {
   struct wrap *w = b;
   ctl()->closes++;
+  ctl()->done += w->out; /* the driver counts a job that nobody waited for when the card finishes it */
   enter();
   ss_close(w->in);
   leave();

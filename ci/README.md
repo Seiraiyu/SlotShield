@@ -42,7 +42,8 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/ct-harness.sh` | the `ct-harness` job (ss CT.A) | the timing harness's whole comparisons on the fake card: clean ones pass and the controls find their delays; leaks, noise, wrong keys and wrong answers are each named for what they are. No kernel, no hardware |
 | `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then the debug build (`SS_DEBUG=y`, plan 6.C) the same way, then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
 | `ci/host/prov.sh`, `prov-deps.sh`, `cmake.lock` | the `prov-kat` and `prov-secrets` jobs (ss 8.A) | builds OpenSSL 3.5.10 and, for `prov-kat`, liboqs 0.17.0, both checked by sha256; then `sw/provider` with `-Werror` and `ss-prov-test` on the fake card |
-| `ci/host/prov-mutants.sh` | the `prov-mutants` job (manual; ss 8.A) | breaks nine rules of the provider's design one at a time; `ss-prov-test` must catch each |
+| `ci/host/prov-mutants.sh` | the `prov-mutants` job (manual; ss 8.A) | breaks ten rules of the provider's design one at a time; `ss-prov-test` must catch each |
+| `ci/host/tls-lib.sh`, `tls-smoke.sh`, `tls-stack.sh`, `tls-interop.sh`, `tls-negative.sh` | the `tls-*` jobs (ss 8.B) | unmodified nginx 1.30.9 serves X25519MLKEM768 through the provider on the card fake, and `sw/provider/tools/tls-gate.sh` compares the client's, the provider's and the card's counts. `tls-lib.sh` builds and starts it for the others |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md`. **No full run yet on the suya 0.48.0 pin**: the org secrets were revoked on 2026-12-26 (`docs/public/audit.md`), so only the pin's checksum and each `suya` call were checked (PR #76). ss 10 runs it when they are next minted |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
@@ -106,8 +107,8 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 
 | Set | What runs it | Jobs |
 |-----|--------------|------|
-| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (134 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL) |
+| `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `tls-smoke` (ss 8's smoke: one NIST case per operation through OpenSSL, then 50 handshakes with nginx through the gate; about 4 min, 5 on a busy lane, nearly all of it building OpenSSL and nginx), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (134 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL), and `tls-stack`, `tls-interop` and `tls-negative` (ss 8.B; 5 to 10 min each) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, `prov-mutants` (ss 8.A), and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: none today |
 
@@ -3232,6 +3233,40 @@ host run on Subaya. The commits are on `evidence/ss-ct-a` and, from "review 1" o
 **What this proves:** that the harness finds the leaks we plant, passes clean jobs and calls noise
 inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
 CT.A ran on the kit. That is plan CT.B.
+
+## ss 8.B results
+
+Design 1829, plan 1840: unmodified nginx 1.30.9 serving X25519MLKEM768 through the provider on the fake
+card. Every run is a host run on Subaya. The final runs' commit is on `evidence/ss-8b-runs`, the red ones
+on `evidence/ss-8b-lock-red` and `evidence/ss-8b-gate-red`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `prov-secrets` (Task 1, red) | 34907 | 08abc8b | `10d14af8434c5db1fef63bd2a1b5aa7dd9a7cc5a4b86218ec3fa6bb0962ab05e` | fail, as expected (red): a second program with the same stats file hangs, and refusals over a bad setting aren't counted |
+| `tls-smoke` (Task 6, red) | 34913 | 7ef0067 | `cb47fa86fb190b8d4ac88c0e795e561420b742b7e96e8011b4507565d3b4f5b8` | fail, as expected (red): no gate yet |
+| `tls-smoke` (Task 6, alone on the lane) | 34916 | 1f8a97b | `bd0926e72101a2af65e7ac1cfbd76e034724ac2fed8584f236cf7eff24629b9a` | pass, 222 s |
+| `tls-smoke` (final) | 34919 | 2aaca09 | `efd41de23c6283d6024579a89bf5628f57d290b1cc861769a302c2b36176cf6f` | pass, 220 s: one NIST case per operation, and 50 handshakes through the gate |
+| `tls-stack` (final) | 34918 | 2aaca09 | `46e22ef66550fa5350dcc2ce390282fabc886e8b8b197b8a5f8df60732692d3c` | pass: the archive runs from another directory and holds no key and nothing of the fake card. It needs glibc 2.34 or newer (built on Debian 12) |
+| `tls-interop` (final) | 34920 | 2aaca09 | `2ab0c09e73886caeaa4477b66a8fdb6bf0403705c3c0380268d73ada28a44ede` | pass: 1,000 handshakes with `ss-tlsload`, 20 with `s_client`, 200 with Go 1.27.5 and 200 with oqs-provider 0.12.0, none failed, the gate passed each; liboqs 0.17.0 and the provider agree for 10,000 rounds each way |
+| `tls-negative` (final) | 34917 | 2aaca09 | `603521a9c3dd1bdfc3ec4fd479daf260554bf72d1fd29b3327742ef543224eff` | pass: 144 checks. Every fault under both policies as a TLS client sees it, ten key shares, and eight runs that the gate rejected |
+| `prov-kat` (final) | 34921 | 2aaca09 | `3f96a3c9b63646c0bc9d097804799bbff5590c470abe92c8344f2e8b295097c7` | pass: 5,261 checks each for the provider and the twin, 340 in the failure table; no late wait past the 130 ms limit |
+| `prov-secrets` (final) | 34922 | 2aaca09 | `0dbcdafdcebb6c757cf39a8ca6fbaec274e98838f39910a53109319a56800642` | pass: the secret search (325 checks); threads, forks, outages and shared stats files (943) without and with ASan and UBSan; the failure table (340) with them |
+| `prov-mutants` (final) | 34923 | 2aaca09 | `2ccb847ecc74d12efc5a6cdf3ec7ad6332a6948b5e766c8856197966324c3259` | pass: ten broken rules, each caught by the check meant for it |
+| `sw-build` (final) | 34924 | 2aaca09 | `08748c9391f11d743572ba985cad1a7bf9d312cdb30530bcfee65f5aef159c0c` | pass |
+| `ct-harness` (final) | 34925 | 2aaca09 | `e156a802bf801099f558360dd45500b7ec478c62a9019c5a29dcd96e7e2a593f` | pass |
+| `disclosure-check` (final) | 34926 | 2aaca09 | `a1fc310a4ecab649da02635ffc849b2d5e24159e3870bf3f1c630c76e868a5e9` | pass |
+| `reuse-lint` (final) | 34927 | 2aaca09 | `208ff80246ff7bb6687529c188ea45c0737e65ece3359fa9732652ac16258470` | pass |
+| `secret-scan` (final) | 34928 | 2aaca09 | `554080d591a513fc351216491633f050121001a8f28aa3c4342e7ecf75698a3e` | pass |
+
+**A hang in merged code was found here and fixed (Task 1).** A second program that loaded the provider
+with the same `stats` file waited for as long as the first one ran, because a `flock` outlives `close()`
+while a mapping keeps the file open.
+**`tls-smoke`, the only new `pr` job, takes about 220 s**, of which some 200 build OpenSSL and nginx; a
+crowded lane took 315 s once, in a draft run. The archive of run 34918 is for 8.C (sha256
+`c48af44ae0722d0b5d64b1022fb13d90f4e99b98250d404ed2cfbd403fbec7f1`); its hash differs from run to run,
+because nginx keeps its build directory's name. **Nothing here ran on the kit** (8.C). Times and handshake rates are the fake
+card's, on a shared machine without AVX2, and say nothing about the card's speed. One earlier `tls-stack`
+run, 34911, failed after its checks passed: the archive went where the lane doesn't collect artifacts.
 
 ## ss 8.A results
 

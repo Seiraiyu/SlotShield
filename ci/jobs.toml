@@ -1782,7 +1782,38 @@ sets    = ["nightly"]
 timeout = "30m"
 command = "sh ci/host/prov.sh secrets"
 
-# Can those tests fail? Nine rules of the design broken one at a time, each of which must be caught.
+# ss 8.B (design 1829; plan 8.B): unmodified nginx serving X25519MLKEM768 through the provider on the
+# card fake. tls-gate.sh compares the client's, the provider's and the card's counts in every run.
+# tls-smoke is ss 8's one pr job. It is a required check: after changing the pr set, run ci/protect.
+[job."tls-smoke"]
+lane    = "host"
+sets    = ["pr"]
+timeout = "30m"
+command = "sh ci/host/tls-smoke.sh"
+
+# The archive for the bench host (plan 8.C): nginx, OpenSSL, the provider, its twin, load client, gate.
+[job."tls-stack"]
+lane          = "host"
+sets          = ["nightly"]
+timeout       = "30m"
+command       = "sh ci/host/tls-stack.sh"
+artifact_glob = "out/tls-stack.tar.gz"
+
+# Go, OpenSSL's s_client, and oqs-provider on OpenSSL 3.4.8 against nginx; liboqs against the provider.
+[job."tls-interop"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "30m"
+command = "sh ci/host/tls-interop.sh"
+
+# Every fault of the design's failure table seen from TLS, bad key shares, runs the gate must reject.
+[job."tls-negative"]
+lane    = "host"
+sets    = ["nightly"]
+timeout = "30m"
+command = "sh ci/host/tls-negative.sh"
+
+# Can those tests fail? Ten rules of the design broken one at a time, each of which must be caught.
 # manual: run when sw/provider or its tests change.
 [job."prov-mutants"]
 lane    = "host"

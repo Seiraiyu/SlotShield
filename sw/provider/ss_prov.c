@@ -81,6 +81,8 @@ static int settings(struct ss_prov *p, OSSL_FUNC_core_get_params_fn *get) {
   p->slot_wait_ns = 50000000; /* design 1829, "Failure policy": the time limits */
   p->answer_wait_ns = 100000000;
   if (!get) return 1;
+  /* first, so that a provider that refuses over a bad setting still counts what it refused */
+  if (!get_path("stats", setting(p->core, get, "stats"), p->stats)) return 0;
   if ((v = setting(p->core, get, "on_card_failure"))) {
     if (!strcmp(v, "software")) p->software = 1;
     else if (strcmp(v, "fail")) return bad("on_card_failure", v);
@@ -92,8 +94,7 @@ static int settings(struct ss_prov *p, OSSL_FUNC_core_get_params_fn *get) {
   /* ss_prov_card.c starts no job with under 65 ms left: 45 for a full ring, 20 to look at the card */
   return get_ms("slot_wait_ms", setting(p->core, get, "slot_wait_ms"), 1, &p->slot_wait_ns) &&
          get_ms("answer_wait_ms", setting(p->core, get, "answer_wait_ms"), 70, &p->answer_wait_ns) &&
-         get_path("device", setting(p->core, get, "device"), p->device) &&
-         get_path("stats", setting(p->core, get, "stats"), p->stats);
+         get_path("device", setting(p->core, get, "device"), p->device);
 }
 
 static void teardown(void *vp) {
@@ -154,7 +155,7 @@ int OSSL_provider_init(const OSSL_CORE_HANDLE *core, const OSSL_DISPATCH *in, co
     if (d->function_id == OSSL_FUNC_CORE_GET_PARAMS) get = OSSL_FUNC_core_get_params(d);
   p->closed = !settings(p, get);
   if (!(p->st = ss_stats_open(p->stats))) {
-    ss_prov_log("can't use the stats file %s", p->stats);
+    ss_prov_log("can't use the stats file %s: %s", p->stats, errno == ETIMEDOUT ? "another program keeps it locked" : strerror(errno));
     p->closed = 1;
     p->st = ss_stats_open("");
   }
