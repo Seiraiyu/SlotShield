@@ -3,7 +3,8 @@
 /* slotshield-tool: the SlotShield card through libslotshield (design 1765, "The library"; plan 6.A
    Task 19). Runs on bc2 against /dev/slotshield0 (plans 6.C, 6.D), or on any host with --fake.
 
-     slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] MODE [ARG]
+     slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR]
+                     [--load K] [--clk-mhz F] MODE [ARG]
        info             the driver's view of the card
        kat              every NIST ML-KEM-768 case and both check sets (engine)
        chains N         N random chains against the golden model (engine)
@@ -18,6 +19,13 @@
        kill N           N clients killed with jobs in flight: the next client's jobs are good, and
                         the driver never resets the card (engine; plan 6.D)
        cycles N         the engine's own job_cycles over N x 24 golden jobs, per operation (engine)
+       ct-sweep N       N rounds of 23 jobs with structured secrets: every answer and cycle count
+                        must be the engine model's (engine; design 1827)
+       ct CMP           one timing comparison: aa, dec, enc, next, known or inject (engine; design
+                        1827). --out takes the samples, --load the jobs in front of next's timed one,
+                        --clk-mhz the engine's clock
+       ct-judge A [B]   the verdict from a run's samples and its repeat's, which must have another
+                        seed. No card
        procs P MODE ARG MODE in P processes at once, each with its own context
 
    Ends with: SSLIB_RESULT mode=<mode> <figures> errors=<n>; exit 0 only with errors=0.
@@ -34,6 +42,7 @@
 
 #include "slotshield.h"
 #include "ss_checks.h"
+#include "ss_ct.h"
 #include "ss_fake.h"
 #include "ss_mlkem.h"
 #include "ssmlkem_job.h"
@@ -44,6 +53,9 @@
 static const char *dev, *fake, *vectors = "verif/kat/vectors";
 static struct ss_fake *fk; /* the fake card behind --fake, for recover's hold */
 static uint64_t seed = 1;
+static const char *outdir;  /* ct */
+static unsigned long load = 1;
+static double clk_mhz = 100;
 
 static uint64_t now_ns(void) {
   struct timespec t;
@@ -628,7 +640,65 @@ static int m_cycles(ss_ctx *c, unsigned long n) {
   return result("cycles", fig, rd.errors);
 }
 
-static int run(const char *mode, unsigned long arg) {
+static int m_ct_sweep(ss_ctx *c, unsigned long n) {
+  unsigned long jobs = 0, bad, found = 0;
+  char fig[96];
+  if (n == 0 || engine_only(c, "ct-sweep")) return result("ct-sweep", "", 1);
+  bad = ss_ct_sweep(c, (unsigned)n, seed, &jobs, &found);
+  snprintf(fig, sizeof fig, "rounds=%lu jobs=%lu findings=%lu", n, jobs, found);
+  return result("ct-sweep", fig, bad);
+}
+
+static int m_ct(ss_ctx *c, const char *cmp) {
+  static struct ss_ct_set set;
+  struct ss_ct_result r;
+  struct ss_ct_cfg g;
+  unsigned id = 0;
+  unsigned long bad;
+  while (id < SS_CT_NID && (!cmp || strcmp(cmp, ss_ct_names[id]))) id++;
+  if (id == SS_CT_NID || engine_only(c, "ct")) return result("ct", "", 1);
+  ss_ct_defaults(&g, fake != NULL);
+  g.seed = seed;
+  g.out = outdir;
+  g.load = (unsigned)load;
+  g.clk_mhz = clk_mhz;
+  if (ss_ct_build(&set, (enum ss_ct_id)id, &g)) {
+    printf("CHECK FAILED ct %s: its inputs could not be built\n", cmp);
+    return result("ct", "", 1);
+  }
+  ss_ct_run(c, &set, &g, &r);
+  bad = ss_ct_print(&set, &r);
+  free(r.s);
+  ss_ct_free(&set);
+  return bad ? 1 : 0;
+}
+
+/* ct-judge: one run's verdict from its samples, or the final one from a run and its repeat */
+static int m_ct_judge(const char *a, const char *b) {
+  struct ss_ct_result r[2] = {{.n = 0}, {.n = 0}};
+  enum ss_ct_id id[2] = {SS_CT_AA, SS_CT_AA};
+  char fig[160];
+  unsigned long bad = 0;
+  enum ss_ct_verdict v = SS_CT_INCONCLUSIVE;
+  if (!a || ss_ct_load(a, &id[0], &r[0]) || (b && ss_ct_load(b, &id[1], &r[1])) || (b && id[0] != id[1])) bad = 1;
+  else if (b && r[0].seed == r[1].seed) { /* the same coin flips and secrets would repeat a chance detection */
+    printf("CHECK FAILED ct-judge: both runs used seed %llu, so the second is no repeat\n", (unsigned long long)r[0].seed);
+    bad = 1;
+  }
+  else v = ss_ct_judge(&r[0].st, b ? &r[1].st : NULL);
+  for (int i = 0; i < (b ? 2 : 1) && !bad; i++)
+    printf("run %d: n=%zu t_all=%.2f t_p99=%.2f t_p90=%.2f t_var=%.2f t_tail=%.2f diff_ns=%.2f ci99=%.2f resolve_ns=%.2f\n", i + 1,
+           r[i].n, r[i].st.t[SS_CT_ALL], r[i].st.t[SS_CT_P99], r[i].st.t[SS_CT_P90], r[i].st.t[SS_CT_VAR],
+           r[i].st.t[SS_CT_TAIL], r[i].st.diff, r[i].st.ci99, r[i].st.resolve);
+  snprintf(fig, sizeof fig, "cmp=%s runs=%d verdict=%s", bad ? "none" : ss_ct_names[id[0]], b ? 2 : 1,
+           bad ? "none" : ss_ct_verdict_name(v));
+  free(r[0].s);
+  free(r[1].s);
+  return result("ct-judge", fig, bad);
+}
+
+static int run(const char *mode, const char *word) {
+  unsigned long arg = word ? strtoul(word, NULL, 0) : 0;
   ss_ctx *c = open_ctx();
   int rc;
   if (!c) return result(mode, "", 1);
@@ -643,6 +713,8 @@ static int run(const char *mode, unsigned long arg) {
   else if (!strcmp(mode, "reset")) rc = m_reset(c, arg);
   else if (!strcmp(mode, "kill")) rc = m_kill(c, arg);
   else if (!strcmp(mode, "cycles")) rc = m_cycles(c, arg);
+  else if (!strcmp(mode, "ct-sweep")) rc = m_ct_sweep(c, arg);
+  else if (!strcmp(mode, "ct")) rc = m_ct(c, word);
   else {
     printf("unknown mode %s\n", mode);
     rc = 2;
@@ -651,7 +723,7 @@ static int run(const char *mode, unsigned long arg) {
   return rc;
 }
 
-static int m_procs(unsigned p, const char *mode, unsigned long arg) {
+static int m_procs(unsigned p, const char *mode, const char *arg) {
   unsigned long errors = 0;
   char fig[96];
   fflush(stdout);
@@ -672,8 +744,9 @@ static int m_procs(unsigned p, const char *mode, unsigned long arg) {
 }
 
 static int usage(void) {
-  fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N]\n"
-                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | recover | reset N | kill N | cycles N | procs P MODE [ARG]\n");
+  fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F]\n"
+                  "       info | kat | chains N | statuses | loop MIB | rate N | latency N | recover | reset N | kill N | cycles N |\n"
+                  "       ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
   return 2;
 }
 
@@ -685,13 +758,17 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--fake")) fake = argv[i + 1];
     else if (!strcmp(argv[i], "--vectors")) vectors = argv[i + 1];
     else if (!strcmp(argv[i], "--seed")) seed = strtoull(argv[i + 1], NULL, 0);
+    else if (!strcmp(argv[i], "--out")) outdir = argv[i + 1];
+    else if (!strcmp(argv[i], "--load")) load = strtoul(argv[i + 1], NULL, 0);
+    else if (!strcmp(argv[i], "--clk-mhz")) clk_mhz = strtod(argv[i + 1], NULL);
     else return usage();
   }
   if (i >= argc) return usage();
   if (!strcmp(argv[i], "procs")) {
     if (i + 2 >= argc) return usage();
     return m_procs((unsigned)strtoul(argv[i + 1], NULL, 0), argv[i + 2],
-                   i + 3 < argc ? strtoul(argv[i + 3], NULL, 0) : 0);
+                   i + 3 < argc ? argv[i + 3] : NULL);
   }
-  return run(argv[i], i + 1 < argc ? strtoul(argv[i + 1], NULL, 0) : 0);
+  if (!strcmp(argv[i], "ct-judge")) return m_ct_judge(i + 1 < argc ? argv[i + 1] : NULL, i + 2 < argc ? argv[i + 2] : NULL);
+  return run(argv[i], i + 1 < argc ? argv[i + 1] : NULL);
 }
