@@ -3240,6 +3240,13 @@ their own record under `docs/hw/runs/`. The commits are on `evidence/ss-ct-b`.
 |---|---|---|---|---|
 | `sw-build` (Task 1, red) | 33827 | 03bcda5 | `b90bc538528f4880bff564d7e10acb14808f63f058a54ab24055082eda12eec8` | fail, as expected (red): the five new cases |
 | `bench-build` (Task 2, red) | 33828 | 630cf78 | `f6e006571901be2767917f415be1cd5d24bf2c3081418739e087ecdcc5bee6eb` | fail, as expected (red): the seven `captures:` cases |
+| `sw-build` (Task 1) | 33835 | 6fba472 | `3c32f1c6b4ce935464997e573b9b9f68fdf0cda53453aafb0212b8b6f9d66018` | pass |
+| `bench-build` (Task 2) | 33834 | ea8b15d | `328ade9ac79c2a0c5aa43c027acf1ae987dde55fc5ceb97095e91f01f9403656` | pass |
+| `sw-build` (Task 3, the commit the kit runs use) | 33847 | b3d3a2e | `f56fb4e0c3faab88c5b2523d619bb8eafa5074e5b37c398e3cfa28cf89f63d1f` | pass |
+| `bench-build` (Task 3, the commit the kit runs use) | 33846 | b3d3a2e | `6f8d82b0c4fd30cfcf69765001b01a77e10513ed6585d1ad1d6cd5464d962972` | pass |
+| `drv-build` (Task 3, the commit the kit runs use) | 33845 | b3d3a2e | `9bc497582625aa91c57f5eb7931d74c355934f000b82ddf7f88aab85320c0b19` | pass |
+| `reuse-lint` (Task 3, the commit the kit runs use) | 33844 | b3d3a2e | `4fd9d4ba9cf873448dc689abd021af6fc38babdd7e3bfc2f03ece916081ffc4b` | pass |
+| `secret-scan` (Task 3, the commit the kit runs use) | 33843 | b3d3a2e | `563cfa07c3476adf9ced32e0190669835a9b0f3337a42b56da6d924d6d2ef698` | pass |
 
 ## Subaya and RyuSim issues
 
