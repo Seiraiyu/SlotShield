@@ -383,6 +383,12 @@ module ss_dma_tb;
     reg_wr(O_CTRL, 64'h3);
   endtask
 
+  // No test here takes a burst's data away, so no burst may end by C2H's STARVE limit (dma-starve
+  // does that on purpose). One that did would be a DMA fault that a patient test could miss.
+  a_no_starve: assert property (@(posedge clk) disable iff (!rst_n)
+    !u_a.u_dut.u_c2h.starved_q && !u_b.u_dut.u_c2h.starved_q)
+    else begin $error("a C2H burst starved"); `SS_CHECK(0, "no C2H burst starves") end
+
   // Everything posted is through; HEADs, counters and STATUS agree.
   task automatic finish(input int unsigned cmin, input int unsigned cmax);
     logic [63:0] v;
@@ -423,11 +429,19 @@ module ss_dma_tb;
   endtask
 
   // Soft reset: request it, wait for it, and check what it clears.
+  // How long it may take: the DMA first waits for every burst it has asked for. In t_reset (stall 30 %,
+  // up to 10 cycles of latency a burst) that is at worst about 360 cycles:
+  //   reads   4 of 32 beats and 2 of 8, one after another, a beat every 1.4 cycles:  272
+  //   writes  33 beats, then 24 responses one after another, 11.4 cycles each:       325
+  //   and 35 more for the spread of the random stalls (5 sigma) and the clear itself.
+  // A poll takes 3 cycles, so 150 polls are 450. That stays well under C2H's STARVE limit (1,024),
+  // so a reset that only ended because a burst starved still fails here; a_no_starve says so too.
+  localparam int RESET_POLLS = 150;
   task automatic soft_reset();
     logic [63:0] v;
     reg_wr(O_CTRL, 64'h100);
     v = 64'h100;
-    for (int i = 0; (i < 100) && v[8]; i++) reg_rd(O_CTRL, v);
+    for (int i = 0; (i < RESET_POLLS) && v[8]; i++) reg_rd(O_CTRL, v);
     `SS_CHECK_EQ(v, 64'd0, "soft reset finished: CTRL enables and request clear")
     expect_reg(O_STATUS, 64'd0, "soft reset: STATUS clear");
     expect_reg(O_H + 32'h10, 64'd0, "soft reset: H2C TAIL 0");
