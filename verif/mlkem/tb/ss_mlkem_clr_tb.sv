@@ -44,7 +44,7 @@ module ss_mlkem_clr_tb;
   logic [63:0] qd = '0;
   logic        rv, rv_eng, rv_gated, rr, rl;                // the response
   logic [63:0] rd;
-  logic        held = 1'b0, full = 1'b0, start = 1'b0, ld_done, sd_done, ib_we;
+  logic        kept = 1'b0, full = 1'b0, start = 1'b0, ld_done, sd_done, ib_we;
   logic [7:0]  ld_op, ld_err;
   logic [31:0] ld_tag;
   logic [8:0]  ib_wa, ob_ra;
@@ -53,7 +53,7 @@ module ss_mlkem_clr_tb;
 
   SsMlkemLoad u_load (
     .i_clk(clk), .i_rst_n(rst_eng_n),
-    .i_tvalid(qv), .o_tready(qr_eng), .i_tdata_sec(qd), .i_tlast(ql), .i_free(!held),
+    .i_tvalid(qv), .o_tready(qr_eng), .i_tdata_sec(qd), .i_tlast(ql), .i_free(!kept),
     .o_we(ib_we), .o_addr(ib_wa), .o_data_sec(ib_wd),
     .o_done(ld_done), .o_op(ld_op), .o_tag(ld_tag), .o_err(ld_err)
   );
@@ -72,14 +72,14 @@ module ss_mlkem_clr_tb;
     return {s, 23'd0, a};
   endfunction
 
-  // The banks, one job deep: held from the packet's end to its answer's last beat; full from RESPOND
+  // The banks, one job deep: kept from the packet's end to its answer's last beat; full from RESPOND
   // (a bad packet's own end) to that beat. And an output bank: two cycles from address to data.
   always @(posedge clk or negedge rst_eng_n) begin
     if (!rst_eng_n) begin
-      held <= 1'b0;
+      kept <= 1'b0;
       full <= 1'b0;
     end else begin
-      held <= (held || ld_done) && !sd_done;
+      kept <= (kept || ld_done) && !sd_done;
       full <= (full || start || (ld_done && (ld_err != ST_OK))) && !sd_done;
     end
   end
