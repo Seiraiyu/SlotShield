@@ -11,7 +11,11 @@
  * 2. <chains> random keygen -> encaps -> decaps -> tampered-decaps chains against the golden model
  *    (verif/golden/ss_mlkem.c), every 8th with a bad ek and a bad dk;
  * 3. every framing error, and a good job after them;
- * 4. the cycle model: per kind, job_cycles - sample_cycles is one value; tampered decaps = decaps.
+ * 4. the cycle model: job_cycles and sample_cycles are what ss_mlkem_prog_cycles predicts from the op and rho
+ *    alone, for every job, a tampered or refused one included;
+ * 5. the wait masks: no two micro-ops that share anything run together, with the units' real times and with
+ *    random ones, and a missing bit is found (hazards());
+ * 6. the occupancy gate (design 1828): keygen, encaps and decaps at most 6,721 cycles each on average.
  * Prints PROG_CHECK FAILED for a failed check (the first 20), PROG_CYCLES per kind and one
  * PROG_RESULT line; exits 1 on any error or on no checks. --corrupt flips one index byte of
  * ENCAPS's first SAMPLE micro-op (job neg-mlkem-prog), and the run must fail. */
@@ -19,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../golden/ss_fips202.h"
 #include "../../golden/ss_mlkem.h"
 #include "ss_mlkem_prog_exec.h"
 
@@ -26,12 +31,15 @@
 #define DKB SS_MLKEM768_DK_BYTES
 #define CTB SS_MLKEM768_CT_BYTES
 
+#define OCC_LIMIT 6721u /* design 1828, gate of 7.B: 5,983 x 1.1 + 140, eight engines at 100 MHz */
+
 enum { KG, EN, DE, DET, EKC, DKC, NKINDS };
 static const char *const KIND[NKINDS] = {"keygen", "encaps", "decaps", "decaps-tampered", "ekcheck", "dkcheck"};
 
 static unsigned long checks, errors, cases;
 static unsigned long kjobs[NKINDS];
-static uint32_t kfixed[NKINDS], kmin[NKINDS], kmax[NKINDS];
+static uint32_t kmin[NKINDS], kmax[NKINDS];
+static uint64_t ksum[NKINDS];
 
 static uint8_t req[SSMLKEM_REQ_WORDS_DECAPS * 8];
 static uint8_t rsp[SSMLKEM_RSP_WORDS_KEYGEN * 8];
@@ -86,19 +94,32 @@ static unsigned header(size_t len, unsigned words, unsigned op, uint32_t tag, un
   return (unsigned)(w1 & 0xFFu);
 }
 
-/* The cycle model per kind: job_cycles - sample_cycles must be one value. */
+/* rho as the job's own bytes give it: G(d || 3) for a keygen, the end of ek otherwise. */
+static const uint8_t *rho_of(unsigned op) {
+  static uint8_t g[64];
+  uint8_t in[33];
+  switch (op) {
+  case SSMLKEM_OP_KEYGEN:
+    memcpy(in, req + 8, 32);
+    in[32] = 3;
+    ss_sha3_512(g, in, sizeof in);
+    return g;
+  case SSMLKEM_OP_DECAPS: return req + 8 * SSMLKEM_IB_DK_RHO;
+  default: return req + 8 * SSMLKEM_IB_EK_RHO;
+  }
+}
+
+/* The cycle counters of the job just run are the ones predicted from public data. */
 static void record(int kind, unsigned long id) {
   uint64_t w1 = get64(rsp + 8);
-  uint32_t jc = (uint32_t)(w1 >> 32), sc = (uint32_t)((w1 >> 8) & 0xFFFFFFu);
-  check(jc > sc, "job_cycles above sample_cycles", id);
-  if (kjobs[kind]++ == 0) {
-    kfixed[kind] = jc - sc;
-    kmin[kind] = kmax[kind] = jc;
-    return;
-  }
-  check(jc - sc == kfixed[kind], "job_cycles - sample_cycles is one value per kind", id);
+  uint32_t jc = (uint32_t)(w1 >> 32), sc = (uint32_t)((w1 >> 8) & 0xFFFFFFu), pj = 0, ps = 0;
+  unsigned op = rsp[3];
+  check(ss_mlkem_prog_cycles(op, rho_of(op), &ps, &pj) == 0 && jc == pj && sc == ps,
+        "the counters are those predicted from op and rho", id);
+  if (kjobs[kind]++ == 0) kmin[kind] = kmax[kind] = jc;
   if (jc < kmin[kind]) kmin[kind] = jc;
   if (jc > kmax[kind]) kmax[kind] = jc;
+  ksum[kind] += jc;
 }
 
 /* ---- NIST vectors (verif/kat/vectors; format: verif/kat/tools/acvp2hex.py) ---- */
@@ -350,7 +371,55 @@ static void framing(void) {
   cases += sizeof bad / sizeof bad[0] + 2;
 }
 
+/* ---- The wait masks ---- */
+#define MAXU 128u
+
+/* One set of unit times: 0 the units' own with a random rho, 1 anything from 1 to 600 cycles, 2 one slow
+ * unit and the rest fast. A mask that only works because of today's latencies fails on 1 or 2. */
+static void unit_times(int how, unsigned n, const uint8_t rho[32], int first, uint32_t *t) {
+  unsigned slow = (unsigned)(rnd() % n);
+  for (unsigned i = 0; i < n; i++) {
+    if (how == 0) t[i] = ss_mlkem_prog_unit(first + (int)i, rho);
+    if (how == 1) t[i] = 1u + (uint32_t)(rnd() % 600u);
+    if (how == 2) t[i] = i == slow ? 5000u : 1u + (uint32_t)(rnd() % 8u);
+  }
+}
+
+static void hazards(void) {
+  static const unsigned OPS[] = {SSMLKEM_OP_KEYGEN, SSMLKEM_OP_ENCAPS, SSMLKEM_OP_DECAPS, SSMLKEM_OP_EKCHECK,
+                                 SSMLKEM_OP_DKCHECK};
+  uint32_t t[MAXU];
+  uint8_t rho[32];
+  for (unsigned o = 0; o < sizeof OPS / sizeof OPS[0]; o++) {
+    unsigned op = OPS[o], found = 0, bits = 0, n;
+    int first = ss_mlkem_prog_first(op);
+    for (n = 0; ss_mlkem_prog_wait(first + (int)n) >= 0; n++) check(n < MAXU, "a program fits MAXU", op);
+    for (int how = 0; how < 3; how++)
+      for (unsigned i = 0; i < 2000; i++) {
+        rbytes(rho, sizeof rho);
+        unit_times(how, n, rho, first, t);
+        check(ss_mlkem_prog_hazards(op, t, 0, 0) == 0, "no hazard", op * 100000ul + (unsigned)how * 10000ul + i);
+      }
+    /* Every wait bit, taken out one at a time: is there a set of times that turns it into a hazard? The rest
+     * are redundant (another bit of the same or an earlier micro-op already waits). */
+    for (unsigned i = 0; i < n; i++)
+      for (unsigned b = 0; b < SSMLKEM_N_UNITS; b++) {
+        unsigned hit = 0, m = 1u << b;
+        if (((unsigned)ss_mlkem_prog_wait(first + (int)i) & m) == 0) continue;
+        bits++;
+        for (unsigned r = 0; r < 600 && !hit; r++) {
+          unit_times(r % 2 == 0 ? 1 : 2, n, rho, first, t);
+          hit = ss_mlkem_prog_hazards(op, t, (unsigned)first + i, m) != 0;
+        }
+        found += hit;
+      }
+    check(found > 0, "a missing wait bit is found", op);
+    printf("PROG_HAZARDS op=%u micro_ops=%u wait_bits=%u needed=%u\n", op, n, bits, found);
+  }
+}
+
 int main(int argc, char **argv) {
+  double mean[NKINDS] = {0}, occ;
   if (argc < 4 || argc > 5 || (argc == 5 && strcmp(argv[4], "--corrupt") != 0)) {
     fprintf(stderr, "usage: ss-mlkem-prog-test <vectors dir> <chains> <seed> [--corrupt]\n");
     return 2;
@@ -364,18 +433,26 @@ int main(int argc, char **argv) {
   nist(argv[1]);
   chains(strtoul(argv[2], NULL, 10), strtoull(argv[3], NULL, 10));
   framing();
+  hazards();
   for (int k = 0; k < NKINDS; k++) {
     check(kjobs[k] > 0, "every kind ran", (unsigned long)k);
-    printf("PROG_CYCLES kind=%s jobs=%lu job_cycles=%lu..%lu job_minus_sample=%lu\n", KIND[k],
-           kjobs[k], (unsigned long)kmin[k], (unsigned long)kmax[k], (unsigned long)kfixed[k]);
+    if (kjobs[k] == 0) continue;
+    mean[k] = (double)ksum[k] / (double)kjobs[k];
+    printf("PROG_CYCLES kind=%s jobs=%lu job_cycles=%lu..%lu mean=%.1f\n", KIND[k], kjobs[k], (unsigned long)kmin[k],
+           (unsigned long)kmax[k], mean[k]);
   }
-  check(kfixed[DET] == kfixed[DE], "tampered decaps takes as long as decaps", 0);
-  /* The two kinds with no SAMPLE, by hand from ssMlkemPkg's pinned model (plan 5.B Task 2):
-   * ekcheck is 3 DECODE_12s; dkcheck is HASH (SHA3-256 of 1184 bytes, 4 words out: ss 2's formula
-   * gives 1 + 148 + 1 + 24*9 + 4 = 370) then CMP of 4 words. */
-  check(kfixed[EKC] == 3u * (128u + SSMLKEM_LAT_DEC_C + SSMLKEM_LAT_SEQ), "ekcheck cycles are 3 DECODEs (405)", 0);
-  check(kfixed[DKC] == (SSMLKEM_LAT_HASH_C + 370u + SSMLKEM_LAT_SEQ) + (4u + SSMLKEM_LAT_MOVE_C + SSMLKEM_LAT_SEQ),
-        "dkcheck cycles are HASH + CMP (386)", 0);
+  /* The two kinds with no SAMPLE, by hand from ssMlkemPkg's pinned model. ekcheck: three DECODE_12s, one
+   * unit, so one after another, and RESPOND waits for the last. dkcheck: HASH (SHA3-256 of 1184 bytes, 4
+   * words out: 1 + 148 + 1 + 24*9 + 4 = 370, ss 2's formula) then CMP of 4 words. Each is LAT_SEQ more than the
+   * sum was when units ran one at a time, because RESPOND's own start is now counted. */
+  check(kmin[EKC] == 3u * (128u + SSMLKEM_LAT_DEC_C + SSMLKEM_LAT_SEQ) + SSMLKEM_LAT_SEQ && kmax[EKC] == kmin[EKC],
+        "ekcheck cycles are 3 DECODEs (407)", 0);
+  check(kmin[DKC] == (SSMLKEM_LAT_HASH_C + 370u + SSMLKEM_LAT_SEQ) + (4u + SSMLKEM_LAT_MOVE_C + SSMLKEM_LAT_SEQ) +
+                         SSMLKEM_LAT_SEQ && kmax[DKC] == kmin[DKC], "dkcheck cycles are HASH + CMP (388)", 0);
+  /* The gate: an engine kept busy takes job_cycles + LAT_NEXT + 1 a job. */
+  occ = (mean[KG] + mean[EN] + mean[DE]) / 3.0 + SSMLKEM_LAT_NEXT + 1.0;
+  printf("PROG_OCCUPANCY mean=%.1f limit=%u\n", occ, OCC_LIMIT);
+  check(occ > 0.0 && occ <= OCC_LIMIT, "keygen, encaps and decaps occupy the engine for at most 6721 cycles each", 0);
   check(ss_prog_faults == 0, "no program faults", 0);
   printf("PROG_RESULT cases=%lu checks=%lu errors=%lu\n", cases, checks, errors);
   return (errors != 0 || checks == 0) ? 1 : 0;

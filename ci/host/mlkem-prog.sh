@@ -4,12 +4,12 @@
 #
 # ci/host/mlkem-prog.sh: the mlkem-prog check (design 1738, "Program-level KAT"; plan ss 5.A).
 # Runs on Subaya's host lane, with no simulator and no hardware:
-#   1. rtl/mlkem/tools/mlkem_prog.py --selftest: the static checks refuse five bad programs; then
-#      --check: the program passes those checks, and the three files it generates equal a fresh run;
+#   1. rtl/mlkem/tools/mlkem_prog.py --selftest: the static checks refuse twelve bad programs and schedules;
+#      then --check: the program and its wait masks pass, and the files it generates equal a fresh run;
 #   2. the golden model and the interpreter build (our files with -Wall -Wextra -Werror, and no -I:
 #      their includes are relative, as the DPI build in ss 5.B's jobs needs);
 #   3. ss-mlkem-prog-test: every NIST ML-KEM-768 case, 1000 random chains (seed 1), the framing
-#      errors and the cycle model.
+#      errors, the cycle model, and the wait masks under random unit times (plan 7.B).
 # --corrupt runs step 3 with one micro-op corrupted (job neg-mlkem-prog), which must fail.
 # Ends with one line: REPO_CHECK name=<job> result=pass|fail|error
 set -u
