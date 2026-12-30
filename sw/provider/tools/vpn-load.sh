@@ -27,6 +27,7 @@ pair() { # pair <k> <sessions>
     # comes before that loses its first packet, gives up after hand-window and starts again, with a new key pair
     i=0
     while ! grep -q "$at" /proc/net/udp && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    : > "$W/$1.log" # now, not when the client starts: the first look must not find the last client's log
     # shellcheck disable=SC2086
     env ${VPN_ENV:-} OPENSSL_CONF="${VPN_CONF:-/dev/null}" "$O" --config "$C$1.conf" > "$W/$1.log" 2>&1 &
     c=$! i=0
