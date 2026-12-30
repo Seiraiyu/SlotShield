@@ -46,8 +46,8 @@ static void check(struct kat_run *r, const struct kat_job *j, int ok, const char
 
 int kat_setup(struct kat_run *r) {
   r->id = r->d.rd(r->d.ctx, SSDMA_OFF_R_ID);
-  if (ssdma_id_version(r->id) != 3) {
-    kat_note(r, "BAR0 ID is not SSPC v3 (0x5353504300000003), which mlkem-image and the v3 loopback both read: a wrong or older image");
+  if (ssdma_id_version(r->id) < 3) {
+    kat_note(r, "BAR0 ID is not SSPC v3 or v4 (0x5353504300000003 or 4), which mlkem-image and the loopback both read: a wrong or older image");
     return -1;
   }
   if (ssdma_reset(&r->d, 100)) {

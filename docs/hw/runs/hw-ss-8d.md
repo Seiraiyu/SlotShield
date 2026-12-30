@@ -9,7 +9,7 @@ This was a short session on build 1050, with one engine. A longer one follows on
 | | |
 |---|---|
 | Image | build 1050: one engine at 100 MHz, `.job` sha256 `3c59da3d92a12f539de67d4dc860160ce2f94ce442ef8e0cab730f6e107736c6`, programmed by hw run 705 just before |
-| Commit | 35cfcc5 (tag `evidence/ss-8d-kit`): driver, library, provider and scripts. An independent Claude session reviewed it before the run |
+| Commit | 35cfcc5 (tag `evidence/ss-8d-kit`): driver, library, provider and scripts. **The driver is the one before ss 7.C,** which came into this branch after the run. An independent Claude session reviewed the commit before the run |
 | Archive | host run 36034, `STACK_SUMS` `9eb63def887aeac88a31ac197816f22e9d621d9d93890a6b7ea64fe67b524447`: HAProxy 3.4.11, OpenVPN 2.7.10, OpenSSL 3.5.10 and our provider |
 | Host | bc2, as in [`hw-ss-8c.md`](hw-ss-8c.md). Boot id `d84e92eb-bb29-4b88-8f8e-93b9e9db1f8b` before, between and after the steps |
 
@@ -44,6 +44,7 @@ This was a short session on build 1050, with one engine. A longer one follows on
 ## What this doesn't show
 
 - **A card that is lost and comes back under a running server.** No load ran in 8.C either when the card returned. It is tested on the fake card (`tls-kit`, `tls-kit-apps`), and comes in the next session.
+- **TLS with ss 7.C's driver and library** (interface version 4). That driver has run on this image (`hw-649-706.md`), but not under the provider. The next session does it.
 - **An OpenVPN handshake that itself meets a card reset.** Nothing in this session resets the card. The rehearsals reset it beside OpenVPN, but no handshake of OpenVPN's own was hit.
 - **More than 256 new threads at once.** The provider's README calculates a limit of roughly 400.
 - **Any speed or CPU cost** of HAProxy or OpenVPN, or anything about an image with more engines.

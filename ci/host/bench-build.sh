@@ -82,7 +82,7 @@ grep '^MLKEM_KAT_TEST' "$TMP/kat-test.txt"
 K="$B/ssmlkem-kat --vectors $ROOT/verif/kat/vectors --chains 50"
 for mode in id nist chains red resets all; do
   if ! $K --fake engine --mode "$mode" > "$TMP/kat-$mode.txt" 2>&1 \
-     || ! grep -q "^SSMLKEM_RESULT mode=$mode id=0x5353504300000003 .*errors=0" "$TMP/kat-$mode.txt"; then
+     || ! grep -q "^SSMLKEM_RESULT mode=$mode id=0x5353504300000004 .*errors=0" "$TMP/kat-$mode.txt"; then
     cat "$TMP/kat-$mode.txt"
     out fail "ssmlkem-kat --fake engine --mode $mode"
     exit 1

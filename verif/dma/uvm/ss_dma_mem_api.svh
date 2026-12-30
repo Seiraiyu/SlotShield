@@ -16,6 +16,13 @@ virtual class ss_dma_mem_api extends uvm_object;
   pure virtual function void set_err(longint unsigned a, bit rd, bit wr);
   pure virtual function void clear_err();
   pure virtual function void set_timing(int unsigned stall_pct, int unsigned lat_max);
+  // PF_PCIE's port: cycles from a read's address to its data, and reads accepted ahead (ss 7.C).
+  pure virtual function void set_port(int unsigned lat, int unsigned reads);
+  // Both twins: C2H's FIFO runs dry in the middle of its next burst, until turned off (ss 7.C).
+  pure virtual function void starve(bit on);
+  // The same, but the data comes back in the very cycle C2H gives up, with WREADY low. starve(0) ends it.
+  pure virtual function void starve_late();
+  pure virtual function int unsigned starve_late_hits();    // times that cycle was met, WVALID high
   pure virtual function bit twin_on();                                              // +twin
   pure virtual function longint unsigned lockstep_cycles();                         // cycles compared
   pure virtual function longint unsigned irq_count();                               // twin A's o_irq pulses (ss 6.B)

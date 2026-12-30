@@ -42,7 +42,7 @@ struct kat_run {
 };
 
 void kat_note(struct kat_run *r, const char *msg);
-int kat_setup(struct kat_run *r); /* ID (exactly SSPC v3), soft reset, rings, enable; 0 or -1 */
+int kat_setup(struct kat_run *r); /* ID (SSPC v3 or v4), soft reset, rings, enable; 0 or -1 */
 void kat_req(struct kat_job *j, unsigned op, const uint8_t *a, size_t an, const uint8_t *b, size_t bn);
 int kat_batch(struct kat_run *r, struct kat_job *j, unsigned n); /* 0 when every answer came back */
 int kat_nist(struct kat_run *r, const char *dir);

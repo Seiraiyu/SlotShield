@@ -111,7 +111,7 @@ expect "probe: our device, alone in group 7" 0 "device=0000:03:00.0" "group=7" "
 run enum
 expect "enum: 5GT/s x4, BAR0 assigned, ID read" 0 "result=pass" "speed=5GT/s" "width=x4" "bar0=6000000000" "loop_id=0"
 check "enum: rescan, lnk, bind, lnk in that order" "$(tr '\n' ' ' < "$T/calls")" "rescan lnk bind lnk "
-check "enum: the ID register in the capture" "$(grep -c 'id=0x5353504300000003' "$T/run/out/ssdma-id.txt")" 1
+check "enum: the ID register in the capture" "$(grep -c 'id=0x5353504300000004' "$T/run/out/ssdma-id.txt")" 1
 lspci_file 5GT/s x1 6000000000
 run enum
 expect "enum: a x1 link fails" 1 "detail=link_width" "width=x1"

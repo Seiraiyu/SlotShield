@@ -100,7 +100,7 @@ case $m in
       if [ -e "$FAKE/kat-count" ]; then n=$(cat "$FAKE/kat-count"); fi
     fi
     echo "submitted ${n% *}, completed ${n% *}, timeouts 0, resets 0, ring errors 0, irqs ${n#* }"
-    echo "SSLIB_RESULT mode=info image=$im regs=3 slots=256 drvmode=$dm errors=0" ;;
+    echo "SSLIB_RESULT mode=info image=$im regs=$(cat "$FAKE/regs") slots=256 drvmode=$dm errors=0" ;;
   loop)
     if [ "$2" = 100000 ]; then
       sleep 1
@@ -181,6 +181,7 @@ check() { # check <name> <got> <want>
 
 probe='2026-12-28T10:00:00-0500 bc2 kernel: slotshield 0000:85:00.0: slotshield0: SSPC v3, loopback image, 256 slots, interrupt mode'
 echo "$probe" > "$T/probe-line"
+echo 3 > "$T/regs"
 : > "$T/kernel.txt"
 : > "$T/make.txt"
 echo 1 > "$T/busy-rc"
@@ -206,6 +207,15 @@ run info "$A"
 expect "info: loaded, bound, 5GT/s x4, the tool's view" 0 "result=pass" "speed=5GT/s" "width=x4" "info=0" "kernel_bad=0 dmar=0 probe=2 id_reset=0 id_reset_fail=0 card_reset_lines=0 card_lost=0 busmaster=off"
 check "info: unload, load, bind, lnk, then unload and lnk at the end" "$(cut -d' ' -f1 "$T/calls" | tr '\n' ' ')" "drv-unload drv-load drv-bind lnk drv-unload lnk "
 check "info: drv-load gets the commit and no words" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
+echo "$probe" | sed 's/v3/v4/' > "$T/probe-line"
+echo 4 > "$T/regs"
+run info "$A"
+expect "info: register map v4 too" 0 "result=pass" "probe=2"
+echo 5 > "$T/regs"
+run info "$A"
+expect "info: a map this script doesn't know fails it" 1 "detail=info_fields"
+echo "$probe" > "$T/probe-line"
+echo 3 > "$T/regs"
 run info "$A" poll
 expect "info poll: poll mode" 0 "result=pass"
 check "info poll: drv-load gets poll" "$(grep '^drv-load' "$T/calls")" "drv-load $A poll"
@@ -383,6 +393,35 @@ echo 1 > "$T/busy-rc"
 run modes "$A"
 expect "modes: interrupt then poll" 0 "result=pass" "rate-irq=0" "latency-irq=0" "rate-poll=0" "latency-poll=0" "msi_during_rate=0" "probe=4"
 check "modes: drv-load without, then with poll" "$(grep '^drv-load' "$T/calls" | tr '\n' ';')" "drv-load $A;drv-load $A poll;"
+
+# cost: a release build only, one process and then four
+run cost "$A" debug
+expect "cost: refused on a debug build" 1 "detail=cost_needs_release"
+check "cost: nothing loaded" "$(cat "$T/calls")" ""
+run cost "$A"
+expect "cost: rate and latency, one process and four" 0 "result=pass" "rate=0" "latency=0" "rate-4=0" "latency-4=0"
+check "cost: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;rate 200000;latency 10000;procs 4 rate 50000;procs 4 latency 10000;"
+
+# times: a debug build only
+run times "$A"
+expect "times: refused without debug" 1 "detail=times_needs_debug"
+run times "$A" debug
+expect "times: on a debug build" 0 "result=pass" "times=0" "times-low=0"
+check "times: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;times 200000;times-low 100000;"
+echo 4 > "$T/regs"
+run times "$A" debug
+expect "times: a v4 image" 0 "result=pass" "times=0" "hold-0=0" "times-0=0" "hold-10=0" "times-10=0" "hold-50=0" "times-50=0" "latency-4=0" "latency-4-0=0" "latency-4-50=0" "times-low-50=0"
+check "times: with every hold-off" "$(tr '\n' ';' < "$T/tool-calls")" "info;times 200000;times-low 100000;procs 4 latency 10000;holdoff 0;times 200000;times-low 100000;procs 4 latency 10000;holdoff 10;times 200000;times-low 100000;procs 4 latency 10000;holdoff 50;times 200000;times-low 100000;procs 4 latency 10000;"
+echo 3 > "$T/regs"
+
+# idle: a debug build only, in interrupt and in poll mode
+run idle "$A"
+expect "idle: refused without debug" 1 "detail=idle_needs_debug"
+run idle "$A" debug
+expect "idle: interrupt mode" 0 "result=pass" "idle=0"
+check "idle: the tool's calls" "$(tr '\n' ';' < "$T/tool-calls")" "info;idle 20;"
+run idle "$A" poll debug
+expect "idle: poll mode" 0 "result=pass" "idle=0"
 
 # handback: the driver, then VFIO, then the driver again
 run handback "$A"

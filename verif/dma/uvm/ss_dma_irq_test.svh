@@ -7,7 +7,8 @@
 // access types; LINK[15:8] shows the bench's i_irq_hw (+irq_hw=); no pulse while IRQ_EN is 0;
 // the edge an IRQ_EN write makes with something pending; no pulse while IRQ_PEND stays set; RW1C;
 // the NAPI loop (reap, clear, reap) under random traffic losing nothing; a halt raises
-// IRQ_PEND[1] and one pulse; soft reset clears both registers.
+// IRQ_PEND[1] and one pulse; soft reset clears both registers. And IRQ_HOLD (v4, ss 7.C): the first
+// interrupt goes at once, the next waits for the hold-off, one whose cause is cleared never goes.
 class ss_dma_irq_test extends ss_dma_base_test;
   `uvm_component_utils(ss_dma_irq_test)
 
@@ -47,7 +48,7 @@ class ss_dma_irq_test extends ss_dma_base_test;
     seen = env.mem.irq_count();
 
     // The ID, reset values, access types, LINK[15:8].
-    h.expect_reg(rm.id, 64'h5353_5043_0000_0003, "ID reads SSPC v3");
+    h.expect_reg(rm.id, 64'h5353_5043_0000_0004, "ID reads SSPC v4");
     h.expect_reg(rm.irq_en, 0, "IRQ_EN resets to 0");
     h.expect_reg(rm.irq_pend, 0, "IRQ_PEND resets to 0");
     h.expect_reg(rm.link, {48'd0, 8'(hw), 8'h11}, "LINK[15:8] shows i_irq_hw, LINK[4:0] the LTSSM");
@@ -125,6 +126,37 @@ class ss_dma_irq_test extends ss_dma_base_test;
     msi += pulses();
     ss_check(lost == 0, $sformatf("NAPI loop: IRQ_PEND[0] never set without a pulse since the last clear (%0d pulses, %0d packets)", msi, eops));
     ss_check((msi > 10) && (msi <= eops), $sformatf("NAPI loop: %0d pulses for %0d packets: some, never more than completions", msi, eops));
+
+    // The hold-off, 10 us = 1000 cycles. The twin's a_irq_edge checks each pulse's cycle.
+    h.expect_reg(rm.irq_hold, 0, "IRQ_HOLD is 0 so far");
+    h.init(4, 3);
+    h.wr(rm.irq_hold, 64'd10);
+    h.wr(rm.irq_en, 64'h1);
+    void'(pulses());
+    one_packet(64);
+    wait_pend(64'h1, "hold-off: a completion");
+    h.cycles(4);
+    ss_check(pulses() == 1, "hold-off: the first interrupt goes at once");
+    h.wr(rm.irq_pend, 64'h1);
+    one_packet(64);
+    wait_pend(64'h1, "hold-off: a second completion within it");
+    h.cycles(4);
+    ss_check(pulses() == 0, "hold-off: no interrupt yet");
+    h.cycles(1000);
+    ss_check(pulses() == 1, "hold-off: it goes when the hold-off is over");
+    h.wr(rm.irq_pend, 64'h1);
+    one_packet(64);
+    wait_pend(64'h1, "hold-off: a third completion");
+    h.wr(rm.irq_pend, 64'h1);
+    h.cycles(1100);
+    ss_check(pulses() == 0, "hold-off: cleared before it was over, so nothing goes");
+    one_packet(64);
+    wait_pend(64'h1, "hold-off: a fourth, long after");
+    h.cycles(4);
+    ss_check(pulses() == 1, "hold-off: at once again");
+    h.finish(64, 64);
+    h.soft_reset();
+    h.expect_reg(rm.irq_hold, 0, "soft reset clears IRQ_HOLD");
 
     // A halt: a zeroed H2C descriptor halts H2C with ERR_LEN (as dma-regs does). IRQ_PEND[1] sets
     // and, with IRQ_EN[1], one pulse. Fault on purpose: the scoreboard's wire checks are off.

@@ -40,7 +40,7 @@ static void up(unsigned log2) {
     printf("FAIL: the fake did not initialise\n");
     exit(1);
   }
-  T(ssdma_check_id(&d) == 0, "BAR0 ID is SSPC v3 (the fake's default)");
+  T(ssdma_check_id(&d) == 0, "BAR0 ID is SSPC v4 (the fake's default)");
   T(ssdma_reset(&d, 10) == 0, "soft reset finishes");
   T(ssdma_ring_init(&d, &h, SSDMA_OFF_R_H2C_BLK, log2, 0) == 0, "H2C ring set up");
   T(ssdma_ring_init(&d, &c, SSDMA_OFF_R_C2H_BLK, log2, 0x20000) == 0, "C2H ring set up");
@@ -82,11 +82,12 @@ static void test_map(void) {
     "RING_BASE, RING_LOG2, TAIL, HEAD at +0x00..+0x18");
   T(SSDMA_OFF_C_BYTES == 0x20 && SSDMA_OFF_C_BUSY == 0x28 && SSDMA_OFF_C_ERR == 0x30,
     "BYTES, BUSY_CYCLES, ERR at +0x20..+0x30");
-  T(SSDMA_ID_VALUE == 0x5353504300000003ull && SSDMA_DESC_BYTES == 32 && SSDMA_MAX_LEN == 65536,
+  T(SSDMA_ID_VALUE == 0x5353504300000004ull && SSDMA_DESC_BYTES == 32 && SSDMA_MAX_LEN == 65536,
     "ID value, descriptor size, largest buffer");
   T(SSDMA_ST_DONE == 0x80000000u && SSDMA_ST_ERR == 0x40000000u && SSDMA_ST_EOP == 0x20000000u,
     "status bits 31, 30, 29");
-  T(SSDMA_ERR_LEN == 1 && SSDMA_ERR_ADDR == 2 && SSDMA_ERR_FETCH == 3 && SSDMA_ERR_DATA == 4,
+  T(SSDMA_ERR_LEN == 1 && SSDMA_ERR_ADDR == 2 && SSDMA_ERR_FETCH == 3 && SSDMA_ERR_DATA == 4 &&
+        SSDMA_ERR_STATUS == 5 && SSDMA_ERR_STARVED == 6,
     "error codes");
 }
 
@@ -205,8 +206,9 @@ static void test_reset_counters(void) {
 static void test_versions(void) {
   T(ssdma_id_version(0x5353504300000002ull) == 2, "SSPC v2 accepted (build 912)");
   T(ssdma_id_version(0x5353504300000003ull) == 3, "SSPC v3 accepted");
-  T(ssdma_id_version(0x5353504300000001ull) < 0 && ssdma_id_version(0x5353504300000004ull) < 0,
-    "SSPC v1 and v4 refused");
+  T(ssdma_id_version(0x5353504300000004ull) == 4, "SSPC v4 accepted (plan 7.C)");
+  T(ssdma_id_version(0x5353504300000001ull) < 0 && ssdma_id_version(0x5353504300000005ull) < 0,
+    "SSPC v1 and v5 refused");
   T(ssdma_id_version(0) < 0 && ssdma_id_version(~0ull) < 0, "0 and all-ones refused");
   up(4);
   f.version = 2;
@@ -226,6 +228,10 @@ static void test_irq(void) {
   T(rd(SSDMA_OFF_R_IRQ_EN) == 0 && rd(SSDMA_OFF_R_IRQ_PEND) == 0, "IRQ_EN and IRQ_PEND reset to 0");
   d.wr(d.ctx, SSDMA_OFF_R_IRQ_EN, 0xff);
   T(rd(SSDMA_OFF_R_IRQ_EN) == 3, "IRQ_EN keeps bits [1:0]");
+  T(rd(SSDMA_OFF_R_IRQ_HOLD) == 0, "IRQ_HOLD resets to 0 (plan 7.C)");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_HOLD, 0xffff);
+  T(rd(SSDMA_OFF_R_IRQ_HOLD) == 0x3ff, "IRQ_HOLD keeps bits [9:0]");
+  d.wr(d.ctx, SSDMA_OFF_R_IRQ_HOLD, 0);
   d.wr(d.ctx, SSDMA_OFF_R_IRQ_EN, 0);
   d.wr(d.ctx, SSDMA_OFF_R_IRQ_PEND, 3);
   T(rd(SSDMA_OFF_R_IRQ_PEND) == 0, "IRQ_PEND can't be set by a write");

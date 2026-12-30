@@ -37,7 +37,12 @@ MODULE_PARM_DESC(job_timeout_ms, "a job not back in this time resets the card (d
 
 static bool use_irq = true;
 module_param_named(irq, use_irq, bool, 0444);
-MODULE_PARM_DESC(irq, "use the card's MSI on a v3 image; 0 forces poll mode (default 1)");
+MODULE_PARM_DESC(irq, "use the card's MSI on a v3 or v4 image; 0 forces poll mode (default 1)");
+
+static unsigned int irq_hold_us = 20;
+module_param(irq_hold_us, uint, 0444);
+MODULE_PARM_DESC(irq_hold_us,
+		 "v4 image: least microseconds between two interrupts, 0 to 1023 (default 20)");
 
 static DEFINE_IDA(ss_ida);
 
@@ -48,8 +53,11 @@ static_assert(SS_RING_BUF_BYTES == SS_MAX_JOB_BYTES);
 static u64 ss_mmio_rd(void *ctx, u32 off)
 {
 	struct ssd *d = ctx;
+	u64 t = ss_t0(d), v = readq(d->bar + off);
 
-	return readq(d->bar + off);
+	ss_t1(&d->t.mmio_ns, t);
+	ss_tn(d, &d->t.mmio_reads, 1);
+	return v;
 }
 
 static void ss_mmio_wr(void *ctx, u32 off, u64 val)
@@ -135,6 +143,13 @@ static void ss_free_dma(struct ssd *d)
 			dma_free_coherent(dev, (size_t)n * SSDMA_DESC_BYTES, d->mem.desc[ch],
 					  (dma_addr_t)d->mem.desc_bus[ch]);
 	}
+	for (i = 0; i < SS_SPARES; i++) {
+		if (!d->spare[i])
+			continue;
+		memzero_explicit(d->spare[i], SS_RING_BUF_BYTES);
+		dma_free_coherent(dev, SS_RING_BUF_BYTES, d->spare[i], (dma_addr_t)d->spare_bus[i]);
+		d->spare[i] = NULL;
+	}
 	kfree(d->jobs);
 	d->jobs = NULL;
 	memset(&d->mem, 0, sizeof(d->mem));
@@ -173,6 +188,13 @@ static int ss_alloc_dma(struct ssd *d)
 			d->mem.buf_bus[ch][i] = bus;
 		}
 	}
+	/* SUBMIT's spares (ss 7.C): ss_ring_post() trades them for the slots' own */
+	for (i = 0; i < SS_SPARES; i++) {
+		d->spare[i] = dma_alloc_coherent(dev, SS_RING_BUF_BYTES, &bus, GFP_KERNEL);
+		if (!d->spare[i])
+			return -ENOMEM;
+		d->spare_bus[i] = bus;
+	}
 	return 0;
 }
 
@@ -207,6 +229,9 @@ static int ss_irq_on(struct ssd *d)
 	if (ret)
 		goto err_vec;
 	mutex_lock(&d->lock);
+	if (d->ring.version >= 4 &&
+	    ss_ring_irq_hold(&d->ring, min(irq_hold_us, SS_RING_HOLD_MAX)))
+		dev_warn(&pdev->dev, "no interrupt hold-off\n");
 	ret = ss_ring_irq_enable(&d->ring, SSDMA_IRQ_C2H | SSDMA_IRQ_HALT);
 	mutex_unlock(&d->lock);
 	if (ret) {
@@ -268,7 +293,9 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		return -ENOMEM;
 	kref_init(&d->kref);
 	mutex_init(&d->lock);
+	mutex_init(&d->sub);
 	INIT_LIST_HEAD(&d->files);
+	INIT_LIST_HEAD(&d->wakes);
 	init_waitqueue_head(&d->kick);
 	d->pdev = pdev;
 
@@ -364,12 +391,12 @@ static int ss_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	ret = misc_register(&d->misc);
 	if (ret)
 		goto err_thread;
-	dev_info(&pdev->dev, "%s: SSPC v%d, %s image, %u slots, %s mode\n", d->name,
+	dev_info(&pdev->dev, "%s: SSPC v%d, %s image, %u slots, %s mode, hold-off %u us\n", d->name,
 		 d->ring.version, ss_image_name(d->image), d->ring.n,
-		 d->irq ? "interrupt" : "poll");
+		 d->irq ? "interrupt" : "poll", d->ring.irq_hold_us);
 #ifdef SS_DEBUG
 	dev_info(&pdev->dev,
-		 "%s: debug build: SS_IOC_DBG_HOLD and SS_IOC_DBG_RESET are available\n",
+		 "%s: debug build: the SS_IOC_DBG_* ioctls are available\n",
 		 d->name);
 #endif
 	return 0;
@@ -407,10 +434,12 @@ static void ss_remove(struct pci_dev *pdev)
 	ss_mark_dead(d);		/* the soft reset also clears IRQ_EN */
 	mutex_unlock(&d->lock);
 	ss_irq_off(d);			/* waits for a running handler, which sees dead */
+	mutex_lock(&d->sub);		/* a SUBMIT still copying into a spare finishes first */
 	mutex_lock(&d->lock);
 	ss_dma_off(d);			/* already so since ss_mark_dead(); cheap to repeat */
 	ss_free_dma(d);
 	mutex_unlock(&d->lock);
+	mutex_unlock(&d->sub);
 	pci_iounmap(pdev, d->bar);
 	pci_release_region(pdev, 0);
 	pci_disable_device(pdev);

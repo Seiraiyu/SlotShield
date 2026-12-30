@@ -15,11 +15,13 @@
 // while RVALID waits (AXI4 A3.2.1) even though the counters keep moving.
 // No secrets pass through it (not engine RTL).
 // v3 (ss 6.B): IRQ_EN (RW, [1:0]) and IRQ_PEND (RW1C, [1:0]) with o_irq, and LINK[15:8] = i_irq_hw.
+// v4 (ss 7.C): IRQ_HOLD (RW, [9:0]), the least time between two interrupts, in microseconds.
 `default_nettype none
 module SsDmaRegs #(
   parameter int unsigned ADDR_W     = 32,
   parameter int unsigned ID_W       = 4,
-  parameter int unsigned DMA_ADDR_W = 32
+  parameter int unsigned DMA_ADDR_W = 32,
+  parameter int unsigned CLK_MHZ    = 100    // i_clk in MHz: IRQ_HOLD counts microseconds
 ) (
   input  var logic              i_clk,
   input  var logic              i_rst_n,
@@ -84,7 +86,7 @@ module SsDmaRegs #(
   output var logic [15:0]       o_c_tail,
   output var logic              o_stop,
   output var logic              o_clr,
-  output var logic              o_irq         // ss 6.B: one cycle per rising edge of |(IRQ_PEND & IRQ_EN)
+  output var logic              o_irq         // ss 6.B: one cycle per interrupt (see "interrupts" below)
 );
   import ssDmaPkg::*;
 
@@ -291,10 +293,14 @@ module SsDmaRegs #(
   // ── interrupts (ss 6.B; design 1765, "Completion interrupts in the DMA") ─────────────────────
   // IRQ_PEND[0] is set by C2H's EOP status write (its B came back OKAY), IRQ_PEND[1] by the rising
   // edge of either channel's halt. Writing 1 clears a bit, and a clear wins over a set in the same
-  // cycle: that set's status is already in host memory and the driver reaps after its clear (plan
+  // cycle: PF_PCIE has that set's status by then, and the driver reaps after its clear (plan
   // 6.B Decision 3). IRQ_EN keeps bits [1:0]. o_irq is one cycle on each rising edge of
   // |(IRQ_PEND & IRQ_EN), including the edge an IRQ_EN write makes while something is pending.
-  // o_clr clears both. Public inputs only: no _sec net reaches them.
+  // IRQ_HOLD (v4, ss 7.C; design 1828) spaces interrupts: after one, the next waits until IRQ_HOLD
+  // microseconds have passed. An edge in that time is owed, and goes out when the time is up. If
+  // the host clears IRQ_PEND first, nothing is owed: it has seen the completions. So the first
+  // answer after a quiet time interrupts at once, and 0 (the reset value) is v3's behaviour.
+  // o_clr clears all three. Public inputs only: no _sec net reaches them.
   logic [1:0]  irq_en_q;
   logic [1:0]  irq_pend_q;
   logic        halt_q;      // either channel halted, last cycle
@@ -306,6 +312,13 @@ module SsDmaRegs #(
   logic [1:0]  en_nx;
   logic        lvl_nx;
   logic [63:0] nv_irq_en;
+  logic [63:0] nv_irq_hold;
+  logic [9:0]  irq_hold_q;  // IRQ_HOLD, microseconds
+  logic        owed_q;      // an edge that IRQ_HOLD is keeping back
+  logic        owe;
+  logic        fire;
+  logic [9:0]  gap_q;       // microseconds until the next interrupt may go
+  logic [7:0]  us_q;        // cycles left in this microsecond
 
   assign nv_irq_en = ({62'd0, irq_en_q} & ~wmask) | (i_wdata & wmask);
   assign irq_set   = {(i_h_halted || i_c_halted) && !halt_q, i_c_eop_done};
@@ -313,6 +326,9 @@ module SsDmaRegs #(
   assign pend_nx   = (irq_pend_q | irq_set) & ~irq_clr;
   assign en_nx     = (wbeat && (widx == R_IRQ_EN)) ? nv_irq_en[1:0] : irq_en_q;
   assign lvl_nx    = |(pend_nx & en_nx);
+  assign nv_irq_hold = ({54'd0, irq_hold_q} & ~wmask) | (i_wdata & wmask);
+  assign owe       = lvl_nx && (owed_q || !lvl_q);
+  assign fire      = owe && (gap_q == 10'd0);
   assign o_irq     = irq_q;
 
   always_ff @(posedge i_clk, negedge i_rst_n) begin
@@ -322,18 +338,38 @@ module SsDmaRegs #(
       halt_q     <= 1'b0;
       lvl_q      <= 1'b0;
       irq_q      <= 1'b0;
+      irq_hold_q <= '0;
+      owed_q     <= 1'b0;
+      gap_q      <= '0;
+      us_q       <= '0;
     end else if (clr_q) begin
       irq_en_q   <= 2'b00;
       irq_pend_q <= 2'b00;
       halt_q     <= i_h_halted || i_c_halted;
       lvl_q      <= 1'b0;
       irq_q      <= 1'b0;
+      irq_hold_q <= '0;
+      owed_q     <= 1'b0;
+      gap_q      <= '0;
+      us_q       <= '0;
     end else begin
       irq_en_q   <= en_nx;
       irq_pend_q <= pend_nx;
       halt_q     <= i_h_halted || i_c_halted;
       lvl_q      <= lvl_nx;
-      irq_q      <= lvl_nx && !lvl_q;
+      irq_q      <= fire;
+      irq_hold_q <= (wbeat && (widx == R_IRQ_HOLD)) ? nv_irq_hold[9:0] : irq_hold_q;
+      owed_q     <= owe && !fire;
+      if (fire) begin
+        gap_q <= irq_hold_q;
+        us_q  <= 8'(CLK_MHZ - 1);
+      end else if (gap_q != 10'd0) begin
+        gap_q <= (us_q == 8'd0) ? (gap_q - 10'd1) : gap_q;
+        us_q  <= (us_q == 8'd0) ? 8'(CLK_MHZ - 1) : (us_q - 8'd1);
+      end else begin
+        gap_q <= gap_q;
+        us_q  <= us_q;
+      end
     end
   end
 
@@ -366,6 +402,7 @@ module SsDmaRegs #(
       R_CYCLES:  rmux = cycles_q;
       R_IRQ_EN:   rmux = {62'd0, irq_en_q};
       R_IRQ_PEND: rmux = {62'd0, irq_pend_q};
+      R_IRQ_HOLD: rmux = {54'd0, irq_hold_q};
       {R_H2C_BLK, C_BASE}:  rmux = h_base_q;
       {R_H2C_BLK, C_LOG2}:  rmux = {60'd0, h_log2_q};
       {R_H2C_BLK, C_TAIL}:  rmux = {48'd0, h_tail_q};
