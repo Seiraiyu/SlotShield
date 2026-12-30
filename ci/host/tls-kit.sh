@@ -86,6 +86,13 @@ grep -q '^KITTLS_RESULT step=probe' "$W/probe.txt" || BAD="$BAD probe"
 if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
 red "jobs that the driver never saw" nist "the driver's submitted jobs" KIT_TOOL="sh $W/deaf"
 red "a card that never went away" gone "fail: handshakes without the card" KIT_HELPER=true
+cat > "$W/restarts" <<END
+#!/bin/sh
+sh "$W/helper" "\$1" || exit
+[ "\$1" = drv-bind ] || exit 0
+for x in /proc/[0-9]*/exe; do [ "\$(readlink "\$x" 2>/dev/null)" = "$S/bin/nginx" ] && echo "\$x"; done | tr -dc '0-9\\n' | sort -n | tail -n 1 | xargs -r kill -KILL
+END
+red "a server that didn't live on" gone "fail: the card back after the load: the same server processes" KIT_HELPER="sh $W/restarts"
 red "a nudge that did nothing" resets "fail: some jobs were on the card" KIT_TOOL="sh $W/deaf"
 red "liboqs that didn't load, so OpenSSL did its work" load "side B, 1 workers, 1 clients: liboqs did each one" KIT_TWIN="$W/no.so"
 red "a side C that has our provider" load "side C: our provider isn't in it" KIT_NONE="$FAKE"
