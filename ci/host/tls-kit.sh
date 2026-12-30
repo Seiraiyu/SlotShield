@@ -88,8 +88,7 @@ if [ "${1:-}" = apps ]; then
     setsid env --default-signal=INT sh "$ROOT/sw/provider/tools/kit-tls.sh" tunnels > "$W/int.txt" 2>&1 &
   x=$!
   i=0
-  while [ "$(vpns card)" = 0 ] && [ $i -lt 600 ] && kill -0 $x 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
-  n=$(vpns card)
+  while n=$(vpns card); [ "$n" = 0 ] && [ $i -lt 600 ] && kill -0 $x 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
   if [ "$n" = 0 ]; then echo "RED: no OpenVPN client had the card"; BAD="$BAD red-no-client"; tail -n 20 "$W/int.txt"; fi
   kill -INT -$x
   wait $x
