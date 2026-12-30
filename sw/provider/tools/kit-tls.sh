@@ -728,7 +728,9 @@ vpnpens() {
     pids=$(serving)
     # The servers renegotiate after 3 s. A client that waits only 3 s for that can be stopped just before the answer comes,
     # which counts as lost (host run 36075). With fail most sessions wait in vain, so there the wait is short, and
-    # nothing is concluded from the number lost
+    # nothing is concluded from the number lost. But in 8 s OpenVPN can also repeat a handshake that broke, and the client
+    # would count the second one only. So with software the servers' work must be exactly one per handshake
+    mark
     if [ $policy = software ]; then vpn_busy "$few" 8; else vpn_busy "$few" 3; fi
     sleep 3
     $HELPER remove > "$W/helper" 2>&1
@@ -738,6 +740,8 @@ vpnpens() {
     note "policy=$policy without_card handshakes=$DONE failed=$LOST moved=\"$(rose)\""
     if [ $policy = software ]; then
       is "software: none lost, not even at the moment itself" "$LOST" 0
+      is "software: none repeated either: encapsulations on the card and the CPU" "$(($(count encaps) - m_encaps + $(count fallbacks) - m_fallbacks))" "$DONE"
+      is "software: no failure" "$(rose failures)" ""
       [ "$LOST" = 0 ] || tail -n 40 "$W/vpn"
     fi
     VPN_WAIT=3 vpn 4 0 > "$W/without" 2>&1
