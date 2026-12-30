@@ -169,7 +169,7 @@ APP=openvpn
 start fail "$FAKE"
 through "sessions and renegotiations" vpn 16 1
 t "16 sessions, 16 renegotiations" "$(sed -n 's/.* sessions=\([0-9]*\) renegotiations=\([0-9]*\) .*/\1 \2/p' "$W/gate")" "16 16"
-t "the servers log as many" "$(grep -c 'Control Channel: .*key agreement: X25519MLKEM768' "$R/logs/error.log")" 32
+t "the servers log as many" "$(grep -c 'Control Channel: .* agreement: X25519MLKEM768' "$R/logs/error.log")" 32
 VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS="encaps keygens decaps"
 through "the card at both ends" vpn 16 1
 VPN_CONF=

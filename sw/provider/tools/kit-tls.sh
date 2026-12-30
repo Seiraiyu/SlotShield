@@ -578,7 +578,7 @@ tunnels() {
   APP=openvpn
   start fail "$MODULE" || return
   tunnel "OpenVPN, the card at the servers" "$(part 100)"
-  is "the servers log each handshake" "$(grep -c 'Control Channel: .*key agreement: X25519MLKEM768' "$R/logs/error.log")" $((2 * $(part 100)))
+  is "the servers log each handshake" "$(grep -c 'Control Channel: .* agreement: X25519MLKEM768' "$R/logs/error.log")" $((2 * $(part 100)))
   VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS=$BOTH
   tunnel "OpenVPN, the card at both ends" "$(part 100)"
   VPN_CONF='' SS_GATE_OPS=''
