@@ -2593,6 +2593,121 @@ is 30980.
 throughput, power and energy per handshake are ss 9's. A card that doesn't come back from its reset has
 never been seen, only modelled: `sw/driver/README.md`, "Known limits".
 
+## ss 7.A results: how full and how fast a cluster gets
+
+**Nine and ten of today's engines, filling 75% and 84% of the device, both meet a 125 MHz constraint, so ss 7 goes on with eight engines at 100 MHz and the 125 MHz option stays open.** The 100,000 ops/s claim still stands, by calculation: this shows room and clock for the cluster, not its throughput.
+
+Design 1828, "The first experiment"; plan 1832. The probe is `fpga/cluster-probe/`: N copies of today's ML-KEM engine behind a throwaway splitter in the real PCIe shell. **No probe is a timing pass, and none is ever programmed.**
+
+**The bench and its negative.** The probe only means something if its engines work, so three of them behind the splitter are checked against the golden model:
+
+| Job | Run | Commit | Result | Log sha256 |
+|---|---|---|---|---|
+| `cluster-probe-tb` | sim 33861 | 926c18a | pass, `checks=6 errors=0` | `f4b6041ca4815f9de41ee2fc431e3308e3233b72167a3e6947e6f936dbbbff3f` |
+| `neg-cluster-probe-flip` | sim 33863 | 926c18a | red as designed: 12 of 1812 answer words are wrong | `78d9d7955833fdd8695a01bf46db882751a5bc1673e5785749660886a75b48e8` |
+| `cluster-probe-tb`, untraced (96 s instead of 631 s) | sim 33884 | 0419aba | pass, `checks=6 errors=0` | `bc6223ee9cbbbb9d778fc461585dec954d3714e7d2fd36ed10328fc14243da8d` |
+
+All on RyuSim 2.4.3-88c1df4.
+
+**Libero builds:**
+
+| Build | Job | Commit | Engines | Result | Time | Log sha256 |
+|---|---|---|---|---|---|---|
+| 1061 | `cluster-probe-synth` | 0419aba | 9 | **none, our mistake:** `timeout` refused the limit "3h30m", so Libero never started | 1 s | none: Subaya's stored log lacks its last line (subaya-platform #1246) |
+| 1062 | `cluster-probe-synth` | bced3c8 | 9 | synthesis only: 224,730 4LUT (75.0%), 87,169 flops (29.1%) | 14 min 50 s | `3520660549cd6f7bde9a064ab993979394ad26203d0a14af558f45904a67786a` |
+| 1065 (build 1) | `cluster-probe-9` | ef197b7 | 9 | **measured, timing met at 8.0 ns (a lower bound):** worst slack 0.780 ns, Fmax at least 138.5 MHz; the same netlist cells as 1062; no unconstrained path; hold met by 0.020 ns | 1 h 49 min | `f05b9f85ff7b2c8c05fd7fb4e938129700f56b38552f4e43f0f30e25aab8c484` |
+| 1069 (build 2) | `cluster-probe-10` | 1f06f1e | 10 | **measured, timing met at 8.0 ns (a lower bound):** worst slack 0.706 ns, Fmax at least 137.1 MHz; 252,265 4LUT (84.2%), 96,233 flops (32.1%); no unconstrained path; hold met by 0.044 ns | 2 h 11 min | `71b1781a2864161adcf914e7a8fb0807faa0b974459a00b44d9fd61d6546650d` |
+
+All on Libero SoC 2026.1, `cox-fpga-1`. Two of the four allowed place-and-route builds were used. The register before Keccak wasn't tried, because no probe needed it (recommendation 6).
+
+**What build 1062 shows:**
+- **All nine engines are there and identical:** 21,912 LUT, 6,718 flops, 46 Math, 4 LSRAM and 52 uSRAM each. Everything else (shell, DMA, splitter) is 5,414 LUT and 4,675 flops. In build 1049's image, at 10 ns, the engine had 21,524 LUT.
+- **The engine count sets the area.** With the RAM and Math blocks' interface LUTs, one engine is 24,336 4LUT. Scaled from there (calculated): ten engines 249k (83%), eight 200k (67%), seven 176k (59%). The design had estimated 73% for nine and 81% for ten.
+- **Synplify aimed at 8.0 ns:** `clk_axi_100m` has a period of 8.000 ns (125.0 MHz) in its clock list and in its timing table. So the Fmax won't come out low just because synthesis aimed at 10 ns.
+- **Disk:** 16 GB free throughout; `libero_prj` came to 172 MB. Place and route wasn't part of this run.
+
+**What build 1065 shows:**
+- **A device 75% full places and routes, and nine engines meet 125 MHz.** Fmax is a lower bound, because Libero stops improving a path once it meets the constraint. It isn't comparable with the one-engine image's 128 MHz, which was built at 10 ns.
+- **Which Fmax we quote:** 138.5 MHz, which is 1 / (8.000 − 0.780 ns). Libero's report gives the same path a "Minimum Period" of 7.085 ns, or 141.1 MHz. The two differ by the 0.135 ns of clock jitter: the slack includes it, and Libero's own note says its frequency estimate doesn't. A real clock has jitter, so we quote the lower figure for every probe.
+- **The limit is inside an engine, not in the splitter or the shell.** The worst path runs from the output buffer's LSRAM into the codec (`u_words/u_obuf` to `u_cod/acc_sec_q`). Of the 100 worst register paths (slack 0.780 to 1.231 ns), 24 are of that kind, 4 run from the input buffer into the codec (from 1.208 ns), 52 are within the sequencer, and 6 run from `SsMlkemHashIo` into the Keccak state, the one-engine image's worst path (from 0.858 ns, the fourth worst here). Another 13 are in the DMA's answer length queue (`u_c2h`, from 0.959 ns). They are spread over engines 0, 1, 3, 5, 6 and 8.
+- **Time:** synthesis 12 min, place and route 64 min, timing 14 min, the extra reports 19 min.
+- **Disk:** `libero_prj` peaked at 522 MB in the step figures, and 15 GB stayed free.
+- **Power:** Libero's estimate is 1,501 mW. It isn't a measurement: see recommendation 3.
+
+**What build 1069 shows:**
+- **All ten engines are there and identical:** 22,199 LUT, 6,682 flops, 46 Math, 4 LSRAM and 52 uSRAM each. That is 287 LUT more per engine than with nine; Synplify maps each design a little differently.
+- **The worst path is in the splitter,** from the input register of engine 4 to the splitter's own input register (0.706 ns). It is a ready signal that crosses the chip, and 7.D's movers will have one like it. The next worst are inside engines (from 0.926 ns) and in the DMA's read side, `u_h2c` (from 1.000 ns, 30 of the 100 worst paths). **So no single unit holds the clock back.**
+- **PCIe paths:** full-cycle again; the smallest slack in or out is 1.463 ns.
+- **Time and disk:** synthesis 32 min, place and route 68 min, timing 11 min, extra reports 20 min. `libero_prj` peaked at 578 MB, and 14 GB stayed free.
+- **Power:** 1,597 mW in Libero's estimate, under the same assumptions as for nine engines.
+
+**Settled: Libero gives paths out of the PCIe block a full cycle.** Synplify has the block's outputs change on the falling clock edge, so it gives them half. Its worst path in build 1062, `S_RID[0]` to `S_RREADY` through the DMA's mux, missed 4.0 ns by 3.115 ns. In build 1065's `pcie.rpt`, Libero starts the same path on the rising edge at 0.000 and ends it at 8.000, with 2.158 ns to spare. The ten worst paths out of the block and the ten worst into it are all full-cycle; the smallest slack is 1.926 ns. So the shell doesn't limit the clock at 125 MHz. Libero's timing decides, because it knows the placed and routed delays; we haven't found out why Synplify's model of the block differs. The cost is only that Synplify may work on paths that don't need it.
+
+**The design's outcome table, filled in:**
+
+| Cluster Fmax at 73–81% full | Measured | Holds |
+|---|---|---|
+| **125 MHz or more: go on as designed, and the 125 MHz option stays open** | at least 138.5 MHz at 75%, at least 137.1 MHz at 84% | **yes** |
+| 105–125 MHz, or the rows with fewer engines | | no |
+
+Both results are far more than the 3 MHz margin above the line (that margin is our judgement, not a measured variation). Each engine count had one build.
+
+**Recommendation for 7.B to 7.E**
+
+**1. Eight engines.** They must fit, and more must be worth having.
+
+*Do they fit?* The overlapped engine will be larger than today's, so ten of today's engines don't mean that ten of the new ones fit. The largest design we have measured is 252,265 4LUT. Less 7,000 for the real shell, dispatcher and DMA changes (estimated), that leaves:
+
+| Engines | Largest 4LUT count per engine | The overlapped engine is estimated at 27,000–29,000 |
+|---|---|---|
+| **8** | **30,658** | fits, with 1,700 to 3,700 to spare |
+| 9 | 27,251 | fits only at the bottom of the estimate |
+| 10 | 24,526 | doesn't fit |
+
+**So 30,658 4LUT is 7.B's limit per engine.** Above it, eight engines are outside what 7.A has shown.
+
+*Are more worth having?* Jobs a second for the equal mix. The engine figures are calculated, with the design's 10% allowance (6,721 cycles a job):
+
+| Engines, clock | Engines can do | Driver: 106,337 measured today, at least 150,000 required of 7.C | DMA: 119,582 measured today, about 228,000 calculated after 7.C | PCIe payload: about 253,000, from 404 MB/s measured | Binds first, if 7.C just makes its bar |
+|---|---|---|---|---|---|
+| **8, 100 MHz** | **119,000** | above, after 7.C | above | above | **the engines** |
+| 8, 125 MHz | 148,800 | just above | above | above | the engines, with the driver 1% behind |
+| 9, 125 MHz | 167,400 | **below** | above | above | **the driver**, at 150,000 |
+| 10, 125 MHz | 186,000 | **below** | above | above | **the driver**, at 150,000 |
+
+- **With today's driver and DMA, the driver binds in every row,** at 106,337. So 7.C matters more than a ninth engine.
+- **Eight engines at 125 MHz already use up the 150,000.** Beyond that point, engines add power and no throughput, and joules per handshake is our headline. A ninth engine at 100 MHz (133,900) gives less than the faster clock does.
+- **When to look again:** only if 7.C measures well over 150,000 jobs/s **and** 7.B's engine is 27,251 4LUT or less.
+- **Not fewer than eight:** seven give 104,000 at 100 MHz, 4% above the claim.
+
+**2. 7.B aims at 125 MHz, and 100 MHz is the fallback.** Aiming high keeps the option real and costs nothing if it is missed: the claim holds at 100 MHz with eight engines. The probes make 125 MHz plausible, not certain, because they have a splitter instead of a scheduler, today's DMA, and today's engine. We fall back to 100 MHz when one of these happens:
+- 7.B's engine alone comes out under **144 MHz** (125 plus 15%). A full device closes slower than one engine by itself. The 15% is a judgement: our probes give only lower bounds, so they don't show how much is lost.
+- Reaching it would push 7.B's engine past the 10% cycle allowance. Registers that cost cycles give back what the clock wins.
+- 7.D's image, with the real dispatcher and DMA, misses 8.0 ns. That image decides, whatever the probes showed.
+
+As in the design, the card runs at 125 MHz only if the kit's measured margin at 100 MHz is under 15%.
+
+**3. Joules: the tool's power report can't settle anything here.**
+- **What it is:** an estimate for a typical chip at 25 °C. It had no activity from a simulation. It assumes that every register output toggles on 12.5% of the clock cycles, in every engine alike, at the 125 MHz target.
+- **What we can say:** under that same assumption, ten engines come out above nine. That is no surprise.
+- **What we can't say:** the power of a working or an idle card, energy per operation or per handshake, or whether eight engines or 125 MHz is the better choice for energy. Real activity depends on the data and on how busy each unit is, and overlapping the units changes exactly that. **No energy figure is derived from it.** ss 9 measures the card.
+
+**4. Twelve slots,** not ten. Ten was the fallback for a shortage of area, and there is none.
+
+**5. One private Keccak core per engine.** The condition for sharing, that 7.A shows we need the area, isn't met.
+
+**6. The register before Keccak: 7.B doesn't add it up front, because neither probe needed it.** The design had it as "do it", to buy timing margin.
+- **Where the path limits the clock today:** it is the worst path of an engine alone (build 1018, 175 MHz) and of the one-engine image on the kit (build 1050, 2.209 ns to spare at 10 ns). With nine engines it is the fourth worst, with 0.858 ns to spare at 8.0 ns. With ten it isn't among the 100 worst.
+- **When 7.B adds it:** if its own engine build comes out under 144 MHz with this path among the worst. That can happen, because overlap puts new muxes near it.
+- **What it would cost:** design 1828 first estimated about 30 cycles a job. The version written out later, in plan 1832's Task 8, is designed to cost none, and a small handshake model agreed. **Neither has been simulated in RTL,** so cost isn't a reason for leaving it out. For Task 8's version `job_cycles` must still equal the C model: a changed count is a bug in it, not a price to accept. It needs the full KAT-green run.
+
+**What this doesn't show:**
+- **The scheduler and arbitration.** The probe hands out packets in turn. The real dispatcher picks a free engine, keeps a job table and handles faults and per-engine resets.
+- **The wider routing of the real data paths:** the second input and output banks, the overlapped engine's slot muxes, and the DMA's extra reads in flight. Extra engines stand in for that area, not for its wires. 7.B measures the engine's own worst path.
+- **A build that is programmed and run.** Neither probe has been on the kit, and neither will be. Only 7.D's image can show that timing is met, and 7.E that it works. **These two builds are not a timing pass and must not be cited as one.**
+- **How the result varies.** Place and route gives a different result each time, and we ran each size once.
+- **Power and throughput.** ss 9 and 7.E measure those on the card.
+
 ## ss 5.C results
 
 Plan 1785, the engine behind the DMA. Nothing in this section ran on a card. Plan 5.D did that: "ss 5.D results".

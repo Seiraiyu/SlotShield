@@ -1371,6 +1371,71 @@ sources       = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", 
 command       = "sh flow/async.sh"
 artifact_glob = "out/async.tar.gz"
 
+# ss 7.A (design 1828): the cluster probe. Throwaway: plan 7.D deletes fpga/cluster-probe and these jobs.
+[job."cluster-probe-tb"]
+lane     = "sim"
+sets     = ["manual"]
+timeout  = "90m"
+trace    = false          # over 10 minutes (ci/README.md, "Adding a sim job")
+top      = "ss_cluster_probe_tb"
+tb       = "verif/mlkem/tb/ss_cluster_probe_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "fpga/cluster-probe"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+
+# N engines in the real PCIe shell, AXI clock constrained at 8.0 ns (fpga/cluster-probe/README.md). They borrow
+# the App mlkem-image, whose committed flow they start from. A green check says only that the reports were
+# packed: probe_report.py says what was measured. Never programmed, and never evidence that an image meets timing.
+[job."cluster-probe-synth"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "4h"
+app           = "mlkem-image"
+path          = "fpga/mlkem-image"
+sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 9 synth 210m"
+artifact_glob = "out/probe.tar.gz"
+
+[job."cluster-probe-10"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "12h"
+app           = "mlkem-image"
+path          = "fpga/mlkem-image"
+sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 10 full 690m"
+artifact_glob = "out/probe.tar.gz"
+
+[job."cluster-probe-9"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "12h"
+app           = "mlkem-image"
+path          = "fpga/mlkem-image"
+sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 9 full 690m"
+artifact_glob = "out/probe.tar.gz"
+
+[job."cluster-probe-8"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "12h"
+app           = "mlkem-image"
+path          = "fpga/mlkem-image"
+sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 8 full 690m"
+artifact_glob = "out/probe.tar.gz"
+
+[job."cluster-probe-7"]
+lane          = "libero-cmd"
+sets          = ["manual"]
+timeout       = "12h"
+app           = "mlkem-image"
+path          = "fpga/mlkem-image"
+sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 7 full 690m"
+artifact_glob = "out/probe.tar.gz"
+
 # ss 4.C (plan 1726 Task 9a): the pcie-diag image, the loopback image plus a UART status line
 # (fpga/pcie-diag/README.md). Same sources as pcie-regen, plus fpga/bringup/rtl for SsUartTx.
 # Built for the R3 diagnosis; programmed only on the coxswain's go.
