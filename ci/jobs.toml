@@ -1775,6 +1775,14 @@ sets    = ["pr"]
 timeout = "30m"
 command = "sh ci/host/drv-build.sh"
 
+# ss 8 (design input): CPU cost of the server's half of a TLS 1.3 handshake, and whether the host lane
+# can build OpenSSL and liboqs. manual: a one-off probe; changes nothing.
+[job."tls-probe"]
+lane    = "host"
+sets    = ["manual"]
+timeout = "15m"
+command = "sh ci/host/tls-probe.sh"
+
 # ss 6.A (design 1765, phase 1; plan 6.A Task 3): what the host lane has for an out-of-tree kernel
 # module build. manual: a one-off probe whose answer plan 6.A Task 4 reads; changes nothing.
 [job."kmod-probe"]
