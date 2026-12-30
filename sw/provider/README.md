@@ -23,6 +23,10 @@ ML-KEM-768 returns our provider and it is ready. It looks once, before the start
 means the server will run as configured, not that the card is in use. Afterwards the proof
 that the card does the work is the counters: `slotshield-provstat`, and the driver's own count.
 
+**Known fault: a second program that loads the provider with the same `stats` file hangs while the first
+one runs.** Don't run `slotshield-provcheck` beside a running server, or two servers on one file. Before
+the server starts, it's fine. Plan 8.B's first task fixes this.
+
 | Path | Holds |
 |------|-------|
 | `ss_prov.c` | entry point, settings, teardown |
