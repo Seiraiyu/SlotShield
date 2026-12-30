@@ -23,10 +23,6 @@ ML-KEM-768 returns our provider and it is ready. It looks once, before the start
 means the server will run as configured, not that the card is in use. Afterwards the proof
 that the card does the work is the counters: `slotshield-provstat`, and the driver's own count.
 
-**Known fault: a second program that loads the provider with the same `stats` file hangs while the first
-one runs.** Don't run `slotshield-provcheck` beside a running server, or two servers on one file. Before
-the server starts, it's fine. Plan 8.B's first task fixes this.
-
 | Path | Holds |
 |------|-------|
 | `ss_prov.c` | entry point, settings, teardown |
@@ -51,7 +47,7 @@ value the provider refuses every operation.
 | `slot_wait_ms` | 50 | how long a job may wait for a free slot (1 to 10000) |
 | `answer_wait_ms` | 100 | how long it may wait for its answer (70 to 10000; the last 20 are a look at whether the card still works) |
 | `device` | `/dev/slotshield0` | the driver's device node |
-| `stats` | none | a file for the counters, shared by all processes and never reset |
+| `stats` | none | a file for the counters, shared by all processes and never reset. Several programs may use one at the same time. If another program keeps it locked for a second, the provider refuses every operation and logs why |
 | `require_avx2` | 0 | software twin only: refuse every operation on a CPU without AVX2 |
 
 The counters tell a card that couldn't (`failures`, `fallbacks`, `busy`, `slow`, `downs`) from a
