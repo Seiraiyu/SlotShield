@@ -175,6 +175,15 @@ The PCIe responder block (`pcie-resp-*`) was retired in plan 4.B with `SsPcieAxi
   after that `uvm_pkg` comes from Subaya's per-project cache and a run takes
   about 30 s end to end (sim 22962). Changing uvm-core's files recompiles it.
 - Pick the test with `+UVM_TESTNAME=`: one job per test.
+- **Use `$rose`, `$fell`, `$stable`, `$changed`, `$past` and `$sampled` only inside a concurrent
+  assertion, after `|=>`.** Don't use them in an `always` block or a task, and not in an assertion that
+  is checked at the first clock tick. RyuSim 2.4.3 and 2.4.4 get the other uses wrong **without an
+  error**, so a check built on them can pass and mean nothing:
+  - in procedural code, on a value wider than one bit, they give the wrong answer (RyuSimAlt #1081);
+  - in procedural code, `$sampled` and the others return a value written in the same time step (#1082);
+  - at the first tick they compare with X, not with the variable's default value (#1080).
+
+  In procedural code, keep the last value in a variable of your own and compare with that.
 
 ## How ci/run judges a sim run
 
