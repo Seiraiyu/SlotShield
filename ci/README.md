@@ -3189,6 +3189,15 @@ UVM negatives (18):
 | `neg-dma-uvm-leak` | sim 25624, checks=0 errors=1 | 29989 | checks=0 errors=1, red as designed | `c7185f5e1aeadbca8c5f899c1e847cc8c34f956b5f79b5c7039282f5920d1075` |
 | `neg-dma-uvm-corrupt` | sim 25625, checks=10691 errors=3 | 29992 | checks=10693 errors=3, red as designed | `dd195f3dfd63168fb8214c09901353bd66d545bad7442e4d4116a396ef55aa0a` |
 
+## ss CT.A results
+
+Design 1827, plan 1830: the timing harness (`sw/lib/README.md`, "The timing harness"). Every run is a
+host run on Subaya. The commits are on `evidence/ss-ct-a`, the mutations' on their own tags.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `sw-build` (Task 1, red) | 33662 | 5a01dc3 | `41fd18f6cfb248178212a1271e03aadd5a9e2fdb2c66363f6ceb9328e3ccf66e` | fail, as expected (red): no `ss_mlkem_prog_cycles` yet |
+
 ## Subaya and RyuSim issues
 
 | Issue | Effect on us |
