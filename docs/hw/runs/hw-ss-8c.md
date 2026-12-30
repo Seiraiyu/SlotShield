@@ -49,6 +49,8 @@
 
 Slot 2b ran from 14:53:25 to 15:00:44 UTC. Nobody else used bc2, no card reset or bad kernel line came, and the driver was unloaded after each run. The same holds for run 611, 15:48:48 to 15:50:23 UTC.
 
+The sha256 is that of the capture `bench.log`, as `suya hw fetch` returns it. For the failed runs 592 and 594, `suya hw logs` prints two more lines at the end (`failed: step_failed: script`), so its output has another hash.
+
 ### Run 592: a failed run, and what it showed
 
 `tls-cost`, 14:04 to 14:07 UTC, bc2 quiet (load 0.00 before it). **It failed one check of three rounds: liboqs needed 40,874 to 41,101 cycles, and the limit is 35,000.** Everything else passed: no failures, both driver threads counted, no reset, no bad kernel line. Nanoseconds of CPU per encapsulation, the mean of three rounds (lowest to highest):
@@ -117,7 +119,7 @@ Slot 2b ran from 14:53:25 to 15:00:44 UTC. Nobody else used bc2, no card reset o
 
 **Outside the rule, for information:** against C, OpenSSL's own code, the card's `host_ns` is lower with one process (11.8 against 19.5 µs) and higher with four (24.2 against 20.2). Neither may be quoted alone.
 
-**Why does the caller's own share grow with four processes?** The driver's threads cost the same, but the callers go from 5.3 to 17.8 µs per job. From the code: neither our provider nor libslotshield polls or spins; a job is one call to submit it and one that sleeps until it is done. The driver's mutex can make the kernel spin briefly, which wasn't measured. **Most of it is explained by a longer sleep**, about 512 µs instead of 140: a test of its own (run 611) showed that liboqs, too, gets 10 to 11 µs dearer when it sleeps that long before each operation. Whether that is colder caches, a deeper idle state or a slower clock after waking wasn't separated, and the driver may still add a share. See "What does sleeping cost?" below.
+**Why does the caller's own share grow with four processes?** The driver's threads cost the same, but the callers go from 5.3 to 17.8 µs per job. From the code: neither our provider nor libslotshield polls or spins; a job is one call to submit it and one that sleeps until it is done. The driver's mutex can make the kernel spin briefly, which wasn't measured. **A longer sleep is enough to explain most of the jump**, about 512 µs instead of 140: a test of its own (run 611) showed that liboqs, too, gets 10 to 11 µs dearer when it sleeps that long before each operation. Whether that is colder caches, a deeper idle state or a slower clock after waking wasn't separated, and the driver may still add a share. See "What does sleeping cost?" below.
 
 **How to read it, decided before the measurement.** One process and four are judged separately, and each round by itself. **A's gap** is its `net_ns` minus its `host_ns`: the hard interrupts, and whatever else `host_ns` can't see.
 
@@ -292,9 +294,11 @@ Load came from `ss-tlsload` with three connections at a time, against nginx with
 | `ss-kemcost`, no signals | 102 ms | 170 ms |
 | `ss-kemcost`, signals without `SA_RESTART` | 104 ms | 170 ms |
 | `ss-kemcost`, signals with `SA_RESTART` | **1,007 ms** | 1,500 ms |
-| nginx, `SIGUSR1` about every 10 ms | 102 ms (whole handshake) | 200 ms |
+| nginx, `SIGUSR1` again and again (below) | 102 ms (whole handshake) | 200 ms |
 
 **The 150 ms promise has an exception: a caller whose signal handlers use `SA_RESTART` can wait up to about 1 s.** The kernel starts the wait again at each signal, so only the driver's 1 s deadline ends it. This was known and is in `sw/provider/README.md`; now it is measured. nginx's handlers don't use `SA_RESTART`.
+
+**How often nginx got the signal wasn't measured.** The loop in `kit-tls.sh` sleeps 10 ms each time, and before each signal it also searches `/proc` for the workers. So the interval is longer than 10 ms, by how much isn't known.
 
 **The order differed from the plan's, decided before the session.** The plan had `tls-gone` third of the five faults. It ran last of them, because it takes the card off the bus: had the card not come back, the other faults could not have been tried. `tls-nist` ran first as well as last, so that a card already in a bad state would show before any fault.
 
@@ -309,7 +313,7 @@ Load came from `ss-tlsload` with three connections at a time, against nginx with
 
 - An nginx that loses the card under load and then gets it back, on the kit. Only a card that stopped answering, on the fake card.
 - What happens to traffic at the very moment when the card returns: no load ran then.
-- **Known, and fixed in 8.D:** a process that did no job while the card was away notices only at its first job afterwards. It then takes the returned card for lost and refuses for one more second (with `software` it uses the CPU). This comes from reading `ss_prov_card.c`; it wasn't measured.
+- **Known in 8.C's provider; fixed with 8.D (plan 1854, Task 11):** a process that did no job while the card was away notices only at its first job afterwards. It then takes the returned card for lost and refuses for one more second (with `software` it uses the CPU). Found by reading `ss_prov_card.c`, and shown on the fake card by host run 35959, where 8.D's new test fails on 8.C's provider. It wasn't measured on the kit.
 - Any figure for ss 7's image, or energy (ss 9).
 - A client on another machine, or a server for real users.
 - HAProxy and OpenVPN, which use threads (8.D).
