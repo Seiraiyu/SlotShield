@@ -2620,6 +2620,7 @@ All on RyuSim 2.4.3-88c1df4.
 
 **What build 1065 shows:**
 - **A device 75% full places and routes, and nine engines meet 125 MHz.** Fmax is a lower bound, because Libero stops improving a path once it meets the constraint. It isn't comparable with the one-engine image's 128 MHz, which was built at 10 ns.
+- **Which Fmax we quote:** 138.5 MHz, which is 1 / (8.000 − 0.780 ns). Libero's report gives the same path a "Minimum Period" of 7.085 ns, or 141.1 MHz. The two differ by the 0.135 ns of clock jitter: the slack includes it, and Libero's own note says its frequency estimate doesn't. A real clock has jitter, so we quote the lower figure for every probe.
 - **The limit is inside an engine, not in the splitter or the shell.** The worst path runs from the output buffer's LSRAM into the codec (`u_words/u_obuf` to `u_cod/acc_sec_q`). Of the 100 worst register paths (slack 0.780 to 1.231 ns), 28 are of that kind, 52 are within the sequencer and 6 are today's worst path, `SsMlkemHashIo` into the Keccak state (0.858 ns). Another 13 are in the DMA's answer length queue (`u_c2h`, from 0.959 ns). They are spread over engines 0, 1, 3, 5, 6 and 8.
 - **Time:** synthesis 12 min, place and route 64 min, timing 14 min, the extra reports 19 min.
 - **Disk:** `libero_prj` peaked at 522 MB in the step figures, and 15 GB stayed free.
