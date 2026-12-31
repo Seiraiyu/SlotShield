@@ -631,7 +631,20 @@ haproxy() {
 }
 bursts() { for n in ${KIT_THREADS:-64 256}; do threads "$n"; done; }
 tunnel() { # tunnel <what> <sessions>: with one renegotiation each
+  rm -f "$W"/vpn-logs.*
+  t_bad=$BAD
+  t_from=$(($(wc -l < "$R/logs/error.log") + 1))
+  VPN_KEEP="$W/vpn-logs"
+  export VPN_KEEP
   through "$1" vpn "$2" 1
+  unset VPN_KEEP
+  if [ $BAD != $t_bad ]; then # OpenVPN repeats a handshake by itself: only its logs say which one, and why
+    echo "== the servers' log from the start of this gate"
+    tail -n "+$t_from" "$R/logs/error.log" | cut -c1-220
+    echo "== the clients' logs"
+    cat "$W"/vpn-logs.* | cut -c1-220
+    echo "== the end of the logs"
+  fi
   is "$1: new sessions and renegotiations" "$(sed -n 's/.* sessions=\([0-9]*\) renegotiations=\([0-9]*\) .*/\1 \2/p' "$W/gate")" "$2 $2"
 }
 tunnels() {

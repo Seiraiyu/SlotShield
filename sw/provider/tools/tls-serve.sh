@@ -75,7 +75,7 @@ up_openvpn() { # one server per pair, all children of one shell, which is $SERVE
   ( k=0
     while [ $k -lt "${PAIRS:-4}" ]; do
       # shellcheck disable=SC2086
-      ${ON:-} ${NS:-} env ${SRV_ENV:-} OPENSSL_CONF="$R/conf/openssl.cnf" ${START:-} "$S/bin/openvpn" --config "$R/conf/openvpn-server-$k.conf" \
+      ${ON:-} ${NS:-} env ${SRV_ENV:-} OPENSSL_CONF="$R/conf/openssl.cnf" ${START:-} "$S/bin/openvpn" --config "$R/conf/openvpn-server-$k.conf" --machine-readable-output \
         >> "$R/logs/error.log" 2>&1 &
       k=$((k + 1))
     done
