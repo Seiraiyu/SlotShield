@@ -6,18 +6,23 @@
 #   timing_<corner>.rpt     the normal report, worst paths first: does anything miss 10 ns now?
 #   violations_<corner>.rpt every path with negative slack
 #   paths_<corner>.rpt      the paths of each group below, and the worst ten of each in full:
-#     reset_to_dma    the engine's reset register into the DMA. Two kinds: through SsMlkemClrGate, the
-#                     ordinary path that must be met, and in at a flop's ALn and out at its Q, which
+#     reset_to_dma    the collector's reset register (rst_d_n_q) into the DMA. Two kinds: through SsMlkemClrGate,
+#                     the ordinary path that must be met, and in at a flop's ALn and out at its Q, which
 #                     the gate makes harmless (rtl/mlkem/README.md, "The soft reset and the DMA")
-#     engine_to_dma   the whole engine into the DMA
-#     async_control   the reset register into the engine itself. It must show paths in at ALn and out at
-#                     Q: if it doesn't, the option did nothing, and an empty list above proves nothing
+#     cluster_to_dma  the whole cluster into the DMA
+#     async_control   each engine's own reset register (rst_e_n_q) into that engine. It must show paths in at ALn
+#                     and out at Q: if it doesn't, the option did nothing, and an empty list proves nothing
+#     gate_to_banks   each engine's own reset register into its banks, all engines together. Through the engine's
+#                     SsMlkemClrGate the paths must be met. In at ALn and out at Q they may be late, but only to
+#                     the address pins of the banks' RAMs (rtl/cluster/README.md, "What a late address can do")
+#     gate_to_banks_<k>  the same for engine k alone. The report lists at most 2,000 paths of a group, so one engine
+#                     with many could hide the others. The groups of engines the image doesn't have stay empty
 #     usram_write     the uSRAMs' write clocks to anything: does SmartTime time a word read right after
 #                     it was written?
 #     seed_read, slot_read
 #                     read addresses through the uSRAMs, to see how much of the cycle is left after R_DATA
-#     lq_read, hio_read, fr_read
-#                     read pointers through the queues that are flops
+#     lq_read, hio_read
+#                     read pointers through the queues that are flops: C2H's, and each engine's hash input
 #     c2h_read, h2c_read
 #                     read clocks of the DMA FIFOs' LSRAMs to anything
 # A command that fails is written down as FAILED and the rest still run. A command can also crash SmartTime:
