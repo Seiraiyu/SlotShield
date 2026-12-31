@@ -509,6 +509,29 @@ int ss_ring_irq_hold(struct ss_ring *r, u32 us)
 	return 0;
 }
 
+int ss_ring_dbg_eng(struct ss_ring *r, int mask, u32 reset, u64 v[SS_RING_ENG_WORDS])
+{
+	u32 i;
+
+	if (r->dead)
+		return -ENODEV;
+	v[0] = ss_rd(r, SSDMA_OFF_R_ENG_COUNT);
+	if (v[0] == ~0ull)
+		return ss_ring_lost(r, -ENODEV);
+	if (v[0] == 0 || v[0] > 8)
+		return -EOPNOTSUPP;
+	if (mask >= 0)
+		ss_wr(r, SSDMA_OFF_R_ENG_EN, (u32)mask & 0xffu);
+	if (reset)
+		ss_wr(r, SSDMA_OFF_R_ENG_RESET, reset & 0xffu);
+	v[1] = ss_rd(r, SSDMA_OFF_R_ENG_EN);
+	v[2] = ss_rd(r, SSDMA_OFF_R_ENG_STATUS);
+	v[3] = ss_rd(r, SSDMA_OFF_R_ENG_FAULTS);
+	for (i = 0; i < 8; i++)
+		v[4 + i] = ss_rd(r, SSDMA_OFF_R_ENG_JOBS + 8 * i);
+	return 0;
+}
+
 int ss_ring_irq(struct ss_ring *r)
 {
 	u64 resets = r->st.resets, pend;
