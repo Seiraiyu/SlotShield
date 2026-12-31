@@ -43,7 +43,7 @@ files: commit first. It resolves Subaya project 360 from `ci/subaya.project`;
 | `ci/host/drv-build.sh` | the `drv-build` job (ss 6.A) | fetches the kernel pinned in `sw/driver/KERNEL` (sha256-checked), `x86_64_defconfig` + `modules_prepare`, builds `slotshield.ko` with `W=1` and `-Werror` (any compiler warning fails, and any modpost line but "undefined!": ss 6.B), then the debug build (`SS_DEBUG=y`, plan 6.C) the same way, then `checkpatch.pl --strict` over `sw/driver`. Installs missing build tools only when the lane runs as root. No hardware; modpost's symbol check is plan 6.C's, on bc2 |
 | `ci/host/prov.sh`, `prov-deps.sh`, `cmake.lock` | the `prov-kat` and `prov-secrets` jobs (ss 8.A) | builds OpenSSL 3.5.10 and, for `prov-kat`, liboqs 0.17.0, both checked by sha256; then `sw/provider` with `-Werror` and `ss-prov-test` on the fake card |
 | `ci/host/prov-mutants.sh` | the `prov-mutants` job (manual; ss 8.A) | breaks ten rules of the provider's design one at a time; `ss-prov-test` must catch each |
-| `ci/host/tls-lib.sh`, `tls-smoke.sh`, `tls-stack.sh`, `tls-interop.sh`, `tls-negative.sh`, `tls-kit.sh` | the `tls-*` jobs (ss 8.B, 8.C) | unmodified nginx 1.30.9 serves X25519MLKEM768 through the provider on the card fake, and `sw/provider/tools/tls-gate.sh` compares the client's, the provider's and the card's counts. `tls-lib.sh` builds it for the others. `tls-kit.sh` rehearses every step of the bench script, `sw/provider/tools/kit-tls.sh`, on the card fake |
+| `ci/host/tls-lib.sh`, `tls-smoke.sh`, `tls-stack.sh`, `tls-interop.sh`, `tls-negative.sh`, `tls-kit.sh`, `tls-apps.sh` | the `tls-*` jobs (ss 8.B, 8.C, 8.D) | unmodified nginx 1.30.9 serves X25519MLKEM768 through the provider on the card fake, and `sw/provider/tools/tls-gate.sh` compares the client's, the provider's and the card's counts. `tls-lib.sh` builds it for the others. `tls-kit.sh` rehearses every step of the bench script, `sw/provider/tools/kit-tls.sh`, on the card fake (`tls-kit.sh apps`: those for HAProxy and OpenVPN). `tls-apps.sh` runs unmodified HAProxy 3.4.11 and OpenVPN 2.7.10 the same way, and what goes wrong with them |
 | `ci/host/public-audit.sh`, `public_audit.py`, `gitleaks-audit.toml`, `audit.gitleaksignore`, `audit-accept.txt` | the `public-audit` job (manual; env 4, design 1711) | scans the tree, a mirror of every GitHub ref (`refs/pull/*` included), issue/PR/review/check-run text and every cited Subaya log, plus a path pass over history. Needs org secrets `SS_AUDIT_GH` and `SS_AUDIT_SUYA` (read-only, minted for the audit, revoked after env 4.C); every exit first checks that `/out` holds neither value. Returns `audit-report.json` as its artifact (`ci/out/public-audit/artifacts/`). Findings are closed in `docs/public/audit.md`. **No full run yet on the suya 0.48.0 pin**: the org secrets were revoked on 2026-12-26 (`docs/public/audit.md`), so only the pin's checksum and each `suya` call were checked (PR #76). ss 10 runs it when they are next minted |
 | `ci/host/public_audit_test.py` | the `public-audit-test` job (manual) | unit tests for `public_audit.py`: id parsing, path rules, verdict; proven by host run 23448 (pass, 10 tests) and its red run 23447 |
 | `ci/host/disclosure-check.sh` | the `disclosure-check` job (manual) | `THIRD_PARTY.md` names every vendored tree, Microchip core, downloaded tool and pinned image |
@@ -3616,6 +3616,84 @@ host run on Subaya. The commits are on `evidence/ss-ct-a` and, from "review 1" o
 **What this proves:** that the harness finds the leaks we plant, passes clean jobs and calls noise
 inconclusive, on a fake card with a made-up clock. It says nothing yet about the real card: nothing in
 CT.A ran on the kit. That is plan CT.B.
+
+## ss 8.D results
+
+Design 1829, plan 1854: unmodified HAProxy 3.4.11 and OpenVPN 2.7.10 with the provider, and servers that lose the
+card and use it again. These are host runs on Subaya, on the card fake. The kit runs, 707 to 713, are in
+[`docs/hw/runs/hw-ss-8d.md`](../docs/hw/runs/hw-ss-8d.md). **The kit ran 35cfcc5** (tag `evidence/ss-8d-kit`), with the archive of run
+36034. The review then changed the test scripts, not the provider, and the final set ran at 502b7bc.
+Then ss 7.C came in (driver, library, interface version 4), and what that touches ran again at 800f1be. Both
+are on the tag `evidence/ss-8d-kit-2`. Task 11's earlier commits are on `evidence/ss-8d-t11`.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `tls-negative` (Task 11, red) | 35959 | 9fc14ea | `39a58ec9d74fe9ff05cc1d122783aa5334fc82d388cf17ff4570e231d87a96ca` | fail, as expected: a server that was idle while the card was away refuses the returned card's first job |
+| `prov-kat` (Task 11, red) | 35983 | 9fc14ea | `faffe04752b4dd6f1e024a8140b8e5d6d07e5994056b436a21a0753aef9ae129` | fail, as expected: the same, and a card lost twice in one operation |
+| `prov-mutants` (Task 11) | 35974 | 77e949c | `ae051984546f297164b6bc7ba93229bbd8d1d464e7849b7472e2c7fa61f45e1c` | pass. `every-thread-retries` is still caught by the check that Task 11 changed |
+| `tls-kit` (Task 11) | 35980 | 77e949c | `9c05f8ff63e55afefe0b2ea3880ccb903a89501d88a4db8425517898709ee6c7` | fail: every step passed, but the new broken set-up called a program `kill` that the lane doesn't have. Fixed in 35cfcc5 |
+| `prov-kat` (Task 11, crash on purpose) | 36028 | aa1a2ff | `ed077ca2d13bcd56a856f75e920be49f0839f58b10c563e8419025edc27a0c1b` | **segmentation fault, as expected:** the card fake without the guard of 632ad13. This proves that the new check catches the crash of run 34501. The crash is in the fake, not in the provider. Commit on `evidence/ss-8d-t11-fake-red` |
+| `tls-apps` (kit commit, round 1) | 36032 | 35cfcc5 | `f0392fd94e9f00c7c0f3c59070a147aaf170d6dc8037d08bec3418a077e29c85` | pass |
+| `tls-kit-apps` (kit commit, round 1) | 36035 | 35cfcc5 | `15325e0b449c279027112d5d5ffb64eb2b62884356339d559d03780a36cd295c` | pass |
+| `tls-kit` (kit commit) | 36033 | 35cfcc5 | `d54c757603b466a470124cb4b45bac3c71ff09320d100f07f8e6a1a0f9df6b44` | pass |
+| `tls-stack` (kit commit) | 36034 | 35cfcc5 | `c88cafde7f7215f8eb72ae1b976300a1db01d4a47646115bb9a530e7ee800f8b` | pass |
+| `tls-interop` (kit commit) | 36038 | 35cfcc5 | `525e4ac5e362a86f01bceed1560a05c25c32f1a1a48b05651c3ce84a5d4ac93e` | pass |
+| `tls-negative` (kit commit) | 36040 | 35cfcc5 | `c503197343d0ce5944c518a66c1a412b9450b08c8f5e7ad6c18381b024af114f` | pass |
+| `tls-smoke` (kit commit) | 36049 | 35cfcc5 | `536c5d0b4ec64ba493b8c6aaa48f2af029f23a087e904839093c1971b209656d` | pass |
+| `prov-kat` (kit commit) | 36051 | 35cfcc5 | `2ca3c5355247add0fcd6d69b4e66127b5a20942022ca8659cc3a9778cf71cf32` | pass |
+| `prov-secrets` (kit commit) | 36053 | 35cfcc5 | `b69ca0d2afae734fdc00ef8f4e312d2286d08e55de1bab035ba7eaaf6f5a4d30` | pass |
+| `prov-mutants` (kit commit) | 36055 | 35cfcc5 | `9a78652614b2ea8279048e152d4fd2af3b7f6e82386431695a96c328d5a9d8d6` | pass |
+| `sw-build` (kit commit) | 36061 | 35cfcc5 | `7670746327d7019d612b3e244b9f63dbc8930cfe3886a68c91d15f089046c313` | pass |
+| `bench-build` (kit commit) | 36063 | 35cfcc5 | `ab386b3a0d1e663ac960758018ee4b80805c9f678228ce71d14c4d1b8a7d18aa` | pass |
+| `drv-build` (kit commit) | 36065 | 35cfcc5 | `098d247d485c1bc4e10bb479c90a1a05736410a1d7a4e56ae9a05010b317eda9` | pass |
+| `ct-harness` (kit commit) | 36067 | 35cfcc5 | `8db7d1f58ed5e0974cdf3dea3122947f95ade8de207bc9ce5bbad4f8fc49a48d` | pass |
+| `disclosure-check` (kit commit) | 36070 | 35cfcc5 | `0e60007ff4bfc6c5602b3043c51e60de2f62d3b20b5d83658aa47a0159c9c526` | pass |
+| `reuse-lint` (kit commit) | 36071 | 35cfcc5 | `3d2b922aeeeafe3e861c4a0b3b8e662637e2b86a5b510cb5c650d8524d8c5957` | pass |
+| `secret-scan` (kit commit) | 36072 | 35cfcc5 | `adfec8678968de28c5c570fa5904cce56305bf49b77d81227b812569a2feee60` | pass |
+| `tls-apps` (kit commit, round 2) | 36056 | 35cfcc5 | `65dfc42eb540c6c2b235bae3a6ca3383adfba5e2515299e28f2ae3643298ed55` | pass |
+| `tls-kit-apps` (kit commit, round 2) | 36058 | 35cfcc5 | `63abb5137bc3320a9fc36cccf2f72f435b94057f58c717f5bd1dbaf3c8796c76` | pass |
+| `tls-apps` (kit commit, round 3) | 36073 | 35cfcc5 | `ada4d17b2be75c640bb1b56056a8eff3c2ba8985d92f53322c083a9afb8cbfb2` | pass |
+| `tls-kit-apps` (kit commit, round 3) | 36074 | 35cfcc5 | `79883dfa821031b97244eb43da1ed2ebd51b07c767f9a843dd9d10bb102faca0` | pass |
+| `tls-kit-apps` (review, red) | 36075 | 1c7ab6a | `14518eaa949cd96788cca4eb15403d23238b32a3d2dfb54dcc88d1a56eceb3d0` | fail, as expected: a cancelled run leaves 9 OpenVPN processes, and after a failed gate the card is taken away twice more. **Not expected:** `vpnpens` counted 1 of 40 handshakes as lost. The servers' counters have their half of all of them. Likely the client was stopped too early: it had 3 s for a renegotiation that comes after 3 s. Its log wasn't kept. Fixed in b08e132 and 502b7bc |
+| `tls-kit` (review, red) | 36077 | 1c7ab6a | `57bea317f3e9ae1655d934b18fa2a7f1592f4143c743a59ddc8ed0260ac29c98` | fail, as expected: after a failed check the card is taken away 5 times, not once |
+| `tls-kit-apps` (review) | 36076 | 3ca83f6 | `6350f2a7dd3d7b077b437842d21359458c07303d2746dcf43de1d6593bf9b45a` | pass |
+| `tls-kit` (review) | 36078 | 3ca83f6 | `53f3ec34e938af903f5ba6022322b8a48bde3c2627236f2edd0efc8b5573cf15` | pass |
+| `tls-apps` (final) | 36102 | 502b7bc | `995886b2b927f206d74715dc9c3b56cf5972887247212105bce5c2a5a09dfdcb` | pass |
+| `tls-kit-apps` (final) | 36101 | 502b7bc | `d286c79efa3fa9fd4700724c003cceb4a943df73876d9ae77ff09abaabcb99bc` | pass |
+| `tls-kit` (final) | 36103 | 502b7bc | `bf73147525d3d63954a9a122ef06e93d30039444cb4377b33cda276e71ddcea5` | pass |
+| `tls-stack` (final) | 36104 | 502b7bc | `bbbff6d5101185dda7ba99b1effb4e5be72116ff8ab08b93bed5a9c4a4278c38` | pass |
+| `tls-interop` (final) | 36122 | 502b7bc | `e493962c8ba42f931f2450aecbdf11d689dfc5668c2babc5591791f4a72502b9` | pass |
+| `tls-negative` (final) | 36124 | 502b7bc | `b53635cd3162fafaf4e8c4f3c6321a8700b3a7e1085d435a02530d4a4e97e582` | pass |
+| `tls-smoke` (final) | 36126 | 502b7bc | `4c2f42c0ef37f33a351abe7fe9275ec7a3ebd6ed647943cb2774018510cba993` | pass |
+| `prov-kat` (final) | 36128 | 502b7bc | `719bbd64b7e4c8413833d1d0f8c627a86e4e095520443017ea2f6ba4c0735fa9` | pass |
+| `prov-secrets` (final) | 36129 | 502b7bc | `761744d9be5e5fb045f309f6cc779b39e2ce3cde21d2082f26b357161b8f2c72` | pass |
+| `prov-mutants` (final) | 36131 | 502b7bc | `1b0ee415ff45a6f0a4bb78804561d1eca2cde38e1f3bab35744b07a30b9671cc` | pass |
+| `sw-build` (final) | 36149 | 502b7bc | `c1509169429b708185df24ebbb843ddf29b2411241e0885a39633a573182e0dd` | pass |
+| `bench-build` (final) | 36150 | 502b7bc | `e5ad28e0718e74221e479384aafd448933676e713b3d0b789de9f7a48b93d712` | pass |
+| `drv-build` (final) | 36155 | 502b7bc | `c2a45a8e62d10b719b2ebae48065474e45d33d6cf2a6257808305eaad593de20` | pass |
+| `ct-harness` (final) | 36156 | 502b7bc | `92c789fef08ac70cb61281c5c65f1871343bade2c04922c3cd6dea356f3cb0ff` | pass |
+| `disclosure-check` (final) | 36157 | 502b7bc | `45b29e326cfa9cd509316f350a73830ca05dd99560fd93e38a389d19fe1e8e6b` | pass |
+| `reuse-lint` (final) | 36158 | 502b7bc | `11b2ee8a2af2886c4b81a313f1c63e10d0f7ae5aaa77fc70ddfb746be6e62718` | pass |
+| `secret-scan` (final) | 36159 | 502b7bc | `a789f3c055fe13f0b44b348a4385f9142843dd7c30a0074364dea8fdf8772b5a` | pass |
+| `tls-kit-apps` (final, round 2) | 36148 | 502b7bc | `195d85f1871147da2c9fb135e060e91d4d5911a027d8346e24954622c3b38d9f` | pass |
+| `tls-kit-apps` (final, round 3) | 36160 | 502b7bc | `f750bbf91ab9b5e9c4d42e8aed0f32ce733b82fffc0a99cdd49ab866456cb7a3` | pass |
+| `tls-kit-apps` (with ss 7.C) | 36195 | 800f1be | `01ed0659d23235216caa18c26bbcee3cc8ee69d8c30d1461ea6c43259810f79d` | pass |
+| `tls-kit` (with ss 7.C) | 36193 | 800f1be | `689c1b8cb802dc4b059ec4c4638f089ff0f68f6a7e9b24e0130cdd6c9089bb59` | pass |
+| `tls-apps` (with ss 7.C) | 36194 | 800f1be | `780cda6c6fb10c777b1e72c05ef6ba38396d02fe7be209a03d531b416cf29874` | pass |
+| `tls-stack` (with ss 7.C) | 36192 | 800f1be | `6fc5b4a65c5a3f42ae189f1d9fcfed523e995945ae75c95a597cfc8aad8c2036` | pass |
+| `tls-smoke` (with ss 7.C) | 36200 | 800f1be | `8c3cc9fd08699f7712b4831db2fb9cf770192bc1a53fb262f35d53df67d4a7de` | pass |
+| `prov-kat` (with ss 7.C) | 36202 | 800f1be | `575c1de623210075d0545764d0d190e63438847e95bdc8f8b87b6b9cea716c57` | pass |
+| `sw-build` (with ss 7.C) | 36212 | 800f1be | `70c275c1a0d0538bc5e11471c0873949da1e9b408b4b483896e48b4247f353d7` | pass |
+| `drv-build` (with ss 7.C) | 36204 | 800f1be | `e2ec0c4613332d84eb17d50b7305cca9fc0aaf86ae6d973045524b1fd259601d` | pass |
+| `bench-build` (with ss 7.C) | 36206 | 800f1be | `7339312ce40a5d45bbd07c051c8a4fc0e9c10d8db978f9e5baeb993fb3d6c971` | pass |
+| `reuse-lint` (with ss 7.C) | 36208 | 800f1be | `7cc11449462cef29a5c61c4cd3e9e427a9e7a9edb40d40e3c45c049870efaf1e` | pass |
+| `secret-scan` (with ss 7.C) | 36209 | 800f1be | `02536368da6b7ca429811f19e029203dd8041163cfabd72f9737ef59bf67c929` | pass |
+
+`tls-apps` and `tls-kit-apps` are new and `nightly`. At the kit's commit they ran three times each, because `tls-apps` had
+failures that came and went while it was drafted (plan 1854, "What the draft runs showed"). `tls-kit-apps` ran three
+times again at 502b7bc, because of run 36075. Eight runs that a newer commit had overtaken were cancelled (36090 to 36093 at
+adf94d1, 36095 to 36098 at b08e132); they say nothing. **These runs are on the card fake,** and the
+fake's times say nothing about the card's speed.
 
 ## ss 8.C results
 

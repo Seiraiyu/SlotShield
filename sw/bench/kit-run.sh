@@ -41,10 +41,10 @@ kit_aer() {
     awk '/^TOTAL_ERR/ { s += $2 } END { print s + 0 }'
 }
 
-# is a bench tool running, or an nginx from our archive? Somebody else's nginx may run
+# is a bench tool running, or a server from our archive? Somebody else's may run
 kit_tools() {
   grep -qxE 'ssmlkem-kat|ssdma-loop|ss-(tlsload(34)?|kem(cost|raw)|prov-test)|slotshield-tool|tlsgo' "$KIT_PROC"/[0-9]*/comm 2> /dev/null ||
-    readlink "$KIT_PROC"/[0-9]*/exe 2> /dev/null | grep -q 'stack/bin/nginx'
+    readlink "$KIT_PROC"/[0-9]*/exe 2> /dev/null | grep -qE 'stack/bin/(nginx|haproxy|openvpn)'
 }
 
 # this boot's whole kernel log into kit.tmp; fails unless it starts with the boot

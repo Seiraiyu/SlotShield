@@ -5,14 +5,18 @@
 # ci/host/tls-kit.sh: the bench script's rehearsal (plan 8.C). Every step of sw/provider/tools/kit-tls.sh
 # runs here on the card fake with smaller counts, so that a kit session isn't the first time its lines are
 # run. ss-fakectl stands in for slotshield-tool, and a script for the root helper. Then the runs that must
-# fail. What it can't rehearse: speeds, AVX2, Ubuntu's nginx, the driver's threads, and a signal that
+# fail. `tls-kit.sh apps` does it for the HAProxy and OpenVPN steps (plan 8.D).
+# What it can't rehearse: speeds, AVX2, Ubuntu's nginx, the driver's threads, and a signal that
 # restarts a system call. Subaya host lane, nightly.
-# Ends with one line: REPO_CHECK name=tls-kit result=pass|fail|error
+# Ends with one line: REPO_CHECK name=tls-kit[-apps] result=pass|fail|error
 set -u
-JOB=tls-kit
+JOB=tls-kit${1:+-$1}
 . "$(dirname "$0")/tls-lib.sh"
-tls_setup oqs nginx oqsclient go
-clients
+if [ "${1:-}" = apps ]; then tls_setup nginx haproxy openvpn
+else
+  tls_setup oqs nginx oqsclient go
+  clients
+fi
 cp "$B/ss-prov-test" "$S/bin/"
 ctl new
 : > "$W/device"
@@ -37,7 +41,63 @@ step() { # step <step> [setting...]
     KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2= KIT_CYCLES=10000000 KIT_SLACK_MS=1000 KIT_PATH=$LIBPATH KIT_NGINX="$S/bin/nginx" "$@" \
     sh "$ROOT/sw/provider/tools/kit-tls.sh" "$s" > "$W/$s.txt" 2>&1
 }
+red() { # red <what> <step> <the check that must fail> [setting...]
+  w=$1 x=$2 c=$3
+  shift 3
+  if step "$x" "$@"; then echo "RED $w: passed"; BAD="$BAD red-$x"
+  elif grep -q "^CHECK FAILED $c" "$W/$x.txt"; then echo "red: $w: $(grep -m1 "^CHECK FAILED $c" "$W/$x.txt")"
+  else echo "RED $w: failed for another reason"; tail -n 20 "$W/$x.txt"; BAD="$BAD red-$x"; fi
+}
+removals() { # removals <what> <wanted>: after a check has failed, a step must not disturb the card again
+  n=$(grep -c '^remove$' "$W/helper-calls")
+  if [ "$n" = "$2" ]; then echo "red: $1: the card was taken away $n times"; else echo "RED $1: the card was taken away $n times, not $2"; BAD="$BAD red-removals"; fi
+}
+cat > "$W/deaf" <<END
+#!/bin/sh
+echo "inflight 0"; echo "submitted 5, completed 5, timeouts 0, resets 0"
+END
 BAD=
+if [ "${1:-}" = apps ]; then
+  # the fake is so slow that eight new threads at once can use up the default 100 ms, which the kit's card can't. And
+  # 256 threads need 512 jobs, over a second
+  sed -i 's/^answer_wait_ms = 100/answer_wait_ms = 10000/' "$S/conf/openssl-card.cnf"
+  grep -q '^answer_wait_ms = 10000' "$S/conf/openssl-card.cnf" || die error "no answer_wait_ms to raise"
+  for x in short haproxy tunnels happens vpnpens; do
+    step $x KIT_THREADS="16 256" KIT_BURST_MS=10000 || BAD="$BAD $x"
+    cat "$W/$x.txt"
+    at "$x"
+  done
+  # an error of the shell or of awk in the bench script must not hide in a pass
+  if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
+  red "jobs that the driver never saw" tunnels "OpenVPN, the card at the servers: the gate" KIT_TOOL="sh $W/deaf"
+  red "fewer clients than threads, so no burst" haproxy "16 threads: at least half of them" KIT_THREADS=16 KIT_CLIENTS=6
+  red "handshakes spread out, so no burst" haproxy "16 threads: ms for all of them" KIT_THREADS=16 KIT_BURST_MS=1
+  red "no provider, so the CPU did it" short "HAProxy, 8 threads: the gate" KIT_MODULE="$W/no.so"
+  red "a card that never went away" vpnpens "fail: handshakes without the card" KIT_HELPER=true
+  red "OpenVPN's gate fails" vpnpens "fail: after the resets: the gate" KIT_TOOL="sh $W/deaf"
+  removals "OpenVPN's gate fails" 0
+  # a cancelled run: SIGINT, which background jobs of a shell ignore, while OpenVPN's clients have the card open
+  vpns() { # vpns [card]: our OpenVPN processes and what starts them; only clients that use the card
+    for x in $(grep -lE "$W/kit-tls[.].*/openvpn-(client|server)-" /proc/[0-9]*/cmdline 2>/dev/null); do
+      if [ "${1:-}" != card ]; then echo "$x"
+      elif grep -q openvpn-client- "$x" 2>/dev/null; then tr '\0' '\n' 2>/dev/null < "${x%cmdline}environ" | grep '^OPENSSL_CONF=.*/openssl.cnf$'; fi
+    done | wc -l
+  }
+  ctl new
+  TMPDIR=$W KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_DEV="$W/device" KIT_MODULE="$FAKE" KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 \
+    setsid env --default-signal=INT sh "$ROOT/sw/provider/tools/kit-tls.sh" tunnels > "$W/int.txt" 2>&1 &
+  x=$!
+  i=0
+  while n=$(vpns card); [ "$n" = 0 ] && [ $i -lt 600 ] && kill -0 $x 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+  if [ "$n" = 0 ]; then echo "RED: no OpenVPN client had the card"; BAD="$BAD red-no-client"; tail -n 20 "$W/int.txt"; fi
+  kill -INT -$x
+  wait $x
+  n2=$(vpns)
+  if [ "$n2" != 0 ]; then echo "RED: a cancelled run left $n2 OpenVPN processes"; BAD="$BAD red-cancel"; else echo "red: a cancelled run with $n clients on the card leaves nothing behind"; fi
+  [ -z "$BAD" ] || die fail "$(echo $BAD)"
+  out pass
+  exit
+fi
 for x in nist hands ubuntu load cost sleep kills reloads resets gone limit; do
   step $x || BAD="$BAD $x"
   cat "$W/$x.txt"
@@ -49,19 +109,17 @@ if grep '^CHECK FAILED' "$W/probe.txt" | grep -qv 'AVX2'; then BAD="$BAD probe";
 grep -q '^KITTLS_RESULT step=probe' "$W/probe.txt" || BAD="$BAD probe"
 # an error of the shell or of awk in the bench script, such as sums on a number that isn't one, must not hide in a pass
 if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
-red() { # red <what> <step> <the check that must fail> [setting...]
-  w=$1 x=$2 c=$3
-  shift 3
-  if step "$x" "$@"; then echo "RED $w: passed"; BAD="$BAD red-$x"
-  elif grep -q "^CHECK FAILED $c" "$W/$x.txt"; then echo "red: $w: $(grep -m1 "^CHECK FAILED $c" "$W/$x.txt")"
-  else echo "RED $w: failed for another reason"; tail -n 20 "$W/$x.txt"; BAD="$BAD red-$x"; fi
-}
-cat > "$W/deaf" <<END
-#!/bin/sh
-echo "inflight 0"; echo "submitted 5, completed 5, timeouts 0, resets 0"
-END
 red "jobs that the driver never saw" nist "the driver's submitted jobs" KIT_TOOL="sh $W/deaf"
 red "a card that never went away" gone "fail: handshakes without the card" KIT_HELPER=true
+cat > "$W/restarts" <<END
+#!/bin/sh
+sh "$W/helper" "\$1" || exit
+[ "\$1" = drv-bind ] || exit 0
+p=\$(for x in /proc/[0-9]*/exe; do [ "\$(readlink "\$x" 2>/dev/null)" = "$S/bin/nginx" ] && echo "\$x"; done | tr -dc '0-9\\n' | sort -n | tail -n 1)
+kill -KILL "\$p" # the shell's own: this machine has no program of that name
+END
+red "a server that didn't live on" gone "fail: the card back after the load: the same server processes" KIT_HELPER="sh $W/restarts"
+removals "a server that didn't live on" 1
 red "a nudge that did nothing" resets "fail: some jobs were on the card" KIT_TOOL="sh $W/deaf"
 red "liboqs that didn't load, so OpenSSL did its work" load "side B, 1 workers, 1 clients: liboqs did each one" KIT_TWIN="$W/no.so"
 red "a side C that has our provider" load "side C: our provider isn't in it" KIT_NONE="$FAKE"

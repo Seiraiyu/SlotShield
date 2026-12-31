@@ -27,8 +27,11 @@ tls_setup() {
     die fail "sw/provider doesn't build cleanly"
   mkdir -p "$S/bin" "$S/lib" "$S/conf" "$R/conf" "$R/certs" "$R/html" "$R/logs"
   cp "$D/nginx/objs/nginx" "$D/ossl/apps/openssl" "$B/slotshield-provstat" "$B/slotshield-provcheck" "$B/ss-tlsload" "$B/ss-kemcost" \
-    "$ROOT/sw/provider/tools/tls-gate.sh" "$ROOT/sw/provider/tools/tls-certs.sh" "$S/bin/"
+    "$ROOT/sw/provider/tools/tls-gate.sh" "$ROOT/sw/provider/tools/tls-certs.sh" \
+    "$ROOT/sw/provider/tools/slotshield-start.sh" "$ROOT/sw/provider/tools/vpn-load.sh" "$S/bin/"
   cp "$D/ossl/libssl.so.3" "$D/ossl/libcrypto.so.3" "$B/slotshield.so" "$S/lib/"
+  case " $* " in *" haproxy "*) cp "$D/haproxy/haproxy" "$S/bin/" || die error "no haproxy" ;; esac
+  case " $* " in *" openvpn "*) cp "$D/openvpn/src/openvpn/openvpn" "$S/bin/" && cp "$D/capng/lib/libcap-ng.so.0" "$S/lib/" || die error "no openvpn" ;; esac
   [ -z "${OQS_DIR:-}" ] || { cp "$B/slotshield_swref.so" "$S/lib/" && cp "$B/ss-kemraw" "$S/bin/"; }
   cp "$ROOT/sw/provider/conf/"* "$S/conf/"
   OPENSSL=$S/bin/openssl sh "$S/bin/tls-certs.sh" "$R/certs" localhost > "$W/certs.log" 2>&1 ||

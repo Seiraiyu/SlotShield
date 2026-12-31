@@ -12,7 +12,7 @@
 set -u
 JOB=tls-stack
 . "$(dirname "$0")/tls-lib.sh"
-tls_setup oqs nginx oqsclient go
+tls_setup oqs nginx oqsclient go haproxy openvpn
 clients
 sh "$ROOT/sw/lib/build.sh" > "$W/lib.log" 2>&1 || { cat "$W/lib.log"; die fail "sw/lib doesn't build cleanly"; }
 cp "$ROOT/sw/lib/out/slotshield-tool" "$B/ss-prov-test" "$S/bin/"
@@ -52,6 +52,8 @@ S=$A # from here on every program is the archive's, and what it was built from i
 mv "$W/deps/ossl" "$W/deps/ossl-away"
 mv "$W/deps/ossl34" "$W/deps/ossl34-away"
 "$A/bin/nginx" -V || die fail "nginx doesn't run from the archive"
+"$A/bin/haproxy" -v | grep 'version 3.4.11' || die fail "haproxy doesn't run from the archive"
+"$A/bin/openvpn" --version | grep '^OpenVPN 2.7.10' || die fail "openvpn doesn't run from the archive"
 [ "$("$A/bin/openssl" version | cut -d' ' -f2)" = 3.5.10 ] || die fail "openssl doesn't run from the archive"
 up fail "$FAKE" || die fail "nginx didn't start"
 gate "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 50 || { logs; die fail "the gate"; }
