@@ -766,6 +766,52 @@ vpnpens() {
   done
 }
 
+# scratch: why did host sim 36766 count 43 encapsulations for 40 handshakes?
+why_logs() {
+  echo "-- servers"; tail -n "+$t_from" "$R/logs/error.log" | grep -E 'Initial packet|soft reset|Control Channel|TLS Error|SIG|estart|card was|Inactiv' | cut -c1-200
+  echo "-- clients"; grep -hE 'Initial packet|soft reset|Control Channel|TLS Error|SIG|estart|Inactiv' "$W"/vpn-logs.* | cut -c1-200
+  echo "-- end"
+}
+why() { # why <name> <times> <lost: yes|no> <none|hogs|servers|clients>
+  j=0
+  while [ $j -lt "$2" ]; do
+    start software "$MODULE" || return
+    pids=$(serving)
+    if [ "$3" = yes ]; then
+      VPN_WAIT=3 vpn 4 0 > "$W/x" 2>&1; $HELPER remove; sleep 1; VPN_WAIT=3 vpn 4 0 > "$W/x" 2>&1
+      back software || return
+    fi
+    H=
+    case $4 in
+      hogs) x=0; while [ $x -lt $(($(nproc) * 3)) ]; do sh -c 'while :; do :; done' & H="$H $!"; x=$((x + 1)); done ;;
+      servers | clients)
+        ( sleep 3; while :; do
+            nap 500 5000
+            if [ "$4" = servers ]; then p=$(workers); else p=$(pgrep -f -- "--config $R/conf/openvpn-client-"); fi
+            echo "PAUSE $4 $(date +%s.%N | cut -c1-14) $(echo $p)"
+            kill -STOP $p 2>/dev/null; sleep 2.5; kill -CONT $p 2>/dev/null
+          done ) & H=$! ;;
+    esac
+    echo "WHY case=$1 lost=$3 with=$4 round=$j cpus=$(nproc) load=$(cut -d' ' -f1-3 /proc/loadavg | tr ' ' /) start=$(date +%s.%N | cut -c1-14)"
+    tunnel "$1 $j" 20
+    kill $H 2>/dev/null; wait $H 2>/dev/null; kill -CONT $(workers) 2>/dev/null
+    why_logs
+    down
+    j=$((j + 1))
+  done
+}
+vpnwhy() {
+  APP=openvpn
+  why calm 1 no none
+  why calm-lost 1 yes none
+  why hogs 4 no hogs
+  why hogs-lost 4 yes hogs
+  why stop-servers 2 no servers
+  why stop-servers-lost 2 yes servers
+  why stop-clients 2 no clients
+  why stop-clients-lost 2 yes clients
+}
+
 split
 mkdir -p "$R/conf" "$R/certs" "$R/html" "$R/logs"
 if [ "$STEP" != probe ]; then
@@ -773,7 +819,7 @@ if [ "$STEP" != probe ]; then
   echo "SlotShield: X25519MLKEM768" > "$R/html/index.html"
 fi
 case $STEP in
-  probe | nist | hands | ubuntu | cost | kills | reloads | resets | gone | limit | short | haproxy | tunnels | happens | vpnpens) $STEP ;;
+  probe | nist | hands | ubuntu | cost | kills | reloads | resets | gone | limit | short | haproxy | tunnels | happens | vpnpens | vpnwhy) $STEP ;;
   load) rates ;;
   sleep) sleep_cost ;;
   *) echo "kit-tls.sh: no step $STEP"; exit 2 ;;

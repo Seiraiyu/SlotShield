@@ -62,6 +62,7 @@ if [ "${1:-}" = apps ]; then
   # 256 threads need 512 jobs, over a second
   sed -i 's/^answer_wait_ms = 100/answer_wait_ms = 10000/' "$S/conf/openssl-card.cnf"
   grep -q '^answer_wait_ms = 10000' "$S/conf/openssl-card.cnf" || die error "no answer_wait_ms to raise"
+  step vpnwhy KIT_BURST_MS=10000; cat "$W/vpnwhy.txt"; die fail "scratch"
   for x in short haproxy tunnels happens vpnpens; do
     step $x KIT_THREADS="16 256" KIT_BURST_MS=10000 || BAD="$BAD $x"
     cat "$W/$x.txt"
