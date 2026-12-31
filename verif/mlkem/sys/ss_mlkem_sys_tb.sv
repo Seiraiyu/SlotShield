@@ -50,7 +50,7 @@ module ss_mlkem_sys_tb;
     .i_m_bvalid(dma_if.bvalid), .o_m_bready(dma_if.bready), .i_m_bid(dma_if.bid), .i_m_bresp(dma_if.bresp),
     .o_h2c_tvalid(req_if.tvalid), .i_h2c_tready(req_if.tready), .o_h2c_tdata_sec(req_if.tdata), .o_h2c_tlast(req_if.tlast),
     .i_c2h_tvalid(rsp_if.tvalid), .o_c2h_tready(rsp_if.tready), .i_c2h_tdata_sec(rsp_if.tdata), .i_c2h_tlast(rsp_if.tlast),
-    .o_clr(clr), .o_irq(irq)
+    .o_clr(clr), .i_eng('0), .o_eng_en(), .o_eng_rst(), .o_irq(irq)
   );
 
   SsPcieUser u_user (
@@ -170,6 +170,9 @@ module ss_mlkem_sys_tb;
     endfunction
     virtual function longint unsigned irq_count();
       return f_n_irq();
+    endfunction
+    virtual function int unsigned eng_rst_count(int unsigned k);
+      return 0;
     endfunction
   endclass
 

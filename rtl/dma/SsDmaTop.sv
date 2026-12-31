@@ -89,6 +89,9 @@ module SsDmaTop #(
   input  var logic [63:0]           i_c2h_tdata_sec,
   input  var logic                  i_c2h_tlast,
   output var logic                  o_clr,
+  input  var ssDmaPkg::eng_t        i_eng,       // ss 7.D: SsCluster's status, or 0
+  output var logic [7:0]            o_eng_en,
+  output var logic [7:0]            o_eng_rst,
   output var logic                  o_irq       // ss 6.B: one cycle per interrupt (SsDmaRegs)
 );
   // Registers to channels.
@@ -182,7 +185,7 @@ module SsDmaTop #(
     .i_c_eop_done(c_eop_done), .i_irq_hw(i_irq_hw),
     .o_h_enable(h_enable), .o_h_ring_base(h_ring_base), .o_h_ring_log2(h_ring_log2), .o_h_tail(h_tail),
     .o_c_enable(c_enable), .o_c_ring_base(c_ring_base), .o_c_ring_log2(c_ring_log2), .o_c_tail(c_tail),
-    .o_stop(stop), .o_clr(clr), .o_irq(o_irq)
+    .o_stop(stop), .o_clr(clr), .i_eng(i_eng), .o_eng_en(o_eng_en), .o_eng_rst(o_eng_rst), .o_irq(o_irq)
   );
 
   SsDmaH2c #(.ADDR_W(DMA_ADDR_W)) u_h2c (

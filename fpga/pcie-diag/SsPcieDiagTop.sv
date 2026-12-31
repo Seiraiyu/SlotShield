@@ -404,6 +404,9 @@ module SsPcieDiagTop #(
     .i_c2h_tdata_sec(c2h_tdata_sec),
     .i_c2h_tlast(c2h_tlast),
     .o_clr(dma_clr),
+    .i_eng('0),
+    .o_eng_en(),
+    .o_eng_rst(),
     .o_irq()
   );
 
