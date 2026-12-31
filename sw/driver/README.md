@@ -99,6 +99,11 @@ or a tool is stuck inside the kernel (state D) and can't be ended. The next run 
 | `statuses` | engine | bad jobs get the right engine status, and the good jobs after them are right |
 | `emodes` | engine | encaps rate and latency with interrupts, then with polling, and the engine's cycles |
 | `ereset` (needs `debug`) | engine | 100 clients killed and 10,000 resets, all with jobs in flight, then `kat` |
+| `eload` (refuses `debug`) | engine | ss 7.E: jobs per second with every answer compared: an equal mix in 4 processes (`min=N` fails the run below N), in 1, through library calls, and each operation alone |
+| `elat` (refuses `debug`; also with `poll`) | engine | ss 7.E: 20,000 single library calls of each operation, as they come and with every CPU kept awake, and how often the CPUs slept |
+| `escale` (needs `debug`) | cluster | ss 7.E: 1 engine, then 2, up to all |
+| `ehold` (needs `debug`) | cluster | ss 7.E: throughput, latency and CPU time a job at a hold-off of 0, 10, 20 and 50 us. The CPU time is that of the debug driver, and `eload` and `elat` measure the release one: don't put them in one table without saying so |
+| `estrike` (needs `debug`) | cluster | ss 7.E: 28,000 resets of single engines, 20,000 of them under full traffic, then every NIST case |
 | `ct-a`, `ct-b`, `ct-c`, `ct-dec`, `ct-enc` (refuse `poll` and `debug`) | engine | the timing harness (`../lib/README.md`): its own checks; decaps and encaps; the job behind another one. `seed=N` picks the coin flips and secrets; repeat a detection with another one. `result=pass` says the run worked: what a comparison found is in `<cmp>_verdict=`. Each capture's size and sha256 are printed: compare them with what `suya hw fetch` returns (`../bench/kit-captures.sh`), because a failed upload is only a warning. The host's load is printed beside each verdict. The rules for the real runs: `../../docs/hw/ct-rules.md` |
 | `tls-<step>` (needs `stack=<sha256>` and the run's input `stack`; `tls-resets` and `tls-limit` need `debug`) | engine | nginx and the OpenSSL provider on the card (`../provider/tools/kit-tls.sh` lists the steps) |
 

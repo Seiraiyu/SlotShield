@@ -61,11 +61,12 @@ shift 2
 while :; do
   case $1 in
     --seed) echo "$2" >> "$FAKE/seeds"; shift 2 ;;
-    --out) echo samples > "$2/ct-$4.raw"; shift 2 ;; # ct's captures
+    --out) case $* in *" ct "*) echo samples > "$2/ct-$4.raw" ;; esac; shift 2 ;; # ct's captures
+    --procs | --awake) o="$o${1#--}=$2 "; shift 2 ;;
     *) break ;;
   esac
 done
-echo "$*" >> "$FAKE/tool-calls"
+echo "$o$*" >> "$FAKE/tool-calls"
 m=$1
 if [ -e "$FAKE/busy" ] && [ "$m" = ct ]; then cp "$FAKE/busy" "$FAKE/proc/pressure/cpu"; echo "9.50 1 1 1/1 1" > "$FAKE/proc/loadavg"; fi
 if [ -e "$FAKE/setup" ] && [ "$m" = ct ]; then
@@ -95,7 +96,7 @@ case $m in
     if [ -e "$FAKE/engine" ]; then im=2; fi
     # the driver's counters: probe's job, and after a kat the 167 jobs more in kat-count
     n="1 0"
-    if grep -qE '^(kat|ct)' "$FAKE/tool-calls"; then
+    if grep -qE '^(kat|ct|alone)' "$FAKE/tool-calls"; then
       if [ "$dm" = 2 ]; then n="168 167"; else n="168 0"; fi
       if [ -e "$FAKE/kat-count" ]; then n=$(cat "$FAKE/kat-count"); fi
     fi
@@ -112,6 +113,12 @@ case $m in
       sleep 20
     fi
     echo "SSLIB_RESULT mode=loop bytes=1 errors=0" ;;
+  stream) echo "SSLIB_RESULT mode=stream op=mix procs=4 jobs=1 jobs_per_s=$(cat "$FAKE/rate" 2> /dev/null || echo 120000) secs=1.0 errors=0" ;;
+  alone)
+    for op in keygen encaps decaps; do echo "ALONE op=$op calls=1 p50_us=$(cat "$FAKE/p50" 2> /dev/null || echo 114.2) p99_us=200.0"; done
+    echo "SSLIB_RESULT mode=alone errors=0" ;;
+  engines) for k in 0 1; do echo "engine $k: on faults=0 jobs=$((k * $(cat "$FAKE/engine1" 2> /dev/null || echo 5) + 1 - k))"; done; echo "SSLIB_RESULT mode=engines count=2 errors=0" ;;
+  times*) echo "SSLIB_RESULT mode=$m wd_jobs=0 wd_missed=$(cat "$FAKE/wd" 2> /dev/null || echo 0) errors=0" ;;
   *) echo "SSLIB_RESULT mode=$m errors=0" ;;
 esac
 EOF
@@ -643,6 +650,55 @@ expect "statuses: a card reset nobody asked for fails it" 1 "detail=card_reset" 
 mv "$T/kernel.keep" "$T/kernel.txt"
 run info "$A"
 expect "info: the engine image where loopback is expected fails it" 1 "detail=info_fields"
+
+# plan 7.E: the cluster's modes
+run eload "$A" min=100000
+expect "eload: the mix, one process, the library, each operation" 0 "result=pass" "mix_jobs_per_s=120000 min=100000" "stream-decaps=0"
+check "eload: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;procs=4 stream 1500000;procs=1 stream 500000;procs=4 calls 250000;procs=4 stream 250000 keygen;procs=4 stream 250000 encaps;procs=4 stream 250000 decaps;info;"
+check "eload: drv-load gets no min" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
+echo 99999 > "$T/rate"
+run eload "$A" min=100000
+expect "eload: under the minimum fails it, after every measurement" 1 "detail=below_min" "mix_jobs_per_s=99999" "stream-decaps=0"
+run eload "$A"
+expect "eload: without a minimum it only records" 0 "result=pass" "min=0"
+rm "$T/rate"
+run eload "$A" min=x
+expect "eload: a minimum that is no number" 1 "detail=eload_min"
+run eload "$A" debug
+expect "eload: refused with debug" 1 "detail=eload_needs_release"
+run elat "$A"
+expect "elat: as it comes, then awake" 0 "result=pass" "alone=0" "alone-awake=0" "alone_jobs=167"
+check "elat: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;alone 20000;awake=1 alone 20000;info;"
+echo 150.0 > "$T/p50"
+run elat "$A"
+expect "elat: a median of 150 us fails it" 1 "detail=median"
+rm "$T/p50"
+for w in escale estrike ehold; do
+  run $w "$A"
+  expect "$w: refused without debug" 1 "detail=${w}_needs_debug"
+done
+run chains "$A" debug
+expect "chains debug: every engine did some of it" 0 "result=pass" "chains=0" "engines=0"
+echo 0 > "$T/engine1"
+run chains "$A" debug
+expect "chains debug: an engine that did nothing fails it" 1 "detail=an_engine_did_nothing"
+rm "$T/engine1"
+run escale "$A" debug
+expect "escale: passes" 0 "result=pass" "scale=0" "scale-decaps=0"
+run estrike "$A" debug
+expect "estrike: passes" 0 "result=pass" "strike=0" "strike-lib=0" "strike-idle=0" "kat=0"
+check "estrike: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;engine-resets 10000;engine-resets-lib 10000;engine-resets-idle 8000;engines;kat;"
+cp "$T/kernel.txt" "$T/kernel.keep"
+echo "2026-12-31T10:00:01-0500 bc2 kernel: slotshield 0000:85:00.0: card soft-reset: 1" >> "$T/kernel.txt"
+run estrike "$A" debug
+expect "estrike: a reset of the whole card fails it" 1 "detail=card_reset"
+mv "$T/kernel.keep" "$T/kernel.txt"
+run ehold "$A" debug
+expect "ehold: passes" 0 "result=pass" "hold-0=0" "four-50=0"
+echo 1 > "$T/wd"
+run ehold "$A" debug
+expect "ehold: a missed interrupt fails it" 1 "detail=wd_missed"
+rm "$T/wd"
 rm "$T/engine"
 run kat "$A"
 expect "kat: the loopback image fails it" 1 "detail=info_fields"
