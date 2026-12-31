@@ -141,6 +141,9 @@ class ss_mlkem_sys_smoke_test extends ss_mlkem_sys_base_test;
     good_packet(SS_KAT_KEYGEN, 32'h0BAD_0001, w);
     w[0][15:0] = 16'h0000;
     raw("bad magic", w, ssMlkemPkg::ST_BAD_HEADER);
+    // The answer's status is in host memory before the DMA has its write response, and only that raises the
+    // interrupt. 100 cycles are ample for it, and a pulse too many would show as well.
+    env.host.cycles(100);
     ss_check(env.dmae.mem.irq_count() == irq0 + 2, "one interrupt pulse on enable, one for the answer");
     good_packet(SS_KAT_KEYGEN, 32'h600D_0001, w);
     raw("a good keygen after the error", w, ssMlkemPkg::ST_OK);
