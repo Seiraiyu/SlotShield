@@ -153,7 +153,7 @@ module SsClusterEng #(
     .i_ld_done(ld_done_q), .i_ld_op(ld_op_q), .i_ld_tag(ld_tag_q), .i_ld_err(ld_err),
     .i_fault(fault_q), .o_idle(o_idle),
     .o_job_rdy(job_rdy), .o_job_op(job_op), .o_job_err(job_err),
-    .i_respond(respond), .i_job_cycles(job_cycles), .i_sample_cycles(sample_cycles), .i_status_sec(status_sec),
+    .i_respond(respond), .i_job_cycles(job_cycles), .i_sample_cycles(sample_cycles), .i_status_sec(status_sec & 8'h00),
     .i_ib_rd_addr(ib_ra), .o_ib_rd_data_sec(ib_rd_sec), .i_ob_rd_addr(ob_ra), .o_ob_rd_data_sec(ob_rd_sec),
     .i_ob_wr_en(ob_we_g), .i_ob_wr_addr(ob_wa), .i_ob_wr_data_sec(ob_wd_sec),
     .o_sd_full(sd_full), .o_sd_op(sd_op), .o_sd_tag(sd_tag), .o_sd_err(sd_err), .o_sd_word1_sec(sd_word1_sec),
