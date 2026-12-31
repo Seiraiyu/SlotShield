@@ -126,7 +126,7 @@ module SsClusterEng #(
       dl_q     <= (eng_rdy && !respond_g && !timeout && !fault_q) ? (dl_q + 16'd1) : 16'd0;
       o_faults <= o_faults + {7'b0, timeout && (o_faults != 8'hFF)};
       o_jobs   <= o_jobs + {31'b0, respond_g};
-      if (i_eng_rst || respond_g) begin
+      if (i_eng_rst) begin
         row_q <= '0;
       end else if (timeout) begin
         row_q <= row_q + {1'b0, row_q != 2'(MAX_FAULTS)};
