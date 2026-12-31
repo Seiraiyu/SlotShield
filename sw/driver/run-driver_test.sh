@@ -536,13 +536,13 @@ check "tls-gone: and the step sees why" "$(cat "$T/kittls-lost")" 1
 check "tls-gone: which is no crash" "$(cat "$T/kittls-oops")" 0
 # every line that must end the step (rev-8d2, B2): the step sees it, and a card that is off the bus stays off
 while read -r line; do
+  if [ -e "$T/off" ]; then mv "$T/off" "$P"; fi
   : > "$T/kernel.txt"
   echo "bc2 kernel: $line" > "$T/at-remove"
   tls_run tls-gone "$A" "stack=$ST"
   check "tls-gone: the step sees \"$line\"" "$(cat "$T/kittls-oops")" 1
   expect "tls-gone: and the card stays off the bus" 1 "card=off_the_bus" "busmaster=none"
   check "tls-gone: with no rescan" "$(grep -c '^rescan' "$T/calls")" 0
-  if [ -e "$T/off" ]; then mv "$T/off" "$P"; fi
 done <<'EOF'
 BUG: unable to handle page fault for address: ffffc90001234000
 Oops: 0000 [#1] SMP NOPTI
