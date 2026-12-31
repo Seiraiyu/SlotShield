@@ -117,6 +117,32 @@ module ss_cluster_tb #(
     end
   endgenerate
 
+  // Which engines should be off: those that passed three deadlines with no answer between them, until their reset.
+  // Worked out from the counters of deadlines and answers, and compared in every cycle of +test=slow.
+  bit              watch_off = 1'b0;
+  bit [7:0]        m_off = '0, erst_d = '0;
+  int unsigned     m_row [8], m_jobs [8], m_faults [8];
+  always @(posedge clk) erst_d <= erst;      // the cluster registers it too, before the engines see it
+  always @(negedge clk) begin
+    for (int unsigned e = 0; e < N_ENG; e++) begin
+      if (watch_off) begin
+        if (eng.faults[e] != 8'(m_faults[e])) begin
+          m_row[e] = m_row[e] + 1;
+          $display("CLUSTER deadline: engine=%0d in_a_row=%0d answers=%0d", e, m_row[e], eng.jobs[e]);
+        end
+        if (eng.jobs[e] != m_jobs[e]) m_row[e] = 0;
+        if (m_row[e] == 3) m_off[e] = 1'b1;
+        if (erst_d[e]) begin
+          m_row[e] = 0;
+          m_off[e] = 1'b0;
+        end
+      end
+      m_jobs[e]   = eng.jobs[e];
+      m_faults[e] = 32'(eng.faults[e]);
+    end
+    if (watch_off && eng.off != m_off) `SS_CHECK(0, $sformatf("engines off: %b, and by their deadlines %b", eng.off, m_off));
+  end
+
   task automatic check_left(input string at);
     for (int unsigned e = 0; e <= N_ENG; e++) begin
       `SS_CHECK(left[e] == '0, $sformatf("%s: %h stayed in the data registers of %s", at, left[e],
@@ -310,6 +336,7 @@ module ss_cluster_tb #(
     `SS_CHECK_EQ(eng.count, N_ENG, "engine count");
     may_fault = (test == "resets") || (test == "slow");
     stirring  = (test == "resets") || (test == "enable");
+    watch_off = (test == "slow");
     fork
       begin
         case (test)
