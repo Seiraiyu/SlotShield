@@ -61,7 +61,7 @@ shift 2
 while :; do
   case $1 in
     --seed) echo "$2" >> "$FAKE/seeds"; shift 2 ;;
-    --out) case $* in *" ct "*) echo samples > "$2/ct-$4.raw" ;; esac; shift 2 ;; # ct's captures
+    --out) case $* in *" ct "*) echo samples > "$2/ct-$4.raw" ;; *" alone "*) for w in keygen encaps decaps; do echo "$w $2" > "$2/alone-$w.txt"; done ;; esac; shift 2 ;; # their captures
     --procs | --awake) o="$o${1#--}=$2 "; shift 2 ;;
     *) break ;;
   esac
@@ -668,6 +668,9 @@ run eload "$A" debug
 expect "eload: refused with debug" 1 "detail=eload_needs_release"
 run elat "$A"
 expect "elat: as it comes, then awake" 0 "result=pass" "alone=0" "alone-awake=0" "alone_jobs=167"
+for w in keygen encaps decaps awake-keygen awake-encaps awake-decaps; do
+  check "elat: a hash of alone-$w.txt" "$(sed -n "s/^SSDRV_CAPTURE name=alone-$w.txt .*sha256=//p" "$T/out.txt")" "$(sha256sum < "$T/run/out/alone-$w.txt" | cut -d' ' -f1)"
+done
 check "elat: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;alone 20000;awake=1 alone 20000;info;"
 echo 150.0 > "$T/p50"
 run elat "$A"
@@ -687,7 +690,7 @@ run escale "$A" debug
 expect "escale: passes" 0 "result=pass" "scale=0" "scale-decaps=0"
 run estrike "$A" debug
 expect "estrike: passes" 0 "result=pass" "strike=0" "strike-lib=0" "strike-idle=0" "kat=0"
-check "estrike: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;engine-resets 10000;engine-resets-lib 10000;engine-resets-idle 8000;engines;kat;"
+check "estrike: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;engine-resets 10000;engine-resets-lib 10000;engine-resets-apart 4000;engine-resets-idle 8000;engines;kat;"
 cp "$T/kernel.txt" "$T/kernel.keep"
 echo "2026-12-31T10:00:01-0500 bc2 kernel: slotshield 0000:85:00.0: card soft-reset: 1" >> "$T/kernel.txt"
 run estrike "$A" debug

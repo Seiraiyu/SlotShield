@@ -46,7 +46,8 @@
 #             alone-awake-<op>.txt. idle-*.txt are the host's idle states before and after each. The median must be under 150 us
 #   escale    (engine, debug; plan 7.E) the mix with 1 engine on, then 2, up to all; decaps alone likewise
 #   estrike   (engine, debug; plan 7.E) single engines reset under full traffic: 10,000 with raw jobs, 10,000
-#             with library calls, 8,000 on an engine that gets no jobs; then every KAT. The card itself must
+#             with library calls, 4,000 so far apart that each failed job has one reset to blame, and 8,000 on an
+#             engine that gets no jobs; then every KAT. The card itself must
 #             never be reset
 #   ehold     (engine, debug; plan 7.E) the interrupt hold-off at 0, 10, 20 and 50 us: at each, the mix in 1 process
 #             and in 4, 5,000 decaps one at a time, and times and times-low for wd_missed. All of it once
@@ -247,7 +248,7 @@ fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
     ereset | tls-resets | tls-limit | tls-happens | tls-vpnpens) if [ "$v" = pass ] && [ "$CARDRESET" -eq 0 ]; then v=fail why=no_reset_line; fi ;;
     *) if [ "$v" = pass ] && [ "$CARDRESET" -gt 0 ]; then v=fail why=card_reset; fi ;;
   esac
-  case $MODE in ct-* | tls-*) captures ;; esac
+  case $MODE in ct-* | tls-* | elat) captures ;; esac
   echo "SSDRV_RESULT mode=$MODE result=$v$FIELDS${why:+ detail=$why}"
   if [ "$v" = pass ]; then exit 0; fi
   exit 1
@@ -442,7 +443,7 @@ ct_fail() { # neither a possible leak in the engine nor a setup fault may read a
 
 captures() { # one line per file a judgement needs. fin calls it, so a run that fails or detects
                 # something prints them too: those samples matter most
-  for f in "$OUT"/ct-* "$OUT"/tool-ct-* "$OUT"/tls-*; do
+  for f in "$OUT"/ct-* "$OUT"/tool-ct-* "$OUT"/tls-* "$OUT"/alone-*; do
     [ -f "$f" ] || continue
     echo "SSDRV_CAPTURE name=${f##*/} bytes=$(wc -c < "$f" | tr -d ' ') sha256=$(sha256sum < "$f" | cut -d' ' -f1)"
   done
@@ -581,6 +582,7 @@ estrike() {
   info
   tool strike engine-resets 10000 || fin fail engine_resets
   tool strike-lib engine-resets-lib 10000 || fin fail engine_resets_lib
+  tool strike-apart engine-resets-apart 4000 || fin fail engine_resets_apart
   tool strike-idle engine-resets-idle 8000 || fin fail engine_resets_idle
   engines_worked
   tool kat kat || fin fail kat_after_resets
