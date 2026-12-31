@@ -3020,7 +3020,257 @@ So eight engines stay, and not seven. The coxswain agreed on 2026-12-31.
 
 Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine 5, slow_lv_ht). One path through a reset pin is negative, by 0.134 ns. It ends at an address pin of engine 7's own answer RAM, which is allowed (`rtl/cluster/README.md`, "What a late address can do"). The build also lists 1,020 violations, all from the power-up reset: this build follows reset edges through the flops. Normal timing is met.
 
-**The run table is still to come.** The whole nightly suite runs once, on the final commit, on RyuSim 2.4.3-88c1df4. `cluster-resets`, `cluster-enable` and `cluster-soft` draw each random wait into a variable first, because of [RyuSimAlt #1014](https://github.com/Seiraiyu/RyuSimAlt/issues/1014); David allowed that for these new benches on 2026-12-31.
+**Runs.** All 216 on commit 0baf739, 2026-12-31, sims on RyuSim 2.4.3-88c1df4: every `pr` and `nightly` job, seed 2 for four of the cluster's jobs, seeds 3 to 10 for `cluster-resets`, and the negatives of the engine, the DMA and the cluster. After 0baf739 only documents changed. `cluster-resets`, `cluster-enable` and `cluster-soft` draw each random wait into a variable first, because of [RyuSimAlt #1014](https://github.com/Seiraiyu/RyuSimAlt/issues/1014); David allowed that for these new benches on 2026-12-31.
+
+| Job | What it shows | Run | Result | Log sha256 |
+|---|---|---|---|---|
+| `mlkem-sys-smoke` | the cluster behind the DMA, two engines: every operation, errors, an interrupt, a soft reset | sim 36477 | pass, `checks=14341 errors=0` | `ab145599b3c2682737ca96304434f6c2496ce96c6923168696a01a6051d69bf7` |
+| `mlkem-sys-nist-s0` | **NIST cases through the rings**, shard 1 of 4 (167 cases in all) | sim 36463 | pass, `checks=33313 errors=0` | `5ac24eadf2f56e3719d323fbe48c92870f2b9f60558d53516cff971f2a0b8158` |
+| `mlkem-sys-nist-s1` | shard 2 | sim 36464 | pass, `checks=32135 errors=0` | `4b798949759b8fd3d95dfe8ebc06e00e0f713ab4eb20c98cad389573451d88e8` |
+| `mlkem-sys-nist-s2` | shard 3 | sim 36465 | pass, `checks=32135 errors=0` | `a9f069c0c2611b45859941618785ba95da3c20ca0b42a88e0526bb3828533efd` |
+| `mlkem-sys-nist-s3` | shard 4 | sim 36466 | pass, `checks=31300 errors=0` | `80a7e7b6155fa832c3788ae1b045b7b890506c5c591ac1f52dfb416621d1a3f0` |
+| `mlkem-sys-reset` | soft resets there, with answers on their way out | sim 36918 | pass, `checks=9667 errors=0` | `f6b560e79945431fc415d6ee26e038e7223fc8852e6dc037d2579ac5c2110e62` |
+| `mlkem-sys-engines`, seed 1 | engines reset and switched under traffic through the rings | sim 36467 | pass, `checks=54937 errors=0` | `08e8ca524f09fa6b7e8f03b4cd920b723e679645f9fb4bddfcfe0cbc67eab87f` |
+| `mlkem-sys-engines`, seed 2 | engines reset and switched under traffic through the rings | sim 36468 | pass, `checks=59528 errors=0` | `0f936702a8f3afdc30c2e9b4de0a2fe97b406bcf95ed69e6fdffe41b81662542` |
+| `cluster-mix` | eight engines, every operation on each, against the golden model | sim 36478 | pass, `checks=71 errors=0` | `b78bf3c10a86e8a04b8c4dd9ffbb4ff6560ac1da84db0a97eebc7929b1fd8938` |
+| `cluster-rate` | **the rate gate**: 752 cycles an answer | sim 36527 | pass, `checks=200 errors=0` | `498f2b09835a7c1b15e8cc7073d0ff48d19b200c95e067e9cbe64c59b3c479b8` |
+| `cluster-errors` | bad requests between good ones | sim 36528 | pass, `checks=109 errors=0` | `0d80fd448612b1c61c95d04c34ee4cd8e487c0bdb1f9ba7f88e9944d9835cedd` |
+| `cluster-slow` | deadlines: an engine that takes too long is reset, and off after three | sim 36529 | pass, `checks=63 errors=0` | `2dfa55b206f1366b47c2d6ce59f4fc068980b5194079a575731f78827aba903b` |
+| `cluster-junk` | every bank full of random words after its wipe: no job reads one | sim 36530 | pass, `checks=71 errors=0` | `2c2b0ab9dbdf51cd6c626403ebf756e8df4ad80d6465f91b18a5d407966927ff` |
+| `cluster-resets`, seed 1 | engines reset one by one at random moments | sim 36531 | pass, `checks=113 errors=0` | `e1fc494312ebed1824ea6541a29e08b7f21d67bd11e5c323f66253b1f34118cf` |
+| `cluster-resets`, seed 2 | engines reset one by one at random moments | sim 36939 | pass, `checks=113 errors=0` | `e7f71783b4a12dc1f85f57d1b77deb8e1618187a52a1e2740715b3d81bcca00b` |
+| `cluster-resets`, seed 3 | engines reset one by one at random moments | sim 36469 | pass, `checks=113 errors=0` | `9350a05a0112bb47c6d35b7e8c5cdc52e242c2cae36884a4af95fdfc1dc4e38e` |
+| `cluster-resets`, seed 4 | engines reset one by one at random moments | sim 36470 | pass, `checks=113 errors=0` | `7f4e9ad5d4c88a1d38f4564afc5f80816245d2321d17ef1ab82d954cb585d39e` |
+| `cluster-resets`, seed 5 | engines reset one by one at random moments | sim 36471 | pass, `checks=113 errors=0` | `6b8b59fac2a2d192a1d98aef99564e5ace8c645eebbd2a37866140e51ad523dd` |
+| `cluster-resets`, seed 6 | engines reset one by one at random moments | sim 36472 | pass, `checks=113 errors=0` | `d1fd27de6fd68edbcb89c6c1f96af08baa7d102b1dbddd3be1ce561150925c59` |
+| `cluster-resets`, seed 7 | engines reset one by one at random moments | sim 36473 | pass, `checks=113 errors=0` | `bb87cfa46bf2c50c820244273b9f06aa0dcbbc1d3544c2ba7ff52a2b44c7b860` |
+| `cluster-resets`, seed 8 | engines reset one by one at random moments | sim 36474 | pass, `checks=113 errors=0` | `edfccb02e84e085126adfb7c3b02042df2228dc98a3b7669a9a1890958fdf18f` |
+| `cluster-resets`, seed 9 | engines reset one by one at random moments | sim 36475 | pass, `checks=113 errors=0` | `501e09d68a97370cd7c09b51d52b95379bc2415c0fa377f591d5881a981a4db8` |
+| `cluster-resets`, seed 10 | engines reset one by one at random moments | sim 36476 | pass, `checks=113 errors=0` | `f5bd817d853b75b43a710667f4f25b5e37ae93e6b7900960d105c901a2653854` |
+| `cluster-enable`, seed 1 | engines switched off and on; with all off, every job is answered at once | sim 36532 | pass, `checks=108 errors=0` | `36b63f3b10c2fe5e90285f5ea25722c8cf1c0333cefbd5660d6d7d0d7ed49634` |
+| `cluster-enable`, seed 2 | engines switched off and on; with all off, every job is answered at once | sim 36940 | pass, `checks=108 errors=0` | `9b87124c03b411557ab6c46c6fd91af14a92c25b8d2d802b769f083d6136211d` |
+| `cluster-soft`, seed 1 | soft resets at random moments | sim 36919 | pass, `checks=144 errors=0` | `4f9f990b1e7c759736cea2946b4be25d50244ddf58416a0c39935cec09a5bb69` |
+| `cluster-soft`, seed 2 | soft resets at random moments | sim 36941 | pass, `checks=168 errors=0` | `4f355591b504351760d0b24109cf1ab9facf2086a8a0680ac2980b845a299e84` |
+| `cluster-ni` | two clusters in lockstep with different secrets: the same on every cycle | sim 36920 | pass, `checks=6 errors=0` | `bcc2c71ec8fec9b4b61118c9e4bc110d5e00d51e97cfb07dd12b5267058a0772` |
+| `mlkem-ct-greps` | the constant-time greps, `rtl/cluster` included | host 36517 | pass | `bbbfa6881d05ea0e79983a51b4ff6c98b8a59fdd6446a02783c9177995db8110` |
+| `mlkem-clr` | a soft reset with the engine's clear arriving late | sim 36516 | pass, `checks=372 errors=0` | `be9b1e107d0d62d9a14bf8d9ac4bac60a7ede8b18c2a740ff4d59ba58318a107` |
+| `dma-noninterference` | two DMAs in lockstep, different data: same timing | sim 36523 | pass, `checks=41264 errors=0` | `b2cc3b56124fd26f830948d0d61adce8607df7175adf0e97b5f9ae2fc531eefd` |
+| `mlkem-top-overlap` | one engine, jobs overlapping | sim 36508 | pass, `checks=29 errors=0` | `0f1a895147da1db6bce176e933c90d451a525f419c3555a9b7fe84d7620719df` |
+| `mlkem-uvm-rate` | the engine's cycle gate | sim 36913 | pass, `checks=141 errors=0` | `b741582868b65914b2fa316b8ee2ef38a445f5da78c892f53675c63a7d05bb0e` |
+| `mlkem-uvm-ni` | one engine in lockstep, different secrets | sim 36917 | pass, `checks=111 errors=0` | `f51bdefefcf9fdcc10b626cd8be428826980d466c869f1fe6e4b033179d54e3e` |
+| `lint-sv` | svlint | lint 36485 | pass | `5a42d9693bf253b3cd3d4932b6f8ffb2f09875b3e207648541280ca460c2fa9e` |
+| `sw-build` | the library, the ring and every tool mode on the fake card | host 36491 | pass | `0bb01d988efe83192f132aef8e833664c7cd54c86d6e6440d9b3edbd98d86b53` |
+| `drv-build` | the driver builds; checkpatch | host 36492 | pass | `c9b893054a1e56a367d2d25f7787f95873b18842a1e102037007c10dd0fcfd08` |
+| `tls-smoke` | TLS through it | host 36906 | pass | `6758ae6c8c0c8f2f81657675226285cdb9d14221e07c305493b2d766813a169b` |
+| `prov-kat` | the OpenSSL provider on the fake card | host 37037 | pass | `4087ca244ce7f3b3ece4eb996b76befcb261dbace1cbd5e016e70d5cb84e9a9f` |
+| `dma-regs` | the register model, ENG_* registers included | sim 36518 | pass, `checks=319 errors=0` | `a9ef043c97d4db570a6b62b7d7a270f1ad5cbab27a352bf6bad8ea99aede91d8` |
+| `dma-plain-regs` | the registers, plain bench | sim 36495 | pass, `checks=236 errors=0` | `e2dc61de745b1ad0d3cf5c15bd3948c149995c8c4746226b1da806ec1e75d537` |
+| `bench-build` | the bench tools | host 36489 | pass | `29629a34c2b2af53b2959e4afa1f5387355873ea9e8a60e7c154d523061dfd75` |
+| `mlkem-prog` | the program and its generated header | host 36504 | pass | `5bda16cd522fea3075991252e05897d4eb91187bbd326e3ead261ddd0e5f36ed` |
+| `kat-regen` | the KAT vectors regenerate | host 36488 | pass | `abee1ff93d278543539c3f18e39578ad98905834b5706608bc58e1dbe7f5b68d` |
+
+**How much those runs exercised:**
+- The 167 NIST cases split almost evenly: 83 on engine 0 and 84 on engine 1.
+- The ten `cluster-resets` runs made 90 engine resets. Of 960 jobs, 827 were computed and right, and 133 met a reset and were answered with `ENGINE_FAULT`. That is still few resets; 7.E's kit test makes thousands.
+- In each `mlkem-sys-engines` run, 60 jobs went through the rings: 34 and 35 were computed, 26 and 25 met a reset, and 18 and 19 answers overtook an older job's.
+
+**The rest of the pass,** jobs of earlier stages that this plan could have broken:
+
+| Job | Run | Result | Log sha256 |
+|---|---|---|---|
+| `apb-probe` | sim 37034 | pass, `checks=89 errors=0` | `d6c734458d821acbace57a545475b1bf6f43b1b9ac7fda285d0478e77d817420` |
+| `bringup-banner` | sim 37031 | pass, `checks=1690 errors=0` | `e80ba3919582f63d0a4511c15545d4229290affbb2d4936e65d12561892e8e91` |
+| `bringup-echo` | sim 36484 | pass, `checks=492 errors=0` | `2f5fccb378682987c74b92c2ac00ab30888912187395c3f3d475e7e230c740d3` |
+| `bringup-echo-during-banner` | sim 37032 | pass, `checks=436 errors=0` | `bd5480bf8a8a802ee4eddf0cd6468e31db736143e964d027296ac4f5385cd609` |
+| `ct-harness` | host 37036 | pass | `5811ce1aa41a7620f1dbda8fd5aae092d813cc20bc4784cdf50b31c46df2b075` |
+| `dma-ahead` | sim 36525 | pass, `checks=107257 errors=0` | `ca37bcd624faf073611afdbab3a382312ccf03c63873f64d8ac8978bc47ce556` |
+| `dma-backpressure` | sim 36521 | pass, `checks=10989 errors=0` | `6b7598abcde5e99153af05abc656723c1fc7c263347a4f64316ea0f6e058e014` |
+| `dma-errors` | sim 36522 | pass, `checks=41592 errors=0` | `b092048e488bdb20d06f18ccec7b83fbe9417c39aaa9095c9d9daf792aac4cc3` |
+| `dma-irq` | sim 36524 | pass, `checks=62881 errors=0` | `e33980704f0d60ffbba8a69076818029cad7c543e3e99d0ba886129b48ad2458` |
+| `dma-plain-backpressure` | sim 36499 | pass, `checks=4299 errors=0` | `dfc61216ac4d543b9844f4d9fee1c433b8877cc5c492098c97be5dc27dfb79c9` |
+| `dma-plain-errors` | sim 36500 | pass, `checks=6883 errors=0` | `26ac134a635c2b3a95d3fb6e36659d0667b6ca4ae726e221eff43e603cdb485d` |
+| `dma-plain-fifo` | sim 36494 | pass, `checks=176340 errors=0` | `b0bf26f09cf06ad7653061fe3f0aad50b1fa0653d5a8d5a2d5ca35089f043500` |
+| `dma-plain-rate` | sim 36502 | pass, `checks=25947 errors=0` | `ef64f85e1c6fff682ac65e60338c91294d83365bfb7d97500ffd2978f26c3d59` |
+| `dma-plain-reset` | sim 36501 | pass, `checks=44728 errors=0` | `5314289daacb1b3094285ef59e2a1e1a837b8bf59f87c443ebbc1c6d20481fef` |
+| `dma-plain-rollover` | sim 36503 | pass, `checks=538954 errors=0` | `1ac33ec81b158fa89c28cd6470417ca86cbc9f5df1755c7e61a56ba63591633d` |
+| `dma-plain-sg` | sim 36497 | pass, `checks=157178 errors=0` | `5732ce58c199d7bdd8a09b676cbe6b0c9e95c012d9d6c4f8329696892cf87e15` |
+| `dma-plain-smoke` | sim 36496 | pass, `checks=4136 errors=0` | `5105300728597ae6230e07649d8869382ddce3812502d329f837ce8511d65da2` |
+| `dma-plain-wrap` | sim 36498 | pass, `checks=9408 errors=0` | `bf36ebbfc766e127745562ae6af42ae2f4513e4a98529f0b34bfb8f30e21af88` |
+| `dma-ring-wrap` | sim 36520 | pass, `checks=25171 errors=0` | `4b05d19c41b528655663228a01c1803532580a61b4d619ea0fecd7748b619d85` |
+| `dma-sg-random` | sim 36519 | pass, `checks=417684 errors=0` | `05ba64a07bf0539268a238328b1b089190193b9baaea99f53373bf7788aed5d9` |
+| `dma-smoke` | sim 36493 | pass, `checks=10602 errors=0` | `faef8edb46006b701198ec0726291ee19c4aa104335390a1431c0e08b98c327e` |
+| `dma-starve` | sim 36526 | pass, `checks=26302 errors=0` | `eb6042d14a6c40ac06bc337e2f6207e7fdad4264f1f34b85c0b160264d1cd7e9` |
+| `golden-kat-decaps` | sim 36947 | pass, `checks=70 errors=0` | `536aeadb7097a3f68e3f17030fbd60b1e25de0b3c175e49b985f18295bb23ded` |
+| `golden-kat-dkcheck` | sim 36481 | pass, `checks=23 errors=0` | `23f26f664461077a08bc7aa81841ab936beab509405e4603a952f4514cea430d` |
+| `golden-kat-ekcheck` | sim 36948 | pass, `checks=23 errors=0` | `f7ec939ba6470372ba4376b78da3d685f54ffa8b3445910e9efb31842d8bd6df` |
+| `golden-kat-encaps` | sim 36946 | pass, `checks=103 errors=0` | `44b29cd3ed432d7242e6ef45aee43e2125c45e6e7ac17f10cdf1ccefef238ab3` |
+| `golden-kat-f1600` | sim 36993 | pass, `checks=44 errors=0` | `666a8273009194d32cb5ade3c929a11f0cfbe2754194447be8a9b7baa1d31627` |
+| `golden-kat-keygen` | sim 36945 | pass, `checks=53 errors=0` | `4c495cb27523cffa38b6ba2d972d6279d94562d19978de957c02e5230b8b94da` |
+| `golden-kat-sha3-256` | sim 36989 | pass, `checks=153 errors=0` | `73d544b22c20955e23c022089afed96585fcaa71095bac5ef376fcae9e6112fb` |
+| `golden-kat-sha3-512` | sim 36990 | pass, `checks=88 errors=0` | `db8646c730821c52b7c32bd3f8c3dcd12c46a193dd5b23bb4890e7df26d875a2` |
+| `golden-kat-shake128` | sim 36991 | pass, `checks=507 errors=0` | `d628856b61fe121878c36ff67e15e61aafdf662a4a3928178259794a22517d64` |
+| `golden-kat-shake256` | sim 36992 | pass, `checks=253 errors=0` | `8d6722b18f26e74fa581fd61cfe441680257275e0fe6baee24ee4618fab1feff` |
+| `golden-kat-trace` | sim 36994 | pass, `checks=616 errors=0` | `95da1f998f708c960184a31067a260de32f4fdb7ce5d0e1b4b71297cc2d9462a` |
+| `golden-poly-cbd` | sim 36952 | pass, `checks=6 errors=0` | `830bec74aa8c18328f0b2c867aa9e01f79edd1b5c84c518d8717c67354619f60` |
+| `golden-poly-compress` | sim 36951 | pass, `checks=4 errors=0` | `ec74a31756328e28aa4c0d9fde62cf1584f666f4cae0afe8d57519a34d7c353a` |
+| `golden-poly-roundtrip` | sim 36949 | pass, `checks=202 errors=0` | `e323e8817a0690e6d7690aeecefc10fabf654fd4d828304f3d4b64054c4b1de4` |
+| `golden-poly-sample` | sim 36953 | pass, `checks=204 errors=0` | `48241f454a0a5467200eaa55b4d3d50ee3c493ddb62639fb163203dd7320e36a` |
+| `golden-poly-schoolbook` | sim 36950 | pass, `checks=21 errors=0` | `0dc894b05b49f14450ff5b31a1702a3305ca391fade55eb1511941febeb9e6b2` |
+| `golden-poly-trace` | sim 36954 | pass, `checks=9161 errors=0` | `c538bfaf6ae3f5f1e78f2ef491ee030f5c3b5ab4eaa7c7e4f97473b866734f4d` |
+| `kat-uvm-lat-unit` | sim 36944 | pass, `checks=4 errors=0` | `5b4072b705865e24a1f3e6d454ff9a887e3bb39d3ee699c64c626f013e8e7da0` |
+| `kat-uvm-stub-nist` | sim 36942 | pass, `checks=898 errors=0` | `16cdfa87682338b383a779706821eff00887c24e0e74cc65c6b50d6c7faf1914` |
+| `kat-uvm-stub-rand` | sim 36943 | pass, `checks=655 errors=0` | `d295230ab2ec2daf5632cefb697dc9a8422aed71cff4e54097ebcdfbd72fc72b` |
+| `keccak-perm` | sim 36482 | pass, `checks=810 errors=0` | `0dab5b71eb3364517959be1dc60f60147b1ea7a30f622aeb6c90448284fd633c` |
+| `keccak-rand` | sim 37000 | pass, `checks=733 errors=0` | `031cf4a751658c51457cb877411fa0d8a30d7bd09e9ff216f7b69cbb2e34717d` |
+| `keccak-sha3-256` | sim 36995 | pass, `checks=459 errors=0` | `5327524c3d31f6be1fc5ad3e9a2c697c1e6cf44a73bf3c1d71bc665c77f4ab63` |
+| `keccak-sha3-512` | sim 36996 | pass, `checks=264 errors=0` | `11617f01f11d9c00dc5c5b20d5e1983a3e8ff6ce3e4cdbbb1a89cded4cd64f6f` |
+| `keccak-shake128` | sim 36997 | pass, `checks=1521 errors=0` | `956a553e07a0577e88bddebe59594220d31df6a845fc88138357922ba565fce5` |
+| `keccak-shake256` | sim 36998 | pass, `checks=759 errors=0` | `fef4ddcf6bc822b31dab7685743394a84603417f883ac3b6a190e54a5389daaa` |
+| `keccak-trace` | sim 36999 | pass, `checks=1756 errors=0` | `1cd8f71f4db8cfd0bc6a2fb65e97cb49f102c59e0cd964cac99e9e9b5ed2e6db` |
+| `keccak-uvm-mlkem-decaps` | sim 37053 | pass, `checks=4790 errors=0` | `171fe3dff0c7442d5eb9a40757343e86466c97f1b7b741bf961b6edaab1dcdd3` |
+| `keccak-uvm-mlkem-encaps` | sim 37052 | pass, `checks=4656 errors=0` | `7a0b9a42b57bde5541b8e88288b62935589dc52bcfff7dae972965cee63d2a25` |
+| `keccak-uvm-mlkem-keygen` | sim 37051 | pass, `checks=2206 errors=0` | `a90b55c7cd29fb5c83d7f2cea64445aeb24245ba537fe941eb58a52987160f51` |
+| `keccak-uvm-rand` | sim 37054 | pass, `checks=1433 errors=0` | `bf0e41dafb2383b94fe240f70cd0a7ad3203c0bb88a0a1417386a3d0f00616e6` |
+| `keccak-uvm-sha3-256` | sim 37048 | pass, `checks=907 errors=0` | `a9fa434ef336e11ae74aefcbfc5989051cd6abed73c39328a99d03efc2d4ac15` |
+| `keccak-uvm-sha3-512` | sim 37047 | pass, `checks=517 errors=0` | `6b914cd606d5c62f93e6deab3e39051bbe5d2854aba679b4658f42120ed92cc9` |
+| `keccak-uvm-shake128` | sim 37049 | pass, `checks=3008 errors=0` | `f6a932f9e4c8981bcdf16bb7946bf429f6d0e64efb39c204d6e24f22f06dcffa` |
+| `keccak-uvm-shake256` | sim 37050 | pass, `checks=1482 errors=0` | `e3cc49232c0329a508f37e6612df79a52181fa1ecfa1faebc14e6bef9aafda30` |
+| `mlkem-cmp` | sim 36513 | pass, `checks=1786 errors=0` | `e591740c3857d3f15946814e58b4c3ae7ebbaa57f03bbea33fa5ac8b7b00c5c4` |
+| `mlkem-codec-decode` | sim 36510 | pass, `checks=963 errors=0` | `f808460c996b5fcd5b649ee3b165ca4314c39dfa1b017ae1ced6eb9d75cf716f` |
+| `mlkem-codec-encode` | sim 36509 | pass, `checks=963 errors=0` | `0e4e0a97e1255f5ff58a7c510cded1971827d661aedad5bc895ac3325fc84846` |
+| `mlkem-codec-mod12` | sim 36512 | pass, `checks=3127 errors=0` | `28d5c8cb02b3e976344853d7a7f1ff882f193e51708c052e676c5d71ba4c0b43` |
+| `mlkem-ram-collide` | sim 36514 | pass, `checks=487 errors=0` | `842bb137d5fce65f40e1d718490054a56f370c28371ea15a14746d35b02b6d3d` |
+| `mlkem-ram-next` | sim 36515 | pass, `checks=487 errors=0` | `f48ce0ad4a7a1618e14ed4d34076407038b92ff8929afdb59682a0e73e35f590` |
+| `mlkem-seq-model` | sim 36505 | pass, `checks=1442 errors=0` | `32d1d179ae7f25767c80b393ca3d7cde60c9f20807c57c821de59ccf3c8cc6aa` |
+| `mlkem-seq-random` | sim 36506 | pass, `checks=1121 errors=0` | `3475dc6396c1856f3fddb0f34e319c8c0189baffa071ee77556c4a0e80c5b631` |
+| `mlkem-smoke` | sim 36490 | pass, `checks=91 errors=0` | `2f63b9b493a49d9a5fc9ccbd9d798d933897b39dd0ad42304e7483cd2bdbe5fa` |
+| `mlkem-top` | sim 36507 | pass, `checks=29 errors=0` | `4526d736733ae1595dacbfdddedb03f815a32e7f1d2c4b0342623f7b59b8b6cb` |
+| `mlkem-uvm-errors` | sim 36916 | pass, `checks=173 errors=0` | `9696d6ac44333a4addc53286e674a27e8ae9f47a0958c9dec68f4829ddc16402` |
+| `mlkem-uvm-nist-s0` | sim 36907 | pass, `checks=487 errors=0` | `bce08327e7f25f270c272b003339f274c4786153f1fa199d028298e09e0fb8b1` |
+| `mlkem-uvm-nist-s1` | sim 36908 | pass, `checks=487 errors=0` | `848fb82341cadc45c5c45b3990b2fb1477d003329560fbee5ceaddc502545333` |
+| `mlkem-uvm-nist-s2` | sim 36909 | pass, `checks=487 errors=0` | `957e024ea1e9f0f7791e548a61f6faecaf81c42328310631cece736116712743` |
+| `mlkem-uvm-nist-s3` | sim 36910 | pass, `checks=474 errors=0` | `a022baf704e00fa0ebaff6984787292c177447c4cad12cc3c5090d030a219fcf` |
+| `mlkem-uvm-pairs` | sim 36912 | pass, `checks=529 errors=0` | `e9845870f8a28f37c8e2c175c47a2074636a85836979e6ce292dc9388823e160` |
+| `mlkem-uvm-rand` | sim 36911 | pass, `checks=84 errors=0` | `c4efd68e6d3f53a6eb37920904a14cf609eafb7d88c4fcc4c4d404fc4ecddc30` |
+| `mlkem-uvm-resets-s0` | sim 36914 | pass, `checks=205 errors=0` | `d4c9a87bd14842db8c9a85143704c75e7e99b00cd5e3a82c4dd1454c39f1a56d` |
+| `mlkem-uvm-resets-s1` | sim 36915 | pass, `checks=205 errors=0` | `98dd665c22942d4eedb955e0eb757943a275efe41092bdef6a7a073ae2a30273` |
+| `pcie-irq` | sim 37035 | pass, `checks=93 errors=0` | `da7431be992f53877d16fef93ffe864145cc61c152e73aab91f229f9b69754c2` |
+| `pcie-status` | sim 37033 | pass, `checks=10423 errors=0` | `9fc164b34e21bbc2b85bf20272a87fb205506d582ef2be08881d8e71fba423e3` |
+| `plain-smoke` | sim 36479 | pass, `checks=310 errors=0` | `80cdb8ba360ebc2f4435c720349bd374c866cf52ea390dace61989507f68937f` |
+| `poly-bank2` | sim 37001 | pass, `checks=65 errors=0` | `46bf70d349831a65c0f88db0d1b63f7760b3ac584271d55aca7c39b4c7f3ae44` |
+| `poly-basemul` | sim 37009 | pass, `checks=1218 errors=0` | `ce90e73bf0c9b5abfc30b0230b9aa792bae40805e775b8416ed086d3a2883deb` |
+| `poly-basemul-acc` | sim 37010 | pass, `checks=1218 errors=0` | `099718befb2801d8d587a04bdc8502cb4e7f148acc6a06a3ae670c4bd9edc9be` |
+| `poly-basemul-acc-lat3` | sim 37017 | pass, `checks=1218 errors=0` | `53eb47da6a4e9bf334daf466356d6fb3f083114c746823de28244fa5defa1ee7` |
+| `poly-basemul-acc-lat4` | sim 37026 | pass, `checks=1218 errors=0` | `3b5eb5473f30f4d87db19e51d86a80ec8cba4a9d6c97d7779f6c035625a7dfb8` |
+| `poly-basemul-lat3` | sim 37016 | pass, `checks=1218 errors=0` | `b1e2f6916e956172daef2dbe778d8c235a9088fac0f9f08d0b96497d6ff4c4bf` |
+| `poly-basemul-lat4` | sim 37025 | pass, `checks=1218 errors=0` | `61086aef5df74c39ad0aa229872dafc431d18d447ea265cac41e68d7ac2ea028` |
+| `poly-cbd-bytes` | sim 36964 | pass, `checks=1282 errors=0` | `50018cc67dbd9fc9cb37632b81df0145d61f4577111b781bcdf64292fcbeb78c` |
+| `poly-cbd-rand` | sim 36965 | pass, `checks=1502 errors=0` | `7a7eff8cb4d5228e87f3cd3a854243860a71f921a62f82213476639afd26a99f` |
+| `poly-compress` | sim 36962 | pass, `checks=170 errors=0` | `f6fc155851434ac540e1df93d430ebe366669213d1e21e7cf9995b8b75ff2b2d` |
+| `poly-compress-lat3` | sim 37020 | pass, `checks=170 errors=0` | `66e44e64ca0a0c22fdd6cdc90b35badd3535ca377061327444f066391ad45b88` |
+| `poly-compress-lat4` | sim 37029 | pass, `checks=170 errors=0` | `16fab767fe3923099a454572ea4677a150fa311e24f16fcca920aab7a62d212a` |
+| `poly-decompress` | sim 36963 | pass, `checks=26 errors=0` | `171ff0e9eb04496f1db06013dccf394197ab8823e4551b8602da73b1c3616a10` |
+| `poly-decompress-lat3` | sim 37021 | pass, `checks=26 errors=0` | `bf9f230fd630c8415f538ae0453842290a9eeebb635e24faa156a3eb2b495599` |
+| `poly-decompress-lat4` | sim 37030 | pass, `checks=26 errors=0` | `1fd1d10a862ae3c5c8b135f23afbc3925cf7ad5bce7ec1254075f487fc91704d` |
+| `poly-elem-add` | sim 36960 | pass, `checks=422 errors=0` | `2aa54b9d42762853dbddc2510f6b6e3b7ba9c16195b1348a3653aa7e91c4ef38` |
+| `poly-elem-add-lat3` | sim 37018 | pass, `checks=422 errors=0` | `2762b63556ea5c771ddf217ef8d7af83505b59b5544e5e4d05c31c4f8a335d96` |
+| `poly-elem-add-lat4` | sim 37027 | pass, `checks=422 errors=0` | `b895818af0c009abaf1c29cdf301dd87e0a1a088a8eb78f600878ef32bb8b464` |
+| `poly-elem-sub` | sim 36961 | pass, `checks=422 errors=0` | `c9203797143526c5398bb413f48ae8740c98b6ede53f3e470904d1ff05526770` |
+| `poly-elem-sub-lat3` | sim 37019 | pass, `checks=422 errors=0` | `2949134e26e9477b9e3d340313b54faab08d0689498fcaf02f64c622823a54e2` |
+| `poly-elem-sub-lat4` | sim 37028 | pass, `checks=422 errors=0` | `e61c8300571e9eb0d22d3ace10dd4f7f33799c029559bc62bb2d9680b2a93ec0` |
+| `poly-intt-0` | sim 37004 | pass, `checks=3147 errors=0` | `e36f16ed645d4b5525105c7113c6e2d99b789f8b3ec8062ea420bd987171f4b2` |
+| `poly-intt-1` | sim 37005 | pass, `checks=3147 errors=0` | `4a844f228eceafda26bae21f71f4401d7bb58ce3a01c060f65b02f9c54e1395d` |
+| `poly-intt-lat3` | sim 37014 | pass, `checks=3147 errors=0` | `366917797ec40911ff2f87e8c3a4d1435d8bbf66299de7bafb362a2d9103271d` |
+| `poly-intt-lat4` | sim 37023 | pass, `checks=3147 errors=0` | `32d81633cefd12df49e6f4e8921fa8da98bc7a6644f50f3e7b124428456320d9` |
+| `poly-modaddsub` | sim 36955 | pass, `checks=4 errors=0` | `8e481545939f5817be25af6da740a71ccde21697d7864d21f511230524f47c9e` |
+| `poly-modmul-0` | sim 36956 | pass, `checks=3 errors=0` | `6bb89614139b4e34d3efc55332357ebb262f9efcb8349f8b0cb2b90376fbb9df` |
+| `poly-modmul-1` | sim 36957 | pass, `checks=3 errors=0` | `8b6e09dd7631c9a75048f603c153e90fe7270a02bd8d1cd17e1b2a200cfd787b` |
+| `poly-modmul-2` | sim 36958 | pass, `checks=3 errors=0` | `b39ace3e744994cca551b98089d723ec0bfe9955d9e56e39184f7021fc1762c7` |
+| `poly-modmul-3` | sim 36959 | pass, `checks=3 errors=0` | `df2f283a01cd33fdfe987a06c2a5c812ef0a7f50969fdcaf88e0d0698c65bc8a` |
+| `poly-ntt-0` | sim 37002 | pass, `checks=3147 errors=0` | `76bd625dec2e61b97d55533a42f47a0608623e9d8c4594f7060a292e1f0ec39e` |
+| `poly-ntt-1` | sim 37003 | pass, `checks=3147 errors=0` | `de29bd0677e762c36900487f5318f47c10e407d3bf16ce42e502a6683734f090` |
+| `poly-ntt-lat3` | sim 37013 | pass, `checks=3147 errors=0` | `e4142da5927b625381ba8fd052d9653906b5227e9503dc1881dfbbc78a22ea17` |
+| `poly-ntt-lat4` | sim 37022 | pass, `checks=3147 errors=0` | `8522d4f2432ba0b5e92e6984b91ab79a6d38df247f0c24a7ad560d7cbc7ed468` |
+| `poly-ntt-roundtrip` | sim 37006 | pass, `checks=1402 errors=0` | `7d3783fe97722b3ed6c6e2b7f264d6195ca820f3cd6361443452b8737d459917` |
+| `poly-ntt-roundtrip-lat3` | sim 37015 | pass, `checks=1402 errors=0` | `aa63c62ac6bcfcdc6f22d9a30556ba0e485769e86f98924a4fd5b202bf4bd1d9` |
+| `poly-ntt-roundtrip-lat4` | sim 37024 | pass, `checks=1402 errors=0` | `104125398725c72055a56ee08e5bb99614768d4717613445ba0e6921ddc3db9f` |
+| `poly-rom` | sim 36483 | pass, `checks=511 errors=0` | `99ea235bbfbf867cdc2edd9cc217ffbbed828016bcbbc7282f310ba33ade08e5` |
+| `poly-sample-ntt-reject` | sim 36969 | pass, `checks=620 errors=0` | `05d20665d42d3af95940ab778c2dd93bfd046f10104a9c1c559af18872c9c113` |
+| `poly-sample-ntt-seed` | sim 36967 | pass, `checks=1802 errors=0` | `1448a1e95b0e49912d778737706cc52dd83998a68e6b2e60f88517eee97fe472` |
+| `poly-sample-ntt-stall` | sim 36968 | pass, `checks=502 errors=0` | `eee91b34d16b4141b8b1e79afc0b028247ac1675f8656b6c5a479237b9fc95e2` |
+| `poly-trace-basemul` | sim 37011 | pass, `checks=3275 errors=0` | `6d06955b8c77878fbaac9762d8d4bad3c6acc29d9afabcfc1bf6a6390d53d9f3` |
+| `poly-trace-cbd` | sim 36966 | pass, `checks=1091 errors=0` | `e53219d27ddd33eb688e8cb8a2575c8a5be4dbfb75dd0bbde9af6139645908b8` |
+| `poly-trace-elem` | sim 37012 | pass, `checks=2987 errors=0` | `bde1edcbb857288d4aede929347089cabc71165afbe1fd6fb820b431629988e7` |
+| `poly-trace-intt` | sim 37008 | pass, `checks=571 errors=0` | `565445b443566903a6532aa3ff2e52b8c387598f9784b0d6b31c3bf083a6cc6d` |
+| `poly-trace-ntt` | sim 37007 | pass, `checks=851 errors=0` | `e2efae7fa5d3b590f635cad96e51f96ba325f7b6f2350dca9c58e7557bec99ae` |
+| `poly-trace-sample-ntt` | sim 36970 | pass, `checks=2027 errors=0` | `610a610827f2eb5d7bee8eabb1365827dd9730fe629ce763496a85825e7d5c54` |
+| `poly-uvm-basemul-acc-nist-s0` | sim 36977 | pass, `checks=4944 errors=0` | `e5fa9dce37470952a832ed49c748970cc377b6ae840cabc2ef7a632799c1bd50` |
+| `poly-uvm-basemul-acc-nist-s1` | sim 36978 | pass, `checks=4780 errors=0` | `edeec8a25798df7ac951ad529242af7de81378a17ecc87fee8247999ad51b249` |
+| `poly-uvm-basemul-acc-nist-s2` | sim 36980 | pass, `checks=4780 errors=0` | `92a777ca9af8696bf1f3b4c60fdda9709dfddee31b452c55b98045a8c3663f2f` |
+| `poly-uvm-basemul-nist-s0` | sim 36975 | pass, `checks=7277 errors=0` | `e3dfed2b1a94a64b11e9c62c48a02ff5732d9573a156ebb41fc7856ca145ef19` |
+| `poly-uvm-basemul-nist-s1` | sim 36976 | pass, `checks=7222 errors=0` | `6dd44222560132d91d072f4f586908f14746a107ef5d9838c4751f6080262f78` |
+| `poly-uvm-cbd-nist` | sim 36986 | pass, `checks=7552 errors=0` | `d67d7676fbe8e4442cdb9a939ee8ec2a43c781e1f04e5d196a27d0a9fd3db79b` |
+| `poly-uvm-elem-add-nist-s0` | sim 36981 | pass, `checks=6504 errors=0` | `6f0f1521589d86a3a61835685b9a6ff89066a84e391368aafa996b88cc9e48b8` |
+| `poly-uvm-elem-add-nist-s1` | sim 36982 | pass, `checks=6310 errors=0` | `8ea79a0b492b56423b449c2ffd2cee53e89a16152df85a6721329c504db4c1ba` |
+| `poly-uvm-elem-add-nist-s2` | sim 36983 | pass, `checks=6310 errors=0` | `be1ea4a032fa69b2f453b36e30222450d19b579224b7365193a553d02ffbc4b1` |
+| `poly-uvm-elem-nist-s0` | sim 36984 | pass, `checks=4283 errors=0` | `08794de6ea6281e145eeb16381830573a0ac7dbcf168eb628325749739a054e7` |
+| `poly-uvm-elem-nist-s1` | sim 36985 | pass, `checks=4282 errors=0` | `f66ef9d1e0ad886900751a1e996d6421b8cceb69e43f7a93dd0b6a16821c9f5b` |
+| `poly-uvm-intt-nist-s0` | sim 36973 | pass, `checks=2255 errors=0` | `d80abb396d0f27127c79a5cafaf21436575f87f05b8296378dbfaf815c2a191a` |
+| `poly-uvm-intt-nist-s1` | sim 36974 | pass, `checks=2254 errors=0` | `1e645eca7092e1731141eae7a11ee2a4d9c48716b86682694b39a9cf278d02e7` |
+| `poly-uvm-ntt-nist-s0` | sim 36971 | pass, `checks=2885 errors=0` | `698d9ed48cbbf9d605a7b012fb3edcac50cad0c124a106b2da3ab73d5fcf50ee` |
+| `poly-uvm-ntt-nist-s1` | sim 36972 | pass, `checks=2848 errors=0` | `a64058353c0e34c7f3eb1f182ce935784bf811d3aac35e9b936c98dcd673e6ff` |
+| `poly-uvm-rand` | sim 36988 | pass, `checks=3532 errors=0` | `f60b883a3b1ec9556789968f61dd548660ca949ada9e5fba7638ec46932f3a40` |
+| `poly-uvm-sample-ntt-nist` | sim 36987 | pass, `checks=9850 errors=0` | `f2cb97648b89e7379ce1754f9c925a0051af2c78c803c23db20b627c62f2ef0b` |
+| `prov-secrets` | host 37038 | pass | `52e8fd7c9756c3092ebe5fb7aa7de0f4f2175350d8f3ac6c3c2680fcd758587e` |
+| `reuse-lint` | host 36486 | pass | `013ca50c270554ef29e7ac028fb719571b3c63f96f813837cf462d2ddd1dd423` |
+| `secret-scan` | host 36487 | pass | `e2ff53f2d74c0cdb24e8f30add77ef248aac1f57736a47b4edae41d2f75ade87` |
+| `tls-apps` | host 37042 | pass | `b0fe37df739447664d09d82a7f7493bbaebfd1c4c4282452856beee77e28f71b` |
+| `tls-interop` | host 37043 | pass | `a6df997050feb2a6021ed1b62aa7c2201e022c9e675d11ced14e8ed5cc93c48c` |
+| `tls-kit` | host 37040 | pass | `562089fc0275a8d0fbfa929a3adab6d478dbb289598314940b77db0172148c71` |
+| `tls-kit-apps` | host 37041 | pass | `7b29d1bd0a9a82f8785c2df64718cf5365e993075ff2d27d84d344086d9d9129` |
+| `tls-negative` | host 37044 | pass | `cf250e68001f23d69c93b90690275e14219a6218eaec74bb41c1b5ca58c97183` |
+| `tls-stack` | host 37039 | pass | `602ed166f93c8ed339dcb58dab443aef7a797b9d8816f9d911214f2a4447b99d` |
+| `uart-check-test` | host 37046 | pass | `5bfb40215d958dca6a4341cef1ebfb90f4bc5fd164f4381201004993fe362032` |
+| `uvm-smoke` | sim 36480 | pass, `checks=64 errors=0` | `0a581f0298a4c4eafba64fbc7192c6bdc50dddec67b6dae8508ed87cedb49d99` |
+
+**The negatives,** each red for its own reason:
+
+| Job | Run | Result | Log sha256 |
+|---|---|---|---|
+| `neg-cluster-junk-live` | sim 36938 | red as designed: `answer word` | `fae47c162704f44ab3bedac245dd90d000bf4bb4af8f9c39c59d1743104df83d` |
+| `neg-cluster-ni-leak` | sim 36937 | red as designed: `NONINTERFERENCE` | `55e917c6c471e5e132e2bb079a55b1c48a96965f732b5dfc1b728f4ac28eb027` |
+| `neg-dma-plain-corrupt` | sim 36922 | red as designed: `CHECK FAILED` | `2edb0fa44dca81bfdb5d9952972c9ccc6dbc1c880cba70e9cbe03b281a798e71` |
+| `neg-dma-plain-leak` | sim 36921 | red as designed: `NONINTERFERENCE` | `abd1756ba037dbddd87dee953a4a781ab434089abef26b147432332fccb9c719` |
+| `neg-dma-uvm-corrupt` | sim 36924 | red as designed: `DMA_DATA` | `65a386f4fa290910ff71386ad23d497775f3df5800e11f387474808d998c94b3` |
+| `neg-dma-uvm-leak` | sim 36923 | red as designed: `NONINTERFERENCE` | `1e0ac699321dca6f3be553b02f2cf44567bb71896354e0a4698a07595ec912e5` |
+| `neg-mlkem-clr-nogate` | sim 36936 | red as designed: `late 11: no beat is offered in the cycle after the clear` | `bdfe34ca3ed1c5e01282a39002fc81674a8f4f679153031343d049ee1c20d97d` |
+| `neg-mlkem-ni-leak` | sim 36933 | red as designed: `NONINTERFERENCE` | `4aaba9c5fe7cd45e6f5386bb7868857307b0508bd8a822b4f404571b4b4a7d59` |
+| `neg-mlkem-ni-norole` | sim 36930 | red as designed: `twin B's role checker watched the slot writes: 0 cycles` | `4d8e97995e42c2b0f6a09bee365edcf4dcbf7513c372db54dfe691a6c72e542a` |
+| `neg-mlkem-prog` | host 36925 | red as designed: `PROG_CHECK FAILED encaps c equals NIST` | `691922b1b3bb5fb9d1c6291c6e8c2c528739520e50053a5f3822ea0c10a37eaa` |
+| `neg-mlkem-rom-badlat` | sim 36935 | red as designed: `RD_LAT 5 is not supported` | `6220e005f5813fe9f25701e2eb9e3c1c50d130f490e72064f56a4c3d81281103` |
+| `neg-mlkem-sys-corrupt` | sim 36934 | red as designed: `KAT_WIRE` | `a84bf97e56e790bbb41908921f944f810f63637780b95297513512ef11b97a7b` |
+| `neg-mlkem-uvm-flip` | sim 36927 | red as designed: `KAT_MISMATCH` | `940843bfa83845140eb5ec7b3e45a35e774c867d0bcf4abc5d2c0b8725559872` |
+| `neg-mlkem-uvm-leak` | sim 36926 | red as designed: `different latencies` | `3ced68e0d370562833f4aeac944478cf86f8b42f336731392053a19d9e2a2443` |
+| `neg-mlkem-uvm-leaknext` | sim 36932 | red as designed: `MLKEM_TIMELINE` | `769ba76bfb643194091a6c856aaf1078f659435800c86b02521df4c42fb433ad` |
+| `neg-mlkem-uvm-mask` | sim 36931 | red as designed: `OWNER rule 0` | `9c4305cf154e7817c5400d7f3fb310b6e278f28f19f2ce5c17b56e892267f74e` |
+| `neg-mlkem-uvm-norole` | sim 36929 | red as designed: `the role checker watched the slot writes: 0 cycles` | `76ea2a4a0bef1f2b70dcc6399edc35626c6a496dbc45e26844a05382f65a5eba` |
+| `neg-mlkem-uvm-nowipe` | sim 36928 | red as designed: `a job began with 0 of 1 owed wipes done` | `c2a3128a0bc66a76c6ed5128c87adfb0c73619e550689d87f99498abb2ef365e` |
+
+**New tests seen to fail first,** on scratch commits that aren't in the branch (tags `evidence/ss-7d-red-1` to `-11`):
+
+| Job | What was wrong there | Run | Commit | Failed with | Log sha256 |
+|---|---|---|---|---|---|
+| `mlkem-prog` | the new status added, the generated header not regenerated | 36336 | 471f655, `-red-1` | `mlkem_prog.py --check` finds the old header | `91fef482e79efc5aea086b86584005f4b714768c4cc6468c85642dd1db0ba3ec` |
+| `cluster-rate` | the cluster's data registers not cleared between words | 36324 | afe0c68, `-red-2` | `at the end: … stayed in the data registers` | `999d1a99fa7533262dc148e48b429bcd0a4407a73be23d47d88679e68c4b3efe` |
+| `dma-regs` | the new register test on the DMA without ENG_* ports | 36332 | 0dbedf1, `-red-3` | doesn't elaborate: `PortDoesNotExist` | `c866fa6667ce80c03a10f143718e757e8c0774109b5acde3d329703d1cf782f0` |
+| `mlkem-sys-smoke` | the new system bench on the image with one engine | 36334 | fa625f2, `-red-4` | doesn't elaborate: no cluster to look into | `e0264b2f7384d29b6c01f8fedda434112bdf9aa20471430ed52b9272508139f2` |
+| `mlkem-sys-engines` | the scoreboard told that no job may be faulted | 36335 | 175cb6d, `-red-5` | `ENGINE_FAULT, but no engine was reset`, 26 times | `715762e85c302b2bb3e56d584ef8b50a5dc5348a6064c1af27d7bb36fe0cb55f` |
+| `sw-build` | the retry's tests on the old library | 36327 | fcc20b3, `-red-6` | `a retried op's output is right` | `937b73b12d40a415b46ef9f4fac31724342a845036befad7c2291cd95910a5f2` |
+| `sw-build` | the engine registers' tests on the old library | 36331 | 6fa5d0e, `-red-7` | doesn't build: `ss_ring_dbg_eng` is missing | `1ede7c56fc47f1b6e6515d9323f69bf82b128811bcf04537fbd36f58fe43b458` |
+| `sw-build` | the review's tests of the retry, on the library before the fix | 36373 | c10bb9d, `-red-8` | `the retried answer is for the input as it was` | `d878db4885624aec94a76ad96ce40cee6052ff2fa24bbfdb463412a643c438b1` |
+| `sw-build` | the driver before it switched every engine on | 36374 | 7b6ec2c, `-red-9` | `eng start: a new driver switches every engine on` | `d23dcebfa9704b445240aec24a1537d0f87f5d278e781ef9cd9768969c2e93ed` |
+| `cluster-resets` | an engine's reset marks none of its jobs | 36454 | 50bc242, `-red-10` | `resets hit only 0 of 96 jobs`, and 8 reports from `ss_cluster_rst_check` | `d6b4a1cc5b3ce68000ee4afc0e28d91121217ca998d9f1b120cfd4ad1ee65e26` |
+| `mlkem-sys-smoke` | only engine 0 is used | 36458 | e1cbf99, `-red-11` | `engine 1 answered 0 of the last 7 jobs` | `b97416211a9381032f54c6a6168d6bc5910cd87cfa63cf71cbe1c7eec0223a52` |
 
 **What this doesn't show:**
 - **The claim on the card.** PCIe, driver and host are not in the 752 cycles. The driver path alone carried 180,073 jobs/s on loopback (7.C), so the engines should set the limit; 7.E checks that.
