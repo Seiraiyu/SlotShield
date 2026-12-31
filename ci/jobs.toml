@@ -1364,10 +1364,10 @@ sources = ["rtl/dma"]
 [job."mlkem-image"]
 lane    = "libero"
 sets    = ["manual"]
-timeout = "2h"
+timeout = "4h"
 app     = "mlkem-image"
 path    = "fpga/mlkem-image"
-sources = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+sources = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/cluster", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
 
 # PR #84 review, finding 1: the committed flow of mlkem-image, then timing with asynchronous pins no longer
 # ending paths, and the netlist after place and route (fpga/mlkem-image/flow/async.tcl). It makes a .job
@@ -1375,10 +1375,10 @@ sources = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/k
 [job."mlkem-image-async"]
 lane          = "libero-cmd"
 sets          = ["manual"]
-timeout       = "2h"
+timeout       = "4h"
 app           = "mlkem-image"
 path          = "fpga/mlkem-image"
-sources       = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+sources       = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/cluster", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
 command       = "sh flow/async.sh"
 artifact_glob = "out/async.tar.gz"
 
