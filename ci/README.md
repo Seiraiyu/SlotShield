@@ -4046,6 +4046,32 @@ are on the tag `evidence/ss-8d-kit-2`. Part 2 (5d14ce4) is the code for the full
 | `disclosure-check` (part 2) | 36314 | 5d14ce4 | `eac2f3fda097ffb9a36e1706a55c4ae7d3b9f056bcb435e7bf9121d63139e500` | pass |
 | `reuse-lint` (part 2) | 36312 | 5d14ce4 | `a08748c1c15e0ae9c21176b1b0322923aee960614d207733a114c12c5234ffbf` | pass |
 | `secret-scan` (part 2) | 36313 | 5d14ce4 | `1c0a496a4a515e03426838a8d2dc2f22bd1db5793808a42a50c960d5c1fca286` | pass |
+| `tls-negative` (with ss 7.D and #100) | 37253 | a038e8b | `d0f0970dcc03844d109a113a619c753e81d922a473da4dd186a2c4ff7ee67854` | pass |
+| `tls-stack` (with ss 7.D and #100) | 37255 | a038e8b | `dad5959c6776a063095696b6746968eb8d5a1ba36776479956efff985023ed98` | pass |
+| `tls-kit-apps` (with ss 7.D and #100, round 1) | 37252 | a038e8b | `a26be19474ec92fa6c8bab2fcfbb02cdead9bb0425e52d582f067db4dc138f21` | pass |
+| `tls-interop` (with ss 7.D and #100) | 37258 | a038e8b | `606dcc9308897a469e566089d084da020d1f10962633b219e05245892fcbc874` | pass |
+| `prov-kat` (with ss 7.D and #100) | 37259 | a038e8b | `9ad4a60323e77fc90e34f763e0c711c5c1e5a3b55d2eee4f49b34ceebe739c31` | pass |
+| `prov-mutants` (with ss 7.D and #100) | 37260 | a038e8b | `81023eaa719c2fc7b769734f53b09a2460074378f6fe161935d745b4d8da8f70` | pass |
+| `tls-kit` (with ss 7.D and #100) | 37256 | a038e8b | `363a683bcefd4bdcfef69e4a5ce9bb8d4b6ec1bf20e5a2754642573a511019c3` | pass |
+| `prov-secrets` (with ss 7.D and #100) | 37261 | a038e8b | `2e4264b8806244e17cb0024136a4f666a17857c0c8af3bd448d078af44180ff6` | pass |
+| `tls-smoke` (with ss 7.D and #100) | 37262 | a038e8b | `cdf1af19639c31d388fcaec11bf237b3a7b8e0d3a7ac490d616b658d5d179ac0` | pass |
+| `sw-build` (with ss 7.D and #100) | 37264 | a038e8b | `872ae187d864ae3925ef4e1781886ddfa66eb2e3bb6e6dd225d0e4c4743ee9e7` | pass |
+| `drv-build` (with ss 7.D and #100) | 37265 | a038e8b | `6feae6e195ffd471810691d7a50451fed0d41f9fa38e4ed72a9e6c8c7921d66a` | pass |
+| `disclosure-check` (with ss 7.D and #100) | 37268 | a038e8b | `f6b27fa2acc0dd60724496b202c1bca72d430e1f2d2b6c378f109292948179f7` | pass |
+| `bench-build` (with ss 7.D and #100) | 37266 | a038e8b | `218f5e5af8635173b33a1c66bf493d7a7eb210d4d9ddb772673655daa4a6e7f1` | pass |
+| `ct-harness` (with ss 7.D and #100) | 37267 | a038e8b | `8182c52ee0bb7c1f47b041b9423fa5deabf8b51a7f19f119e9c4d9c79c7d97dd` | pass |
+| `reuse-lint` (with ss 7.D and #100) | 37269 | a038e8b | `9c174945ecee6c3078263f60d842c1ee650d587b50c91e5b2acde7c02c31ced5` | pass |
+| `secret-scan` (with ss 7.D and #100) | 37270 | a038e8b | `11e937a6e46bdad387704cce517a44d3baf393dbf45563a6cc40c5f341a85a1f` | pass |
+| `tls-apps` (with ss 7.D and #100, round 1) | 37271 | 7cdde15 | `0f6da5ed8b729d224aed474b7f76a0f45417860a048451f36f6077fd3aab621c` | pass |
+| `tls-kit-apps` (with ss 7.D and #100, round 2) | 37272 | 7cdde15 | `c0dd7dca8c696130e3ec8fc07dc983648e161dd4110cae50250613fcfc0a2827` | pass |
+| `tls-apps` (with ss 7.D and #100, round 2) | 37273 | 7cdde15 | `731286f78a7460c5db7287c72d3be0872f1bfd1c8f87854655dea6b0a7a88d2b` | pass |
+| `tls-kit-apps` (with ss 7.D and #100, round 3) | 37283 | 7cdde15 | `8105c8ce3e4f8df318350ecfb1c4bd4ec3e8d43a37ed0c27392303a1393ce3cb` | pass |
+| `tls-apps` (with ss 7.D and #100, round 3) | 37301 | 7cdde15 | `d594f6225433a48473f38697a02712dd9df089f46846e91c900fdb1a7a502fa4` | pass |
+
+**Part 2's set** has two rounds. The first is on 5d14ce4. The second is on a038e8b, which has `main` with ss 7.D (driver, library, interface
+version 5) and #100. There `tls-apps` failed once (run 37254, a fault in the test's own set-up, below). Its fix is in 7cdde15, where `tls-apps` ran
+three times and `tls-kit-apps` twice; its first round is on a038e8b. The fix changes only `ci/host/tls-apps.sh`, which no other job uses. The kit's archive is the one of `tls-stack` run
+37255, `STACK_SUMS` `a650c72314cc1cdb6fd2daa0d13dba9f2e5385252ae336ec2e36f4e16329d208`. The commits are on `evidence/ss-8d-kit-3`.
 
 `tls-apps` and `tls-kit-apps` are new and `nightly`. At the kit's commit they ran three times each, because `tls-apps` had
 failures that came and went while it was drafted (plan 1854, "What the draft runs showed"). `tls-kit-apps` ran three
