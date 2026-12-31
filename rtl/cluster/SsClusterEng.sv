@@ -91,7 +91,7 @@ module SsClusterEng #(
     end else begin
       ld_we_q   <= i_ld_we && i_ld_sel;
       ld_done_q <= i_ld_done && i_ld_sel;
-      ld_addr_q <= i_ld_addr;
+      ld_addr_q <= i_ld_addr | {8'b0, !act_q && !ld_we_q};
       ld_op_q   <= i_ld_op;
       ld_tag_q  <= i_ld_tag;
       ld_err_q  <= i_ld_err;
