@@ -4067,11 +4067,28 @@ are on the tag `evidence/ss-8d-kit-2`. Part 2 is the code for the full session, 
 | `tls-apps` (with ss 7.D and #100, round 2) | 37273 | 7cdde15 | `731286f78a7460c5db7287c72d3be0872f1bfd1c8f87854655dea6b0a7a88d2b` | pass |
 | `tls-kit-apps` (with ss 7.D and #100, round 3) | 37283 | 7cdde15 | `8105c8ce3e4f8df318350ecfb1c4bd4ec3e8d43a37ed0c27392303a1393ce3cb` | pass |
 | `tls-apps` (with ss 7.D and #100, round 3) | 37301 | 7cdde15 | `d594f6225433a48473f38697a02712dd9df089f46846e91c900fdb1a7a502fa4` | pass |
+| `tls-kit` (kit review, red) | 37328 | caab3d3 | `8a0b58b5af44bb776fd6e4d75b67265404b4565c4b88627cba2fd30ff41f6df6` | fail, as expected: after a kernel crash, `gone` still takes the card away 5 times and binds it again |
+| `sw-build` (kit review) | 37329 | 9b11e85 | `1f69e5dde1a020a7f866a85af2c4771f3d1b710ca1c8bdb7d84bb837b3340b34` | fail: the new test's first case began with the fake card still off the bus. Fixed in c1d5d3d |
+| `tls-kit` (kit review) | 37330 | 9b11e85 | `bb8eae1a1cf3b4e0e6817b9ff1568b24bbd715bff9caeda109f7cb8bced74563` | fail: the new cases pass, but an old check wanted no removal at all when the load doesn't run. Replaced in ed35e72 |
+| `tls-kit-apps` (kit review) | 37331 | 9b11e85 | `327a03efebe44c50bd215bddf0506666f40e0479da018f73e72c96d17227f3b7` | pass |
+| `bench-build` (kit review) | 37332 | 9b11e85 | `8f840df963c0f8375dbe35fb62834d0b8ae5c0fb6d6d9cd195a8370eb3d77a1c` | pass |
+| `sw-build` (kit review) | 37333 | c1d5d3d | `0da4f383c8ca486196776d1dcf4e6364423abbc8c676f73dd05cb6e1aacc6f1c` | pass |
+| `tls-kit` (kit commit) | 37334 | ed35e72 | `85432fd969f88c1ed59e8fb8579fbfe230a32f814ed88276169fb9e8c656c90b` | pass |
+| `bench-build` (kit commit) | 37335 | ed35e72 | `9fc7d195c576b8ba856e4f38912594de5fc34262b2569ec65c89015d3a21cc01` | pass |
+| `tls-kit-apps` (kit commit) | 37336 | ed35e72 | `1362126d8cbedd344090daee2c76dcdb6e65f2b8e359227eeeed314459e7ee30` | pass |
+| `sw-build` (kit commit) | 37337 | ed35e72 | `84a0a51a6edae50de63dfaa597d44ff2276ce19434016ccc756103aefb6a8d62` | pass |
 
 **Part 2's set** has two rounds. The first is on 5d14ce4. The second is on a038e8b, which has `main` with ss 7.D (driver, library, interface
 version 5) and #100. There `tls-apps` failed once (run 37254, a fault in the test's own set-up, below). Its fix is in 7cdde15, where `tls-apps` ran
 three times and `tls-kit-apps` twice; its first round is on a038e8b. The fix changes only `ci/host/tls-apps.sh`, which no other job uses. The kit's archive is the one of `tls-stack` run
 37255, `STACK_SUMS` `a650c72314cc1cdb6fd2daa0d13dba9f2e5385252ae336ec2e36f4e16329d208`. The commits are on `evidence/ss-8d-kit-3`.
+
+**The kit's commit is ed35e72,** tag `evidence/ss-8d-kit-4`. The review before the kit session found that `kit-tls.sh` looked only for the driver's
+own lines about a lost card. After a kernel crash it would have gone on removing the card and rescanning. Now each single removal and each return has a look at the kernel's lines, and the first bad one ends the step. `gone` also goes from the least risky removal to the most:
+no server runs, an idle server, a server under load. Only test and bench scripts and documents changed after 7cdde15, so the other jobs and the archive of 37255 stand.
+
+**What the kit had shown until then:** run 645 (ss 8.C) took the card away **twice**, once per policy, and the server had stopped before the card returned.
+A rescan and a bind while running servers still have files of the removed card open had only been rehearsed on the card fake.
 
 `tls-apps` and `tls-kit-apps` are new and `nightly`. At the kit's commit they ran three times each, because `tls-apps` had
 failures that came and went while it was drafted (plan 1854, "What the draft runs showed"). `tls-kit-apps` ran three
