@@ -85,6 +85,7 @@ class ss_mlkem_sys_base_test extends ss_base_test;
     env.host.cycles(4);
     env.host.expect_reg(env.host.rm.id, 64'h5353_5043_0000_0004, "BAR0 ID reads SSPC v4");
     env.host.init(5, 5);
+    env.host.wr(env.host.rm.eng_en, 1);   // scratch: only engine 0 is ever used
     env.sb.jobs_restart();
     env.drv.go();
     body();
