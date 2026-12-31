@@ -772,6 +772,7 @@ why_logs() {
   echo "-- clients"; grep -hE 'Initial packet|soft reset|Control Channel|TLS Error|SIG|estart|Inactiv' "$W"/vpn-logs.* | cut -c1-200
   echo "-- end"
 }
+why_clients() { for x in $(grep -l "$R/conf/openvpn-client-" /proc/[0-9]*/cmdline 2>/dev/null); do [ "$(readlink "${x%cmdline}exe")" = "$S/bin/openvpn" ] && x=${x#/proc/} && echo "${x%/cmdline}"; done; }
 why() { # why <name> <times> <lost: yes|no> <none|hogs|servers|clients>
   j=0
   while [ $j -lt "$2" ]; do
@@ -787,14 +788,14 @@ why() { # why <name> <times> <lost: yes|no> <none|hogs|servers|clients>
       servers | clients)
         ( sleep 3; while :; do
             nap 500 5000
-            if [ "$4" = servers ]; then p=$(workers); else p=$(pgrep -f -- "--config $R/conf/openvpn-client-"); fi
+            if [ "$4" = servers ]; then p=$(workers); else p=$(why_clients); fi
             echo "PAUSE $4 $(date +%s.%N | cut -c1-14) $(echo $p)"
             kill -STOP $p 2>/dev/null; sleep 2.5; kill -CONT $p 2>/dev/null
           done ) & H=$! ;;
     esac
     echo "WHY case=$1 lost=$3 with=$4 round=$j cpus=$(nproc) load=$(cut -d' ' -f1-3 /proc/loadavg | tr ' ' /) start=$(date +%s.%N | cut -c1-14)"
     tunnel "$1 $j" 20
-    kill $H 2>/dev/null; wait $H 2>/dev/null; kill -CONT $(workers) 2>/dev/null
+    kill $H 2>/dev/null; wait $H 2>/dev/null; kill -CONT $(workers) $(why_clients) 2>/dev/null
     why_logs
     down
     j=$((j + 1))
