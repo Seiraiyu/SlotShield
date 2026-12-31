@@ -136,7 +136,7 @@ red "liboqs that didn't load, so OpenSSL did its work" load "side B, 1 workers, 
 red "a side C that has our provider" load "side C: our provider isn't in it" KIT_NONE="$FAKE"
 red "a load that doesn't run" kills "kills: the load runs" KIT_LOAD=false
 red "the same with the card taken away" gone "fail: the load runs" KIT_LOAD=false
-if [ -s "$W/helper-calls" ]; then echo "RED: the card was taken away without a load"; BAD="$BAD red-unloaded"; fi
+removals "a load that doesn't run" 3 # those with no server and an idle one; the fourth would be the first under load
 : > "$W/still"
 cat > "$W/halts" <<END
 #!/bin/sh
