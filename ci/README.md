@@ -3029,48 +3029,48 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 
 | Job | What it shows | Run | Result | Log sha256 |
 |---|---|---|---|---|
-| `mlkem-sys-smoke` | the cluster behind the DMA, two engines: every operation, errors, an interrupt, a soft reset | sim 36477 | pass, `checks=14341 errors=0` | `ab145599b3c2682737ca96304434f6c2496ce96c6923168696a01a6051d69bf7` |
-| `mlkem-sys-nist-s0` | **NIST cases through the rings**, shard 1 of 4 (167 cases in all) | sim 36463 | pass, `checks=33313 errors=0` | `5ac24eadf2f56e3719d323fbe48c92870f2b9f60558d53516cff971f2a0b8158` |
-| `mlkem-sys-nist-s1` | shard 2 | sim 36464 | pass, `checks=32135 errors=0` | `4b798949759b8fd3d95dfe8ebc06e00e0f713ab4eb20c98cad389573451d88e8` |
-| `mlkem-sys-nist-s2` | shard 3 | sim 36465 | pass, `checks=32135 errors=0` | `a9f069c0c2611b45859941618785ba95da3c20ca0b42a88e0526bb3828533efd` |
-| `mlkem-sys-nist-s3` | shard 4 | sim 36466 | pass, `checks=31300 errors=0` | `80a7e7b6155fa832c3788ae1b045b7b890506c5c591ac1f52dfb416621d1a3f0` |
-| `mlkem-sys-reset` | soft resets there, with answers on their way out | sim 36918 | pass, `checks=9667 errors=0` | `f6b560e79945431fc415d6ee26e038e7223fc8852e6dc037d2579ac5c2110e62` |
-| `mlkem-sys-engines`, seed 1 | engines reset and switched under traffic through the rings | sim 36467 | pass, `checks=54937 errors=0` | `08e8ca524f09fa6b7e8f03b4cd920b723e679645f9fb4bddfcfe0cbc67eab87f` |
-| `mlkem-sys-engines`, seed 2 | engines reset and switched under traffic through the rings | sim 36468 | pass, `checks=59528 errors=0` | `0f936702a8f3afdc30c2e9b4de0a2fe97b406bcf95ed69e6fdffe41b81662542` |
-| `cluster-mix` | eight engines, all five operations in random order against the golden model; it doesn't ask which engine did what | sim 36478 | pass, `checks=71 errors=0` | `b78bf3c10a86e8a04b8c4dd9ffbb4ff6560ac1da84db0a97eebc7929b1fd8938` |
-| `cluster-ops`, seed 1 | **all five operations, good and bad keys, on each of the eight engines** | sim 0 | pass, `checks=0 errors=0` | `0000000000000000000000000000000000000000000000000000000000000000` |
-| `cluster-ops`, seed 2 | **all five operations, good and bad keys, on each of the eight engines** | sim 0 | pass, `checks=0 errors=0` | `0000000000000000000000000000000000000000000000000000000000000000` |
-| `cluster-rate` | **the rate gate**: 752 cycles an answer | sim 36527 | pass, `checks=200 errors=0` | `498f2b09835a7c1b15e8cc7073d0ff48d19b200c95e067e9cbe64c59b3c479b8` |
-| `cluster-errors` | bad requests between good ones | sim 36528 | pass, `checks=109 errors=0` | `0d80fd448612b1c61c95d04c34ee4cd8e487c0bdb1f9ba7f88e9944d9835cedd` |
-| `cluster-slow`, seed 1 | deadlines: an engine that takes too long is reset, and off after three in a row. A model says in every cycle which engines must be off | sim 36529 | pass, `checks=63 errors=0` | `2dfa55b206f1366b47c2d6ce59f4fc068980b5194079a575731f78827aba903b` |
-| `cluster-slow`, seed 2 | the same | sim 0 | pass, `checks=0 errors=0` | `0000000000000000000000000000000000000000000000000000000000000000` |
-| `cluster-junk` | every bank full of random words after its wipe: no job of any of the five operations reads one | sim 36530 | pass, `checks=71 errors=0` | `2c2b0ab9dbdf51cd6c626403ebf756e8df4ad80d6465f91b18a5d407966927ff` |
-| `cluster-resets`, seed 1 | engines reset one by one, at random moments and aimed at the rare ones | sim 36531 | pass, `checks=113 errors=0` | `e1fc494312ebed1824ea6541a29e08b7f21d67bd11e5c323f66253b1f34118cf` |
-| `cluster-resets`, seed 2 | the same | sim 36939 | pass, `checks=113 errors=0` | `e7f71783b4a12dc1f85f57d1b77deb8e1618187a52a1e2740715b3d81bcca00b` |
-| `cluster-resets`, seed 3 | the same | sim 36469 | pass, `checks=113 errors=0` | `9350a05a0112bb47c6d35b7e8c5cdc52e242c2cae36884a4af95fdfc1dc4e38e` |
-| `cluster-resets`, seed 4 | the same | sim 36470 | pass, `checks=113 errors=0` | `7f4e9ad5d4c88a1d38f4564afc5f80816245d2321d17ef1ab82d954cb585d39e` |
-| `cluster-resets`, seed 5 | the same | sim 36471 | pass, `checks=113 errors=0` | `6b8b59fac2a2d192a1d98aef99564e5ace8c645eebbd2a37866140e51ad523dd` |
-| `cluster-resets`, seed 6 | the same | sim 36472 | pass, `checks=113 errors=0` | `d1fd27de6fd68edbcb89c6c1f96af08baa7d102b1dbddd3be1ce561150925c59` |
-| `cluster-resets`, seed 7 | the same | sim 36473 | pass, `checks=113 errors=0` | `bb87cfa46bf2c50c820244273b9f06aa0dcbbc1d3544c2ba7ff52a2b44c7b860` |
-| `cluster-resets`, seed 8 | the same | sim 36474 | pass, `checks=113 errors=0` | `edfccb02e84e085126adfb7c3b02042df2228dc98a3b7669a9a1890958fdf18f` |
-| `cluster-resets`, seed 9 | the same | sim 36475 | pass, `checks=113 errors=0` | `501e09d68a97370cd7c09b51d52b95379bc2415c0fa377f591d5881a981a4db8` |
-| `cluster-resets`, seed 10 | the same | sim 36476 | pass, `checks=113 errors=0` | `f5bd817d853b75b43a710667f4f25b5e37ae93e6b7900960d105c901a2653854` |
-| `cluster-enable`, seed 1 | engines switched off and on; with all off, every job is answered at once | sim 36532 | pass, `checks=108 errors=0` | `36b63f3b10c2fe5e90285f5ea25722c8cf1c0333cefbd5660d6d7d0d7ed49634` |
-| `cluster-enable`, seed 2 | engines switched off and on; with all off, every job is answered at once | sim 36940 | pass, `checks=108 errors=0` | `9b87124c03b411557ab6c46c6fd91af14a92c25b8d2d802b769f083d6136211d` |
-| `cluster-soft`, seed 1 | soft resets at random moments | sim 36919 | pass, `checks=144 errors=0` | `4f9f990b1e7c759736cea2946b4be25d50244ddf58416a0c39935cec09a5bb69` |
-| `cluster-soft`, seed 2 | soft resets at random moments | sim 36941 | pass, `checks=168 errors=0` | `4f355591b504351760d0b24109cf1ab9facf2086a8a0680ac2980b845a299e84` |
-| `cluster-ni` | two clusters of four engines in lockstep with different secrets: the same on every cycle | sim 36920 | pass, `checks=6 errors=0` | `bcc2c71ec8fec9b4b61118c9e4bc110d5e00d51e97cfb07dd12b5267058a0772` |
+| `mlkem-sys-smoke` | the cluster behind the DMA, two engines: every operation, errors, an interrupt, a soft reset | sim 37081 | pass, `checks=14341 errors=0` | `66d4ffd0a76d61043ee6326b37baae3dd39f487d96a5abaa5ea7aead1a86a42a` |
+| `mlkem-sys-nist-s0` | **NIST cases through the rings**, shard 1 of 4 (167 cases in all) | sim 37100 | pass, `checks=33313 errors=0` | `2152c18ec57583f222682b3f174d08d65438fb4260a3c9c16aaceb015dcdb776` |
+| `mlkem-sys-nist-s1` | shard 2 | sim 37104 | pass, `checks=32135 errors=0` | `5291bc03b3e93e0c61a73530b1ab152e7cbf77cc13e99184cda1170db3fd9487` |
+| `mlkem-sys-nist-s2` | shard 3 | sim 37110 | pass, `checks=32135 errors=0` | `cb4e4b14c5bea7e2e05143976323635c3669ea52a53eab087984d3b13ef3317e` |
+| `mlkem-sys-nist-s3` | shard 4 | sim 37115 | pass, `checks=31300 errors=0` | `047803bc82c269ae8ad64810f9283e46aae47348c75df90d0a6a4afd42f7fb65` |
+| `mlkem-sys-reset` | soft resets there, with answers on their way out | sim 37121 | pass, `checks=9667 errors=0` | `1173a504e304164cc1df89c6ebe78f654305905fdd0efbf88b687f774c86f17f` |
+| `mlkem-sys-engines`, seed 1 | engines reset and switched under traffic through the rings | sim 37084 | pass, `checks=54937 errors=0` | `948ec5730efafb53ea771f8b36a92cdae54a9573d604ea9dde7fb530f5cf85d7` |
+| `mlkem-sys-engines`, seed 2 | engines reset and switched under traffic through the rings | sim 37091 | pass, `checks=59528 errors=0` | `ee7cbe8e88910f3ae254dfef99a7bf3cc69b8e229d1d96eba88b23579db30ff5` |
+| `cluster-mix` | eight engines, all five operations in random order against the golden model; it doesn't ask which engine did what | sim 37131 | pass, `checks=118 errors=0` | `71af2037dc444bed3751c7a94bbf67644347b6da71e077627ea6e8dab772a5b1` |
+| `cluster-ops`, seed 1 | **all five operations, good and bad keys, on each of the eight engines** | sim 37135 | pass, `checks=456 errors=0` | `f5e61df2f806e30f4a2b88ead24a15725c641ca6228f1fe37d0f7741f132d2af` |
+| `cluster-ops`, seed 2 | **all five operations, good and bad keys, on each of the eight engines** | sim 37136 | pass, `checks=439 errors=0` | `c39b8308f3f1e2686c3003d936747904ff8c38116b8ed8e191d52e769e907990` |
+| `cluster-rate` | **the rate gate**: 752 cycles an answer | sim 37133 | pass, `checks=216 errors=0` | `54f523bacf4d35150e110446fc4ca59ab86454b406741c06dcc95d6817c7606b` |
+| `cluster-errors` | bad requests between good ones | sim 37134 | pass, `checks=189 errors=0` | `3617992bb24ba88eddd82b276deeb37ed0662e65525b8c60e11ba70ff05e7672` |
+| `cluster-slow`, seed 1 | deadlines: an engine that takes too long is reset, and off after three in a row. A model says in every cycle which engines must be off | sim 37118 | pass, `checks=183 errors=0` | `443c268557cf3644d255d4b0679bbb27dbdf928d1ebfdb427a9aac4797059105` |
+| `cluster-slow`, seed 2 | the same | sim 37122 | pass, `checks=183 errors=0` | `db4f8f4a0846cadc2eca12a81d440f75d09aac35c10a379ccfdb19520a83366d` |
+| `cluster-junk` | every bank full of random words after its wipe: no job of any of the five operations reads one | sim 37132 | pass, `checks=118 errors=0` | `5f89e88d42b8f83957a7b6615d57a18ede1bb0a9862401320d8479df9bf47824` |
+| `cluster-resets`, seed 1 | engines reset one by one, at random moments and aimed at the rare ones | sim 37142 | pass, `checks=285 errors=0` | `cde80c5c25c3d33633902fa2c455c9461c804f2e18649a4fa86d30467d02962e` |
+| `cluster-resets`, seed 2 | the same | sim 37143 | pass, `checks=285 errors=0` | `ad84fde8af6a8ba601928df107dd4a5ea57b9bc4b1fd5cf6aba245db5f2ff703` |
+| `cluster-resets`, seed 3 | the same | sim 37144 | pass, `checks=285 errors=0` | `adaeaf4751a3c924d72f3da0faa62df53369b182e82a28c687c291a8f4260d72` |
+| `cluster-resets`, seed 4 | the same | sim 37145 | pass, `checks=285 errors=0` | `4ca3ea818bd65dfcc6543aaca5b1e1ec32c24c97441b55835c6f80c933341a19` |
+| `cluster-resets`, seed 5 | the same | sim 37146 | pass, `checks=285 errors=0` | `3ff930cba4f77accf20f9f3061a195139a747446b63ca84db0482b81ed8cc184` |
+| `cluster-resets`, seed 6 | the same | sim 37147 | pass, `checks=285 errors=0` | `8da4de9fa1677e3c7efd69407e7c688b2f26bed165d5e1b34c7af742181d68cc` |
+| `cluster-resets`, seed 7 | the same | sim 37148 | pass, `checks=285 errors=0` | `2510b9b05f8ff721e9f91b49226b98f82da5711eacd9d8d70140c7d548c16a0b` |
+| `cluster-resets`, seed 8 | the same | sim 37149 | pass, `checks=285 errors=0` | `ff279f8affdd0ac4675f1b7f3fe6f97dea05747c78c5558f5fd17a7bdc78da39` |
+| `cluster-resets`, seed 9 | the same | sim 37150 | pass, `checks=285 errors=0` | `2d89d6a9eeaafb5d7d2693b08d74f64e99becebe6b254dc98cf7822558c4280f` |
+| `cluster-resets`, seed 10 | the same | sim 37151 | pass, `checks=285 errors=0` | `f31814f8482187f03c2f1b108581a8a489b5eca0f394d17362435992ed11fb61` |
+| `cluster-enable`, seed 1 | engines switched off and on; with all off, every job is answered at once | sim 37137 | pass, `checks=240 errors=0` | `4c2fa18a551c196c364d4659fecadf51c52432879d2598ab7f22c1a632c93e56` |
+| `cluster-enable`, seed 2 | engines switched off and on; with all off, every job is answered at once | sim 37138 | pass, `checks=240 errors=0` | `ab01a2ad3119dc80e1d336a592556fdfa4709ebfe2aba6cfce9faf176cf08717` |
+| `cluster-soft`, seed 1 | soft resets at random moments | sim 37139 | pass, `checks=333 errors=0` | `5c3a2caf6e6dd3057e01f37eeb51adc7fc1d1d94e5bdbe162da593dc1a2c17d5` |
+| `cluster-soft`, seed 2 | soft resets at random moments | sim 37141 | pass, `checks=351 errors=0` | `c7a658adec24bdeb58bdc96d45d47398f0fe170f1444714137f6e7b86ce3d348` |
+| `cluster-ni` | two clusters of four engines in lockstep with different secrets: the same on every cycle | sim 37128 | pass, `checks=6 errors=0` | `776bfd491e4f7b47024c4ae9f4c3d30772974c043bfab58974bcaca5a46e22d6` |
 | `mlkem-ct-greps` | the constant-time greps, `rtl/cluster` included | host 36517 | pass | `bbbfa6881d05ea0e79983a51b4ff6c98b8a59fdd6446a02783c9177995db8110` |
 | `mlkem-clr` | a soft reset with the engine's clear arriving late | sim 36516 | pass, `checks=372 errors=0` | `be9b1e107d0d62d9a14bf8d9ac4bac60a7ede8b18c2a740ff4d59ba58318a107` |
 | `dma-noninterference` | two DMAs in lockstep, different data: same timing | sim 36523 | pass, `checks=41264 errors=0` | `b2cc3b56124fd26f830948d0d61adce8607df7175adf0e97b5f9ae2fc531eefd` |
 | `mlkem-top-overlap` | one engine, jobs overlapping | sim 36508 | pass, `checks=29 errors=0` | `0f1a895147da1db6bce176e933c90d451a525f419c3555a9b7fe84d7620719df` |
 | `mlkem-uvm-rate` | the engine's cycle gate | sim 36913 | pass, `checks=141 errors=0` | `b741582868b65914b2fa316b8ee2ef38a445f5da78c892f53675c63a7d05bb0e` |
 | `mlkem-uvm-ni` | one engine in lockstep, different secrets | sim 36917 | pass, `checks=111 errors=0` | `f51bdefefcf9fdcc10b626cd8be428826980d466c869f1fe6e4b033179d54e3e` |
-| `lint-sv` | svlint | lint 36485 | pass | `5a42d9693bf253b3cd3d4932b6f8ffb2f09875b3e207648541280ca460c2fa9e` |
-| `sw-build` | the library, the ring and every tool mode on the fake card | host 36491 | pass | `0bb01d988efe83192f132aef8e833664c7cd54c86d6e6440d9b3edbd98d86b53` |
+| `lint-sv` | svlint | lint 37127 | pass | `bc4e81386b82051597b8a125ef855ed5fe02ca0f1a2573a9dd4c2b314fb743b2` |
+| `sw-build` | the library, the ring and every tool mode on the fake card | host 37123 | pass | `ca2033478cb738b074ce2c6981987c8086ea50e52141046fd69015c93f76950c` |
 | `drv-build` | the driver builds; checkpatch | host 36492 | pass | `c9b893054a1e56a367d2d25f7787f95873b18842a1e102037007c10dd0fcfd08` |
-| `tls-smoke` | TLS through it | host 36906 | pass | `6758ae6c8c0c8f2f81657675226285cdb9d14221e07c305493b2d766813a169b` |
-| `prov-kat` | the OpenSSL provider on the fake card | host 37037 | pass | `4087ca244ce7f3b3ece4eb996b76befcb261dbace1cbd5e016e70d5cb84e9a9f` |
+| `tls-smoke` | TLS through it | host 37126 | pass | `4310a52106b056c7040a613b6997d91168c0cb8798b9e349452666b21eb2f7da` |
+| `prov-kat` | the OpenSSL provider on the fake card | host 37124 | pass | `fd26e19bff7d396f619a8f9bed3aa6bc11eb2ff6b704fa5eaae3d6c2cf1b04ba` |
 | `dma-regs` | the register model, ENG_* registers included | sim 36518 | pass, `checks=319 errors=0` | `a9ef043c97d4db570a6b62b7d7a270f1ad5cbab27a352bf6bad8ea99aede91d8` |
 | `dma-plain-regs` | the registers, plain bench | sim 36495 | pass, `checks=236 errors=0` | `e2dc61de745b1ad0d3cf5c15bd3948c149995c8c4746226b1da806ec1e75d537` |
 | `bench-build` | the bench tools | host 36489 | pass | `29629a34c2b2af53b2959e4afa1f5387355873ea9e8a60e7c154d523061dfd75` |
@@ -3079,7 +3079,8 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 
 **How much those runs exercised:**
 - The 167 NIST cases split almost evenly: 83 on engine 0 and 84 on engine 1.
-- The ten `cluster-resets` runs made 90 engine resets. Of 960 jobs, 827 were computed and right, and 133 met a reset and were answered with `ENGINE_FAULT`. That is still few resets; 7.E's kit test makes thousands.
+- The ten `cluster-resets` runs made 128 engine resets under traffic. Of 1,680 jobs, 1,530 were computed and right, and 150 met a reset and were answered with `ENGINE_FAULT`. What the 128 resets met, one reset often more than one of these: 37 a half-loaded request, 30 a header that was just arriving, 93 a request that waited or was computed, and 38 a finished answer. Each of the ten runs met every case at least twice. That is still few resets; 7.E's kit test makes thousands.
+- In the two `cluster-ops` runs, every one of the eight engines gave at least one right answer of each of the seven kinds (241 and 224 jobs).
 - In each `mlkem-sys-engines` run, 60 jobs went through the rings: 34 and 35 were computed, 26 and 25 met a reset, and 18 and 19 answers overtook an older job's.
 
 **The rest of the pass,** jobs of earlier stages that this plan could have broken:
@@ -3245,8 +3246,8 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 
 | Job | Run | Result | Log sha256 |
 |---|---|---|---|
-| `neg-cluster-junk-live` | sim 36938 | red as designed: `answer word` | `fae47c162704f44ab3bedac245dd90d000bf4bb4af8f9c39c59d1743104df83d` |
-| `neg-cluster-ni-leak` | sim 36937 | red as designed: `NONINTERFERENCE` | `55e917c6c471e5e132e2bb079a55b1c48a96965f732b5dfc1b728f4ac28eb027` |
+| `neg-cluster-junk-live` | sim 37130 | red as designed: `answer word` | `a08d6ec77816aa1089bd74ea0fe3c27c2d3778a1c31119281803e193f49b8cc4` |
+| `neg-cluster-ni-leak` | sim 37129 | red as designed: `NONINTERFERENCE` | `ffa561a0f4dce94584ffa664ba0b9acbbc261fa798d1f856ea6eb775c00ccdcc` |
 | `neg-dma-plain-corrupt` | sim 36922 | red as designed: `CHECK FAILED` | `2edb0fa44dca81bfdb5d9952972c9ccc6dbc1c880cba70e9cbe03b281a798e71` |
 | `neg-dma-plain-leak` | sim 36921 | red as designed: `NONINTERFERENCE` | `abd1756ba037dbddd87dee953a4a781ab434089abef26b147432332fccb9c719` |
 | `neg-dma-uvm-corrupt` | sim 36924 | red as designed: `DMA_DATA` | `65a386f4fa290910ff71386ad23d497775f3df5800e11f387474808d998c94b3` |
@@ -3256,7 +3257,7 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 | `neg-mlkem-ni-norole` | sim 36930 | red as designed: `twin B's role checker watched the slot writes: 0 cycles` | `4d8e97995e42c2b0f6a09bee365edcf4dcbf7513c372db54dfe691a6c72e542a` |
 | `neg-mlkem-prog` | host 36925 | red as designed: `PROG_CHECK FAILED encaps c equals NIST` | `691922b1b3bb5fb9d1c6291c6e8c2c528739520e50053a5f3822ea0c10a37eaa` |
 | `neg-mlkem-rom-badlat` | sim 36935 | red as designed: `RD_LAT 5 is not supported` | `6220e005f5813fe9f25701e2eb9e3c1c50d130f490e72064f56a4c3d81281103` |
-| `neg-mlkem-sys-corrupt` | sim 36934 | red as designed: `KAT_WIRE` | `a84bf97e56e790bbb41908921f944f810f63637780b95297513512ef11b97a7b` |
+| `neg-mlkem-sys-corrupt` | sim 37125 | red as designed: `KAT_WIRE` | `a331b68bfb9419f0b7c1ed9da0d03faa33b248f03b57ac7ad88603dc91109ce4` |
 | `neg-mlkem-uvm-flip` | sim 36927 | red as designed: `KAT_MISMATCH` | `940843bfa83845140eb5ec7b3e45a35e774c867d0bcf4abc5d2c0b8725559872` |
 | `neg-mlkem-uvm-leak` | sim 36926 | red as designed: `different latencies` | `3ced68e0d370562833f4aeac944478cf86f8b42f336731392053a19d9e2a2443` |
 | `neg-mlkem-uvm-leaknext` | sim 36932 | red as designed: `MLKEM_TIMELINE` | `769ba76bfb643194091a6c856aaf1078f659435800c86b02521df4c42fb433ad` |
