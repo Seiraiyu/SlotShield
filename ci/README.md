@@ -3962,7 +3962,7 @@ card and use it again. These are host runs on Subaya, on the card fake. The kit 
 [`docs/hw/runs/hw-ss-8d.md`](../docs/hw/runs/hw-ss-8d.md). **The kit ran 35cfcc5** (tag `evidence/ss-8d-kit`), with the archive of run
 36034. The review then changed the test scripts, not the provider, and the final set ran at 502b7bc.
 Then ss 7.C came in (driver, library, interface version 4), and what that touches ran again at 800f1be. Both
-are on the tag `evidence/ss-8d-kit-2`. Part 2 (5d14ce4) is the code for the full session, which runs its whole set again. Task 11's earlier commits are on `evidence/ss-8d-t11`.
+are on the tag `evidence/ss-8d-kit-2`. Part 2 is the code for the full session, tag `evidence/ss-8d-kit-4`; its runs are at the end of the table. Task 11's earlier commits are on `evidence/ss-8d-t11`.
 
 | Job | Run | Commit | Log sha256 | Result |
 |---|---|---|---|---|

@@ -33,11 +33,13 @@ END
 K='bc2 kernel: slotshield 0000:85:00.0:'
 echo "$K slotshield0: SSPC v4, engine image, 256 slots, interrupt mode, hold-off 20 us" > "$W/kernel"
 if grep -qw avx2 /proc/cpuinfo; then LIBPATH=x86_64; else LIBPATH=c; fi # which code liboqs should choose here
+eval "$(grep -E '^(WARN|OOPS)=' "$ROOT/sw/driver/run-driver.sh")" # the kit's own pattern
+[ -n "$OOPS" ] || die error "no OOPS in run-driver.sh"
 step() { # step <step> [setting...]
   s=$1
   shift
   : > "$W/helper-calls"
-  env KIT_KERNEL="cat $W/kernel" KIT_LOST='slotshield .*: the card did not come back' KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_HELPER="sh $W/helper" KIT_DEV="$W/device" KIT_MODULE="$FAKE" \
+  env KIT_KERNEL="cat $W/kernel" KIT_LOST='slotshield .*: the card did not come back' KIT_OOPS="$OOPS" KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_HELPER="sh $W/helper" KIT_DEV="$W/device" KIT_MODULE="$FAKE" \
     KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2= KIT_CYCLES=10000000 KIT_SLACK_MS=1000 KIT_PATH=$LIBPATH KIT_NGINX="$S/bin/nginx" "$@" \
     sh "$ROOT/sw/provider/tools/kit-tls.sh" "$s" > "$W/$s.txt" 2>&1
 }
@@ -110,16 +112,25 @@ grep -q '^KITTLS_RESULT step=probe' "$W/probe.txt" || BAD="$BAD probe"
 # an error of the shell or of awk in the bench script, such as sums on a number that isn't one, must not hide in a pass
 if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
 red "jobs that the driver never saw" nist "the driver's submitted jobs" KIT_TOOL="sh $W/deaf"
-red "a card that never went away" gone "fail: handshakes without the card" KIT_HELPER=true
+# `gone` takes the card away from no server (fail, software), from an idle one, then under load (fail, software)
+nth() { # nth <word>: how often the helper was called with it, in a script's text
+  echo "\$(grep -c '^$1\$' '$W/helper-calls')"
+}
+cat > "$W/lazy" <<END
+#!/bin/sh
+[ "\$1" = remove ] && [ $(nth remove) -ge 3 ] && exit 0
+sh "$W/helper" "\$1"
+END
+red "a card that never went away" gone "fail: handshakes without the card" KIT_HELPER="sh $W/lazy"
 cat > "$W/restarts" <<END
 #!/bin/sh
 sh "$W/helper" "\$1" || exit
-[ "\$1" = drv-bind ] || exit 0
+[ "\$1" = drv-bind ] && [ $(nth drv-bind) -ge 4 ] || exit 0
 p=\$(for x in /proc/[0-9]*/exe; do [ "\$(readlink "\$x" 2>/dev/null)" = "$S/bin/nginx" ] && echo "\$x"; done | tr -dc '0-9\\n' | sort -n | tail -n 1)
 kill -KILL "\$p" # the shell's own: this machine has no program of that name
 END
 red "a server that didn't live on" gone "fail: the card back after the load: the same server processes" KIT_HELPER="sh $W/restarts"
-removals "a server that didn't live on" 1
+removals "a server that didn't live on" 4
 red "a nudge that did nothing" resets "fail: some jobs were on the card" KIT_TOOL="sh $W/deaf"
 red "liboqs that didn't load, so OpenSSL did its work" load "side B, 1 workers, 1 clients: liboqs did each one" KIT_TWIN="$W/no.so"
 red "a side C that has our provider" load "side C: our provider isn't in it" KIT_NONE="$FAKE"
@@ -149,24 +160,29 @@ wait $x
 if [ "$(held)" != 0 ]; then echo "RED: a cancelled run left the program that holds the card"; BAD="$BAD red-cancel"; else echo "red: a cancelled run leaves nothing behind"; fi
 ctl new
 : > "$W/no-bind"
-red "a card that can't be bound again" gone "fail: the card is back"
-if grep -q 'policy=software' "$W/gone.txt"; then echo "RED: it went on after that"; BAD="$BAD red-went-on"; fi
+red "a card that can't be bound again" gone "fail, started without it: the card is back"
+removals "a card that can't be bound again" 1
 rm "$W/no-bind"
 sh "$W/helper" drv-bind
-echo "$K the card did not come back from its soft reset (-110), STATUS 2" >> "$W/kernel"
-red "a card that got stuck when it was taken away" gone "fail: the driver let go of the card cleanly"
-if grep -q 'rescan\|drv-bind' "$W/helper-calls"; then echo "RED: a stuck card was bound again"; BAD="$BAD red-rebound"; fi
-sh "$W/helper" drv-bind
-# the driver crashes while the card is taken away (rev-8d2, B2): nothing may touch the card or its bus after that
-printf '%s\n' "$K slotshield0: SSPC v4, engine image, 256 slots, interrupt mode, hold-off 20 us" > "$W/kernel"
-cat > "$W/oops" <<END
+sick() { # sick <the kernel's line> <remove|drv-bind> <n>: the line comes with the n-th of these calls. After it, nothing
+         # may touch the card or its bus again (rev-8d2, B2)
+  echo "$K slotshield0: SSPC v4, engine image, 256 slots, interrupt mode, hold-off 20 us" > "$W/kernel"
+  sh "$W/helper" drv-bind
+  cat > "$W/sick" <<END
 #!/bin/sh
 sh "$W/helper" "\$1" || exit
-[ "\$1" != remove ] || echo 'bc2 kernel: BUG: kernel NULL pointer dereference, address: 0000000000000018' >> "$W/kernel"
+[ "\$1" != "$2" ] || [ $(nth "$2") != "$3" ] || echo "bc2 kernel: $1" >> "$W/kernel"
 END
-red "a driver that crashed when the card was taken away" gone ".*kernel log" KIT_HELPER="sh $W/oops"
-removals "a driver that crashed when the card was taken away" 1
-if grep -q 'rescan\|drv-bind' "$W/helper-calls"; then echo "RED: a card was bound again after a crash"; BAD="$BAD red-crash"; fi
+  red "$1, at $2 $3" gone ".*the kernel log is clean" KIT_HELPER="sh $W/sick"
+  got=$(tail -n 1 "$W/helper-calls") n=$(grep -c "^$2\$" "$W/helper-calls")
+  if [ "$got $n" != "$2 $3" ]; then echo "RED: after \"$1\" the card was touched again: $(tr '\n' ' ' < "$W/helper-calls")"; BAD="$BAD red-sick"; fi
+}
+sick 'slotshield 0000:85:00.0: the card did not come back from its soft reset (-110), STATUS 2' remove 1
+sick 'BUG: kernel NULL pointer dereference, address: 0000000000000018' remove 1
+sick 'WARNING: CPU: 3 PID: 77 at drivers/pci/remove.c:41 pci_stop_dev' drv-bind 3
+sick 'Oops: general protection fault, probably for non-canonical address 0xdead' remove 4
+sick 'INFO: task kit-tls blocked for more than 122 seconds.' drv-bind 4
+echo "$K slotshield0: SSPC v4, engine image, 256 slots, interrupt mode, hold-off 20 us" > "$W/kernel"
 sh "$W/helper" drv-bind
 # what sets a rate? The rule of docs/hw/runs/hw-ss-8c.md, case by case
 eval "$(sed -n '/^bound_by() {/,/^}/p' "$ROOT/sw/provider/tools/kit-tls.sh")"

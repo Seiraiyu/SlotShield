@@ -96,6 +96,9 @@ SYS=${SSDRV_SYS:-/sys}
 PROC=${SSDRV_PROC:-/proc}
 WARN='WARNING: (CPU|at |[^ ]+:[0-9]+ at )' # before 7.0, and 7.0's two forms (__warn, kernel/panic.c)
 LOST='slotshield .*: the card (did not come back|stopped answering|still shows a read pending|did not start|did not answer)'
+# a kernel in trouble: our own bad lines, and the bench guard's (KIT_BAD in sw/bench/kit-run.sh)
+OOPS="BUG:|Oops|$WARN|Call Trace|general protection|soft lockup|hard LOCKUP|blocked for more than|rcu.*(stall|self-detected)"
+OOPS="$OOPS|Hardware Error|severity=Uncorrect|DPC:|Link Down|DMAR: \\[(DMA (Read|Write)|INTR-REMAP)"
 T0=$(date '+%Y-%m-%d %H:%M:%S')
 FIELDS=
 LOADED=
@@ -121,11 +124,12 @@ on_bus() { # is our card in sysfs?
   return 1
 }
 restore() { # a step that took the card off the bus ended before it was back. The driver is gone, so a
-            # rescan makes nobody touch the card; still, one that the kernel log calls lost stays off
+            # rescan makes nobody touch the card; still, one that the kernel log calls lost stays off, and
+            # so does any card once the kernel has a bad line
   if on_bus; then return; fi
   sleep "$JWAIT"
   kernel
-  if [ "$CARDLOST" -eq 0 ] && [ "$PROBE" -gt 0 ]; then
+  if [ "$CARDLOST" -eq 0 ] && [ "$PROBE" -gt 0 ] && ! $JOURNAL --since "$T0" 2>&1 | grep -qE "$OOPS"; then
     r=0
     $SUDO "$H" rescan >> "$OUT/load.txt" 2>&1 || r=$?
     add "rescan=$r"
@@ -523,7 +527,7 @@ tls() { # tls <step>: ss 8.C's checks (kit-tls.sh) with the card, the driver and
   if [ "$1" != probe ]; then info; fi
   rc=0
   KIT_S=$PWD/stack KIT_TOOL="$TOOL --dev $DEVNODE" KIT_HELPER="$SUDO $H" KIT_DEV=$DEVNODE NGINX_DEB=$deb \
-    KIT_KERNEL="$JOURNAL --since '$T0'" KIT_LOST=$LOST \
+    KIT_KERNEL="$JOURNAL --since '$T0'" KIT_LOST=$LOST KIT_OOPS=$OOPS \
     $KITTLS "$1" > "$OUT/tls-$1.txt" 2>&1 || rc=$?
   cat "$OUT/tls-$1.txt"
   add "tls=$rc $(sed -n 's/^KITTLS_RESULT .*\(checks=.*\)/\1/p' "$OUT/tls-$1.txt")"

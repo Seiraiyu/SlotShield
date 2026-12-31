@@ -133,6 +133,7 @@ echo "$1 s=$(cat "$KIT_S/bin/x") tool=$(basename "${KIT_TOOL%% *}") ${KIT_TOOL#*
 if [ -e "$FAKE/card-reset" ]; then cat "$FAKE/card-reset" >> "$FAKE/kernel.txt"; fi
 if [ -e "$FAKE/left-off" ]; then $KIT_HELPER remove > /dev/null; fi
 if [ "$1" = gone ]; then sh -c "$KIT_KERNEL" | grep -cE "$KIT_LOST" > "$FAKE/kittls-lost"; fi
+if [ "$1" = gone ]; then sh -c "$KIT_KERNEL" | grep -cE "$KIT_OOPS" > "$FAKE/kittls-oops"; fi
 if [ -e "$FAKE/fail-kittls" ]; then echo "KITTLS_RESULT step=$1 result=fail checks=9 errors=1"; exit 1; fi
 echo "KITTLS_RESULT step=$1 result=pass checks=9 errors=0"
 EOF
@@ -532,6 +533,29 @@ tls_run tls-gone "$A" "stack=$ST"
 expect "tls-gone: a stuck card stays off the bus" 1 "card_lost=1" "card=off_the_bus" "busmaster=none"
 check "tls-gone: no rescan for it" "$(grep -c '^rescan' "$T/calls")" 0
 check "tls-gone: and the step sees why" "$(cat "$T/kittls-lost")" 1
+check "tls-gone: which is no crash" "$(cat "$T/kittls-oops")" 0
+# every line that must end the step (rev-8d2, B2): the step sees it, and a card that is off the bus stays off
+while read -r line; do
+  : > "$T/kernel.txt"
+  echo "bc2 kernel: $line" > "$T/at-remove"
+  tls_run tls-gone "$A" "stack=$ST"
+  check "tls-gone: the step sees \"$line\"" "$(cat "$T/kittls-oops")" 1
+  expect "tls-gone: and the card stays off the bus" 1 "card=off_the_bus" "busmaster=none"
+  check "tls-gone: with no rescan" "$(grep -c '^rescan' "$T/calls")" 0
+  if [ -e "$T/off" ]; then mv "$T/off" "$P"; fi
+done <<'EOF'
+BUG: unable to handle page fault for address: ffffc90001234000
+Oops: 0000 [#1] SMP NOPTI
+WARNING: CPU: 2 PID: 99 at kernel/dma/debug.c:1100 check_unmap
+WARNING: drivers/pci/remove.c:41 at pci_stop_dev+0x1c/0x80, CPU#3: tee/77
+general protection fault, probably for non-canonical address 0xdead000000000100
+Call Trace:
+watchdog: BUG: soft lockup - CPU#4 stuck for 26s! [nginx:1234]
+INFO: task nginx:1234 blocked for more than 122 seconds.
+rcu: INFO: rcu_preempt detected stalls on CPUs/tasks:
+DMAR: [DMA Write NO_PASID] Request device [85:00.0] fault addr 0xfff00000
+pcieport 0000:80:01.0: DPC: containment event, status:0x1f01 source:0x0000
+EOF
 rm "$T/at-remove" "$T/left-off" "$T/fail-kittls"
 if [ -e "$T/off" ]; then mv "$T/off" "$P"; fi
 : > "$T/kernel.txt"

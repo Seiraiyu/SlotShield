@@ -27,7 +27,9 @@
 #   vpnpens  (debug driver) OpenVPN beside another program's jobs, which the resets hit, and `gone` for OpenVPN
 # KIT_S is the unpacked archive, KIT_TOOL the command for slotshield-tool, KIT_HELPER the root helper's,
 # KIT_KERNEL the command that prints the kernel log since the driver was loaded, KIT_LOST the pattern of the
-# driver's lines about a card that must not be used again.
+# driver's lines about a card that must not be used again, KIT_OOPS that of a kernel in trouble (a crash, a warning, a
+# stall, a bus error). Both are looked for before and after each single removal and after each return; the first such
+# line ends the step, and nothing touches the card or its bus again.
 # KIT_DEV and KIT_N (the handshakes of `hands`; the other counts shrink with it) have defaults for the kit.
 # Prints ok/CHECK FAILED lines, KITTLS lines with what was measured, and last
 #   KITTLS_RESULT step=<step> result=pass|fail checks=<n> errors=<n>       Exit 0 only for pass.
@@ -71,6 +73,7 @@ most() { # most <what> <got> <limit>
 safe() { # before the card is disturbed on purpose, and before the next round of that: has everything been right so far?
   # is() and most() only count. A step that goes on after a failed check would hide the state in which it failed
   [ $BAD = 0 ] || { note "ends here, because a check has failed"; return 1; }
+  [ -z "${KIT_KERNEL:-}" ] || healthy "before the next disturbance"
 }
 note() { echo "KITTLS step=$STEP $*"; }
 part() { # part <n>: n of the 10,000, scaled down with KIT_N, but at least 20
@@ -447,21 +450,28 @@ resets() {
     down
   done
 }
-sound() { # may the card be used again? Only if the kernel log can be read and has none of the driver's lines about a lost card
+sound() { # may the card be used again? Only if the kernel log can be read and has neither the driver's lines about a lost
+          # card nor a crash, a warning or a bus error
   sleep 1 # the log catches up
   sh -c "$KIT_KERNEL" > "$W/kernel" 2>/dev/null
-  if grep -E "$KIT_LOST" "$W/kernel"; then return 1; fi
+  if grep -E "$KIT_LOST|$KIT_OOPS" "$W/kernel" | head -n 20 | grep .; then return 1; fi
   grep -q 'slotshield[0-9]*: SSPC v' "$W/kernel"
 }
+healthy() { # healthy <when>: if not, nothing may touch the card or its bus again, and the step ends
+  if sound; then is "$1: the kernel log is clean" yes yes
+  else is "$1: the kernel log is clean" no yes; return 1; fi
+}
+take() { # take <what>: take the card off the bus
+  $HELPER remove > "$W/helper" 2>&1
+  is "$1" $? 0
+}
 back() { # the card returns. If it can't, nothing may touch it again: the step ends
-  sound
-  c=$?
-  is "$1: the driver let go of the card cleanly" $c 0
-  [ $c = 0 ] || return 1
+  healthy "$1, the card still away" || return
   $HELPER rescan > "$W/helper" 2>&1 && $HELPER drv-bind >> "$W/helper" 2>&1
   c=$?
   is "$1: the card is back" $c 0
   [ $c = 0 ] || { cat "$W/helper"; return 1; }
+  healthy "$1, the card back" || return
   i=0
   while [ ! -e "$GATE_DEV" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   sleep 1.5 # a card that was marked down is looked at again after a second
@@ -477,19 +487,52 @@ same() { # same <what> <process ids before>: did the server live on? A restart w
 }
 # shellcheck disable=SC2046
 serving() { echo "$SERVER" $(workers | sort -n); }
-gone() {
-  : "${KIT_KERNEL:?}" "${KIT_LOST:?}"
+gone() { # from the least risky removal to the most: nothing has the card open, an idle server has, a loaded one has
+  : "${KIT_KERNEL:?}" "${KIT_LOST:?}" "${KIT_OOPS:?}"
   WORKERS=4
   for policy in fail software; do
+    safe || return
+    take "$policy: the card is taken away, and no server runs"
+    healthy "$policy: after that" || return
+    # a server starts while there is no card
+    start $policy "$MODULE" || return
+    check_start > "$W/check"
+    is "$policy: slotshield-provcheck without the card" $? $([ $policy = fail ] && echo 1 || echo 0)
+    load -n 20 > "$W/without" 2>&1
+    is "$policy: handshakes of ${APP:-nginx} started without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 20)
+    pids=$(serving)
+    back "$policy, started without it" || return
+    again "$policy: started without the card, which then came" "$pids"
+    down
+  done
+  safe || return
+
+  # An idle server that has the card open. Only with fail: with software, the client would never notice
+  start fail "$MODULE" || return
+  clean "fail: before the idle time"
+  safe || return
+  pids=$(serving)
+  take "fail: the card is taken away from an idle server"
+  back "fail, idle" || return
+  mark
+  load -n 200 > "$W/idle" 2>&1
+  is "fail: the card was away while the server was idle: handshakes" "$(field handshakes "$W/idle") $(field failed "$W/idle")" "200 0"
+  is "fail: and the provider never took it for lost" "$(rose fallbacks failures downs)" ""
+  is "fail: its log says that the card was away" "$(grep -q 'card was away' "$R/logs/error.log" && echo yes)" yes
+  again "fail: the card back after the idle time" "$pids"
+  down
+
+  for policy in fail software; do
+    safe || return
     start $policy "$MODULE" || return
     clean "$policy: before"
     safe || return
     pids=$(serving)
     mark
     busy 3 "$policy" || return
-    $HELPER remove > "$W/helper" 2>&1
-    is "$policy: the card is taken away under load" $? 0
-    sleep 2
+    take "$policy: the card is taken away under load"
+    healthy "$policy: after that, under load" || return
+    sleep 1
     t0=$(date +%s%3N)
     load -n 20 > "$W/without" 2>&1
     ms=$((($(date +%s%3N) - t0) / 20))
@@ -512,34 +555,9 @@ gone() {
     most "$policy: ms for a handshake without the card" "$ms" 250
     back "$policy" || return
     again "$policy: the card back after the load" "$pids"
-    safe || return
-    if [ $policy = fail ]; then # with software, the client would never notice
-      $HELPER remove > "$W/helper" 2>&1
-      is "fail: the card is taken away from an idle server" $? 0
-      back "fail, idle" || return
-      mark
-      load -n 200 > "$W/idle" 2>&1
-      is "fail: the card was away while the server was idle: handshakes" "$(field handshakes "$W/idle") $(field failed "$W/idle")" "200 0"
-      is "fail: and the provider never took it for lost" "$(rose fallbacks failures downs)" ""
-      is "fail: its log says that the card was away" "$(grep -q 'card was away' "$R/logs/error.log" && echo yes)" yes
-      again "fail: the card back after the idle time" "$pids"
-      safe || return
-    fi
-    down
-    $HELPER remove > "$W/helper" 2>&1
-    is "$policy: the card is taken away, and no server runs" $? 0
-    # a server starts while there is no card
-    start $policy "$MODULE" || return
-    check_start > "$W/check"
-    is "$policy: slotshield-provcheck without the card" $? $([ $policy = fail ] && echo 1 || echo 0)
-    load -n 20 > "$W/without" 2>&1
-    is "$policy: handshakes of ${APP:-nginx} started without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 20)
-    pids=$(serving)
-    back "$policy, started without it" || return
-    again "$policy: started without the card, which then came" "$pids"
-    safe || return
     down
   done
+  healthy "at the end"
 }
 limit() { # the provider's promise is 150 ms for one operation, retries included
   for sig in none plain restart; do
@@ -711,7 +729,7 @@ vpn_done() { # LIVE: was it still running when we came?
   DONE=$(field handshakes "$W/vpn") LOST=$(field failed "$W/vpn")
 }
 vpnpens() {
-  : "${KIT_KERNEL:?}" "${KIT_LOST:?}"
+  : "${KIT_KERNEL:?}" "${KIT_LOST:?}" "${KIT_OOPS:?}"
   APP=openvpn
   few=$(part 40)
   for policy in fail software; do
@@ -751,9 +769,9 @@ vpnpens() {
     mark
     if [ $policy = software ]; then vpn_busy "$few" 8; else vpn_busy "$few" 3; fi
     sleep 3
-    $HELPER remove > "$W/helper" 2>&1
-    is "$policy: the card is taken away under load" $? 0
+    take "$policy: the card is taken away under load"
     vpn_done
+    healthy "$policy: after that, under load" || return
     is "$policy: the sessions ran on" $LIVE yes
     note "policy=$policy without_card handshakes=$DONE failed=$LOST moved=\"$(rose)\""
     if [ $policy = software ]; then

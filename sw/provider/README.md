@@ -123,7 +123,8 @@ fails, counted in `failures` (or, with `software`, runs on the CPU). A third try
 milliseconds. **These are the provider's tries.** When an engine on the card fails (`ENGINE_FAULT`), libslotshield
 sends that job once more by itself, within the same time. So an operation can be up to four jobs on the card, and
 the provider counts only its own second try, in `retries`. `tls-gate.sh` therefore rejects a run in which an engine
-failed: the driver has more jobs than it should. That run needs a look. If the provider's second try fails too, the policy
+failed, because the driver has more jobs than it should. That run needs a look. Only what runs through the gate is
+checked like this: a load beside resets, or while the card is away, isn't, and there the driver's counters have to be read. If the provider's second try fails too, the policy
 decides, and the card isn't marked down. The check at start-up may take a second. A card that is
 only busy is never marked down, except at start-up, where "ready" means that it gave a right answer.
 One exception to the limit: a signal whose handler was installed with `SA_RESTART`. The kernel then
