@@ -3010,11 +3010,12 @@ So eight engines stay, and not seven. The coxswain agreed on 2026-12-31.
 
 **The image for 7.E is build 1086** (`mlkem-image`, 977af71): 231,675 4LUT, 89,011 DFF, 528 uSRAM, 70 LSRAM, 368 math blocks. Worst setup slack 2.598 ns (slow_lv_ht), from the PCIe clock's domain into the DMA's descriptor queue and not in the cluster. Worst hold slack 0.029 ns (slow_lv_lt), met. `.job` sha256 `e1468ac01d9a44be0ae329e1e8931424c1dee75fb17a1fe89212b13e25fa7ab5`. **Not programmed.** No RTL has changed since that commit.
 
-**The run table is still to come.** The whole nightly suite runs once, on the final commit, on the RyuSim that fixes [#1014](https://github.com/Seiraiyu/RyuSimAlt/issues/1014). `cluster-resets`, `cluster-enable` and `cluster-soft` don't wait for it: they draw each random wait into a variable first, which David allowed for these new benches on 2026-12-31.
+**The run table is still to come.** The whole nightly suite runs once, on the final commit, on RyuSim 2.4.3-88c1df4. `cluster-resets`, `cluster-enable` and `cluster-soft` draw each random wait into a variable first, because of [RyuSimAlt #1014](https://github.com/Seiraiyu/RyuSimAlt/issues/1014); David allowed that for these new benches on 2026-12-31.
 
 **What this doesn't show:**
 - **The claim on the card.** PCIe, driver and host are not in the 752 cycles. The driver path alone carried 180,073 jobs/s on loopback (7.C), so the engines should set the limit; 7.E checks that.
 - **An engine reset on silicon.** Libero doesn't time what leaves a flop through its reset pin. `clr_trace.py` shows where such a change can go. That a late address can't harm an answer already finished rests partly on **an assumption** about how the fabric's LUTs switch, which we found in no Microchip document: `rtl/cluster/README.md`, "What a late address can do".
+- **Soft resets 61 to 400 cycles into DMA traffic, in the DMA's plain bench.** On RyuSim 2.4.3 the wait before each reset in `verif/dma/tb/ss_dma_tb.sv` ends too early (#1014). Two more older waits are cut short in the same way, but they only space out interrupts (`verif/pcie/tb/ss_pcie_irq_tb.sv`) and register accesses (`verif/dma/uvm/ss_axi_mst_driver.svh`). All three run again when RyuSim 2.4.4 is pinned, in a PR of its own.
 - **Power.** Every request's words go to all eight engines, and one keeps them. ss 9 measures what that costs.
 - **A card on which all engines have failed.** It doesn't come back by itself: every operation returns `EIO` until software resets the engines (`rtl/cluster/README.md`, "When an engine fails"). No kit run has shown that yet.
 
