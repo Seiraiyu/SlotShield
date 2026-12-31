@@ -342,6 +342,26 @@ static void t_hold(void) {
 
 /* Plan 6.D: a reset with jobs in flight. The jobs fail EIO, and an answer from before the reset that
    turns up in the slot a later job uses is refused: the tag's generation tells them apart. */
+/* The engines' registers (ss 7.D) */
+static void t_dbg_eng(void) {
+  struct ss_fake f;
+  u64 v[SS_RING_ENG_WORDS];
+  T(ss_fake_init(&f, 0, 2, SEC) == 0, "eng: init");
+  f.card.eng_count = 0;
+  T(ss_ring_dbg_eng(&f.ring, 1, 2, v) == -EOPNOTSUPP && f.card.eng_en == 0xff && f.card.eng_rst == 0,
+    "eng: an image without engines refuses it, and nothing is written");
+  f.card.eng_count = 4;
+  T(ss_ring_dbg_eng(&f.ring, -1, 0, v) == 0 && v[0] == 4 && v[1] == 0xf && f.card.eng_en == 0xff && f.card.eng_rst == 0,
+    "eng: reading writes nothing");
+  T(ss_ring_dbg_eng(&f.ring, 0, 0, v) == 0 && v[1] == 0 && f.card.eng_en == 0, "eng: a mask of 0 is written");
+  T(ss_ring_dbg_eng(&f.ring, 5, 0, v) == 0 && v[1] == 5 && f.card.eng_rst == 0, "eng: the mask alone");
+  T(ss_ring_dbg_eng(&f.ring, -1, 4, v) == 0 && v[1] == 5 && f.card.eng_rst == 4, "eng: a reset alone");
+  T(ss_ring_dbg_reset(&f.ring) == 0 && f.card.eng_en == 5, "eng: a recovery keeps the mask");
+  f.card.ones = 1;
+  T(ss_ring_dbg_eng(&f.ring, 1, 0, v) == -ENODEV && f.ring.dead, "eng: all ones: the ring is dead");
+  ss_fake_free(&f);
+}
+
 static void t_dbg_reset(void) {
   static uint8_t in[3][64], out[3][64], old[64];
   struct ss_job j[3];
@@ -731,6 +751,7 @@ int main(void) {
   t_timeout();
   t_hold();
   t_dbg_reset();
+  t_dbg_eng();
   t_ring_errors();
   t_shutdown();
   t_stuck();

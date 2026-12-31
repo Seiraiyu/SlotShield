@@ -148,7 +148,8 @@ if ! strings "$DRV/slotshield.ko" | grep -q 'the SS_IOC_DBG_\* ioctls are availa
 fi
 nm "$DRV/slotshield.ko" > "$W/debug.nm" || { out error "nm failed"; exit 1; }
 if ! grep -q ' ss_ioctl_dbg_hold' "$W/debug.nm" || ! grep -q ' ss_ioctl_dbg_reset' "$W/debug.nm" \
-   || ! grep -q ' ss_ioctl_dbg_tune' "$W/debug.nm" || ! grep -q ' ss_ioctl_dbg_times' "$W/debug.nm"; then
+   || ! grep -q ' ss_ioctl_dbg_tune' "$W/debug.nm" || ! grep -q ' ss_ioctl_dbg_times' "$W/debug.nm" \
+   || ! grep -q ' ss_ioctl_dbg_eng' "$W/debug.nm"; then
   grep 'ss_ioctl' "$W/debug.nm"
   out fail "the debug build does not have the debug ioctl handlers as symbols"
   exit 1
