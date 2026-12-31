@@ -96,7 +96,7 @@ module SsClusterEng #(
       ld_tag_q  <= i_ld_tag;
       ld_err_q  <= i_ld_err;
       act_q     <= (act_q || ld_we_q) && !ld_done_q;                         // a request is loading
-      poison_q  <= (poison_q || (fault_q && (act_q || ld_we_q))) && !ld_done_q;  // and the engine failed
+      poison_q  <= 1'b0;  // and the engine failed
     end
   end
 
