@@ -3020,10 +3020,10 @@ So eight engines stay, and not seven. The coxswain agreed on 2026-12-31.
 
 Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine 5, slow_lv_ht). One path through a reset pin is negative, by 0.134 ns. It ends at an address pin of engine 7's own answer RAM, which is allowed (`rtl/cluster/README.md`, "What a late address can do"). The build also lists 1,020 violations, all from the power-up reset: this build follows reset edges through the flops. Normal timing is met.
 
-**Runs.** All on 2026-12-31, sims on RyuSim 2.4.3-88c1df4: every `pr` and `nightly` job, seed 2 for five of the cluster's jobs, seeds 3 to 10 for `cluster-resets`, and the negatives of the engine, the DMA and the cluster. They are on two commits:
+**Runs.** All on 2026-12-31, sims on RyuSim 2.4.3-88c1df4: every `pr` and `nightly` job, seed 2 for six of the cluster's jobs, seeds 3 to 10 for `cluster-resets`, and the negatives of the engine, the DMA and the cluster. They are on two commits:
 
 - **Runs up to 37046 are on 0baf739.** All 216 ran there. After it, the pull request's review asked for better tests. That changed the cluster's plain bench and its reset checker (`verif/cluster/tb/`), the job lists, one test of the library (`sw/lib/test/ss_lib_test.c`) and documents. **No RTL, driver or library code changed.**
-- **Runs from 37079 on are on 713890d,** which has those changes. The 35 runs that use a changed file were repeated there, and `cluster-ops` is new, with two seeds. The other 181 runs from 0baf739 keep counting, since nothing they use has changed.
+- **Runs from 37079 on are on two later commits, which have those changes:** `mlkem-sys-*` and `neg-mlkem-sys-corrupt` on 713890d, all others on b7634f8. Between those two commits only the cluster's plain bench changed (`ss_cluster_tb.sv`), which `mlkem-sys-*` doesn't use, and this file. The 35 runs from 0baf739 that use a changed file were repeated, and `cluster-ops` (two seeds) and seed 2 of `cluster-slow` are new. The other 181 keep counting, since nothing they use has changed.
 
  `cluster-resets`, `cluster-enable` and `cluster-soft` draw each random wait into a variable first, because of [RyuSimAlt #1014](https://github.com/Seiraiyu/RyuSimAlt/issues/1014); David allowed that for these new benches on 2026-12-31.
 
@@ -3042,7 +3042,8 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 | `cluster-ops`, seed 2 | **all five operations, good and bad keys, on each of the eight engines** | sim 0 | pass, `checks=0 errors=0` | `0000000000000000000000000000000000000000000000000000000000000000` |
 | `cluster-rate` | **the rate gate**: 752 cycles an answer | sim 36527 | pass, `checks=200 errors=0` | `498f2b09835a7c1b15e8cc7073d0ff48d19b200c95e067e9cbe64c59b3c479b8` |
 | `cluster-errors` | bad requests between good ones | sim 36528 | pass, `checks=109 errors=0` | `0d80fd448612b1c61c95d04c34ee4cd8e487c0bdb1f9ba7f88e9944d9835cedd` |
-| `cluster-slow` | deadlines: an engine that takes too long is reset, and off after three | sim 36529 | pass, `checks=63 errors=0` | `2dfa55b206f1366b47c2d6ce59f4fc068980b5194079a575731f78827aba903b` |
+| `cluster-slow`, seed 1 | deadlines: an engine that takes too long is reset, and off after three in a row. A model says in every cycle which engines must be off | sim 36529 | pass, `checks=63 errors=0` | `2dfa55b206f1366b47c2d6ce59f4fc068980b5194079a575731f78827aba903b` |
+| `cluster-slow`, seed 2 | the same | sim 0 | pass, `checks=0 errors=0` | `0000000000000000000000000000000000000000000000000000000000000000` |
 | `cluster-junk` | every bank full of random words after its wipe: no job of any of the five operations reads one | sim 36530 | pass, `checks=71 errors=0` | `2c2b0ab9dbdf51cd6c626403ebf756e8df4ad80d6465f91b18a5d407966927ff` |
 | `cluster-resets`, seed 1 | engines reset one by one, at random moments and aimed at the rare ones | sim 36531 | pass, `checks=113 errors=0` | `e1fc494312ebed1824ea6541a29e08b7f21d67bd11e5c323f66253b1f34118cf` |
 | `cluster-resets`, seed 2 | the same | sim 36939 | pass, `checks=113 errors=0` | `e7f71783b4a12dc1f85f57d1b77deb8e1618187a52a1e2740715b3d81bcca00b` |
@@ -3263,7 +3264,7 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 | `neg-mlkem-uvm-norole` | sim 36929 | red as designed: `the role checker watched the slot writes: 0 cycles` | `76ea2a4a0bef1f2b70dcc6399edc35626c6a496dbc45e26844a05382f65a5eba` |
 | `neg-mlkem-uvm-nowipe` | sim 36928 | red as designed: `a job began with 0 of 1 owed wipes done` | `c2a3128a0bc66a76c6ed5128c87adfb0c73619e550689d87f99498abb2ef365e` |
 
-**New tests seen to fail first,** on scratch commits that aren't in the branch (tags `evidence/ss-7d-red-1` to `-15`):
+**New tests seen to fail first,** on scratch commits that aren't in the branch (tags `evidence/ss-7d-red-1` to `-16`):
 
 | Job | What was wrong there | Run | Commit | Failed with | Log sha256 |
 |---|---|---|---|---|---|
@@ -3282,15 +3283,21 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 | `cluster-resets` | a request's first word is stored as word 1 (rule 3) | 37082 | 9692fb7, `-red-13` | `the first word to arrive is word 1`, 3 times | `118371b4b61d90d1f28869f421827fe42972d34863c24d93096eff73736ab223` |
 | `cluster-resets` | a finished answer's bank keeps its write port selected (rule 4) | 37087 | 65449d1, `-red-14` | `output banks … hold an answer and are written`, 3 times | `8aa6f76a7e4cf6e511b10d0de5c81351a452ead2efc9ea18b551a7e2b3f62e3b` |
 | `cluster-ops` | every key check says "good" | 37089 | e0ba194, `-red-15` | `status 00, expected 01` and `02`, for all 64 bad keys | `85a067efef0232d3431d64b0d1429254292b728d057868088ffdd7116a567a4f` |
+| `cluster-slow` | an answer doesn't end a row of deadlines | 37119 | 8d39b10, `-red-16` | `engines off: 00000001, and by their deadlines 00000000` | `8dd8bbea685c72847c9e1ac862b1ba65a8df29deb9d1b316267f47922ef735d9` |
 
 Rule 1, that a reset marks the engine's jobs, is `-red-10`. In `-12`, `-13` and `-14` every answer was still right, so only the checker sees these faults.
 
-**Two more red runs were mistakes in the new bench code, not in the design:**
+**Five more red runs were mistakes in the bench, not in the design:**
 
 | Job | Run | Commit | Failed with | Cause, and fix | Log sha256 |
 |---|---|---|---|---|---|
 | `cluster-resets` | 37074 | b3700c9 | no reset met an arriving header | the bench aimed by a signal that was still high from the request before; it now waits for the next free bank (5e8818c) | `b09cf1f63ec479429e4951d5c238e1a5194953051f7c413aed221ef88b1230c8` |
 | `cluster-ops` | 37076 | b3700c9 | engine 5 was never given an encaps; all 224 answers were right | which engine gets a job is up to the dispatcher; the bench now sends more of a kind until every engine has done it, with a limit (713890d) | `0ad940db11bf2f0ecfa436280ff38ca3e67d7bb92f8aa9489812ce93c1ce94c0` |
+| `cluster-slow` | 37105 | 713890d | `no engine has three deadlines in a row yet`: engine 0 was off | the bench ruled out what chance allows. 37111 has the same traffic and shows it: engine 0 gave one answer and then passed three deadlines with no answer between them, so it had to go off. The bench now predicts which engines are off (b7634f8) | `6408253a1c65d6dce2c1ac652c123914269b2a30177874ebfb3dcc174a3e0fb2` |
+| `cluster-slow` | 37111 | 7531164, `evidence/ss-7d-diag-1` | the check above, and `engines off`, once | the diagnosis run. Prediction and design agreed in every cycle of the traffic; at the bench's own engine reset the prediction was one cycle early | `f94e4c05034e1245dcd0dcbb0835c15f11e7bba6e536effebc94262da03ee90e` |
+| `cluster-slow` | 37114 | f6ab464, `evidence/ss-7d-diag-2` | `7 deadlines answered 16 jobs, and each answers one or two` | a new check counted wrongly. With every engine off, a job is refused at once, and the bench took those answers for a deadline's. They are now left out | `1a12477f356f4e04faf98c62bdf0c5374b3e70e69070dee89d9abb2fdee1ecf0` |
+
+Four more runs of `cluster-slow` are on earlier versions of that bench, and show nothing new. 37112 (e3efb79) and 37116 (4c4bf85) are red for the reasons of 37111 and 37114. 37113 (8ca58ea, on e3efb79) and 37117 (dd14baf, on 4c4bf85) are `-red-16`'s fault, caught there too. Tags `evidence/ss-7d-diag-3` (8ca58ea) and `-4` (dd14baf); log sha256 in that order: `6e7fbe11e1b28595c5e3974048e0f5f27bef6d0a03150ba85de7be92626c7e4a`, `69ce666a998b7bf1221df675048e36ce22a950ba2f1c5b9621dd3d90bba565b7`, `628f77c1773971208adf2f81f91dbea1375d306bd8288a5812f9abfbfc93c765`, `7cf80c46f47c05b667da0e7833af0851024b7004ca8b7cc72a95db6fd07a9631`.
 
 **What this doesn't show:**
 - **The claim on the card.** PCIe, driver and host are not in the 752 cycles. The driver path alone carried 180,073 jobs/s on loopback (7.C), so the engines should set the limit; 7.E checks that.
