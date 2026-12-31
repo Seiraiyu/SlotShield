@@ -3010,6 +3010,16 @@ So eight engines stay, and not seven. The coxswain agreed on 2026-12-31.
 
 **The image for 7.E is build 1086** (`mlkem-image`, 977af71): 231,675 4LUT, 89,011 DFF, 528 uSRAM, 70 LSRAM, 368 math blocks. Worst setup slack 2.598 ns (slow_lv_ht), from the PCIe clock's domain into the DMA's descriptor queue and not in the cluster. Worst hold slack 0.029 ns (slow_lv_lt), met. `.job` sha256 `e1468ac01d9a44be0ae329e1e8931424c1dee75fb17a1fe89212b13e25fa7ab5`. **Not programmed.** No RTL has changed since that commit.
 
+**The reset trace** (`clr_trace.py`, run by hand on build 1087's netlist; the job's green check doesn't include it). Build 1087 is `mlkem-image-async`, d00b125, artifact sha256 `d08e502734653f27f34c3aaa7dceda2a99393885993fa403ee86849d3d6a2209`. **It describes build 1086's image:** both have the fabric digest `4e17effdb7d172108d22da76e4912e1bae2c99ba8e93427eb6e4c15741a7f0aa` and the same digest for the entire bitstream.
+
+| Trace | Result |
+|---|---|
+| the soft reset and each of the eight engines' own resets | **pass**: 64 pins outside the cluster and 1,088 outside the engines, all allowed |
+| `--open 3`: engine 3's gate left open | fails, as it must, with 156 pins |
+| `--free`: finished answers not protected | fails, as it must, with 32 pins |
+
+Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine 5, slow_lv_ht). One path through a reset pin is negative, by 0.134 ns. It ends at an address pin of engine 7's own answer RAM, which is allowed (`rtl/cluster/README.md`, "What a late address can do"). The build also lists 1,020 violations, all from the power-up reset: this build follows reset edges through the flops. Normal timing is met.
+
 **The run table is still to come.** The whole nightly suite runs once, on the final commit, on RyuSim 2.4.3-88c1df4. `cluster-resets`, `cluster-enable` and `cluster-soft` draw each random wait into a variable first, because of [RyuSimAlt #1014](https://github.com/Seiraiyu/RyuSimAlt/issues/1014); David allowed that for these new benches on 2026-12-31.
 
 **What this doesn't show:**
