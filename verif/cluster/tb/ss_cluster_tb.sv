@@ -194,7 +194,7 @@ module ss_cluster_tb #(
     endcase
     want[tag] = w;
     if (aim_hdr) begin
-      while (!u_dut.go) @(negedge clk);
+      while (!tready) @(negedge clk);    // not u_dut.go: it is still high, for the last request, in the cycle after it
       erst    = 8'(u_dut.pick_q);
       n_erst  = n_erst + 1;
       @(negedge clk);
