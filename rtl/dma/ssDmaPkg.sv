@@ -45,8 +45,14 @@ package ssDmaPkg;
   localparam bit [8:0] R_IRQ_EN   = 9'h007;  // 0x038 (v3, ss 6.B)
   localparam bit [8:0] R_IRQ_PEND = 9'h008;  // 0x040 (v3, ss 6.B)
   localparam bit [8:0] R_IRQ_HOLD = 9'h009;  // 0x048 (v4, ss 7.C): [9:0] microseconds
-  // v4 also covers 0x300-0x3FF for the engine dispatcher (design 1828, "Registers"). ss 7.D adds
-  // it: ENG_COUNT at 0x300 is 0 when the image has no such block, as every unlisted offset reads.
+  // The engine cluster (v4, ss 7.D; design 1828, "Registers"). ENG_COUNT is 0 when the image has none, and then
+  // the others read 0 too. Bit or byte k is engine k. ENG_JOBS is eight registers, 0x340 to 0x378.
+  localparam bit [8:0] R_ENG_COUNT  = 9'h060;  // 0x300: engines in this image
+  localparam bit [8:0] R_ENG_EN     = 9'h061;  // 0x308: RW, 1 = takes new jobs; survives the soft reset
+  localparam bit [8:0] R_ENG_STATUS = 9'h062;  // 0x310: [7:0] busy, [15:8] off after three deadlines in a row
+  localparam bit [8:0] R_ENG_RESET  = 9'h063;  // 0x318: write 1 to reset; reads 0
+  localparam bit [8:0] R_ENG_FAULTS = 9'h064;  // 0x320: a byte each: deadlines passed, saturating
+  localparam bit [8:0] R_ENG_JOBS   = 9'h068;  // 0x340: [31:0] answers computed since the soft reset
   localparam bit [5:0] R_H2C_BLK = 6'h04;   // index[8:3] of 0x100-0x13F
   localparam bit [5:0] R_C2H_BLK = 6'h08;   // index[8:3] of 0x200-0x23F
   localparam bit [2:0] C_BASE    = 3'd0;    // +0x00 RING_BASE
@@ -60,6 +66,15 @@ package ssDmaPkg;
   localparam bit [1:0] IRQ_C2H  = 2'b01;    // [0] C2H wrote a status with EOP
   localparam bit [1:0] IRQ_HALT = 2'b10;    // [1] a channel halted
   localparam bit [63:0] ID_VALUE = 64'h5353_5043_0000_0004;  // "SSPC", version 4 (IRQ_HOLD)
+
+  // What SsCluster tells SsDmaRegs. All zero where there is no cluster.
+  typedef struct packed {
+    logic [3:0]       count;
+    logic [7:0]       busy;
+    logic [7:0]       off;
+    logic [7:0][7:0]  faults;
+    logic [7:0][31:0] jobs;
+  } eng_t;
 
   // Beats in the next burst: the beats left, capped at MAX_BURST_BEATS and at the 4 KiB boundary
   // (AXI4 forbids crossing it). addr_w is the address's bits [11:3]. Public inputs only.

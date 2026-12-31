@@ -18,7 +18,7 @@
 #include <linux/ioctl.h>
 #include <linux/types.h>
 
-#define SS_UAPI_VERSION 4
+#define SS_UAPI_VERSION 5
 #define SS_MAX_JOB_BYTES 4096 /* one bounce buffer: every request and response fits */
 #define SS_MAX_BATCH 256      /* jobs per SUBMIT, completions per REAP */
 
@@ -115,5 +115,21 @@ struct ss_dbg_times {
 };
 #define SS_IOC_DBG_TUNE _IOW(SS_IOC_MAGIC, 5, struct ss_dbg_tune)
 #define SS_IOC_DBG_TIMES _IOR(SS_IOC_MAGIC, 6, struct ss_dbg_times)
+/* Debug builds only (ss 7.D, version 5): the card's ENG_* registers. First writes what set names, then
+   reads them all back. EOPNOTSUPP on an image without engine registers (count would be 0). */
+#define SS_DBG_ENG_EN 1u    /* set: write en */
+#define SS_DBG_ENG_RESET 2u /* set: reset the engines in reset; their jobs are answered ENGINE_FAULT */
+struct ss_dbg_eng {
+	__u32 set;
+	__u8 en;	/* bit k: engine k takes new jobs. In and out */
+	__u8 reset;	/* in */
+	__u8 count;	/* engines in the image */
+	__u8 busy;	/* bit k: a job waits or computes in engine k */
+	__u8 off;	/* bit k: switched itself off after three deadlines in a row */
+	__u8 pad[3];
+	__u8 faults[8]; /* deadlines passed, stops at 255 */
+	__u32 jobs[8];	/* answers computed since the last soft reset */
+};
+#define SS_IOC_DBG_ENG _IOWR(SS_IOC_MAGIC, 7, struct ss_dbg_eng)
 
 #endif

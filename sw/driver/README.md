@@ -65,7 +65,7 @@ and loads it; `drv-bind` binds the card to it; `drv-unload` removes it. The help
 commit reachable from a branch head of our repository, so a fork's commit is refused (David,
 2026-12-27, choice 1; the helper's header says what that trusts). bc2 runs Secure Boot with kernel lockdown, so an unsigned
 build will not load there. `poll` loads it with `irq=0`; `debug` builds it with `SS_DEBUG=y`, which
-adds four ioctls that the release build doesn't have, so recovery can be tested and time measured on
+adds five ioctls that the release build doesn't have, so recovery can be tested and time measured on
 the card:
 - `SS_IOC_DBG_HOLD`: the ring core stops writing C2H tails until the next reset, so jobs time out
   (`slotshield-tool recover`);
@@ -74,7 +74,9 @@ the card:
 - `SS_IOC_DBG_TUNE`: sets the interrupt hold-off, and zeroes the time counters and turns them on or off
   (`slotshield-tool holdoff`, `times`, `times-low`, `idle`);
 - `SS_IOC_DBG_TIMES`: reads those counters: time in SUBMIT, copying, the interrupt handler, waiting for
-  the lock, and register reads; the watchdog thread's rounds, and the jobs it found before an interrupt did.
+  the lock, and register reads; the watchdog thread's rounds, and the jobs it found before an interrupt did;
+- `SS_IOC_DBG_ENG`: reads the card's engine registers, chooses which engines take jobs, and resets one
+  (`slotshield-tool engines`, `engines-on`, `engine-reset`).
 
 A bench run starts `run-driver.sh` through `fetch-run.sh`: the run's `--script` is that file's text
 and one line, `ss_fetch_run <seconds> <mode> <commit> [poll] [debug]`, which fetches the commit and runs the
