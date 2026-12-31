@@ -7,5 +7,5 @@ The engine image: the PCIe shell with eight ML-KEM-768 engines behind the DMA (d
 - `N_ENG` in `SsPcieUser.sv` is the number of engines, 1 to 8.
 - Clock: the engines run on the 100 MHz AXI clock. The gate is timing `met`.
 - Build: `ci/run mlkem-image`. Run on the kit: `sw/bench/run-mlkem-kat.sh`.
-- Reset trace: `flow/clr_trace.py` on `mlkem-image-async`'s netlist, and once more with `--open <k>`, which must fail.
+- Reset trace: `flow/clr_trace.py` on `mlkem-image-async`'s netlist, and once more with `--open <k>` and with `--free`, which must fail.
 - **The one-engine image is proven on the kit** (build 1050, plan 5.D): programmed in run 518, then every NIST case, two error cases, 100,000 chains and 8,000 soft resets in runs 520 to 528 (`docs/hw/runs/hw-505-528.md`).
