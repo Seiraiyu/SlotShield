@@ -38,9 +38,43 @@ H2C ─► SsMlkemLoad ─► 2 registers ─► to all eight, one keeps it
 
 `libslotshield` sends a job with this status once more, by itself (`sw/lib`).
 
+**If all engines switch themselves off, the card doesn't come back by itself.** Every job is answered with `ST_ENGINE_FAULT` at once, so nothing times out, and the driver, which resets the card only for a timeout or a ring error, sees nothing wrong. Programs get `EIO` for every operation. Reloading the driver brings the engines back (its soft reset clears "off", and it writes ENG_EN), and so do `slotshield-tool engine-reset` and `reset` with a debug build of the driver. Three deadlines in a row on eight engines means a broken image or a broken card, so a loud failure is right, but whoever sees `EIO` on everything should read ENG_STATUS first (`slotshield-tool engines`).
+
 **Two resets.** The banks, the sender and the guard are on `rst_b_n_q`, which only a soft reset pulls low. The engine and its Keccak core are on `rst_e_n_q`, which the guard also uses. `SsMlkemClrGate` sits on the two signals that leave the engine and could change something in the banks: "answer done" and the write enable. For why a gate is needed at all, see `rtl/mlkem/README.md`, "The soft reset and the DMA".
 
-**What a late clear can still reach** is the address and data pins of that engine's own banks. That is harmless: the bank it was computing into isn't handed over, both its banks are wiped before anyone reads them again, and an answer already waiting is read at the sender's address, not the engine's. `fpga/mlkem-image/flow/clr_trace.py` checks it in the netlist, for each engine.
+**What a late clear can still reach** is the read address of that engine's two input RAMs, the addresses and data of its two output RAMs, and the data of the answer's word 1, which is taken only with "answer done". `fpga/mlkem-image/flow/clr_trace.py` checks in the netlist that there is nothing else, for each engine.
+
+### What a late address can do
+
+The clear reaches the engine's address registers a few nanoseconds into the cycle, and the way on to a RAM can then be longer than what is left of it: in build 1085, 22 of these paths are late, by up to 0.785 ns. The RAM then sees an address that moves while it samples it.
+
+**What we assume.** Microchip's fabric user guide (DS60001725) says that a RAM's address, block select and enables "must be set up before the rising edge of the clock", and not what happens otherwise. Other vendors do: AMD's Versal memory guide (AM007) says that it can corrupt the contents, even with the write enable low, and names this very case, address flops with an asynchronous reset. So we assume the worst: **in a port that is selected, any word of the bank may be lost at that one clock edge.** A port whose block select is low does "no operation in memory" (the same guide, RAM1K20), so its address doesn't matter.
+
+**Which edge.** The guard's `fault_q` is high for one cycle. In the next, `rst_e_n_q` is low, for one cycle too. The edge that ends that cycle is the one that can be disturbed. By then the marks set by `fault_q` are in place.
+
+**What each bank holds then, and why a lost word does no harm:**
+
+| Bank | At that edge | A lost word |
+|---|---|---|
+| Input, a request waiting or computing | already marked `ST_ENGINE_FAULT` (or bad) | The engine never reads it. The bank is wiped after its two-word answer |
+| Input, half loaded | poisoned: it will be marked when its last word is in | The same. This one matters, because the words already loaded are not written again |
+| Input, its request's first word arrives in this very cycle | word 0 is the header | The engine never reads word 0, and the other words are written later |
+| Input, wiping or free | wiped words may turn into something else | The next request writes every word the engine reads |
+| Output, being computed into, or free | the job's answer is two words, made without the bank | Wiped before the next job, which writes every word it or the sender reads |
+| Output, being wiped | as the input's | The same |
+| **Output, with a finished answer** | the sender reads it | **Would be a wrong answer with a good status.** It can't happen: the read address is the sender's while the bank is in that state, and the write port isn't selected |
+
+So it isn't true that every word of a free, wiped or loading bank is written again before the next use: a word past the end of a request isn't, and a half-loaded request's words aren't. What holds, and is enough, is that **no job reads a word that it didn't write itself, and that every request there at that edge is answered without being read.**
+
+**How each part is checked:**
+
+- *No job reads what it didn't write:* `cluster-junk` runs `cluster-mix` with a memory that fills the whole bank with random words after every wipe. Every answer is still right. `neg-cluster-junk-live` also replaces a word that is used, and fails.
+- *The marks, the poison, the header, and the write port:* `ss_cluster_rst_check` looks at every engine's banks at exactly that edge, at every engine reset in `cluster-slow` and `mlkem-sys-engines`.
+- *The finished answer, in the netlist:* `clr_trace.py` holds each output bank's state at "has an answer" and walks from the cleared flops again. No address pin of a selected port may be reached. The output of the lookup table that chooses between the two read addresses doesn't depend on the engine's address then. That it doesn't glitch either when the ignored input changes is our reading of how a lookup table is built (a tree of multiplexers, here over equal cells). Microchip doesn't state it, and no timing report shows it.
+
+**Inside the engine** the same edge can cost a word of the slots or the seed file. The engine writes all of them with zero before its next job (`ss_mlkem_wipe_check`). Its program and constants can't be hit: they are lookup tables, not RAMs, and `clr_trace.py` fails if a RAM appears in the cluster anywhere but in the banks, the slots and the seed files.
+
+**A soft reset** is simpler: it puts every bank into the wipe at once, and all 512 words are written with zero after the disturbed edge.
 
 ## What stays behind after a request
 
@@ -69,8 +103,8 @@ The dispatcher sees handshakes, packet lengths, the header (D1), bank states and
 
 **What the Known-Answer Tests cover, and on how many engines:**
 
-- **Every NIST ML-KEM-768 case on two engines,** behind the real DMA, against the vectors and the golden model (`mlkem-sys-nist-s0` to `-s3`).
+- **Every NIST ML-KEM-768 case on two engines,** behind the real DMA, against the vectors and the golden model (`mlkem-sys-nist-s0` to `-s3`). Each run checks that both engines did at least a quarter of their share.
 - **Every operation on each of the eight engines,** with random inputs against the golden model (`cluster-rate` prints and checks the right answers by engine and operation).
 - Not run: every NIST case on each of the eight. All engines are the same module.
 
-`cluster-mix` (the block's smoke), `cluster-rate` (the gate: at most 840 cycles an answer over all eight engines), `cluster-errors`, `cluster-enable`, `cluster-resets`, `cluster-soft`, `cluster-slow` (deadlines), `cluster-ni` and its negative `neg-cluster-ni-leak`. Through the DMA and host memory: `mlkem-sys-*`, with two engines. Run ids: `ci/README.md`, "ss 7.D results".
+`cluster-mix` (the block's smoke), `cluster-rate` (the gate: at most 840 cycles an answer over all eight engines), `cluster-errors`, `cluster-enable`, `cluster-resets`, `cluster-soft`, `cluster-slow` (deadlines), `cluster-ni` and its negative `neg-cluster-ni-leak`, `cluster-junk` and its negative `neg-cluster-junk-live`. Through the DMA and host memory: `mlkem-sys-*`, with two engines. Run ids: `ci/README.md`, "ss 7.D results".
