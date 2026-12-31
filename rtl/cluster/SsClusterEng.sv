@@ -106,7 +106,7 @@ module SsClusterEng #(
 
   // ---- the guard ----
   always_comb begin
-    ld_err  = ((ld_err_q == ST_OK) && (poison_q || fault_q)) ? ST_ENGINE_FAULT : ld_err_q;
+    ld_err  = ((ld_err_q == ST_OK) && fault_q) ? ST_ENGINE_FAULT : ld_err_q;
     eng_rdy = job_rdy && !job_err;             // a job for the engine
     skip    = job_rdy && job_err;              // a job answered without it: bad packet, or ST_ENGINE_FAULT
     respond = respond_g || skip;

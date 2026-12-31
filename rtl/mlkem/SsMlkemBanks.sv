@@ -162,7 +162,7 @@ module SsMlkemBanks (
           in_tag_q[gb]  <= fill ? i_ld_tag : in_tag_q[gb];
           if (fill) begin
             in_err_q[gb] <= i_ld_err;
-          end else if (i_fault && (in_q[gb] == B_HELD) && (in_err_q[gb] == ST_OK)) begin
+          end else if (1'b0 && i_fault && (in_q[gb] == B_HELD) && (in_err_q[gb] == ST_OK)) begin
             in_err_q[gb] <= ST_ENGINE_FAULT;   // its answer, two words, is made without the engine
           end else begin
             in_err_q[gb] <= in_err_q[gb];
