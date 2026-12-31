@@ -108,7 +108,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `tls-smoke` (ss 8's smoke: one NIST case per operation through OpenSSL, then 50 handshakes with nginx through the gate; about 4 min, 5 on a busy lane, nearly all of it building OpenSSL and nginx), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (159 on 2026-12-31, two of them the cluster's negatives, which only `ci/run` runs): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests, and the eight-engine cluster's (`cluster-*`, `neg-cluster-*`, ss 7.D); and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL), and `tls-stack`, `tls-interop` and `tls-negative` (ss 8.B; 5 to 10 min each) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (160 on 2026-12-31, two of them the cluster's negatives, which only `ci/run` runs): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests, and the eight-engine cluster's (`cluster-*`, `neg-cluster-*`, ss 7.D); and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL), and `tls-stack`, `tls-interop` and `tls-negative` (ss 8.B; 5 to 10 min each) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, `prov-mutants` (ss 8.A), and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: none today |
 
@@ -2985,7 +2985,7 @@ Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "
 
 Design 1828, phases 6 and 7; plan 1869. How it works: `rtl/cluster/README.md`. The image: `fpga/mlkem-image/README.md`.
 
-**What was tested on how many engines.** Every NIST case ran on two engines behind the DMA. Every operation ran on each of eight engines, against the golden model. No run takes all NIST cases through eight engines, because UVM with eight runs at 111 cycles a second (sim 36154). Two is the smallest number where one answer can overtake another.
+**What was tested on how many engines.** Every NIST case ran on two engines behind the DMA. **All five operations ran on each of the eight engines,** against the golden model: keygen, encaps, decaps, and the two key checks, each with a good and a bad key. That is one job, `cluster-ops`, which counts the right answers by engine and kind and fails if one is missing. A bad key's answer is the status in word 1, and the bench compares it as such. `cluster-ni`, two clusters in lockstep, has four engines in each. No run takes all NIST cases through eight engines, because UVM with eight runs at 111 cycles a second (sim 36154). Two is the smallest number where one answer can overtake another.
 
 **The claim: at least 100,000 operations/s for an equal mix** (proposal §5). Only the 752 cycles are measured, in simulation. The "no loss" columns are calculated from the cycles of one engine:
 
@@ -3020,7 +3020,12 @@ So eight engines stay, and not seven. The coxswain agreed on 2026-12-31.
 
 Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine 5, slow_lv_ht). One path through a reset pin is negative, by 0.134 ns. It ends at an address pin of engine 7's own answer RAM, which is allowed (`rtl/cluster/README.md`, "What a late address can do"). The build also lists 1,020 violations, all from the power-up reset: this build follows reset edges through the flops. Normal timing is met.
 
-**Runs.** All 216 on commit 0baf739, 2026-12-31, sims on RyuSim 2.4.3-88c1df4: every `pr` and `nightly` job, seed 2 for four of the cluster's jobs, seeds 3 to 10 for `cluster-resets`, and the negatives of the engine, the DMA and the cluster. After 0baf739 only documents changed. `cluster-resets`, `cluster-enable` and `cluster-soft` draw each random wait into a variable first, because of [RyuSimAlt #1014](https://github.com/Seiraiyu/RyuSimAlt/issues/1014); David allowed that for these new benches on 2026-12-31.
+**Runs.** All on 2026-12-31, sims on RyuSim 2.4.3-88c1df4: every `pr` and `nightly` job, seed 2 for five of the cluster's jobs, seeds 3 to 10 for `cluster-resets`, and the negatives of the engine, the DMA and the cluster. They are on two commits:
+
+- **Runs up to 37046 are on 0baf739.** All 216 ran there. After it, the pull request's review asked for better tests. That changed the cluster's plain bench and its reset checker (`verif/cluster/tb/`), the job lists, one test of the library (`sw/lib/test/ss_lib_test.c`) and documents. **No RTL, driver or library code changed.**
+- **Runs from 37079 on are on 713890d,** which has those changes. The 35 runs that use a changed file were repeated there, and `cluster-ops` is new, with two seeds. The other 181 runs from 0baf739 keep counting, since nothing they use has changed.
+
+ `cluster-resets`, `cluster-enable` and `cluster-soft` draw each random wait into a variable first, because of [RyuSimAlt #1014](https://github.com/Seiraiyu/RyuSimAlt/issues/1014); David allowed that for these new benches on 2026-12-31.
 
 | Job | What it shows | Run | Result | Log sha256 |
 |---|---|---|---|---|
@@ -3032,26 +3037,28 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 | `mlkem-sys-reset` | soft resets there, with answers on their way out | sim 36918 | pass, `checks=9667 errors=0` | `f6b560e79945431fc415d6ee26e038e7223fc8852e6dc037d2579ac5c2110e62` |
 | `mlkem-sys-engines`, seed 1 | engines reset and switched under traffic through the rings | sim 36467 | pass, `checks=54937 errors=0` | `08e8ca524f09fa6b7e8f03b4cd920b723e679645f9fb4bddfcfe0cbc67eab87f` |
 | `mlkem-sys-engines`, seed 2 | engines reset and switched under traffic through the rings | sim 36468 | pass, `checks=59528 errors=0` | `0f936702a8f3afdc30c2e9b4de0a2fe97b406bcf95ed69e6fdffe41b81662542` |
-| `cluster-mix` | eight engines, every operation on each, against the golden model | sim 36478 | pass, `checks=71 errors=0` | `b78bf3c10a86e8a04b8c4dd9ffbb4ff6560ac1da84db0a97eebc7929b1fd8938` |
+| `cluster-mix` | eight engines, all five operations in random order against the golden model; it doesn't ask which engine did what | sim 36478 | pass, `checks=71 errors=0` | `b78bf3c10a86e8a04b8c4dd9ffbb4ff6560ac1da84db0a97eebc7929b1fd8938` |
+| `cluster-ops`, seed 1 | **all five operations, good and bad keys, on each of the eight engines** | sim 0 | pass, `checks=0 errors=0` | `0000000000000000000000000000000000000000000000000000000000000000` |
+| `cluster-ops`, seed 2 | **all five operations, good and bad keys, on each of the eight engines** | sim 0 | pass, `checks=0 errors=0` | `0000000000000000000000000000000000000000000000000000000000000000` |
 | `cluster-rate` | **the rate gate**: 752 cycles an answer | sim 36527 | pass, `checks=200 errors=0` | `498f2b09835a7c1b15e8cc7073d0ff48d19b200c95e067e9cbe64c59b3c479b8` |
 | `cluster-errors` | bad requests between good ones | sim 36528 | pass, `checks=109 errors=0` | `0d80fd448612b1c61c95d04c34ee4cd8e487c0bdb1f9ba7f88e9944d9835cedd` |
 | `cluster-slow` | deadlines: an engine that takes too long is reset, and off after three | sim 36529 | pass, `checks=63 errors=0` | `2dfa55b206f1366b47c2d6ce59f4fc068980b5194079a575731f78827aba903b` |
-| `cluster-junk` | every bank full of random words after its wipe: no job reads one | sim 36530 | pass, `checks=71 errors=0` | `2c2b0ab9dbdf51cd6c626403ebf756e8df4ad80d6465f91b18a5d407966927ff` |
-| `cluster-resets`, seed 1 | engines reset one by one at random moments | sim 36531 | pass, `checks=113 errors=0` | `e1fc494312ebed1824ea6541a29e08b7f21d67bd11e5c323f66253b1f34118cf` |
-| `cluster-resets`, seed 2 | engines reset one by one at random moments | sim 36939 | pass, `checks=113 errors=0` | `e7f71783b4a12dc1f85f57d1b77deb8e1618187a52a1e2740715b3d81bcca00b` |
-| `cluster-resets`, seed 3 | engines reset one by one at random moments | sim 36469 | pass, `checks=113 errors=0` | `9350a05a0112bb47c6d35b7e8c5cdc52e242c2cae36884a4af95fdfc1dc4e38e` |
-| `cluster-resets`, seed 4 | engines reset one by one at random moments | sim 36470 | pass, `checks=113 errors=0` | `7f4e9ad5d4c88a1d38f4564afc5f80816245d2321d17ef1ab82d954cb585d39e` |
-| `cluster-resets`, seed 5 | engines reset one by one at random moments | sim 36471 | pass, `checks=113 errors=0` | `6b8b59fac2a2d192a1d98aef99564e5ace8c645eebbd2a37866140e51ad523dd` |
-| `cluster-resets`, seed 6 | engines reset one by one at random moments | sim 36472 | pass, `checks=113 errors=0` | `d1fd27de6fd68edbcb89c6c1f96af08baa7d102b1dbddd3be1ce561150925c59` |
-| `cluster-resets`, seed 7 | engines reset one by one at random moments | sim 36473 | pass, `checks=113 errors=0` | `bb87cfa46bf2c50c820244273b9f06aa0dcbbc1d3544c2ba7ff52a2b44c7b860` |
-| `cluster-resets`, seed 8 | engines reset one by one at random moments | sim 36474 | pass, `checks=113 errors=0` | `edfccb02e84e085126adfb7c3b02042df2228dc98a3b7669a9a1890958fdf18f` |
-| `cluster-resets`, seed 9 | engines reset one by one at random moments | sim 36475 | pass, `checks=113 errors=0` | `501e09d68a97370cd7c09b51d52b95379bc2415c0fa377f591d5881a981a4db8` |
-| `cluster-resets`, seed 10 | engines reset one by one at random moments | sim 36476 | pass, `checks=113 errors=0` | `f5bd817d853b75b43a710667f4f25b5e37ae93e6b7900960d105c901a2653854` |
+| `cluster-junk` | every bank full of random words after its wipe: no job of any of the five operations reads one | sim 36530 | pass, `checks=71 errors=0` | `2c2b0ab9dbdf51cd6c626403ebf756e8df4ad80d6465f91b18a5d407966927ff` |
+| `cluster-resets`, seed 1 | engines reset one by one, at random moments and aimed at the rare ones | sim 36531 | pass, `checks=113 errors=0` | `e1fc494312ebed1824ea6541a29e08b7f21d67bd11e5c323f66253b1f34118cf` |
+| `cluster-resets`, seed 2 | the same | sim 36939 | pass, `checks=113 errors=0` | `e7f71783b4a12dc1f85f57d1b77deb8e1618187a52a1e2740715b3d81bcca00b` |
+| `cluster-resets`, seed 3 | the same | sim 36469 | pass, `checks=113 errors=0` | `9350a05a0112bb47c6d35b7e8c5cdc52e242c2cae36884a4af95fdfc1dc4e38e` |
+| `cluster-resets`, seed 4 | the same | sim 36470 | pass, `checks=113 errors=0` | `7f4e9ad5d4c88a1d38f4564afc5f80816245d2321d17ef1ab82d954cb585d39e` |
+| `cluster-resets`, seed 5 | the same | sim 36471 | pass, `checks=113 errors=0` | `6b8b59fac2a2d192a1d98aef99564e5ace8c645eebbd2a37866140e51ad523dd` |
+| `cluster-resets`, seed 6 | the same | sim 36472 | pass, `checks=113 errors=0` | `d1fd27de6fd68edbcb89c6c1f96af08baa7d102b1dbddd3be1ce561150925c59` |
+| `cluster-resets`, seed 7 | the same | sim 36473 | pass, `checks=113 errors=0` | `bb87cfa46bf2c50c820244273b9f06aa0dcbbc1d3544c2ba7ff52a2b44c7b860` |
+| `cluster-resets`, seed 8 | the same | sim 36474 | pass, `checks=113 errors=0` | `edfccb02e84e085126adfb7c3b02042df2228dc98a3b7669a9a1890958fdf18f` |
+| `cluster-resets`, seed 9 | the same | sim 36475 | pass, `checks=113 errors=0` | `501e09d68a97370cd7c09b51d52b95379bc2415c0fa377f591d5881a981a4db8` |
+| `cluster-resets`, seed 10 | the same | sim 36476 | pass, `checks=113 errors=0` | `f5bd817d853b75b43a710667f4f25b5e37ae93e6b7900960d105c901a2653854` |
 | `cluster-enable`, seed 1 | engines switched off and on; with all off, every job is answered at once | sim 36532 | pass, `checks=108 errors=0` | `36b63f3b10c2fe5e90285f5ea25722c8cf1c0333cefbd5660d6d7d0d7ed49634` |
 | `cluster-enable`, seed 2 | engines switched off and on; with all off, every job is answered at once | sim 36940 | pass, `checks=108 errors=0` | `9b87124c03b411557ab6c46c6fd91af14a92c25b8d2d802b769f083d6136211d` |
 | `cluster-soft`, seed 1 | soft resets at random moments | sim 36919 | pass, `checks=144 errors=0` | `4f9f990b1e7c759736cea2946b4be25d50244ddf58416a0c39935cec09a5bb69` |
 | `cluster-soft`, seed 2 | soft resets at random moments | sim 36941 | pass, `checks=168 errors=0` | `4f355591b504351760d0b24109cf1ab9facf2086a8a0680ac2980b845a299e84` |
-| `cluster-ni` | two clusters in lockstep with different secrets: the same on every cycle | sim 36920 | pass, `checks=6 errors=0` | `bcc2c71ec8fec9b4b61118c9e4bc110d5e00d51e97cfb07dd12b5267058a0772` |
+| `cluster-ni` | two clusters of four engines in lockstep with different secrets: the same on every cycle | sim 36920 | pass, `checks=6 errors=0` | `bcc2c71ec8fec9b4b61118c9e4bc110d5e00d51e97cfb07dd12b5267058a0772` |
 | `mlkem-ct-greps` | the constant-time greps, `rtl/cluster` included | host 36517 | pass | `bbbfa6881d05ea0e79983a51b4ff6c98b8a59fdd6446a02783c9177995db8110` |
 | `mlkem-clr` | a soft reset with the engine's clear arriving late | sim 36516 | pass, `checks=372 errors=0` | `be9b1e107d0d62d9a14bf8d9ac4bac60a7ede8b18c2a740ff4d59ba58318a107` |
 | `dma-noninterference` | two DMAs in lockstep, different data: same timing | sim 36523 | pass, `checks=41264 errors=0` | `b2cc3b56124fd26f830948d0d61adce8607df7175adf0e97b5f9ae2fc531eefd` |
@@ -3256,7 +3263,7 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 | `neg-mlkem-uvm-norole` | sim 36929 | red as designed: `the role checker watched the slot writes: 0 cycles` | `76ea2a4a0bef1f2b70dcc6399edc35626c6a496dbc45e26844a05382f65a5eba` |
 | `neg-mlkem-uvm-nowipe` | sim 36928 | red as designed: `a job began with 0 of 1 owed wipes done` | `c2a3128a0bc66a76c6ed5128c87adfb0c73619e550689d87f99498abb2ef365e` |
 
-**New tests seen to fail first,** on scratch commits that aren't in the branch (tags `evidence/ss-7d-red-1` to `-11`):
+**New tests seen to fail first,** on scratch commits that aren't in the branch (tags `evidence/ss-7d-red-1` to `-15`):
 
 | Job | What was wrong there | Run | Commit | Failed with | Log sha256 |
 |---|---|---|---|---|---|
@@ -3271,6 +3278,19 @@ Each engine's reset closes its gate in time: the least slack is 4.870 ns (engine
 | `sw-build` | the driver before it switched every engine on | 36374 | 7b6ec2c, `-red-9` | `eng start: a new driver switches every engine on` | `d23dcebfa9704b445240aec24a1537d0f87f5d278e781ef9cd9768969c2e93ed` |
 | `cluster-resets` | an engine's reset marks none of its jobs | 36454 | 50bc242, `-red-10` | `resets hit only 0 of 96 jobs`, and 8 reports from `ss_cluster_rst_check` | `d6b4a1cc5b3ce68000ee4afc0e28d91121217ca998d9f1b120cfd4ad1ee65e26` |
 | `mlkem-sys-smoke` | only engine 0 is used | 36458 | e1cbf99, `-red-11` | `engine 1 answered 0 of the last 7 jobs` | `b97416211a9381032f54c6a6168d6bc5910cd87cfa63cf71cbe1c7eec0223a52` |
+| `cluster-resets` | a reset doesn't poison a half-loaded request (the checker's rule 2) | 37080 | ba1882b, `-red-12` | `a half-loaded request isn't poisoned`, at all 6 such resets | `fc40adb8c423ffdbf32ca0f848d51015cab6fa99ef6c52e5ea01002ca0c424c6` |
+| `cluster-resets` | a request's first word is stored as word 1 (rule 3) | 37082 | 9692fb7, `-red-13` | `the first word to arrive is word 1`, 3 times | `118371b4b61d90d1f28869f421827fe42972d34863c24d93096eff73736ab223` |
+| `cluster-resets` | a finished answer's bank keeps its write port selected (rule 4) | 37087 | 65449d1, `-red-14` | `output banks … hold an answer and are written`, 3 times | `8aa6f76a7e4cf6e511b10d0de5c81351a452ead2efc9ea18b551a7e2b3f62e3b` |
+| `cluster-ops` | every key check says "good" | 37089 | e0ba194, `-red-15` | `status 00, expected 01` and `02`, for all 64 bad keys | `85a067efef0232d3431d64b0d1429254292b728d057868088ffdd7116a567a4f` |
+
+Rule 1, that a reset marks the engine's jobs, is `-red-10`. In `-12`, `-13` and `-14` every answer was still right, so only the checker sees these faults.
+
+**Two more red runs were mistakes in the new bench code, not in the design:**
+
+| Job | Run | Commit | Failed with | Cause, and fix | Log sha256 |
+|---|---|---|---|---|---|
+| `cluster-resets` | 37074 | b3700c9 | no reset met an arriving header | the bench aimed by a signal that was still high from the request before; it now waits for the next free bank (5e8818c) | `b09cf1f63ec479429e4951d5c238e1a5194953051f7c413aed221ef88b1230c8` |
+| `cluster-ops` | 37076 | b3700c9 | engine 5 was never given an encaps; all 224 answers were right | which engine gets a job is up to the dispatcher; the bench now sends more of a kind until every engine has done it, with a limit (713890d) | `0ad940db11bf2f0ecfa436280ff38ca3e67d7bb92f8aa9489812ce93c1ce94c0` |
 
 **What this doesn't show:**
 - **The claim on the card.** PCIe, driver and host are not in the 752 cycles. The driver path alone carried 180,073 jobs/s on loopback (7.C), so the engines should set the limit; 7.E checks that.

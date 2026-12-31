@@ -68,8 +68,8 @@ So it isn't true that every word of a free, wiped or loading bank is written aga
 
 **How each part is checked:**
 
-- *No job reads what it didn't write:* `cluster-junk` runs `cluster-mix` with a memory that fills the whole bank with random words after every wipe. Every answer is still right. `neg-cluster-junk-live` also replaces a word that is used, and fails.
-- *The marks, the poison, the header, and the write port:* `ss_cluster_rst_check` looks at every engine's banks at exactly that edge, at every engine reset in `cluster-slow`, `cluster-resets` and `mlkem-sys-engines`.
+- *No job reads what it didn't write:* `cluster-junk` runs `cluster-mix` with a memory that fills the whole bank with random words after every wipe. Every answer is still right, for all five operations. `neg-cluster-junk-live` also replaces a word that is used, and fails.
+- *The marks, the poison, the header, and the write port:* `ss_cluster_rst_check` looks at every engine's banks at exactly that edge, at every engine reset in `cluster-slow`, `cluster-resets` and `mlkem-sys-engines`, and counts what each reset met. `cluster-resets` aims three resets in four at what chance seldom meets, and fails if no reset met a half-loaded request, an arriving header, a request in the bank or a finished answer. Each of its four rules has been seen to fail on a broken design (`ci/README.md`, "ss 7.D results").
 - *The finished answer, in the netlist:* `clr_trace.py` holds each output bank's state at "has an answer" and walks from the cleared flops again. No address pin of a selected port may be reached. The output of the lookup table that chooses between the two read addresses doesn't depend on the engine's address then. That it doesn't glitch either when the ignored input changes is our reading of how a lookup table is built (a tree of multiplexers, here over equal cells). Microchip doesn't state it, and no timing report shows it.
 
 **Inside the engine** the same edge can cost a word of the slots or the seed file. The engine writes all of them with zero before its next job (`ss_mlkem_wipe_check`). Its program and constants can't be hit: they are lookup tables, not RAMs, and `clr_trace.py` fails if a RAM appears in the cluster anywhere but in the banks, the slots and the seed files.
@@ -97,14 +97,15 @@ So it isn't true that every word of a free, wiped or loading bank is written aga
 
 ## Constant time
 
-The dispatcher sees handshakes, packet lengths, the header (D1), bank states and timers. None of them depends on a secret: an engine's cycle count is a function of the operation and the public matrix seed only. So neither which engine takes a job nor when an answer leaves can carry one user's secret to another. `cluster-ni` checks it: two clusters in lockstep with the same public inputs and different secrets, compared on every cycle.
+The dispatcher sees handshakes, packet lengths, the header (D1), bank states and timers. None of them depends on a secret: an engine's cycle count is a function of the operation and the public matrix seed only. So neither which engine takes a job nor when an answer leaves can carry one user's secret to another. `cluster-ni` checks it: two clusters in lockstep with the same public inputs and different secrets, compared on every cycle. Each has four engines.
 
 ## Checks
 
 **What the Known-Answer Tests cover, and on how many engines:**
 
 - **Every NIST ML-KEM-768 case on two engines,** behind the real DMA, against the vectors and the golden model (`mlkem-sys-nist-s0` to `-s3`). Each run checks that both engines did at least a quarter of their share.
-- **Every operation on each of the eight engines,** with random inputs against the golden model (`cluster-rate` prints and checks the right answers by engine and operation).
+- **All five operations on each of the eight engines,** with random inputs against the golden model: keygen, encaps, decaps, and the two key checks, each with a good and a bad key (`cluster-ops` prints and checks the right answers by engine and kind). `cluster-rate` does the same for the three operations of the claim's mix.
+- **Two clusters in lockstep** (`cluster-ni`) have four engines each, not eight.
 - Not run: every NIST case on each of the eight. All engines are the same module.
 
-`cluster-mix` (the block's smoke), `cluster-rate` (the gate: at most 840 cycles an answer over all eight engines), `cluster-errors`, `cluster-enable`, `cluster-resets`, `cluster-soft`, `cluster-slow` (deadlines), `cluster-ni` and its negative `neg-cluster-ni-leak`, `cluster-junk` and its negative `neg-cluster-junk-live`. Through the DMA and host memory: `mlkem-sys-*`, with two engines. Run ids: `ci/README.md`, "ss 7.D results".
+`cluster-mix` (the block's smoke), `cluster-ops`, `cluster-rate` (the gate: at most 840 cycles an answer over all eight engines), `cluster-errors`, `cluster-enable`, `cluster-resets`, `cluster-soft`, `cluster-slow` (deadlines), `cluster-ni` and its negative `neg-cluster-ni-leak`, `cluster-junk` and its negative `neg-cluster-junk-live`. Through the DMA and host memory: `mlkem-sys-*`, with two engines. Run ids: `ci/README.md`, "ss 7.D results".
