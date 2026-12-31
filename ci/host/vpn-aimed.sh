@@ -25,7 +25,7 @@ sleep "$(date +%s.%N | awk -v f="$f" '{ s = f + 1.5 - $1; print (s > 0 ? s : 0) 
 echo "vpn-aimed: attempt since $f, the client starts at $(date +%s.%N)"
 jobs() { "$TOOL" "$CTL" info | sed -n 's/.*submitted \([0-9]*\).*/\1/p' | head -n 1; }
 was=$(jobs)
-"$TOOL" "$CTL" set lag_ms 900
+"$TOOL" "$CTL" set lag_ms 900 || exit 2
 "$@" &
 P=$!
 i=0

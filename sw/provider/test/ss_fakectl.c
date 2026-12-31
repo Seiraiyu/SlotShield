@@ -26,7 +26,8 @@ static int set(struct ss_fake_ctl *c, const char *name, int v) {
     const char *name;
     _Atomic int *at;
   } k[] = {{"open_err", &c->open_err}, {"loopback", &c->loopback}, {"mode", &c->mode}, {"losses", &c->losses},
-           {"op_err", &c->op_err}, {"op_err_n", &c->op_err_n}, {"garble_n", &c->garble_n}, {"corrupt_n", &c->corrupt_n}};
+           {"op_err", &c->op_err}, {"op_err_n", &c->op_err_n}, {"garble_n", &c->garble_n}, {"corrupt_n", &c->corrupt_n},
+           {"lag_ms", &c->lag_ms}};
   for (size_t i = 0; i < sizeof k / sizeof *k; i++)
     if (!strcmp(name, k[i].name)) {
       atomic_store(k[i].at, v);
