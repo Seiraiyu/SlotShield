@@ -23,7 +23,7 @@ _Static_assert(SS_OK == SSMLKEM_ST_OK && SS_EK_INVALID == SSMLKEM_ST_EK_INVALID 
                    SS_DK_INVALID == SSMLKEM_ST_DK_INVALID,
                "layer 2's results are the engine's statuses");
 
-/* Between take() and the batch call only: the card answered ENGINE_FAULT, so the job runs once more */
+/* Inside this file only: the card answered ENGINE_FAULT. The batch call never returns with one of these */
 #define AGAIN (-EAGAIN)
 
 struct slot {
@@ -47,6 +47,8 @@ static uint64_t now_ns(void) {
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 }
+
+static uint64_t sooner(uint64_t a, uint64_t b) { return a < b ? a : b; }
 
 static void nap(void) {
   struct timespec t = {0, 20000};
@@ -73,38 +75,30 @@ static unsigned rsp_words(unsigned op) {
   }
 }
 
-/* The header, then the inputs in the order the engine reads them; the length, or 0 for a bad op */
-static size_t frame(const struct ss_mlkem768_op *o, uint32_t tag, uint8_t *req) {
-  size_t n = 8;
-  put64(req, SSMLKEM_REQ_MAGIC | (uint64_t)SSMLKEM_VERSION << 16 | (uint64_t)o->op << 24 | (uint64_t)tag << 32);
+/* The caller's inputs, in the order the engine reads them. window() puts the header in front. This is the
+   only place that reads o->a and o->b, once for each op. */
+static void frame(const struct ss_mlkem768_op *o, uint8_t *req) {
+  uint8_t *p = req + 8;
   switch (o->op) {
   case SS_OP_KEYGEN:
-    memcpy(req + n, o->a, 32);
-    memcpy(req + n + 32, o->b, 32);
-    n += 64;
+    memcpy(p, o->a, 32);
+    memcpy(p + 32, o->b, 32);
     break;
   case SS_OP_ENCAPS:
-    memcpy(req + n, o->a, SS_EK_BYTES);
-    memcpy(req + n + SS_EK_BYTES, o->b, 32);
-    n += SS_EK_BYTES + 32;
+    memcpy(p, o->a, SS_EK_BYTES);
+    memcpy(p + SS_EK_BYTES, o->b, 32);
     break;
   case SS_OP_DECAPS:
-    memcpy(req + n, o->a, SS_DK_BYTES);
-    memcpy(req + n + SS_DK_BYTES, o->b, SS_CT_BYTES);
-    n += SS_DK_BYTES + SS_CT_BYTES;
+    memcpy(p, o->a, SS_DK_BYTES);
+    memcpy(p + SS_DK_BYTES, o->b, SS_CT_BYTES);
     break;
   case SS_OP_CHECK_EK:
-    memcpy(req + n, o->a, SS_EK_BYTES);
-    n += SS_EK_BYTES;
+    memcpy(p, o->a, SS_EK_BYTES);
     break;
-  case SS_OP_CHECK_DK:
-    memcpy(req + n, o->a, SS_DK_BYTES);
-    n += SS_DK_BYTES;
+  default: /* CHECK_DK: ss_mlkem768_batch has refused any other */
+    memcpy(p, o->a, SS_DK_BYTES);
     break;
-  default:
-    return 0;
   }
-  return n == (size_t)req_words(o->op) * 8u ? n : 0;
 }
 
 /* Every field checked before any output is written */
@@ -150,11 +144,13 @@ static int take(struct ss_mlkem768_op *ops, unsigned k, const struct slot *s, co
   return 0;
 }
 
-/* One window: up to WIN ops framed, submitted, collected and decoded. When SUBMIT takes nothing
+/* One window: up to WIN framed ops get a header with a new tag, and are submitted, collected and decoded.
+   It ends by `last`, and may end earlier: a free slot is waited for slot_wait_ns, the answers answer_wait_ns.
+   When SUBMIT takes nothing
    (the rings are full, or this file is at its cap of ring_slots jobs on the card or unreaped),
    the window reaps what has finished before retrying, so it never waits on itself. *out is how many
    of its jobs are still on the card or unreaped when it returns. */
-static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct slot *s, unsigned *out) {
+static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct slot *s, uint64_t last, unsigned *out) {
   struct ss_job jobs[WIN];
   struct ss_cpl cpl[WIN];
   unsigned sent = 0, got = 0;
@@ -163,10 +159,10 @@ static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct sl
   *out = 0;
   for (unsigned i = 0; i < k; i++) {
     s[i].tag = ctx->next_tag++;
-    jobs[i] = (struct ss_job){i, (uintptr_t)s[i].req, (uintptr_t)s[i].rsp,
-                              (uint32_t)frame(&ops[i], s[i].tag, s[i].req), RSP_MAX};
+    put64(s[i].req, SSMLKEM_REQ_MAGIC | (uint64_t)SSMLKEM_VERSION << 16 | (uint64_t)ops[i].op << 24 | (uint64_t)s[i].tag << 32);
+    jobs[i] = (struct ss_job){i, (uintptr_t)s[i].req, (uintptr_t)s[i].rsp, req_words(ops[i].op) * 8u, RSP_MAX};
   }
-  end = now_ns() + ctx->slot_wait_ns;
+  end = sooner(now_ns() + ctx->slot_wait_ns, last);
   while (sent < k) {
     r = ss_submit(ctx, jobs + sent, k - sent);
     if (r < 0) return r;
@@ -184,7 +180,7 @@ static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct sl
       if (r == 0) nap();
     }
   }
-  end = now_ns() + ctx->answer_wait_ns;
+  end = sooner(now_ns() + ctx->answer_wait_ns, last);
   while (got < k) {
     now = now_ns();
     /* past the end this is a last look, without waiting */
@@ -199,21 +195,29 @@ static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct sl
 }
 
 /* The jobs of a finished window whose engine failed (ENGINE_FAULT, design 1828, "Who retries a failed
-   job"), once more with the same inputs. The card has reset or switched off that engine by now. A
-   second ENGINE_FAULT is that op's -EIO, and the context still works. */
-static int again(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct slot *s, unsigned *out) {
+   job"), once more. The card has reset or switched off that engine by now.
+   They go out from the request bytes the first try kept, not from the caller's buffers: other ops' outputs are
+   written by now, and an output may share memory with an input.
+   `began` is when the first try did, and `last` is when both must have ended. A second try that would need as
+   long as the first and doesn't have it is not made: ending in the middle of it would cost the context.
+   Jobs that never got a slot again keep AGAIN and are no error of the transport: nothing of theirs is on the
+   card. So this never returns -EBUSY, which says that the call's jobs never ran. */
+static int again(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct slot *s, uint64_t began, uint64_t last,
+                 unsigned *out) {
   struct ss_mlkem768_op re[WIN];
   unsigned at[WIN], m = 0;
+  uint64_t now = now_ns();
   int rc;
   for (unsigned i = 0; i < k; i++)
     if (ops[i].result == AGAIN) {
+      if (m != i) memcpy(s[m].req, s[i].req, REQ_MAX);
       re[m] = ops[i];
-      re[m].result = ops[i].result = -ECANCELED;
       at[m++] = i;
     }
-  if (!m) return 0;
-  rc = window(ctx, re, m, s, out);
-  for (unsigned i = 0; i < m; i++) ops[at[i]].result = re[i].result == AGAIN ? -EIO : re[i].result;
+  if (!m || now + (now - began) > last) return 0;
+  rc = window(ctx, re, m, s, last, out);
+  for (unsigned i = 0; i < m; i++) ops[at[i]].result = re[i].result;
+  if (rc == -EBUSY) rc = *out ? -ETIMEDOUT : 0;
   return rc;
 }
 
@@ -233,8 +237,13 @@ int ss_mlkem768_batch(ss_ctx *ctx, struct ss_mlkem768_op *ops, size_t n) {
   if (!(s = calloc(w, sizeof *s))) return -ENOMEM;
   for (size_t base = 0; base < n && !rc; base += WIN) {
     unsigned k = (unsigned)(n - base < WIN ? n - base : WIN);
-    rc = window(ctx, ops + base, k, s, &left);
-    if (!rc) rc = again(ctx, ops + base, k, s, &left);
+    uint64_t began = now_ns(), last = began + ctx->slot_wait_ns + ctx->answer_wait_ns;
+    for (unsigned i = 0; i < k; i++) frame(&ops[base + i], s[i].req);
+    rc = window(ctx, ops + base, k, s, last, &left);
+    if (!rc) rc = again(ctx, ops + base, k, s, began, last, &left);
+    /* whatever ended the window: an op whose engine failed and that no second try has answered */
+    for (unsigned i = 0; i < k; i++)
+      if (ops[base + i].result == AGAIN) ops[base + i].result = -EIO;
     explicit_bzero(s, (size_t)k * sizeof *s);
   }
   free(s);
