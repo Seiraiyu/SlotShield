@@ -194,11 +194,16 @@ PAIRS=1
 start fail "$FAKE"
 through "a first client, which says goodbye" vpn 1 1 # with the thread's self-test, so that the next ones have none
 vanish() {
+  # The last client said goodbye, or forget ran: a restart. A client that comes in the server's pause after it loses its first
+  # packet, and then needs 6 to 13 s for its session instead of 1 (host run 37257)
+  settled 1 > /dev/null
+  t "the server listens again" $? 0
   n=$(grep -c 'Initialization Sequence Completed' "$R/logs/error.log") i=0
   OPENSSL_CONF=/dev/null "$S/bin/openvpn" --config "$R/conf/openvpn-client-0.conf" > "$W/vanish" 2>&1 &
   c=$!
   while [ "$(grep -c 'Initialization Sequence Completed' "$R/logs/error.log")" -le "$n" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   t "a session, and then its client vanishes" "$([ $i -lt 100 ] && echo yes)" yes
+  [ $i -lt 100 ] || { tail -n 40 "$R/logs/error.log"; tail -n 40 "$W/vanish"; } | cut -c1-200
   kill -KILL $c
   wait $c 2>/dev/null
 }
