@@ -3565,6 +3565,62 @@ UVM negatives (18):
 | `neg-dma-uvm-leak` | sim 25624, checks=0 errors=1 | 29989 | checks=0 errors=1, red as designed | `c7185f5e1aeadbca8c5f899c1e847cc8c34f956b5f79b5c7039282f5920d1075` |
 | `neg-dma-uvm-corrupt` | sim 25625, checks=10691 errors=3 | 29992 | checks=10693 errors=3, red as designed | `dd195f3dfd63168fb8214c09901353bd66d545bad7442e4d4116a396ef55aa0a` |
 
+## RyuSim 2.4.4 pin results
+
+**Before the pin: the negatives on RyuSim 2.4.3-88c1df4.** No nightly runs the negatives, and several benches changed since their last recorded runs. So 49 of the 50 simulated negatives ran again on `main` at abc2324f086a03c5af8e2e30b1c533e5213508d0 on 2026-12-31, seed 1, to compare 2.4.4 with 2.4.3 on the same code. All 49 are red as designed: `ci/run` matched each job's `expect_log`. `neg-cluster-probe-flip` was left out because ss 7.D removes its bench. `neg-mlkem-rom-badlat` stops at elaboration, so it has no count.
+
+| Job | Sim | Result on 2.4.3 | Log sha256 |
+|---|---|---|---|
+| `neg-sim-no-checks` | 36398 | checks=0 errors=0 | `e95dba55bd959df30e537b139418b6431e449510686948036f9482f358edabb7` |
+| `neg-sim-fail-check` | 36399 | checks=1 errors=1 | `386883835dadc30c4c0ccdcd056a3f6f976d62426b9b44eba8744d029dc89a56` |
+| `neg-sim-hang` | 36402 | checks=0 errors=1 | `8ee8ab8c80b5e0d45450faf16b496692e500cf1b051204b83259f3c4929b4a2c` |
+| `neg-sim-bad-assert` | 36403 | checks=1 errors=0 | `e0748e4efe7126bf025f4c0b6c7a9de53355175dc19e042f2cce64057fbe99f1` |
+| `neg-golden-kat-corrupt` | 36404 | checks=103 errors=1 | `8f1689f6004411ffd49ed2e32000f6255d927a31e637192267d00c1067e3fd76` |
+| `neg-golden-kat-novectors` | 36405 | checks=1 errors=1 | `0a764a7712f889f9cbf8ae9c006c35ad8b92b87d9f51429230994e5ee9fb3c03` |
+| `neg-golden-kat-sha3-corrupt` | 36406 | checks=153 errors=1 | `4f2ee19f96d8058a87be982836f9e8217e2a30104eb3e1f65e321438ffd8f91f` |
+| `neg-golden-kat-sha3-novectors` | 36407 | checks=0 errors=1 | `98af26ad57abfc6a089395804111b5bd9c31581a72f2fbbf890b7f003332c7ed` |
+| `neg-poly-corrupt` | 36408 | checks=422 errors=1 | `9a18a401403c4071339c546cdc666dcd20c10cfd353f3ad6bdcb08f2061be556` |
+| `neg-poly-latency` | 36409 | checks=422 errors=105 | `753b0744b5a90544586d36ff8f5623bb3b93e95f7b54720b6921a1676474abac` |
+| `neg-keccak-corrupt` | 36411 | checks=459 errors=1 | `ac2562cdca865f28b093c2c1c09ff052bd9161640641217dacaeb2edf6432e70` |
+| `neg-keccak-leak` | 36412 | checks=459 errors=69 | `359fa57569d097293c9e39fef3756181b3f48523ce158338109b29ffe7048656` |
+| `neg-poly-ntt-corrupt` | 36413 | checks=17 errors=1 | `ef89a76efc0299c22834bdacb636a4051277704e455d72d627f2558b1c649793` |
+| `neg-golden-poly-trace` | 36414 | checks=459 errors=1 | `c4e3d228af2d1165bddc782459a2cd1a005cdd9e8ed6d9748a5ad8e95283b8fa` |
+| `neg-poly-trace-corrupt` | 36415 | checks=109 errors=1 | `509bb3b0c417c5dde69f19bd754b82812af4937bc003a807c836cdb862498cbe` |
+| `neg-uvm-error` | 36416 | checks=64 errors=64 | `250f15728caae5993d680c88b221f90eb68f47cffd0b7db0298da3bbd0c01dba` |
+| `neg-uvm-fatal` | 36417 | checks=0 errors=1 | `cc577aacd7d94fde3a2ccf9f470fab8388d33f7154956c7a4e6f18e500f1be38` |
+| `neg-uvm-hang` | 36418 | checks=0 errors=1 | `e2aa4126db2485c814fece69a86364691777588da7add5f51b478a6d03c0e5c5` |
+| `neg-uvm-no-checks` | 36419 | checks=0 errors=0 | `24eeb97ae151c9b5dbd7adb665fb5f883d01869374dd9a2bc8a46b0ac373ae59` |
+| `neg-kat-uvm-flip` | 36420 | checks=176 errors=2 | `c99da4b3371b1814108e74b0df31f5bcb97597379e26c7320ae68f6f8eb157d4` |
+| `neg-kat-uvm-leak` | 36421 | checks=176 errors=1 | `9934d87dd726caf18d1a9389380e9fa0a78ae55c538b9c8cc5b357bef0e28366` |
+| `neg-kat-uvm-nocheck` | 36422 | checks=0 errors=0 | `baf44500e8bfa59ec6ea452bf011ee18eec74843c76e3a6678052250b8fd1d9a` |
+| `neg-kat-uvm-proto` | 36423 | checks=18 errors=1 | `1a6637c489a78e68ae100f7fe63592738ea076dcf55fd491ea3e1d85427a31ab` |
+| `neg-kat-uvm-lat-unit` | 36424 | checks=4 errors=1 | `afaac90ed965f41cb89602a8d65735647aa474e3c9b9eb1d15dfab34c0ddaac3` |
+| `neg-keccak-uvm-flip` | 36425 | checks=907 errors=2 | `01b487bb720d08c00757c54086f6ae204ca3b8ff66753a575c8e276ed1a1368c` |
+| `neg-keccak-uvm-leak` | 36426 | checks=2206 errors=195 | `7584a267f529a093d36e8f5866f8b470df0e7db90bc8da0046c4d490a9de7cdd` |
+| `neg-keccak-uvm-nocheck` | 36427 | checks=0 errors=0 | `8b84b962988c024d3a1c9b888ad4de6544c919f2e6ff6e2705e2db3b2b627d12` |
+| `neg-dma-plain-leak` | 36428 | checks=56 errors=1 | `3f4787625f942efd64dbecf8c900828071f574e05806118743153454e7ff9cb7` |
+| `neg-dma-plain-corrupt` | 36429 | checks=4136 errors=1 | `565a73fd31e1fa13da093273739e4486a70991475ae43a36c1c87249f65416ba` |
+| `neg-uvm-bogus-test` | 36430 | checks=0 errors=1 | `e7ca88d252062be2df007a4450473d0cd9b702b1df91479a1864b534a58bbe83` |
+| `neg-uvm-late-error` | 36431 | checks=64 errors=1 | `5e2366d17707da1a5e274322eedb9000640ec674b54dd0d59c9a362cbddfb5ea` |
+| `neg-poly-uvm-flip` | 36432 | checks=928 errors=1 | `e6dea90de2a11766409b07a8367ddad447e0756e9d6949c1ee388d339e625f7c` |
+| `neg-poly-uvm-leak` | 36433 | checks=928 errors=2 | `df1c3a038d7e5d055df113bf9a1b7bfff325708ee6880753a1f3d32843c3fe17` |
+| `neg-poly-trace-basemul-corrupt` | 36434 | checks=412 errors=1 | `2f99cdbbfb48d3cdf0fa69de0a4b9b62ea7615e4eb49f9187073f7aabcfdcebb` |
+| `neg-poly-trace-cbd-corrupt` | 36435 | checks=139 errors=1 | `1dbec4d9c789eefdcc3f41ba7561e034ac791321945adbc0d07e3f5210e3da20` |
+| `neg-poly-trace-sample-ntt-corrupt` | 36436 | checks=256 errors=1 | `7938c5b6efafc00d8be702fa07f65981bc317da2d508ec935e7b61e3e8b9607a` |
+| `neg-dma-uvm-leak` | 36437 | checks=0 errors=1 | `0534905d8c87af1202a463890f9e0ef4301baa8a8cb16958cbfe5044024034bb` |
+| `neg-dma-uvm-corrupt` | 36438 | checks=10602 errors=3 | `86fbb94685fa6cef63d373f9fa8aeb492758c8f178a706899e63e5e14d2669d3` |
+| `neg-mlkem-uvm-leak` | 36439 | checks=158 errors=11 | `53ac5cfd9740265246d2f567f3ba7e21ff61e3af2781581b9dd1ed19bb0ddd82` |
+| `neg-mlkem-uvm-flip` | 36440 | checks=47 errors=13 | `bb2e9c50af0a9a2b78683c7bdb888e75990cc2aace26f3ba5153122c76174c15` |
+| `neg-mlkem-uvm-nowipe` | 36441 | checks=47 errors=13 | `8c450993e7411afd9abe245b91371e94432d370693f7b7f558d625fa2d242935` |
+| `neg-mlkem-uvm-norole` | 36442 | checks=91 errors=2 | `ea897fb514d885bebb2c7d70c3ba04677568c86a77d5dd5068dba84034ddad41` |
+| `neg-mlkem-ni-norole` | 36443 | checks=111 errors=1 | `b4aeb759b22f33cc7d30251effbb28abcf5994bedadd18075ab45a56c251338c` |
+| `neg-mlkem-uvm-mask` | 36444 | checks=91 errors=16 | `e8eeafa02c7d7991c564b6e6d372c40cfa804a4d555f37848a00e129847252a9` |
+| `neg-mlkem-uvm-leaknext` | 36446 | checks=529 errors=71 | `0d1ba8220eba05d21c4c6b951e53693001a053077ddcfb24ea51ae907d1028f3` |
+| `neg-mlkem-ni-leak` | 36447 | checks=111 errors=24 | `d106ff3e50f9667424d1aaa7b16ccfd64428f3836f94c3a559351e120fdd92f2` |
+| `neg-mlkem-sys-corrupt` | 36448 | checks=14292 errors=892 | `140355e0c04584e380e8b71e3fcf62567c10618c30049ef8701f465752257508` |
+| `neg-mlkem-rom-badlat` | 36449 | no count | `5f4f0edb49bb5db1faf3ef1bfb2b59f0fb343098067b3cdce91ae529469aac24` |
+| `neg-mlkem-clr-nogate` | 36450 | checks=372 errors=47 | `78d53935217dfc5bb9c204e74d992cd4ff263cdc034462f321919a9dddb5f421` |
+
 ## ss CT.A results
 
 Design 1827, plan 1830: the timing harness (`sw/lib/README.md`, "The timing harness"). Every run is a
