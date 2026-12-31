@@ -242,6 +242,7 @@ int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 		 const struct ss_ring_mem *m, struct ss_ring_job *jobs,
 		 unsigned int log2, u64 timeout_ns)
 {
+	u64 engines;
 	int rc;
 
 	memset(r, 0, sizeof(*r));
@@ -266,6 +267,14 @@ int ss_ring_init(struct ss_ring *r, const struct ss_ring_plat *p,
 	/* only now: a card stuck since an earlier load must not finish its write to that memory */
 	r->p->dma_on(r->p->ctx);
 	ss_ring_fill(r);
+	/*
+	 * ENG_EN outlives a soft reset, and so the driver that wrote it (SS_IOC_DBG_ENG). A driver
+	 * starts with every engine on; a recovery keeps the mask. The count is 0 on images without
+	 * engines, and all ones when the card is gone.
+	 */
+	engines = ss_rd(r, SSDMA_OFF_R_ENG_COUNT);
+	if (engines >= 1 && engines <= 8)
+		ss_wr(r, SSDMA_OFF_R_ENG_EN, 0xff);
 	return 0;
 }
 
@@ -506,6 +515,29 @@ int ss_ring_irq_hold(struct ss_ring *r, u32 us)
 		return -EINVAL;
 	r->irq_hold_us = us;
 	ss_wr(r, SSDMA_OFF_R_IRQ_HOLD, us);
+	return 0;
+}
+
+int ss_ring_dbg_eng(struct ss_ring *r, int mask, u32 reset, u64 v[SS_RING_ENG_WORDS])
+{
+	u32 i;
+
+	if (r->dead)
+		return -ENODEV;
+	v[0] = ss_rd(r, SSDMA_OFF_R_ENG_COUNT);
+	if (v[0] == ~0ull)
+		return ss_ring_lost(r, -ENODEV);
+	if (v[0] == 0 || v[0] > 8)
+		return -EOPNOTSUPP;
+	if (mask >= 0)
+		ss_wr(r, SSDMA_OFF_R_ENG_EN, (u32)mask & 0xffu);
+	if (reset)
+		ss_wr(r, SSDMA_OFF_R_ENG_RESET, reset & 0xffu);
+	v[1] = ss_rd(r, SSDMA_OFF_R_ENG_EN);
+	v[2] = ss_rd(r, SSDMA_OFF_R_ENG_STATUS);
+	v[3] = ss_rd(r, SSDMA_OFF_R_ENG_FAULTS);
+	for (i = 0; i < 8; i++)
+		v[4 + i] = ss_rd(r, SSDMA_OFF_R_ENG_JOBS + 8 * i);
 	return 0;
 }
 

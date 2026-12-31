@@ -15,6 +15,7 @@
 #include "slotshield.h"
 #include "ss_checks.h"
 #include "ss_fake.h"
+#include "ss_mlkem_prog_exec.h"
 #include "ssmlkem_job.h"
 
 #define SEC 1000000000ull
@@ -83,6 +84,206 @@ static void t_dead(void) {
       "layer 1 refuses a broken context too (its old out buffers are gone)");
   }
   T(ss_info(c, &i) == 0 && (i.flags & SS_INFO_DEAD), "INFO says dead");
+  ss_close(c);
+}
+
+/* An engine that fails (design 1828, "Who retries a failed job"): the card answers ENGINE_FAULT for the jobs
+   whose number, counted from the first, has its bit set in flt.mask. */
+static struct {
+  uint64_t mask;
+  unsigned n;
+} flt;
+static size_t faulty(const uint8_t *req, size_t n, uint8_t *rsp) {
+  size_t m = ss_mlkem_prog_job(req, n, rsp);
+  if (flt.n < 64 && (flt.mask >> flt.n) & 1u) {
+    memset(rsp + 8, 0, 8);
+    rsp[8] = SSMLKEM_ST_ENGINE_FAULT;
+    m = 16;
+  }
+  flt.n++;
+  return m;
+}
+
+static void t_fault(void) {
+  static uint8_t d[32] = {1}, z[32] = {2}, ek[2][SS_EK_BYTES], dk[2][SS_DK_BYTES], bek[4][SS_EK_BYTES], bdk[4][SS_DK_BYTES];
+  struct ss_mlkem768_op o[4];
+  struct ss_fake *f = NULL;
+  struct ss_cpl k;
+  static uint8_t req[72], rsp[SS_MAX_JOB_BYTES];
+  struct ss_job j = {7, (uintptr_t)req, (uintptr_t)rsp, sizeof req, sizeof rsp};
+  ss_ctx *c = ss_fake_open(1, 4, &f);
+  T(c != NULL, "an engine context opens");
+  if (!c) return;
+  T(ss_mlkem768_keygen(c, d, z, ek[0], dk[0]) == SS_OK, "the answer without a fault");
+  f->card.engine = faulty;
+  flt.n = 0, flt.mask = 1;
+  T(ss_mlkem768_keygen(c, d, z, ek[1], dk[1]) == SS_OK && flt.n == 2, "one ENGINE_FAULT: the library sends the job once more");
+  T(!memcmp(ek[0], ek[1], SS_EK_BYTES) && !memcmp(dk[0], dk[1], SS_DK_BYTES), "and the answer is the same");
+  flt.n = 0, flt.mask = 3;
+  T(ss_mlkem768_keygen(c, d, z, ek[1], dk[1]) == -EIO && flt.n == 2, "two in a row: -EIO, and no third try");
+  T(ss_mlkem768_keygen(c, d, z, ek[1], dk[1]) == SS_OK, "the context still works");
+  for (unsigned i = 0; i < 4; i++) o[i] = (struct ss_mlkem768_op){SS_OP_KEYGEN, d, z, bek[i], bdk[i], 0};
+  flt.n = 0, flt.mask = 0x1a; /* of four: 1 and 3 fail; the first of the two retries fails again */
+  T(ss_mlkem768_batch(c, o, 4) == 0 && flt.n == 6, "a batch retries only the failed jobs");
+  T(o[0].result == SS_OK && o[1].result == -EIO && o[2].result == SS_OK && o[3].result == SS_OK,
+    "each op has its own result");
+  T(!memcmp(bek[3], ek[0], SS_EK_BYTES) && !memcmp(bdk[3], dk[0], SS_DK_BYTES), "a retried op's output is right");
+  flt.n = 0, flt.mask = 1;
+  put64(req, SSMLKEM_REQ_MAGIC | (uint64_t)SSMLKEM_VERSION << 16 | (uint64_t)SSMLKEM_OP_KEYGEN << 24 | (uint64_t)3 << 32);
+  T(ss_submit(c, &j, 1) == 1 && ss_reap(c, &k, 1, 1, SEC) == 1 && k.err == 0 && k.len == 16 &&
+        rsp[8] == SSMLKEM_ST_ENGINE_FAULT && flt.n == 1,
+    "layer 1 hands ENGINE_FAULT on and doesn't retry");
+  ss_close(c);
+}
+
+/* A card in a few lines, for what the fake can't be made to do (review of ss 7.D): it takes `room` jobs and
+   then no more, answers `answers` of them, each `delay_ms` after it was asked, and gives ENGINE_FAULT to
+   those whose bit is set in `faults`. `odd` names a job nobody sent in place of answer number `odd`. */
+struct script {
+  struct ss_job j[2 * 64];
+  uint8_t req[2 * 64][SS_MAX_JOB_BYTES];
+  unsigned n, done, room, answers, odd, delay_ms;
+  uint64_t asked_ns; /* the longest wait asked for once every answer there will be was given */
+  uint64_t faults;
+};
+
+static int sc_info(void *b, struct ss_info *out) {
+  (void)b;
+  memset(out, 0, sizeof *out);
+  return 0;
+}
+
+static int sc_submit(void *b, const struct ss_job *j, unsigned n) {
+  struct script *s = b;
+  unsigned k = 0;
+  for (; k < n && s->n < s->room; k++, s->n++) {
+    s->j[s->n] = j[k];
+    memcpy(s->req[s->n], (const void *)(uintptr_t)j[k].in, j[k].in_len);
+  }
+  return (int)k;
+}
+
+static int sc_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint64_t timeout_ns) {
+  struct script *s = b;
+  const struct timespec d = {0, (long)s->delay_ms * 1000000}, all = {0, (long)timeout_ns};
+  unsigned k = 0;
+  if (s->done == s->answers && timeout_ns > s->asked_ns) s->asked_ns = timeout_ns;
+  for (; k < max && s->done < s->n && s->done < s->answers; k++, s->done++) {
+    const struct ss_job *j = &s->j[s->done];
+    uint8_t *rsp = (uint8_t *)(uintptr_t)j->out;
+    size_t len = ss_mlkem_prog_job(s->req[s->done], j->in_len, rsp);
+    if (s->delay_ms) nanosleep(&d, NULL);
+    if ((s->faults >> s->done) & 1u) {
+      memset(rsp + 8, 0, 8);
+      rsp[8] = SSMLKEM_ST_ENGINE_FAULT;
+      len = 16;
+    }
+    out[k] = (struct ss_cpl){s->done == s->odd ? 999 : j->user_tag, 0, (uint32_t)len};
+  }
+  if (!k && min) nanosleep(&all, NULL); /* the waits in these tests are under a second */
+  return (int)k;
+}
+
+static int sc_fd(void *b) {
+  (void)b;
+  return -1;
+}
+
+static void sc_close(void *b) { (void)b; }
+
+static const struct ss_backend sc_ops = {sc_info, sc_submit, sc_reap, sc_fd, sc_close};
+static struct script sc;
+
+static ss_ctx *sc_open(unsigned room, unsigned answers, uint64_t faults, uint64_t slot_ms, uint64_t answer_ms) {
+  ss_ctx *c;
+  sc.n = sc.done = sc.delay_ms = 0;
+  sc.asked_ns = 0;
+  sc.room = room, sc.answers = answers, sc.faults = faults, sc.odd = 1000;
+  c = ss_open_backend(&sc_ops, &sc);
+  T(c != NULL, "a scripted card opens");
+  if (c) ss_set_wait(c, slot_ms * 1000000, answer_ms * 1000000);
+  return c;
+}
+
+static uint64_t ms_now(void);
+
+/* The retry's ends (review of ss 7.D, findings 2 to 4) */
+static void t_retry(void) {
+  static uint8_t d[32] = {1}, z[32] = {2}, d2[32] = {3}, m[32] = {4}, ek[SS_EK_BYTES], dk[SS_DK_BYTES];
+  static uint8_t ct[2][SS_CT_BYTES], k[2][32], ek0[SS_EK_BYTES];
+  struct ss_mlkem768_op two[2] = {{SS_OP_KEYGEN, d, z, ek, dk, 0}, {SS_OP_KEYGEN, d2, z, ek, dk, 0}}, o[2];
+  uint64_t t0, took;
+  ss_ctx *c;
+  int r;
+
+  /* The internal "again" must not get out, however the window ends after a failed engine was seen */
+  if (!(c = sc_open(2, 1, 1, 20, 40))) return;
+  memcpy(o, two, sizeof o);
+  r = ss_mlkem768_batch(c, o, 2);
+  T(r == -ETIMEDOUT && o[0].result == -EIO && o[1].result == -ECANCELED, "a fault, then a timeout: the faulted op is -EIO");
+  ss_close(c);
+  if (!(c = sc_open(2, 2, 1, 20, 40))) return;
+  sc.odd = 1;
+  memcpy(o, two, sizeof o);
+  r = ss_mlkem768_batch(c, o, 2);
+  T(r == -EPROTO && o[0].result == -EIO, "a fault, then nonsense: the faulted op is -EIO");
+  ss_close(c);
+  if (!(c = sc_open(1, 9, 1, 20, 40))) return;
+  memcpy(o, two, sizeof o);
+  r = ss_mlkem768_batch(c, o, 2);
+  T(r == -EBUSY && o[0].result == -EIO, "a fault, then full rings: the faulted op is -EIO");
+  sc.room = 99;
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == SS_OK, "and the context still works");
+  ss_close(c);
+
+  /* The retry meets full rings: the job did go once, so it isn't -EBUSY, and nothing is left on the card */
+  if (!(c = sc_open(1, 9, 1, 20, 40))) return;
+  memcpy(o, two, sizeof o);
+  r = ss_mlkem768_batch(c, o, 1);
+  T(r == 0 && o[0].result == -EIO && sc.n == 1, "no slot for the second try: the op's -EIO, not -EBUSY");
+  sc.room = 99;
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == SS_OK, "and the context still works");
+  ss_close(c);
+  /* a second try is made only if as much time is left as the first took, so the limits are wide: a busy host
+     may stop this test for a while */
+  if (!(c = sc_open(3, 2, 3, 100, 800))) return;
+  memcpy(o, two, sizeof o);
+  r = ss_mlkem768_batch(c, o, 2);
+  T(r == -ETIMEDOUT && o[0].result == -EIO && o[1].result == -EIO && sc.n == 3,
+    "a slot for one second try of two: that one is on the card, so not -EBUSY");
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == -EIO, "and the context is broken");
+  ss_close(c);
+
+  /* One deadline for both tries. The first takes at least 100 ms of 10 + 900, so the second may wait for at most
+     810, and not for 900 again. Both bounds hold however long the host keeps this test waiting; for the second try
+     to be made at all, the first must end within 455 ms. */
+  if (!(c = sc_open(9, 1, 1, 10, 900))) return;
+  sc.delay_ms = 100;
+  memcpy(o, two, sizeof o);
+  t0 = ms_now();
+  r = ss_mlkem768_batch(c, o, 1);
+  took = ms_now() - t0;
+  T(r == -ETIMEDOUT && sc.n == 2 && took >= 905 && sc.asked_ns && sc.asked_ns <= 810000000u, "both tries end by the first one's limits");
+  ss_close(c);
+  if (!(c = sc_open(9, 9, 1, 10, 200))) return;
+  sc.delay_ms = 150;
+  memcpy(o, two, sizeof o);
+  r = ss_mlkem768_batch(c, o, 1);
+  T(r == 0 && o[0].result == -EIO && sc.n == 1, "no time for a second try as long as the first: none is made");
+  sc.delay_ms = 0;
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == SS_OK, "and the context still works");
+  ss_close(c);
+
+  /* The second try sends the first one's bytes. Op 1 writes its new key over the one op 0 encapsulates to. */
+  if (!(c = sc_open(9, 9, 0, 100, 500))) return;
+  T(ss_mlkem768_keygen(c, d, z, ek, dk) == SS_OK && ss_mlkem768_encaps(c, ek, m, ct[0], k[0]) == SS_OK, "the right answer");
+  memcpy(ek0, ek, sizeof ek0);
+  sc.n = sc.done = 0, sc.faults = 1;
+  o[0] = (struct ss_mlkem768_op){SS_OP_ENCAPS, ek, m, ct[1], k[1], 0};
+  o[1] = two[1];
+  T(ss_mlkem768_batch(c, o, 2) == 0 && o[0].result == SS_OK && o[1].result == SS_OK && sc.n == 3, "a retry beside a finished op");
+  T(memcmp(ek0, ek, sizeof ek0) != 0, "whose output replaced the retried op's input");
+  T(!memcmp(ct[0], ct[1], SS_CT_BYTES) && !memcmp(k[0], k[1], 32), "the retried answer is for the input as it was");
   ss_close(c);
 }
 
@@ -209,6 +410,8 @@ int main(int argc, char **argv) {
   }
   t_loopback();
   t_dead();
+  t_fault();
+  t_retry();
   t_waits();
   t_signals();
   printf("LIB_RESULT cases=%lu checks=%lu errors=%lu\n", t.cases, t.checks, t.errors);

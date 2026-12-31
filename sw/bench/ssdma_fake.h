@@ -48,6 +48,8 @@ struct ssdma_fake {
   int version;      /* 2, 3 or 4 (ssdma_fake_init: 4) */
   uint64_t irq_en, irq_pend;
   uint64_t irq_hold; /* v4's IRQ_HOLD: kept and read back; the fake has no time, so it holds nothing off */
+  uint32_t eng_count; /* ENG_COUNT (ss 7.D): 0 without engines. The fake has no engines to switch: it keeps ... */
+  uint32_t eng_en, eng_rst; /* ... ENG_EN, and the last ENG_RESET, which it shows in ENG_FAULTS */
   uint64_t rds;      /* register reads so far */
   int irq_line;     /* |(IRQ_PEND & IRQ_EN) after the last change */
   uint64_t msi, msi_seen;

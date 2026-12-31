@@ -30,5 +30,6 @@ ls "$O"/*_ba.v || { echo "async.sh: no netlist after place and route"; exit 1; }
 ls "$O"/*multi_corner.xml "$O"/*coverage.xml > /dev/null
 find libero_prj/synthesis -maxdepth 1 -name '*.v' -exec cp {} "$O/" \;
 cp libero_prj/synthesis/*.srr "$O/"
+cp out/libero.log libero_prj/designer/SsPcieTop/*_resources.rpt libero_prj/designer/SsPcieTop/*_layout_log.log "$O/" || true
 ls -l "$O"
 tar czf out/async.tar.gz -C out async
