@@ -45,7 +45,8 @@ int ss_fd(ss_ctx *ctx);
 
 /* How long layer 2 waits: for a free slot, and after that for the answers of one window. A window's
    answers that are there when the time is up are still taken, so a caller that was off the CPU
-   doesn't lose them. The defaults suit tools; ss 8's provider sets its own (design 1829). */
+   doesn't lose them. The two together are the most a window takes, a second try (below) included.
+   The defaults suit tools; ss 8's provider sets its own (design 1829). */
 #define SS_SLOT_WAIT_NS 2000000000ull
 #define SS_ANSWER_WAIT_NS 5000000000ull /* the driver's own deadline (1 s) fires first */
 void ss_set_wait(ss_ctx *ctx, uint64_t slot_ns, uint64_t answer_ns);
@@ -53,7 +54,17 @@ void ss_set_wait(ss_ctx *ctx, uint64_t slot_ns, uint64_t answer_ns);
 /* Layer 2. Each returns SS_OK, SS_EK_INVALID, SS_DK_INVALID, or a negative errno: -EPROTO when the
    card's answer isn't a valid engine response (a loopback image, a framing status), -ETIMEDOUT,
    -EIO or -ENODEV from the driver, -EBUSY when the rings stayed full. A tampered ciphertext gives
-   SS_OK and FIPS 203's implicit-rejection key, exactly as the card does. */
+   SS_OK and FIPS 203's implicit-rejection key, exactly as the card does.
+
+   An engine on the card can fail (ENGINE_FAULT, ss 7): it missed its deadline or was reset under the job, or
+   every engine is switched off. Layer 2 then sends that job once more, with the same bytes and a new tag, to
+   whichever engine the card picks. The caller sees only the time it takes:
+     - both tries together stay within ss_set_wait()'s two limits added up;
+     - there is no second try if less time is left than the first one took;
+     - if the second one fails too, isn't made, or finds the rings full, the op's result is -EIO.
+   So -EIO as an op's result is either the driver's (the card was reset under the job) or an engine's failure.
+   The context is good after both, and the caller may send the job again. Layer 1 doesn't retry: it hands the
+   ENGINE_FAULT answer on. */
 enum { SS_OK = 0, SS_EK_INVALID = 1, SS_DK_INVALID = 2 };
 enum { SS_OP_KEYGEN = 1, SS_OP_ENCAPS = 2, SS_OP_DECAPS = 3, SS_OP_CHECK_EK = 4, SS_OP_CHECK_DK = 5 };
 
@@ -68,7 +79,8 @@ int ss_mlkem768_check_dk(ss_ctx *ctx, const uint8_t dk[2400]);
 /* Many operations at once, in windows of up to 64 on the card. a/b are the inputs and x/y the
    outputs, in the single calls' order: keygen d, z -> ek, dk; encaps ek, m -> c, k; decaps dk,
    c -> k; check_ek ek; check_dk dk. Every op's result is set. Returns 0, or -errno if the
-   transport failed (then close the context). */
+   transport failed (then close the context). Each window's inputs are copied before its first output is
+   written, so an output may share memory with an input of the same 64 ops, but not with one of a later 64. */
 struct ss_mlkem768_op {
   unsigned op; /* SS_OP_* */
   const uint8_t *a, *b;
