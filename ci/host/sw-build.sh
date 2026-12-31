@@ -78,6 +78,9 @@ loopback procs 2 rate 2000
 loopback times 2000
 loopback times-low 200
 loopback holdoff 20
+engine engines
+engine engines-on 0x05
+engine engine-reset 3
 loopback idle 5
 engine idle 2
 loopback recover

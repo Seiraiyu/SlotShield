@@ -13,11 +13,13 @@ class ss_mlkem_monitor extends uvm_monitor;
   string vif_name = "req_vif";
   uvm_analysis_port #(ss_kat_item)   ap;
   uvm_analysis_port #(ss_mlkem_item) raw_ap;
+  uvm_analysis_port #(ss_mlkem_item) head_ap;   // the packet's first two words, as soon as they are there (plan 7.D)
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
     ap     = new("ap", this);
     raw_ap = new("raw_ap", this);
+    head_ap = new("head_ap", this);
   endfunction
 
   virtual function void build_phase(uvm_phase phase);
@@ -41,6 +43,7 @@ class ss_mlkem_monitor extends uvm_monitor;
       if (vif.stall === 1'b1) stalls++;
       if (vif.fire === 1'b1) begin
         w.push_back(vif.fire_data);
+        if (is_rsp && w.size() == 2) head_ap.write(ss_mlkem_decode(w, 1'b1));
         if (vif.fire_last === 1'b1) begin
           t = ss_mlkem_decode(w, is_rsp);
           if (is_rsp) begin

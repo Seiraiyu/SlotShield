@@ -1,13 +1,12 @@
 // SPDX-FileCopyrightText: 2026 The SlotShield authors
 // SPDX-License-Identifier: Apache-2.0
-// SsProbeReg: one register stage of a 64-bit stream, both ways (cluster probe, ss 7.A; never programmed).
-// Data, valid and ready are all registered here, so a long wire on either side has a whole cycle. Two
-// words deep, so it still passes one word a cycle. i_clr empties it.
+// SsClusterReg, VERIFICATION ONLY, NEVER PRODUCT RTL: the register stage of rtl/cluster with a timing leak in ONE
+// place of the cluster, engine 1's answers: a word whose bit 0 is set leaves one cycle late. The lockstep bench
+// must see it (neg-cluster-ni-leak, plan 7.D).
 `default_nettype none
-module SsProbeReg (
+module SsClusterReg (
   input  var logic        i_clk,
   input  var logic        i_rst_n,
-  input  var logic        i_clr,
   input  var logic        i_valid,
   output var logic        o_ready,
   input  var logic [63:0] i_data_sec,
@@ -22,28 +21,39 @@ module SsProbeReg (
   logic        spare_last_q;
   logic        move;            // the first word is free, or leaves in this cycle
 
+  bit          leaky;
+  logic        v_q, held_q, hold;
+  initial begin
+    string me;
+    me    = $sformatf("%m");
+    leaky = 1'b0;
+    for (int i = 0; i + 8 < me.len(); i++) if (me.substr(i, i + 7) == "l_eng[1]") leaky = 1'b1;
+  end
+  assign hold    = leaky && v_q && !held_q && o_data_sec[0];       // THE LEAK
+  assign o_valid = v_q && !hold;
   assign o_ready = !spare_v_q;
-  assign move    = i_ready || !o_valid;
+  assign move    = (i_ready && o_valid) || !v_q;
+  always_ff @(posedge i_clk, negedge i_rst_n) begin
+    if (!i_rst_n) held_q <= 1'b0;
+    else held_q <= hold || (held_q && !move);
+  end
 
   always_ff @(posedge i_clk, negedge i_rst_n) begin
     if (!i_rst_n) begin
-      o_valid   <= 1'b0;
-      spare_v_q <= 1'b0;
-    end else if (i_clr) begin
-      o_valid   <= 1'b0;
+      v_q       <= 1'b0;
       spare_v_q <= 1'b0;
     end else if (move) begin
-      o_valid   <= spare_v_q || i_valid;
+      v_q       <= spare_v_q || i_valid;
       spare_v_q <= 1'b0;
     end else begin
-      o_valid   <= 1'b1;
+      v_q       <= 1'b1;
       spare_v_q <= spare_v_q || i_valid;
     end
   end
 
   always_ff @(posedge i_clk) begin
     if (o_ready) begin
-      spare_sec_q  <= i_data_sec;
+      spare_sec_q  <= i_data_sec & {64{i_valid}};
       spare_last_q <= i_last;
     end else begin
       spare_sec_q  <= spare_sec_q;
@@ -53,7 +63,7 @@ module SsProbeReg (
 
   always_ff @(posedge i_clk) begin
     if (move) begin
-      o_data_sec <= (spare_sec_q & {64{spare_v_q}}) | (i_data_sec & {64{!spare_v_q}});
+      o_data_sec <= (spare_sec_q & {64{spare_v_q}}) | (i_data_sec & {64{!spare_v_q && i_valid}});
       o_last     <= spare_v_q ? spare_last_q : i_last;
     end else begin
       o_data_sec <= o_data_sec;

@@ -24,6 +24,9 @@ source {./components/PF_XCVR_REF_CLK_C0.tcl}
 import_files -hdl_source {./SsPcieUser.sv}
 import_files -hdl_source {../../fpga/pcie/SsPcieIrq.sv}
 import_files -hdl_source {../../fpga/pcie/SsPcieTop.sv}
+import_files -hdl_source {../../rtl/cluster/SsCluster.sv}
+import_files -hdl_source {../../rtl/cluster/SsClusterEng.sv}
+import_files -hdl_source {../../rtl/cluster/SsClusterReg.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaAxiMux.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaC2h.sv}
 import_files -hdl_source {../../rtl/dma/SsDmaFetch.sv}
