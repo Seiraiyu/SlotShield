@@ -4,7 +4,8 @@
 // by its tag, because answers come out of order; every request must get exactly one.
 //   +test=mix     +jobs=N of KEYGEN, ENCAPS, DECAPS (one in four of them tampered), as fast as the card takes them
 //   +test=rate    the same with tready always high, and the cluster rate gate: mean cycles between answers, from
-//                 the first answer after 2 * N_ENG to the last, at most +limit
+//                 the first answer after 2 * N_ENG to the last, at most +limit. Every engine must have given a right
+//                 answer to each of the three operations
 //   +test=resets  mix, while engines are reset one by one at random moments: a job may be answered with
 //                 ST_ENGINE_FAULT, two words, and every other answer must be right
 //   +test=enable  mix, while engines are switched off and on; and with all off, every job gets ST_ENGINE_FAULT
@@ -67,6 +68,29 @@ module ss_cluster_tb #(
   int unsigned     k = 0;        // the word within the answer
   bit [31:0]       r_tag = 0;
   bit              r_flt = 0;
+  bit [7:0]        r_op = 0;
+  int unsigned     eng_of[bit [31:0]];   // which engine took a tag's job
+  int unsigned     n_op [8][3];          // right answers by engine: KEYGEN, ENCAPS, DECAPS
+  int unsigned     n_bad = 0;            // wrong words in the answer now arriving
+  always @(posedge clk) if (rst_n && u_dut.b_done_q)
+    for (int unsigned e = 0; e < N_ENG; e++) if (u_dut.b_sel_q[e]) eng_of[u_dut.b_tag_q] = e;
+
+  // The data registers between the banks and the DMA hold zero when no word is there.
+  logic [63:0]     left [N_ENG+1];
+  assign left[N_ENG] = u_dut.b_sec_q | u_dut.u_out.spare_sec_q | u_dut.u_out.o_data_sec;
+  generate
+    for (genvar gi = 0; gi < N_ENG; gi++) begin: l_left
+      assign left[gi] = u_dut.l_eng[gi].l_on.u_eng.ld_sec_q | u_dut.l_eng[gi].l_on.u_eng.u_out.spare_sec_q |
+                        u_dut.l_eng[gi].l_on.u_eng.u_out.o_data_sec;
+    end
+  endgenerate
+  task automatic check_left(input string at);
+    for (int unsigned e = 0; e <= N_ENG; e++) begin
+      `SS_CHECK(left[e] == '0, $sformatf("%s: %h stayed in the data registers of %s", at, left[e],
+                                         (e == N_ENG) ? "the cluster" : $sformatf("engine %0d", e)));
+    end
+  endtask
+
   always @(posedge clk) if (rst_n && !clr && rvalid && rready) begin
     if (k == 0) begin
       r_tag = rdata[63:32];
@@ -84,13 +108,24 @@ module ss_cluster_tb #(
         if (r_flt && rdata != 64'(ST_ENGINE_FAULT)) `SS_CHECK(0, "a fault answer's word 1 carries more than its status");
       end else if (k - 2 >= want[r_tag].nexp || rdata != want[r_tag].exp[64*(k-2) +: 64]) begin
         `SS_CHECK(0, $sformatf("tag %h op %0d: answer word %0d is %h", r_tag, want[r_tag].op, k, rdata));
+        n_bad = n_bad + 1;
       end
       if (rlast) begin
         `SS_CHECK(k == ((r_flt || want[r_tag].st != ST_OK) ? 1 : want[r_tag].nexp + 1),
                   $sformatf("tag %h op %0d: %0d words", r_tag, want[r_tag].op, k + 1));
+        r_op = want[r_tag].op;
         want.delete(r_tag);
         n_out = n_out + 1;
         if (r_flt) n_fault = n_fault + 1; else n_ok = n_ok + 1;
+        if (!r_flt && n_bad == 0) begin
+          case (r_op)
+            OP_KEYGEN: n_op[eng_of[r_tag]][0]++;
+            OP_ENCAPS: n_op[eng_of[r_tag]][1]++;
+            OP_DECAPS: n_op[eng_of[r_tag]][2]++;
+            default: ;
+          endcase
+        end
+        n_bad = 0;
         if (n_out == n_skip) t_first = cyc;
         t_last = cyc;
       end
@@ -218,7 +253,9 @@ module ss_cluster_tb #(
               tlast  = 1'b0;
               want.delete();
               k = 0;
+              n_bad = 0;
               repeat (600) @(negedge clk);
+              check_left("after a soft reset");
               for (int unsigned i = 0; i < 6; i++) one(i, 0);
               drain();
             end
@@ -259,6 +296,12 @@ module ss_cluster_tb #(
       $display("CLUSTER_RATE engines=%0d answers=%0d cycles=%0d mean=%0d limit=%0d", N_ENG, n_out - n_skip, t_last - t_first,
                (t_last - t_first) / (n_out - n_skip), limit);
       `SS_CHECK((t_last - t_first) <= limit * (n_out - n_skip), "the cluster rate gate");
+      for (int unsigned e = 0; e < N_ENG; e++) begin
+        $display("CLUSTER_OPS engine=%0d right answers: keygen=%0d encaps=%0d decaps=%0d", e, n_op[e][0], n_op[e][1], n_op[e][2]);
+        `SS_CHECK(n_op[e][0] != 0 && n_op[e][1] != 0 && n_op[e][2] != 0,
+                  $sformatf("engine %0d didn't answer each of the three operations", e));
+        `SS_CHECK_EQ(n_op[e][0] + n_op[e][1] + n_op[e][2], eng.jobs[e], "the bench's count and the engine's own");
+      end
     end
     if (test == "enable") begin            // every engine off: an answer at once, and it says so
       en = '0;
@@ -288,6 +331,7 @@ module ss_cluster_tb #(
     end
     repeat (700) @(negedge clk);
     `SS_CHECK_EQ(eng.busy, 0, "no engine is busy at the end");
+    check_left("at the end");
     tb_done();
   end
 endmodule

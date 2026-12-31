@@ -53,7 +53,7 @@ module SsClusterReg (
 
   always_ff @(posedge i_clk) begin
     if (o_ready) begin
-      spare_sec_q  <= i_data_sec;
+      spare_sec_q  <= i_data_sec & {64{i_valid}};
       spare_last_q <= i_last;
     end else begin
       spare_sec_q  <= spare_sec_q;
@@ -63,7 +63,7 @@ module SsClusterReg (
 
   always_ff @(posedge i_clk) begin
     if (move) begin
-      o_data_sec <= (spare_sec_q & {64{spare_v_q}}) | (i_data_sec & {64{!spare_v_q}});
+      o_data_sec <= (spare_sec_q & {64{spare_v_q}}) | (i_data_sec & {64{!spare_v_q && i_valid}});
       o_last     <= spare_v_q ? spare_last_q : i_last;
     end else begin
       o_data_sec <= o_data_sec;

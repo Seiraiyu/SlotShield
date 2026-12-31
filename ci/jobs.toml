@@ -1364,7 +1364,7 @@ sources = ["rtl/dma"]
 [job."mlkem-image"]
 lane    = "libero"
 sets    = ["manual"]
-timeout = "2h"
+timeout = "4h"
 app     = "mlkem-image"
 path    = "fpga/mlkem-image"
 sources = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/cluster", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
