@@ -26,7 +26,7 @@ module ss_cluster_ni_tb #(
   logic           ra, rb, va, vb, la, lb;
   logic [7:0]     erst = '0;
   ssDmaPkg::eng_t ea, eb;
-  int unsigned    cycles = 0, bad = 0, differ = 0, n_in = 0, n_out = 0;
+  int unsigned    cycles = 0, bad = 0, differ = 0, n_in = 0, n_out = 0, n_fault = 0, k = 0;
   bit [31:0]      tag = 32'h4E49_0000;
 
   always #5 clk = ~clk;
@@ -55,6 +55,8 @@ module ss_cluster_ni_tb #(
     end
     if (va && rready) begin
       if (qa != qb) differ = differ + 1;
+      if (k == 1 && qa[7:0] == ST_ENGINE_FAULT) n_fault = n_fault + 1;
+      k = la ? 0 : k + 1;
       if (la) n_out = n_out + 1;
     end
   end
@@ -82,7 +84,7 @@ module ss_cluster_ni_tb #(
   endtask
 
   initial begin
-    bit [255:0]     d, z, z2, m1, m2, k;
+    bit [255:0]     d, z, z2, m1, m2, kk;
     bit [8*EKB-1:0] ek;
     bit [8*DKB-1:0] dk, dk2;
     bit [8*CTB-1:0] c1, c2;
@@ -96,8 +98,8 @@ module ss_cluster_ni_tb #(
     for (int unsigned q = 0; q < keys; q++) begin
       d = rand32(); z = rand32(); z2 = rand32(); m1 = rand32(); m2 = rand32();
       ss_golden_mlkem768_keygen(d, z, ek, dk);
-      ss_golden_mlkem768_encaps(ek, m1, c1, k);
-      ss_golden_mlkem768_encaps(ek, m2, c2, k);
+      ss_golden_mlkem768_encaps(ek, m1, c1, kk);
+      ss_golden_mlkem768_encaps(ek, m2, c2, kk);
       pair(OP_KEYGEN, (8*MAXB)'({z, d}), (8*MAXB)'({z2, d}), 64);                              // z
       pair(OP_ENCAPS, (8*MAXB)'({m1, ek}), (8*MAXB)'({m2, ek}), EKB + 32);                     // m
       pair(OP_DECAPS, (8*MAXB)'({c1, dk}), (8*MAXB)'({c2, dk}), DKB + CTB);                    // another m's c
@@ -112,6 +114,7 @@ module ss_cluster_ni_tb #(
       dk2[8*(DKB - 64)] ^= 1'b1;
       pair(OP_DECAPS, (8*MAXB)'({c1, dk}), (8*MAXB)'({c1, dk2}), DKB + CTB);                   // a dk that fails its hash check
       if (q == keys / 2) begin
+        `SS_CHECK(ea.busy[0] && eb.busy[0], "engine 0 has a job when it is reset");
         erst = 8'd1;
         @(negedge clk);
         erst = '0;
@@ -119,10 +122,12 @@ module ss_cluster_ni_tb #(
     end
     while (n_out != n_in) @(negedge clk);
     repeat (700) @(negedge clk);
-    $display("CLUSTER_NI engines=%0d jobs=%0d cycles=%0d differ_cycles=%0d words_that_differ=%0d", N_ENG, n_in, cycles, bad, differ);
+    $display("CLUSTER_NI engines=%0d jobs=%0d cycles=%0d differ_cycles=%0d words_that_differ=%0d faults=%0d", N_ENG, n_in, cycles, bad, differ,
+             n_fault);
     `SS_CHECK_EQ(bad, 0, "the two clusters' handshakes and engine status match on every cycle");
     `SS_CHECK(differ > 100 * keys, "the two clusters' answers differ: the secrets did");
     `SS_CHECK(cycles > 10_000, "the comparison ran");
+    `SS_CHECK(n_fault >= 1 && n_fault <= 2, $sformatf("the reset engine's one or two jobs were answered with ST_ENGINE_FAULT: %0d", n_fault));
     tb_done();
   end
 endmodule

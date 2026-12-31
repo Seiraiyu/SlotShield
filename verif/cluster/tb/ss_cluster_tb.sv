@@ -8,7 +8,9 @@
 //                 answer to each of the three operations
 //   +test=errors  bad magic, version, op and length between good jobs
 //   +test=slow    DEADLINE too short for DECAPS: those are answered with ST_ENGINE_FAULT and the engines go off
+// Bound to every engine: ss_cluster_rst_check, what its banks hold when it is reset alone.
 `include "ss_tb_defs.svh"
+`include "ss_mlkem_checks.svh"
 
 module ss_cluster_tb #(
   parameter int unsigned N_ENG    = 8,
@@ -80,6 +82,15 @@ module ss_cluster_tb #(
                         u_dut.l_eng[gi].l_on.u_eng.u_out.o_data_sec;
     end
   endgenerate
+  int unsigned     c_rst [N_ENG+1];     // engine resets, a running sum
+  assign c_rst[0] = 0;
+  generate
+    for (genvar gi = 0; gi < N_ENG; gi++) begin: l_rst
+      `SS_CLUSTER_RST_CHECK(a, u_dut.l_eng[gi].l_on.u_eng)
+      assign c_rst[gi+1] = c_rst[gi] + a_resets;
+    end
+  endgenerate
+
   task automatic check_left(input string at);
     for (int unsigned e = 0; e <= N_ENG; e++) begin
       `SS_CHECK(left[e] == '0, $sformatf("%s: %h stayed in the data registers of %s", at, left[e],
@@ -267,6 +278,8 @@ module ss_cluster_tb #(
     end
     repeat (700) @(negedge clk);
     `SS_CHECK_EQ(eng.busy, 0, "no engine is busy at the end");
+    $display("CLUSTER engine resets checked: %0d", c_rst[N_ENG]);
+    if (test == "slow") `SS_CHECK(c_rst[N_ENG] >= 3 * N_ENG, "ss_cluster_rst_check saw every deadline's reset");
     check_left("at the end");
     tb_done();
   end

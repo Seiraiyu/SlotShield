@@ -16,7 +16,19 @@
   `SS_MLKEM_CHECKS_AT(P, TOP, TOP.rst_e_n_q, TOP.u_load.st_q != 2'd0, TOP.u_load.o_we && (TOP.u_load.o_addr == 9'd0), NOWIPE, NOROLE)
 
 // One engine of a cluster (plan 7.D): TOP is an SsClusterEng. Its loader is outside and its banks have a reset of their own.
+// Declares P``_resets too: ss_cluster_rst_check's count of this engine's own resets.
+`define SS_CLUSTER_RST_CHECK(P, TOP) \
+  int unsigned P``_resets; \
+  ss_cluster_rst_check P``_rst ( \
+    .clk(clk), .rst_b_n(TOP.rst_b_n_q), .rst_e_n(TOP.rst_e_n_q), \
+    .in_held({TOP.u_banks.in_q[1] == 2'd2, TOP.u_banks.in_q[0] == 2'd2}), \
+    .in_ok({TOP.u_banks.in_err_q[1] == ssMlkemPkg::ST_OK, TOP.u_banks.in_err_q[0] == ssMlkemPkg::ST_OK}), \
+    .loading(TOP.act_q), .poison(TOP.poison_q), .ld_we(TOP.ld_we_q), .ld_addr(TOP.ld_addr_q), \
+    .out_held({TOP.u_banks.out_q[1] == 2'd2, TOP.u_banks.out_q[0] == 2'd2}), \
+    .out_we({TOP.u_banks.l_bank[1].owe, TOP.u_banks.l_bank[0].owe}), .o_resets(P``_resets));
+
 `define SS_CLUSTER_ENG_CHECKS(P, TOP) \
+  `SS_CLUSTER_RST_CHECK(P, TOP) \
   `SS_MLKEM_CHECKS_AT(P, TOP, TOP.rst_b_n_q, TOP.act_q, TOP.ld_we_q && !TOP.act_q, 1'b0, 1'b0)
 
 `define SS_MLKEM_CHECKS_AT(P, TOP, RSTB, LOADING, LDFIRST, NOWIPE, NOROLE) \

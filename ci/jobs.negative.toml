@@ -692,7 +692,7 @@ expect     = "fail"
 expect_log = "KAT_WIRE"
 top      = "ss_mlkem_sys_tb"
 tb       = "verif/mlkem/sys/ss_mlkem_sys_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/cluster", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/cluster", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/cluster/tb/ss_cluster_rst_check.sv"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
@@ -739,3 +739,18 @@ sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fi
 include  = ["verif/common"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
 plusargs = ["+ni_keys=4"]
+
+# cluster-junk with a word that jobs do use replaced too: the answers must come out wrong.
+[job."neg-cluster-junk-live"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "30m"
+trace    = false
+expect   = "fail"
+expect_log = "answer word"
+top      = "ss_cluster_tb"
+tb       = "verif/cluster/tb/ss_cluster_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem/SsMlkemBanks.sv", "rtl/mlkem/SsMlkemClrGate.sv", "rtl/mlkem/SsMlkemCmp.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemCodec.sv", "rtl/mlkem/SsMlkemEngine.sv", "rtl/mlkem/SsMlkemHashIo.sv", "rtl/mlkem/SsMlkemLoad.sv", "rtl/mlkem/SsMlkemPolyFile.sv", "rtl/mlkem/SsMlkemSeeds.sv", "rtl/mlkem/SsMlkemSend.sv", "rtl/mlkem/SsMlkemSeq.sv", "rtl/mlkem/SsMlkemTop.sv", "rtl/mlkem/SsMlkemWords.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/ssMlkemProgPkg.sv", "verif/cluster/junk/SsMlkemBuf.sv", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mix", "+jobs=12", "+junk_live=1"]

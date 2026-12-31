@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The system tests (plan 5.C). ss_mlkem_sys_base_test sets up host memory, reads BAR0's ID, brings the
 // rings up, runs body(), then requires: every KAT job checked, everything posted finished (HEADs, byte
-// counts and STATUS, ss_dma_host::finish), every wipe the engine owed done, and the
-// slot port checker to have been watching.
+// counts and STATUS, ss_dma_host::finish), every wipe the engine owed done, the
+// slot port checker to have been watching, and every engine to have done its part (check_engines).
 
 // 200_000_000 default units = 20M cycles of the 10-unit clock; the bench's watchdog stops at 25M.
 localparam time SS_SYS_TIMEOUT = 200_000_000;
@@ -53,6 +53,28 @@ class ss_mlkem_sys_base_test extends ss_base_test;
     `uvm_info("ROLE", $sformatf("role checker: %0d cycles with a slot write", req_vif.role_writes), UVM_LOW)
   endfunction
 
+  // A cluster that sent every job to one engine would give right answers too. So each engine must have answered
+  // at least a quarter of its fair share since the last soft reset (ENG_JOBS), and written its polynomial slots.
+  task check_engines();
+    uvm_reg_data_t   n, j;
+    longint unsigned sum = 0, jobs [8];
+    env.host.rd(env.host.rm.eng_count, n);
+    ss_check(n == 2, $sformatf("%0d engines", n));
+    for (int unsigned k = 0; k < n && k < 8; k++) begin
+      env.host.rd(env.host.rm.eng_jobs[k], j);
+      jobs[k] = j;
+      sum += j;
+    end
+    for (int unsigned k = 0; k < n && k < 8; k++) begin
+      ss_check(jobs[k] > 0 && 4 * n * jobs[k] >= sum,
+               $sformatf("engine %0d answered %0d of the last %0d jobs", k, jobs[k], sum));
+      ss_check(req_vif.eng_writes[k] > 1000,
+               $sformatf("engine %0d: %0d cycles with a slot write", k, req_vif.eng_writes[k]));
+      `uvm_info("ENGINE", $sformatf("engine %0d: %0d of the last %0d jobs, %0d cycles with a slot write", k, jobs[k], sum,
+                                    req_vif.eng_writes[k]), UVM_LOW)
+    end
+  endtask
+
   virtual task run_phase(uvm_phase phase);
     phase.raise_objection(this);
     ss_kat_require_golden();
@@ -68,6 +90,7 @@ class ss_mlkem_sys_base_test extends ss_base_test;
     body();
     env.drv.wait_idle();
     env.drv.hold();
+    check_engines();
     env.host.finish(env.drv.cmin, env.drv.cmax);
     check_wipes();
     check_roles();
@@ -305,6 +328,7 @@ class ss_mlkem_sys_engines_test extends ss_mlkem_sys_base_test;
                                    N_JOBS, a0, a1, env.sb.n_fault, env.sb.n_overtook), UVM_LOW)
     env.sb.may_fault = 1'b0;
     env.drv.hold();
+    ss_check(req_vif.eng_resets >= N_RESETS, $sformatf("ss_cluster_rst_check saw %0d resets", req_vif.eng_resets));
     env.host.expect_reg(rm.eng_faults, 0, "a host's reset is no fault");
     env.host.expect_reg(rm.eng_status, 0, "neither engine is off");
     env.drv.go();

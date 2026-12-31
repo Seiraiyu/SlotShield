@@ -112,17 +112,20 @@ module ss_mlkem_sys_tb #(
     else begin $error("a stream still valid after soft reset"); `SS_CHECK(0, "soft reset empties the streams") end
 
   // The engine as the image has it: who owns what, and the wipes.
-  int unsigned c_wipes [N_ENG+1], c_owed [N_ENG+1], c_writes [N_ENG+1], c_overlap [N_ENG+1];   // running sums
+  int unsigned c_wipes [N_ENG+1], c_owed [N_ENG+1], c_writes [N_ENG+1], c_overlap [N_ENG+1], c_rst [N_ENG+1];   // running sums
   assign c_wipes[0]   = 0;
   assign c_owed[0]    = 0;
   assign c_writes[0]  = 0;
   assign c_overlap[0] = 0;
+  assign c_rst[0]     = 0;
   for (genvar ge = 0; ge < N_ENG; ge++) begin: l_chk
     `SS_CLUSTER_ENG_CHECKS(a, u_user.u_cluster.l_eng[ge].l_on.u_eng)
     assign c_wipes[ge+1]   = c_wipes[ge] + a_wipes;
     assign c_owed[ge+1]    = c_owed[ge] + a_owed;
     assign c_writes[ge+1]  = c_writes[ge] + a_writes;
     assign c_overlap[ge+1] = c_overlap[ge] + a_overlap;
+    assign c_rst[ge+1]     = c_rst[ge] + a_resets;
+    always @(a_writes) req_if.eng_writes[ge] = a_writes;
   end
   always @(c_wipes[N_ENG] or c_owed[N_ENG]) begin
     req_if.wipe_done = c_wipes[N_ENG];
@@ -130,6 +133,7 @@ module ss_mlkem_sys_tb #(
   end
   always @(c_writes[N_ENG]) req_if.role_writes = c_writes[N_ENG];
   always @(c_overlap[N_ENG]) req_if.overlaps = c_overlap[N_ENG];
+  always @(c_rst[N_ENG]) req_if.eng_resets = c_rst[N_ENG];
 
   // A hard stop past the UVM phase timeout (20M cycles).
   ss_tb_watchdog #(.MAX_CYCLES(25_000_000)) u_wd (.i_clk(clk));
