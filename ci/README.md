@@ -3627,9 +3627,19 @@ UVM negatives (18):
 |---|---|---|
 | `$sscanf` or `$fscanf` into a bit or part select or a packed member (RyuSimAlt #1086) | nothing is stored | fix planned |
 | `$cast` into a select, or into an element of a queue, dynamic or associative array (RyuSimAlt #1087) | returns 1, stores nothing. This also hits UVM's `uvm_field_*` macros on arrays of objects | fix planned |
-| a write in place to a queue, dynamic or associative array inside a struct that is itself an element of one (`sb[id].q.push_back(x)`), or to a nested struct member there (`a[0].in.b = 7`) | the write is lost | **not fixed** |
+| a write in place to a queue, dynamic or associative array inside a struct that is itself an element of one (`sb[id].q.push_back(x)`), or to any member of a nested struct there (`a[0].in.b = 7`) when that nested struct itself holds a string, a class handle or a queue (RyuSimAlt #1091). Nested structs of vectors, fixed arrays or reals are right | the write is lost | **not fixed** |
 
 For the last one, copy the element, change the copy and write it back: `t = sb[k]; t.q.push_back(x); sb[k] = t;`.
+
+**More RyuSim issues checked on 2026-12-31.** This was reading and searching only, with no runs: `main` at abc2324, ss 7.D's branch at 0baf739 and the vendored uvm-core.
+
+| Issue | What it is | Used by us |
+|---|---|---|
+| RyuSimAlt #1085, open | `?:` on whole unpacked arrays with an x condition returns the false operand; elements that differ should become x | **no.** No `?:` in our RTL, our benches or uvm-core picks between whole unpacked arrays; the candidates were scalars and packed vectors |
+| RyuSimAlt #1088, closed as not a fault | an `output` argument bound to a select is stored at the index as it is after the call. The standard doesn't say which index counts, so there is no fix in any version | **no.** Our calls with a select there go to the golden model's C functions (`ss_golden_fips202_tb`, `ss_keccak_core_tb`, 7.D's `ss_cluster_tb`), which can't change the index |
+| RyuSimAlt #1089, open | `$sscanf` and `$fscanf` store x bits into 2-state variables | **no.** We call neither. uvm-core calls `$sscanf` for plusargs and in the `uvm_field_*` macros, and we use neither those plusargs nor those macros. An x also needs an x or z digit in the string |
+| RyuSimAlt #1084, open | a mailbox `get` or `peek` into a container element stores nothing | **no.** No mailboxes |
+| RyuSimAlt #930, fix planned in 2.4.4 | a formal `p_` hides a field or signal `p`, so `p = p_` does nothing | **no.** uvm-core has the shape once, in `process_container_c` (`uvm_misc.svh:728`), but that is compiled only with `UVM_USE_PROCESS_CONTAINER`, which nothing in this repo defines |
 
 ## ss CT.A results
 
