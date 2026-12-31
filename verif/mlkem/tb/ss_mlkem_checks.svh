@@ -13,6 +13,13 @@
 `define SS_MLKEM_CHECKS_SVH
 
 `define SS_MLKEM_CHECKS(P, TOP, NOWIPE, NOROLE) \
+  `SS_MLKEM_CHECKS_AT(P, TOP, TOP.rst_e_n_q, TOP.u_load.st_q != 2'd0, TOP.u_load.o_we && (TOP.u_load.o_addr == 9'd0), NOWIPE, NOROLE)
+
+// One engine of a cluster (plan 7.D): TOP is an SsClusterEng. Its loader is outside and its banks have a reset of their own.
+`define SS_CLUSTER_ENG_CHECKS(P, TOP) \
+  `SS_MLKEM_CHECKS_AT(P, TOP, TOP.rst_b_n_q, TOP.act_q, TOP.ld_we_q && !TOP.act_q, 1'b0, 1'b0)
+
+`define SS_MLKEM_CHECKS_AT(P, TOP, RSTB, LOADING, LDFIRST, NOWIPE, NOROLE) \
   int unsigned P``_wipes, P``_owed, P``_writes, P``_overlap; \
   int unsigned P``_w [5]; \
   int unsigned P``_o [5]; \
@@ -20,7 +27,7 @@
   logic [ssMlkemPkg::N_SLOTS-1:0] P``_z; \
   assign P``_wipes = P``_w[0] + P``_w[1] + P``_w[2] + P``_w[3] + P``_w[4]; \
   assign P``_owed  = P``_o[0] + P``_o[1] + P``_o[2] + P``_o[3] + P``_o[4]; \
-  assign P``_inside[0] = (TOP.u_load.st_q != 2'd0); \
+  assign P``_inside[0] = (LOADING); \
   assign P``_inside[1] = (TOP.u_eng.u_seq.st_q == 3'd3) || (TOP.u_eng.u_seq.st_q == 3'd4); \
   assign P``_inside[2] = TOP.u_send.out_q; \
   assign P``_inside[3] = (TOP.u_banks.in_q[0] == 2'd0) || (TOP.u_banks.in_q[1] == 2'd0); \
@@ -39,12 +46,12 @@
     .o_wipes(P``_w[0]), .o_owed(P``_o[0])); \
   for (genvar g = 0; g < 2; g++) begin: P``_bank \
     ss_mlkem_wipe_check #(.WHAT("input bank")) u_in ( \
-      .clk(clk), .rst_n(TOP.rst_e_n_q), .en((TOP.u_banks.in_q[g] == 2'd0) && !(NOWIPE)), \
+      .clk(clk), .rst_n(RSTB), .en((TOP.u_banks.in_q[g] == 2'd0) && !(NOWIPE)), \
       .addr(TOP.u_banks.iw_q[g]), .zero(TOP.u_banks.l_bank[g].iwe && (TOP.u_banks.l_bank[g].iwd_sec == '0)), \
-      .used(TOP.u_load.o_we && (TOP.u_load.o_addr == 9'd0) && (TOP.u_banks.ld_q == 1'(g))), \
+      .used((LDFIRST) && (TOP.u_banks.ld_q == 1'(g))), \
       .owe(TOP.u_banks.l_bank[g].resp), .o_wipes(P``_w[1 + g]), .o_owed(P``_o[1 + g])); \
     ss_mlkem_wipe_check #(.WHAT("output bank")) u_out ( \
-      .clk(clk), .rst_n(TOP.rst_e_n_q), .en((TOP.u_banks.out_q[g] == 2'd0) && !(NOWIPE)), \
+      .clk(clk), .rst_n(RSTB), .en((TOP.u_banks.out_q[g] == 2'd0) && !(NOWIPE)), \
       .addr(TOP.u_banks.ow_q[g]), .zero(TOP.u_banks.l_bank[g].owe && (TOP.u_banks.l_bank[g].owd_sec == '0)), \
       .used(TOP.u_eng.u_seq.o_job_begin && (TOP.u_banks.ex_q == 1'(g))), \
       .owe(TOP.u_banks.l_bank[g].sent), .o_wipes(P``_w[3 + g]), .o_owed(P``_o[3 + g])); \
