@@ -786,13 +786,23 @@ why() { # why <name> <times> <lost: yes|no> <none|hogs|servers|clients>
     H=
     case $4 in
       hogs) x=0; while [ $x -lt $((CPUS * 2)) ]; do sh -c 'while :; do :; done' & H="$H $!"; x=$((x + 1)); done ;;
-      servers | clients)
-        ( sleep 3; while :; do
-            nap 500 5000
-            if [ "$4" = servers ]; then p=$(workers); else p=$(why_clients); fi
-            echo "PAUSE $4 $(date +%s.%N | cut -c1-14) $(echo $p)"
-            kill -STOP $p 2>/dev/null; sleep 2.5; kill -CONT $p 2>/dev/null
-          done ) & H=$! ;;
+      servers | clients) # aim: the pause begins 0 to 25 ms after a server sees a handshake begin, at most once in 6 s
+        n0=$(($(wc -l < "$R/logs/error.log") + 1))
+        ( tail -n "+$n0" -f "$R/logs/error.log" & T=$!; trap 'kill $T; exit' TERM; wait $T ) > "$W/tail" 2>/dev/null & TL=$!
+        ( last=0 seen=0
+          while :; do
+            m=$(grep -cE 'Initial packet|soft reset' "$W/tail")
+            now=$(date +%s)
+            if [ "$m" -gt $seen ] && [ $((now - last)) -ge 6 ]; then
+              nap 0 25
+              if [ "$4" = servers ]; then p=$(workers); else p=$(why_clients); fi
+              kill -STOP $p 2>/dev/null; echo "PAUSE $4 $(date +%s.%N | cut -c1-14) $(echo $p)"
+              sleep 2.5; kill -CONT $p 2>/dev/null; last=$(date +%s)
+              m=$(grep -cE 'Initial packet|soft reset' "$W/tail")
+            fi
+            seen=$m
+            sleep 0.005
+          done ) & H="$! $TL" ;;
     esac
     echo "WHY case=$1 lost=$3 with=$4 round=$j cpus=$CPUS of $(nproc) load=$(cut -d' ' -f1-3 /proc/loadavg | tr ' ' /) start=$(date +%s.%N | cut -c1-14)"
     tunnel "$1 $j" 20
@@ -810,14 +820,10 @@ vpnwhy() {
   CPUS=${CPUS:-$(nproc)}
   [ "$CPUS" -le 8 ] || CPUS=8
   echo "WHY cpu.max=$(cat /sys/fs/cgroup/cpu.max 2>&1) nproc=$(nproc)"
-  why calm 1 no none
-  why stop-servers 2 no servers
-  why stop-servers-lost 2 yes servers
-  why stop-clients 2 no clients
-  why stop-clients-lost 2 yes clients
-  why hogs 3 no hogs
-  why hogs-lost 3 yes hogs
-  why calm-lost 4 yes none
+  why aim-clients 5 no clients
+  why aim-clients-lost 5 yes clients
+  why aim-servers 4 no servers
+  why aim-servers-lost 4 yes servers
 }
 
 split
