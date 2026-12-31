@@ -33,6 +33,7 @@ The tools compare the card's cycle counts with a model of the engine, so **tools
 |---|---|---|
 | **build 1050** (`mlkem-image`, on the kit since plan 5.D) | one micro-op at a time; a decaps takes about 16,700 cycles | **commit `995d18e`**, the last one on `main` before plan 7.B |
 | an image built from `main` after plan 7.B | overlapped; a decaps takes about 7,730 cycles | the commit the image was built from |
+| **builds 1083 and 1086** (ss 7.C and 7.D, for plan 7.E) | overlapped; 1086 has eight | any later commit with the same engine and UAPI 5: plan 7.E's |
 
 With tools from a later `main`, a good card with build 1050 looks broken:
 - `ssmlkem-kat` fails every job that ran: it compares each answer word for word with the model, `sample_cycles` and `job_cycles` included.
@@ -40,9 +41,18 @@ With tools from a later `main`, a good card with build 1050 looks broken:
 
 The answers themselves (keys, ciphertexts) are the same with both engines, and the job format, the registers and the driver interface didn't change. So the driver, `libslotshield` and the OpenSSL provider work with either image.
 
+## A session on the kit
+
+`kit-session.sh` sends a list of bench runs from any box with `suya`, one at a time, with a read-only preflight before each. It stops at the first one that doesn't pass, and it starts none that might not end within the slot. Get the project coxswain's go for the slot first: bc2 is shared.
+
+    export KIT_COMMIT=<40 hex, pushed> KIT_LOGS=<a directory> KIT_UNTIL=2027-01-05T14:00   # UTC
+    bash sw/bench/kit-session.sh drv:1086:300:einfo drv:1086:300:kat vfio:1086:600:nist
+
+The head of the script lists the kinds of steps. `KIT_LOGS/runs.txt` gets each run's id and the sha256 of its log.
+
 ## Checks
 
-`bench-build` (host lane, `pr`; `ci/host/bench-build.sh`) does eleven things on every PR:
+`bench-build` (host lane, `pr`; `ci/host/bench-build.sh`) does twelve things on every PR:
 1. regenerates `sw/include/ssdma_regs.h` and compares it with the committed copy;
 2. builds with `-Werror`;
 3. runs `ssdma-test`;
@@ -53,7 +63,8 @@ The answers themselves (keys, ciphertexts) are the same with both engines, and t
 8. runs `ssmlkem-kat` in every mode on the fake engine, and requires it to fail on a loopback card;
 9. runs `run-mlkem-kat.sh`'s modes against fakes;
 10. compares `fpga/mlkem-image`'s `components/` and `constraints/` with `fpga/pcie`'s: they are copies, and must not drift;
-11. runs `kit-run_test.sh`: every check of the guard has a case that must fail.
+11. runs `kit-run_test.sh`: every check of the guard has a case that must fail;
+12. runs `kit-session_test.sh`.
 
 No hardware is involved. The VFIO path first ran on the kit in plan 4.C; `ssmlkem-kat` has run there in every mode in plan 5.D (`docs/hw/runs/hw-505-528.md`).
 

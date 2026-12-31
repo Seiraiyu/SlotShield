@@ -3,21 +3,23 @@
 # SPDX-License-Identifier: Apache-2.0
 # kit-session.sh: a session on the kit, from any box with suya (plan 7.E). It sends one bench run at a time, with a
 # read-only preflight before each, and stops at the first thing that isn't a pass.
-#   KIT_COMMIT=<40 hex> KIT_LOGS=<dir> kit-session.sh <step>...
+#   KIT_COMMIT=<40 hex> KIT_LOGS=<dir> KIT_UNTIL=<time> kit-session.sh <step>...
 # A step is one of
 #   prog:<build>:<sha256 of its .job>          gate on the hash, take the card off the bus, program, find it again
 #   drv:<build>:<seconds>:<mode>[:<word>...]   run-driver.sh <mode> with the driver, library and tool of KIT_COMMIT
 #   vfio:<build>:<seconds>:<mode>[:<arg>...]   run-mlkem-kat.sh <mode>
 #   pre:<build>                                the preflight alone
 # KIT_COMMIT must be on a branch or tag of the repository: Subaya checks it out on bc2 (suya hw run --script-ref), and
-# the root helper builds the driver from it. KIT_UNTIL=<HH:MM, UTC, today>: no step starts after that.
+# the root helper builds the driver from it. KIT_UNTIL=<YYYY-MM-DDTHH:MM, UTC> is the end of
+# the slot: a step starts only if its preflight and its own time limit still fit before it.
 # KIT_LOGS/runs.txt gets a line for each run: step, run id, end time, sha256 of the log. A dropped connection is not
 # a failed run: read `suya hw history` before anything is sent again. Its test is kit-session_test.sh.
 set -u
 export SUBAYA_PROJECT=360
 SUYA=${SUYA:-suya}
 C=${KIT_COMMIT:?} D=${KIT_LOGS:?}
-UNTIL=${KIT_UNTIL:-23:59}
+case ${KIT_UNTIL:-} in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]) ;; *) echo "KIT_STOP: KIT_UNTIL must be YYYY-MM-DDTHH:MM (UTC)"; exit 2 ;; esac
+UNTIL=$(date -u -d "$KIT_UNTIL" +%s) || exit 2
 mkdir -p "$D"
 case $C in *[!0-9a-f]*) echo "KIT_STOP: bad commit"; exit 2 ;; esac
 [ ${#C} = 40 ] || { echo "KIT_STOP: bad commit"; exit 2; }
@@ -55,7 +57,14 @@ pre() { # pre <build> <name>
 for s in "$@"; do
   IFS=: read -r kind b x y rest <<< "$s"
   name=$kind-$b${y:+-$y}${rest:+-${rest//:/-}}
-  if [[ $(date -u +%H:%M) > $UNTIL ]]; then stop "$name: it is past $UNTIL"; fi
+  case $kind in # the longest it can take, in seconds: the preflight, the scripts, and for prog the programming
+    pre) most=120 ;;
+    prog) most=1200 ;;
+    drv | vfio) case $x in '' | *[!0-9]*) stop "$s: no such step" ;; esac; most=$((120 + x + 180)) ;;
+    *) stop "$s: no such step" ;;
+  esac
+  now=$(date -u +%s)
+  if [ $((now + most)) -gt "$UNTIL" ]; then stop "$name: it may take $most s, and the slot ends in $((UNTIL - now)) s"; fi
   echo "== $s"
   pre "$b" "$name"
   was=$(last)
@@ -78,7 +87,6 @@ for s in "$@"; do
         --script "$(guard "kit_run kat-$y $x sh sw/bench/run-mlkem-kat.sh $y ${rest//:/ }")" > /dev/null 2>&1 || rc=$?
       keep "$name" "$was"
       pass "^KIT_RESULT step=kat-$y result=pass .*kernel_bad=0" '^SSBENCH_RESULT .*result=pass' || rc=1 ;;
-    *) stop "$s: no such step" ;;
   esac
   [ "$rc" = 0 ] || stop "$name (run $r)"
 done
