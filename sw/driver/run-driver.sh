@@ -40,7 +40,8 @@
 #             then in poll mode
 #   eload     (engine, release build; plan 7.E) jobs as fast as they go, every answer and cycle count compared:
 #             the equal mix in 4 processes for about a minute, in 1, and through the library's calls; then each
-#             operation alone. min=N: fail if the first of these is under N jobs/s
+#             operation alone. min=N: fail if the first of these is under N jobs/s.
+#             engines=N (escale too): fail if the image has another number of engines
 #   elat      (engine, release build; plan 7.E) 20,000 single calls of each operation, one at a time, with the
 #             histogram, and every time in alone-<op>.txt; idle-0.txt and
 #             idle-1.txt are the host's idle states before and after. The median must be under 150 us
@@ -342,6 +343,25 @@ count() { # count <completed|irqs> <file>: a counter of the driver's, from slots
   sed -n "s/^submitted.* $1 \([0-9]*\).*/\1/p" "$OUT/$2"
 }
 
+engines_word() { # takes engines=N out of $OPTS (the helper's drv-load doesn't know it) and puts N into $ENGINES
+  ENGINES= o=
+  for w in $OPTS; do
+    case $w in
+      engines=[1-8]) ENGINES=${w#engines=} ;;
+      engines=*) fin fail engines_option ;;
+      *) o="$o $w" ;;
+    esac
+  done
+  OPTS=$o
+}
+
+engines_are() { # with engines=N, on a debug build: the image has N engines, or its figures would go under a wrong name
+  if [ -z "$ENGINES" ]; then return; fi
+  tool engine-count engines || fin fail engines
+  add "image_engines=$(figure tool-engine-count.txt count)"
+  if [ "$(figure tool-engine-count.txt count)" != "$ENGINES" ]; then fin fail engine_count; fi
+}
+
 said() { # said <name> <times> <what a result line must hold>: a run that did less than it should have isn't a pass
   if [ "$(grep -cE "^SSLIB_RESULT $3( .*)? errors=0\$" "$OUT/tool-$1.txt")" != "$2" ]; then fin fail "$1_count"; fi
 }
@@ -509,7 +529,8 @@ figure() { # figure <file> <name>: a figure of a tool's result line
   sed -n "s/^SSLIB_RESULT .* $2=\([0-9][0-9]*\).*/\1/p" "$OUT/$1" | tail -n 1
 }
 
-eload() { # eload: OPTS may hold min=<jobs per second>
+eload() { # eload: OPTS may hold min=<jobs per second> and engines=<N>
+  engines_word
   min=0 opts=
   for w in $OPTS; do
     case $w in
@@ -519,9 +540,15 @@ eload() { # eload: OPTS may hold min=<jobs per second>
       *) opts="$opts $w" ;;
     esac
   done
-  OPTS=$opts # the helper's drv-load knows no min
   IMG=2
   lib
+  if [ -n "$ENGINES" ]; then # only a debug build can ask the card, and the figures are the release build's
+    OPTS="$opts debug"
+    info
+    engines_are
+    unload
+  fi
+  OPTS=$opts # the helper's drv-load knows no min
   info
   tool stream-4 --procs 4 stream 1500000 || fin fail stream_4
   r=$(figure tool-stream-4.txt jobs_per_s)
@@ -572,9 +599,11 @@ needs_debug() { case " $OPTS " in *" debug "*) ;; *) fin fail "${MODE}_needs_deb
 
 escale() {
   needs_debug
+  engines_word
   IMG=2
   lib
   info
+  engines_are
   tool engines engines || fin fail engines
   tool scale scale 5000 || fin fail scale
   tool scale-decaps scale 3000 decaps || fin fail scale_decaps
@@ -745,7 +774,7 @@ case $MODE in
     kats kat_after_reset
     ;;
   *)
-    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|idle|handback|kat|chains|statuses|emodes|ereset|eload|elat|escale|estrike|ehold|ct-a|ct-b|ct-c|ct-dec|ct-enc|tls-<step> <commit> [poll] [debug] [seed=N] [min=N] [stack=...] [deb=...]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|idle|handback|kat|chains|statuses|emodes|ereset|eload|elat|escale|estrike|ehold|ct-a|ct-b|ct-c|ct-dec|ct-enc|tls-<step> <commit> [poll] [debug] [seed=N] [min=N] [engines=N] [stack=...] [deb=...]"
     exit 2
     ;;
 esac

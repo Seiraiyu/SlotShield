@@ -86,7 +86,12 @@ expect "chains: so does a chain too few" 1 "cases_wanted=20"
 echo 's/ cases=64 / cases=32 /' > "$T/fewer"
 run engine resets 2
 expect "resets: and a round too few" 1 "cases_wanted=64"
+echo 's/ cases=4 / cases=3 /' > "$T/fewer"
+run engine red
+expect "red: and a job too few" 1 "cases_wanted=4"
 rm "$T/fewer"
+run engine red
+expect "red: two bad jobs and two good ones" 0 "mode=red result=pass"
 run loopback nist
 expect "nist on a loopback image fails" 1 "detail=ssmlkem-kat"
 run v2 enum

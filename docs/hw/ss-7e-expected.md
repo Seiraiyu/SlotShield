@@ -8,7 +8,7 @@ Written on 2026-12-31, before anything has run on the image with eight engines (
 
 | Figure | Read from | Threshold | What follows |
 |---|---|---|---|
-| The mix, 4 processes | `mix_jobs_per_s` of `eload`, median of three | 115,000 or more | the claim of 100,000 holds with the margin the design asks for |
+| The mix, 4 processes | `mix_jobs_per_s` of `eload`, median of three; no single run is judged | 115,000 or more | the claim of 100,000 holds with the margin the design asks for |
 | | | 100,000 to 115,000 | the claim holds, without the margin. The coxswain decides about a 125 MHz build |
 | | | **under 100,000** | the claim isn't met. It goes to David |
 | Latency of a lone call | `p50_us` of `elat`, each operation, each run | **150 µs or more** | the claim isn't met. It goes to David. The script fails the run too |
@@ -38,7 +38,7 @@ At another rate R the limit is 1,000,000/(H·R). More than that means that the h
 
 **`estrike` (session 3).** `wrong=0` everywhere, `failed_jobs=0` for `engine-resets-idle`, `most_on_one` at most 2. `unsure` is quoted with it: the failed jobs that met more than one reset. That test can't see a reset that fails one job of its own engine and one of another engine.
 
-**`ereset` (session 3).** One card reset in five is aimed at the first 4 µs of the traffic. `under_5us` should be about 2,000 of 10,000. In run 743 it was 3.
+**`ereset` (session 3).** One card reset in five follows a submission of only 1 to 8 jobs, within about 5 µs of the doorbell. `under_5us` should be about 2,000 of 10,000. In run 743 it was 3. This isn't cover for what RyuSimAlt #1014 hides from `ss_dma_tb`: that stays with `dma-plain-reset` on a fixed RyuSim.
 
 ## What these sessions can't show
 

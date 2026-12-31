@@ -677,6 +677,14 @@ expect "eload: under the minimum fails it, after every measurement" 1 "detail=be
 run eload "$A"
 expect "eload: without a minimum it only records" 0 "result=pass" "min=0"
 rm "$T/rate"
+run eload "$A" engines=2
+expect "eload: counts the engines on a debug build first" 0 "result=pass" "image_engines=2" "mix_jobs_per_s=120000"
+check "eload: and measures on the release build" "$(grep '^drv-load' "$T/calls" | tr '\n' ';')" "drv-load $A debug;drv-load $A;"
+run eload "$A" engines=8
+expect "eload: an image with another number of engines fails it" 1 "detail=engine_count" "image_engines=2"
+check "eload: before anything is measured" "$(grep -c stream "$T/tool-calls")" 0
+run eload "$A" engines=x
+expect "eload: a number of engines that is no number" 1 "detail=engines_option"
 run eload "$A" min=x
 expect "eload: a minimum that is no number" 1 "detail=eload_min"
 run eload "$A" debug
@@ -702,6 +710,10 @@ echo 0 > "$T/engine1"
 run chains "$A" debug
 expect "chains debug: an engine that did nothing fails it" 1 "detail=an_engine_did_nothing"
 rm "$T/engine1"
+run escale "$A" debug engines=8
+expect "escale: an image with another number of engines fails it" 1 "detail=engine_count" "image_engines=2"
+run escale "$A" debug engines=2
+expect "escale: with the right one it passes" 0 "result=pass" "image_engines=2" "scale=0"
 run escale "$A" debug
 expect "escale: passes" 0 "result=pass" "scale=0" "scale-decaps=0"
 run estrike "$A" debug

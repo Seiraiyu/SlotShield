@@ -693,7 +693,7 @@ static int dbg_reset(ss_ctx *c) {
   return ioctl(ss_fd(c), SS_IOC_DBG_RESET) ? -errno : 0;
 }
 
-/* reset: n times, 64 jobs go in (all keygens three times in four, for their long answers), up to 48 come back and are replaced, and within 200 us, while the
+/* reset: n times, 64 jobs go in, or one to eight in every fifth round, which is reset at once (all keygens three times in four, for their long answers), up to 48 come back and are replaced, and within 200 us, while the
    engine works, the driver is told to recover. 21 more jobs follow at once. Every job must come back
    exactly once. One in flight at the reset may fail EIO; any other must carry its own golden answer,
    so a stale or mixed answer shows. The driver must count exactly n resets: an answer from before a
@@ -708,11 +708,11 @@ static int m_reset(ss_ctx *c, unsigned long n) {
   if (n == 0 || engine_only(c, "reset") || ss_info(c, &a)) return result("reset", "", 1);
   if (ss_gold_init(seed)) return result("golden", "", 1);
   for (i = 0; i < n && rd.errors == 0; i++) {
-    int first = i % 5 == 0; /* aimed at the first 4 us of the traffic, which the other rounds hardly ever meet */
+    int first = i % 5 == 0; /* aimed at the first 5 us or so after the doorbell, which the other rounds hardly ever meet */
     unsigned k = first ? 0 : (unsigned)(xs(&s) % 49);
     round_start();
     rd.keygens = i % 4 != 3;
-    if (round_send(c, LOAD)) break;
+    if (round_send(c, first ? 1 + (unsigned)(xs(&s) % 8) : LOAD)) break; /* 64 take several doorbells, and the card starts at the first */
     t0 = now_ns();
     if (round_reap(c, k) || round_send(c, k)) break;
     spin_ns(xs(&s) % (first ? 4000 : 200000));
@@ -748,9 +748,9 @@ static int m_reset(ss_ctx *c, unsigned long n) {
            (unsigned long long)(b.timeouts - a.timeouts), b.inflight, b.flags);
     rd.errors++;
   }
-  /* The time from the round's first jobs, accepted by the driver, to the order to reset. ss_dma_tb's resets come
-     61 to 400 cycles into the traffic (0.6 to 4 us), and RyuSim 2.4.3 cuts that wait short (RyuSimAlt #1014).
-     So one round in five aims there, and under_5us counts all that came so early */
+  /* The time from the return of the submission to the order to reset. The card has the doorbell a little before that.
+     One round in five aims at the first 5 us or so, and under_5us counts all that came so early. This is no cover for
+     what RyuSimAlt #1014 keeps ss_dma_tb from reaching: that needs dma-plain-reset on a fixed RyuSim */
   if (early * 10 < i) {
     printf("CHECK FAILED only %lu of %lu resets came within 5 us of the first jobs\n", early, i);
     rd.errors++;

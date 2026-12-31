@@ -99,7 +99,7 @@ or a tool is stuck inside the kernel (state D) and can't be ended. The next run 
 | `statuses` | engine | bad jobs get the right engine status, and the good jobs after them are right |
 | `emodes` | engine | encaps rate and latency with interrupts, then with polling, and the engine's cycles |
 | `ereset` (needs `debug`) | engine | 100 clients killed and 10,000 resets, all with jobs in flight, then `kat` |
-| `eload` (refuses `debug`) | engine | ss 7.E: jobs per second with every answer compared: an equal mix in 4 processes (`min=N` fails the run below N), in 1, through library calls, and each operation alone |
+| `eload` (refuses `debug`) | engine | ss 7.E: jobs per second with every answer compared: an equal mix in 4 processes (`min=N` fails the run below N, `engines=N` on an image with another number of engines), in 1, through library calls, and each operation alone |
 | `elat` (refuses `debug`; also with `poll`) | engine | ss 7.E: 20,000 single library calls of each operation, and how often the CPUs slept |
 | `escale` (needs `debug`) | cluster | ss 7.E: 1 engine, then 2, up to all |
 | `ehold` (needs `debug`) | cluster | ss 7.E: throughput, latency and CPU time a job at a hold-off of 0, 10, 20 and 50 us. The CPU time is that of the debug driver, and `eload` and `elat` measure the release one: don't put them in one table without saying so |
