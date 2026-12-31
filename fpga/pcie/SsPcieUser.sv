@@ -17,8 +17,13 @@ module SsPcieUser (
   output var logic        o_tvalid,
   input  var logic        i_tready,
   output var logic [63:0] o_tdata_sec,
-  output var logic        o_tlast
+  output var logic        o_tlast,
+  input  var logic [7:0]  i_eng_en,     // SsDmaRegs' ENG_* registers (ss 7.D)
+  input  var logic [7:0]  i_eng_rst,
+  output var ssDmaPkg::eng_t o_eng
 );
+  assign o_eng = '0;                    // no engines: ENG_COUNT reads 0
+
   SsDmaLoop #(
     .DEPTH(2048),
     .AW(11)

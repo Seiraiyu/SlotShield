@@ -179,6 +179,9 @@ module SsPcieTop (
 
   // SsPcieUser sits between SsDmaTop's H2C and C2H streams. dma_clr is the soft reset, which empties
   // it with the channels.
+  ssDmaPkg::eng_t eng;       // ss 7.D: the engine registers; 0 from the loopback
+  logic [7:0]     eng_en;
+  logic [7:0]     eng_rst;
   logic h2c_tvalid;
   logic h2c_tready;
   logic h2c_tlast;
@@ -413,6 +416,9 @@ module SsPcieTop (
     .i_c2h_tdata_sec(c2h_tdata_sec),
     .i_c2h_tlast(c2h_tlast),
     .o_clr(dma_clr),
+    .i_eng(eng),
+    .o_eng_en(eng_en),
+    .o_eng_rst(eng_rst),
     .o_irq(dma_irq)
   );
 
@@ -429,7 +435,10 @@ module SsPcieTop (
     .o_tvalid(c2h_tvalid),
     .i_tready(c2h_tready),
     .o_tdata_sec(c2h_tdata_sec),
-    .o_tlast(c2h_tlast)
+    .o_tlast(c2h_tlast),
+    .i_eng_en(eng_en),
+    .i_eng_rst(eng_rst),
+    .o_eng(eng)
   );
 
   // ss 6.B: o_irq to an MSI (SsPcieIrq.sv).
