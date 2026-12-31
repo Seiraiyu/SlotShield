@@ -3613,7 +3613,7 @@ card and use it again. These are host runs on Subaya, on the card fake. The kit 
 [`docs/hw/runs/hw-ss-8d.md`](../docs/hw/runs/hw-ss-8d.md). **The kit ran 35cfcc5** (tag `evidence/ss-8d-kit`), with the archive of run
 36034. The review then changed the test scripts, not the provider, and the final set ran at 502b7bc.
 Then ss 7.C came in (driver, library, interface version 4), and what that touches ran again at 800f1be. Both
-are on the tag `evidence/ss-8d-kit-2`. Task 11's earlier commits are on `evidence/ss-8d-t11`.
+are on the tag `evidence/ss-8d-kit-2`. Part 2 (5d14ce4) is the code for the full session, which runs its whole set again. Task 11's earlier commits are on `evidence/ss-8d-t11`.
 
 | Job | Run | Commit | Log sha256 | Result |
 |---|---|---|---|---|
@@ -3677,6 +3677,26 @@ are on the tag `evidence/ss-8d-kit-2`. Task 11's earlier commits are on `evidenc
 | `bench-build` (with ss 7.C) | 36206 | 800f1be | `7339312ce40a5d45bbd07c051c8a4fc0e9c10d8db978f9e5baeb993fb3d6c971` | pass |
 | `reuse-lint` (with ss 7.C) | 36208 | 800f1be | `7cc11449462cef29a5c61c4cd3e9e427a9e7a9edb40d40e3c45c049870efaf1e` | pass |
 | `secret-scan` (with ss 7.C) | 36209 | 800f1be | `02536368da6b7ca429811f19e029203dd8041163cfabd72f9737ef59bf67c929` | pass |
+| `prov-secrets` (part 1, with ss 7.C) | 36266 | ac69725 | `c03f0ac14780d5b81371e25af9023ee6b462d3b495cd653f5328432c01ca20a4` | pass |
+| `prov-mutants` (part 1, with ss 7.C) | 36267 | ac69725 | `c6d70d3e81e0f253f9e50f0afafbd73e61de0f4aeebe35334d20d411475b8ef9` | pass |
+| `tls-negative` (part 1, with ss 7.C) | 36265 | ac69725 | `41735f760f508ed58e5d7a2e7ee1d7cd25aadae3f6de65f6feb80582012b08e1` | pass |
+| `tls-interop` (part 1, with ss 7.C) | 36264 | ac69725 | `6bc7895dd8bdc8c15304eb16ffafd7c95eedfeb6711743bff60da26a930675e3` | pass |
+| `ct-harness` (part 1, with ss 7.C) | 36263 | ac69725 | `a216355ab9491d2bc0247da010bf1fe6a45e8f696f96cc3fd78c6acf81b3719a` | pass |
+| `tls-negative` (part 2, red) | 36291 | be0ac06 | `ea39f58093e99fdaea1bc7d14d78d0e7648a8a2d6a43fa40ef85ef871df59505` | fail, as expected: nothing in the log says that the card was away (2 of 160 checks) |
+| `prov-kat` (part 2) | 36290 | 5d14ce4 | `c84c2ed4195c2a8e96474d7b18b812786c218c29b108fe22dcc28762a454592a` | pass |
+| `prov-mutants` (part 2) | 36288 | 5d14ce4 | `a3eb5b7414e6ce8aad7a290ed8f18dd2114b97442608cb1ca2ad6c6c847eef76` | pass, 11 mutants caught |
+| `prov-secrets` (part 2) | 36302 | 5d14ce4 | `7e151e1b9b12e15879445ed26a1bc5c5d135011b542e0b565674c7b21ff1c0c7` | pass |
+| `tls-negative` (part 2) | 36289 | 5d14ce4 | `e117b1eb991b789261e8c7036f773df3cf400953b2e76ad46a78d953ab2dbd37` | pass |
+| `tls-kit` (part 2) | 36297 | 5d14ce4 | `0ccc2da438235d3e22c7b9af037ef1993e377c9eb171dfc5e1ff0321b9d9be46` | pass |
+| `tls-kit-apps` (part 2) | 36298 | 5d14ce4 | `3a87fe540dea9dae663a2dc9754c849a3d133aa411847035cd12b4e1e7ed09ef` | pass |
+| `tls-apps` (part 2) | 36301 | 5d14ce4 | `f9270dfe0fe2f99f5b8b1418d2dfc0ef97cc7d586c576db191c6f1749cd353f7` | pass |
+| `tls-smoke` (part 2) | 36305 | 5d14ce4 | `0cf7a6f5aeba55bf4f8d09b32b2087dfca9b091daebe650ae4d6351b95c4fbc7` | pass |
+| `tls-interop` (part 2) | 36306 | 5d14ce4 | `6f1c89eeb4974a957bad98bc1eea49827001bc53683112ff2a4f61f1d99c5d7c` | pass |
+| `tls-stack` (part 2) | 36307 | 5d14ce4 | `ba14f810b10fc278344f3f5c8852dfb21d1c4833f9bcafc377fb5e075b3ede1c` | pass |
+| `ct-harness` (part 2) | 36311 | 5d14ce4 | `742e6a1466bca3af66f988c2ba07bbb59ff79e61a2271bd87fcef92f02d93707` | pass |
+| `disclosure-check` (part 2) | 36314 | 5d14ce4 | `eac2f3fda097ffb9a36e1706a55c4ae7d3b9f056bcb435e7bf9121d63139e500` | pass |
+| `reuse-lint` (part 2) | 36312 | 5d14ce4 | `a08748c1c15e0ae9c21176b1b0322923aee960614d207733a114c12c5234ffbf` | pass |
+| `secret-scan` (part 2) | 36313 | 5d14ce4 | `1c0a496a4a515e03426838a8d2dc2f22bd1db5793808a42a50c960d5c1fca286` | pass |
 
 `tls-apps` and `tls-kit-apps` are new and `nightly`. At the kit's commit they ran three times each, because `tls-apps` had
 failures that came and went while it was drafted (plan 1854, "What the draft runs showed"). `tls-kit-apps` ran three
