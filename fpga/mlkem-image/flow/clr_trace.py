@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 The SlotShield authors
 # SPDX-License-Identifier: Apache-2.0
-"""What can a soft reset of the engine still disturb? Answered from the netlist after place and route.
+"""What can a reset in the cluster still disturb? Answered from the netlist after place and route.
 
-    python3 fpga/mlkem-image/flow/clr_trace.py <SsPcieTop_ba.v from mlkem-image-async's artifact>
+    python3 fpga/mlkem-image/flow/clr_trace.py <SsPcieTop_ba.v from mlkem-image-async's artifact> [--open <k>]
 
-A soft reset clears the engine's flops through their reset pins, and what comes out of them then changes late
+A reset clears flops through their reset pins, and what comes out of them then changes late
 (rtl/mlkem/README.md, "The soft reset and the DMA"). SmartTime lists at most 2,000 such paths. This walks all
-of them: from the Q of every flop cleared by rst_e_n_q, through the logic, to the next flop, RAM or multiplier.
+of them: from the Q of every cleared flop, through the logic, to the next flop, RAM or multiplier. Two resets:
 
-  1. Outside the engine, with both outputs of SsMlkemClrGate held at 0, as they are while the reset is low:
-     only C2H's payload (data and last) may still be reached. Anything else fails.
-  2. Inside the engine: the registers without a reset, and the RAM pins, that can be reached. Printed, not
-     judged: read it against the README's list.
+  1. The soft reset clears the whole cluster. With both outputs of the cluster's SsMlkemClrGate held at 0, as
+     they are while rst_d_n_q is low, only two things outside the cluster may still be reached: C2H's payload
+     (data and last), and the register file's read data (a read of an ENG_* register in that very cycle).
+  2. Engine k's own reset (rst_e_n_q: a job past its deadline, or ENG_RESET) clears engine k and its Keccak core
+     while everything else runs on. With both outputs of its SsMlkemClrGate held at 0, only address and data
+     pins of its own banks' RAMs, and the data pins of the answer's word 1, may be reached outside them. So not
+     another engine, not the collector, not the DMA, and no state or enable of its own banks. One walk each.
 
-It also fails if a uSRAM is left anywhere but in the seed file and the polynomial slots: nothing else may rely
+It also fails if the copies of a reset register aren't fed alike (one_reset below), or if a uSRAM is left anywhere but in the seed files and the polynomial slots: nothing else may rely
 on reading one a cycle after a write (README, "Reading a word just written").
+
+--open <k> leaves engine k's gate open: the negative. It must fail, or the walk proves nothing.
 
 It is built to err towards reporting too much:
 
@@ -24,7 +29,7 @@ It is built to err towards reporting too much:
   - Carry chains pass everything on. So does a multiplier, registered or not: some of ours have no register
     between inputs and output.
   - It stops with an error at what it doesn't know: a table (.INIT) on any other type of cell, a statement it
-    can't read, a flop used as a latch, or a cell inside the engine that isn't listed in OUT.
+    can't read, a flop used as a latch, or a cell inside the cluster that isn't listed in OUT.
 
 So it can report a path that isn't there. It misses one only if a cell's function or outputs are written down
 wrong here, or if the netlist isn't the one that was programmed."""
@@ -32,9 +37,12 @@ import collections
 import re
 import sys
 
+CLUSTER = 'u_user/u_cluster/'
+WRAP = CLUSTER + 'l_eng[%d].l_on.u_eng/'          # SsClusterEng number k
 PAYLOAD = re.compile(r'^u_dma/u_c2h/u_infifo/(byp_(sec|last)_q\S* D|mem_(sec|last)\S* [AB]_DIN)$')
-USRAM = re.compile(r'^u_user/u_mlkem/u_eng/(u_words/u_seeds|u_pf)/')    # where a uSRAM may be
-GATES = ('u_user/u_mlkem/u_gate/tvalid_g', 'u_user/u_mlkem/u_gate/tready_g')
+RDATA = re.compile(r'^u_dma/u_regs/rdata_q\S* D$')
+BANK = re.compile(r'^u_banks/l_bank\[\d\]\.(u_[io]buf/\S* [AB]_(ADDR|DIN)|out_w1_sec_q\S* D)$')
+USRAM = re.compile(r'^u_user/u_cluster/l_eng\[\d\]\.l_on\.u_eng/u_eng/(u_words/u_seeds|u_pf)/')    # where a uSRAM may be
 OUT = {'ARI1_CC': ('S', 'Y', 'FCO', 'P', 'Y3', 'Y3A'), 'INV_BA': ('Y',), 'CFG4_IP_ABCD': ('Y', 'IPB', 'IPC', 'IPD'),
        'SLE_IP_EN': ('IPEN',), 'CC_CONFIG': ('CO', 'CC'), 'FCEND_BUFF_CC': ('CO',), 'GB': ('Y',), 'RGB': ('Y',),
        'SLE': ('Q',), 'RAM64x12_IP': ('R_DATA', 'ACCESS_BUSY'), 'RAM1K20_IP': ('A_DOUT', 'B_DOUT', 'ACCESS_BUSY'),
@@ -114,6 +122,7 @@ for n, (t, p) in cells.items():
             else:
                 load[x].append((n, k))
 val = {p['Y'][0]: int(t == 'VCC') for t, p in cells.values() if t in ('VCC', 'GND')}
+ties = dict(val)
 
 
 def value(x):
@@ -138,7 +147,9 @@ def table(n):
 
 
 def settle(nets0):
-    """Holds nets0 at 0 and works out what else is fixed by that."""
+    """Holds nets0 at 0 and works out what else is fixed by that. Forgets what the last call fixed."""
+    val.clear()
+    val.update(ties)
     todo = list(nets0)
     val.update(dict.fromkeys(todo, 0))
     while todo:
@@ -185,14 +196,28 @@ def walk(start):
     return end
 
 
-def reset_of(n):
-    """The flop or net at the root of flop n's reset, or None if it has no reset."""
-    x = cells[n][1]['ALn'][0]
-    if value(x) is not None:
-        return None
+def root(x):
+    """The cell or net that net x comes from, through clock buffers and inverters."""
     while x in drive and cells[drive[x]][0] in ('GB', 'RGB', 'INV_BA', 'CFG1'):
         x = cells[drive[x]][1]['A'][0]
     return drive.get(x, x)
+
+
+def reset_of(n):
+    """The flop or net at the root of flop n's reset, or None if it has no reset."""
+    x = cells[n][1]['ALn'][0]
+    return None if value(x) is not None else root(x)
+
+
+def one_reset(where):
+    """Synthesis may copy a reset register, and then one copy clears the flops and another closes the gate. The
+    copies in where must be fed alike (D, enable, clock, reset), so that they fall on the same clock edge."""
+    regs = [n for n in flops if re.match(re.escape(where) + r'\w*$', n)]
+    fed = {tuple(root(p[k][0]) if value(p[k][0]) is None else value(p[k][0]) for k in ('D', 'EN', 'SLn', 'CLK', 'ALn'))
+           for p in (cells[n][1] for n in regs)}
+    if len(fed) != 1:
+        fail(f'the copies of {where} are fed differently, or there are none: {regs} {fed}')
+    copies.append(f'{where}: {len(regs)}')
 
 
 def show(title, pins):
@@ -202,33 +227,71 @@ def show(title, pins):
         print(f'{c:6} {s}')
 
 
-for g in GATES:
-    if g not in cells or init[g] != 8 or not re.search('rst_e_n_q', cells[g][1]['B'][0]):
-        fail(f'{g} is not an AND with rst_e_n_q in this netlist')
+def gate(where, reset):
+    """The two output nets of the SsMlkemClrGate in where, after checking that it is an AND with reset."""
+    out = []
+    for g in (f'{where}u_gate/tvalid_g', f'{where}u_gate/tready_g'):
+        if g not in cells or init[g] != 8 or not any(re.search(reset, cells[g][1][k][0]) for k in 'AB'):
+            fail(f'{g} is not an AND with {reset} in this netlist')
+        out.append(cells[g][1]['Y'][0])
+    return out
+
+
+def q_of(flops):
+    return {cells[n][1]['Q'][0] for n in flops}
+
+
+opened = int(sys.argv[3]) if sys.argv[2:3] == ['--open'] else None
+engines = sorted({int(m[1]) for m in (re.match(re.escape(CLUSTER) + r'l_eng\[(\d)\]\.l_on\.', n) for n in cells) if m})
+if not engines or opened not in [None, *engines]:
+    fail(f'engines in this netlist: {engines}')
 rams = [n for n, (t, _) in cells.items() if t == 'RAM64x12_IP']
 if any(not USRAM.match(n) for n in rams):
-    fail(f'uSRAMs outside the seed file and the slots: {[n for n in rams if not USRAM.match(n)]}')
+    fail(f'uSRAMs outside the seed files and the slots: {[n for n in rams if not USRAM.match(n)]}')
 lsrams = sum(t == 'RAM1K20_IP' for t, _ in cells.values())
-print(f'{len(rams)} uSRAMs, all in the seed file and the slots; {lsrams} LSRAMs')
+print(f'{len(engines)} engines; {len(rams)} uSRAMs, all in the seed files and the slots; {lsrams} LSRAMs')
 flops = [n for n, (t, _) in cells.items() if t == 'SLE']
 if any(value(cells[n][1]['LAT'][0]) != 0 for n in flops):
     fail('a flop is used as a latch')
-reset = {n: reset_of(n) for n in flops}
-cleared = [n for n in flops if reset[n] and 'rst_e_n_q' in reset[n]]
-start = {cells[n][1]['Q'][0] for n in cleared}
-print(f'{len(cells)} cells, {len(flops)} flops, {len(cleared)} of them cleared by rst_e_n_q')
-inside = {e for e in walk(start) if e[0].startswith('u_user/u_mlkem/')}
-odd = sorted({f'{n} ({cells[n][0]})' for n, _ in inside if cells[n][0] not in OUT})
+odd = sorted({f'{n} ({t})' for n, (t, _) in cells.items() if n.startswith(CLUSTER) and t not in OUT})
 if odd:
-    fail(f'cells inside the engine that this script does not know: {odd}')
-is_flop = {e for e in inside if cells[e[0]][0] == 'SLE'}
-show('Inside the engine, flops without a reset', {e for e in is_flop if not reset[e[0]]})
-show('Inside the engine, RAM pins', {e for e in inside if cells[e[0]][0].startswith('RAM')})
-show('Inside the engine, multiplier pins (the paths go on through them)',
-     {e for e in inside if cells[e[0]][0] == 'MACC_IP'})
-settle(cells[g][1]['Y'][0] for g in GATES)
-outside = {e for e in walk(start) if not e[0].startswith('u_user/u_mlkem/')}
-show('Outside the engine, with the gate closed', outside)
-bad = sorted(f'{n} {k}' for n, k in outside if not PAYLOAD.match(f'{n} {k}'))
-print('\nCLR_TRACE', f'FAIL: not payload: {bad}' if bad else f'pass: {len(outside)} pins outside, all payload', f'({len(cleared)} cleared flops)')
+    fail(f'cells inside the cluster that this script does not know: {odd}')
+reset = {n: reset_of(n) for n in flops}
+bad, copies = [], []
+
+# ---- 1. the soft reset: every flop whose reset comes out of the cluster's own reset registers ----
+cleared = [n for n in flops if (reset[n] or '').startswith(CLUSTER)]
+roots = collections.Counter(re.sub(r'\[\d\]', '[]', reset[n]) for n in cleared)
+print(f'{len(cells)} cells, {len(flops)} flops, {len(cleared)} of them cleared by the soft reset, from {dict(roots)}')
+stray = sorted({r for r in map(reset.get, cleared) if not re.search(r'/rst_[bde]_n_q\w*$', r)})
+if stray:
+    fail(f'reset by something else than rst_b, rst_d or rst_e: {stray}')
+one_reset(CLUSTER + 'rst_d_n_q')
+settle(gate(CLUSTER, 'rst_d_n_q'))
+outside = {e for e in walk(q_of(cleared)) if not e[0].startswith(CLUSTER)}
+show('Soft reset: outside the cluster, with its gate closed', outside)
+bad += [f'soft reset: {n} {k}' for n, k in outside if not PAYLOAD.match(f'{n} {k}') and not RDATA.match(f'{n} {k}')]
+
+# ---- 2. each engine's own reset ----
+total = 0
+for e in engines:
+    here = WRAP % e
+    mine = [n for n in cleared if re.match(re.escape(here) + r'rst_e_n_q\w*$', reset[n])]
+    if len(mine) < 1000 or not all(n.startswith((here + 'u_eng/', here + 'u_keccak/')) for n in mine):
+        fail(f'engine {e}: rst_e_n_q clears {len(mine)} flops, and must clear the engine and its Keccak core only')
+    one_reset(here + 'rst_e_n_q')
+    one_reset(here + 'rst_b_n_q')
+    shut = gate(here, 'rst_e_n_q')
+    settle([] if e == opened else shut)
+    out = {p for p in walk(q_of(mine)) if not p[0].startswith((here + 'u_eng/', here + 'u_keccak/'))}
+    total += len(out)
+    if e == engines[0] or e == opened:
+        show(f'Engine {e} reset ({len(mine)} flops cleared): outside the engine, gate {"open" if e == opened else "closed"}', out)
+    else:
+        print(f'\nEngine {e} reset ({len(mine)} flops cleared): {len(out)} pins outside the engine')
+    bad += [f'engine {e}: {n} {k}' for n, k in out if not (n.startswith(here) and BANK.match(f'{n[len(here):]} {k}'))]
+
+print('\nReset registers and their copies, each fed alike:', '; '.join(copies))
+print('\nCLR_TRACE', f'FAIL: {len(bad)} pins that must not be reached: {sorted(bad)[:20]}' if bad else
+      f'pass: {len(engines)} engines, {len(outside)} pins outside the cluster, {total} outside the engines, all allowed')
 sys.exit(bool(bad))
