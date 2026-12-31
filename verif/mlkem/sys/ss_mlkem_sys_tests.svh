@@ -287,7 +287,7 @@ class ss_mlkem_sys_engines_test extends ss_mlkem_sys_base_test;
     env.host.expect_reg(rm.eng_status, 0, "neither busy nor off");
     env.drv.go();
     // 1
-    env.sb.may_fault = 1'b1;
+    env.sb.may_fault = 1'b0;
     fork
       jobs(N_JOBS);
       begin
