@@ -57,6 +57,7 @@ struct ssdma_fake {
                                                  an engine that is on; and ENG_JOBS. No engine ever misses a deadline */
   int miscount; /* knob (plan 7.E): ENG_JOBS counts every 8th answer twice */
   int harsh;    /* knob: an engine reset fails three jobs, one more than the engine can hold */
+  int neighbour; /* knob: an engine reset fails a job of the next engine too */
   uint64_t rds;      /* register reads so far */
   int irq_line;     /* |(IRQ_PEND & IRQ_EN) after the last change */
   uint64_t msi, msi_seen;

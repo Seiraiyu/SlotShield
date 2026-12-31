@@ -36,6 +36,7 @@ EOS
 cat > "$T/bin/kat" <<EOS
 #!/bin/sh
 shift 4 # --bdf and --group
+if [ -e "\$FAKE/fewer" ]; then "$D/ssmlkem-kat" --fake "\$(cat "\$FAKE/card")" --vectors "$V" "\$@" | sed "\$(cat "\$FAKE/fewer")"; exit 0; fi
 exec "$D/ssmlkem-kat" --fake "\$(cat "\$FAKE/card")" --vectors "$V" "\$@"
 EOS
 chmod +x "$T/bin/helper" "$T/bin/journal" "$T/bin/kat"
@@ -72,6 +73,20 @@ else
 fi
 run engine resets 2
 expect "resets: soft resets with a job in the card" 0 "loop_resets=0"
+run engine nist
+expect "nist: all 167 cases" 0 "mode=nist result=pass"
+run engine chains 5
+expect "chains: four cases for each of 5" 0 "mode=chains result=pass"
+echo 's/ cases=167 / cases=166 /' > "$T/fewer"
+run engine nist
+expect "nist: a case too few fails it, though nothing was wrong" 1 "cases_wanted=167"
+echo 's/ cases=20 / cases=16 /' > "$T/fewer"
+run engine chains 5
+expect "chains: so does a chain too few" 1 "cases_wanted=20"
+echo 's/ cases=64 / cases=32 /' > "$T/fewer"
+run engine resets 2
+expect "resets: and a round too few" 1 "cases_wanted=64"
+rm "$T/fewer"
 run loopback nist
 expect "nist on a loopback image fails" 1 "detail=ssmlkem-kat"
 run v2 enum

@@ -281,6 +281,8 @@ static void fk_wr(void *ctx, uint32_t off, uint64_t v) {
       f->eng_rst = v & 0xffu;
       for (int k = 0; k < 8; k++)
         if (v >> k & 1u && f->eng_en >> k & 1u) f->eng_hit[k] = f->harsh ? 3 : 2; /* its two input banks were full */
+      for (uint32_t k = 0; f->neighbour && k < f->eng_count; k++)
+        if (v >> k & 1u) f->eng_hit[(k + 1) % f->eng_count] = 1;
     }
     return;
   }

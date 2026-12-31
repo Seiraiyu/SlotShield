@@ -398,6 +398,11 @@ static void t_traffic(void) {
   T(ss_struck_enough(1, 100, 60, 36) && !ss_struck_enough(1, 100, 60, 35), "library: nine in ten resets of a busy engine fail a job");
   T(ss_struck_enough(1, 100, 90, 9) && !ss_struck_enough(1, 100, 91, 20) && !ss_struck_enough(1, 100, 101, 100),
     "library: one reset in ten must meet a busy engine");
+  T(ss_struck_ok(SS_STRUCK_RAW, 100, 0, 150, 150) && !ss_struck_ok(SS_STRUCK_RAW, 100, 0, 150, 149) && !ss_struck_ok(SS_STRUCK_RAW, 100, 0, 89, 89),
+    "raw: every failed job is an ENGINE_FAULT answer that a program got, and there are enough");
+  T(ss_struck_ok(SS_STRUCK_LIB, 100, 60, 36, 0) && !ss_struck_ok(SS_STRUCK_LIB, 100, 60, 35, 0), "library: its programs see no ENGINE_FAULT");
+  T(ss_struck_ok(SS_STRUCK_IDLE, 100, 100, 0, 0) && !ss_struck_ok(SS_STRUCK_IDLE, 100, 100, 1, 1), "an engine without jobs: its reset fails none");
+  T(ss_blame_ok(2, 50, 100) && !ss_blame_ok(3, 0, 100) && !ss_blame_ok(2, 51, 100), "a reset fails two jobs at most, and half of them can be told");
   T(ss_gold_init(7) == 0, "the golden model and the engine's program agree on 21 jobs");
   T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 48 && o.good[1] == 16 && o.good[2] == 16 && o.good[3] == 16 && !o.bad && !o.fault,
     "raw: 48 right answers, 16 of each operation");
@@ -471,11 +476,15 @@ static struct {
   ss_ctx *c;
   uint8_t *out[64];
   int tag, twice;
+  unsigned long unfilled; /* bytes of answer buffers that weren't filled before their job was sent */
 } mix;
 static int mx_info(void *b, struct ss_info *i) { return (void)b, ss_info(mix.c, i); }
 static int mx_submit(void *b, const struct ss_job *j, unsigned n) {
   (void)b;
-  for (unsigned i = 0; i < n; i++) mix.out[j[i].user_tag % 64] = (uint8_t *)(uintptr_t)j[i].out;
+  for (unsigned i = 0; i < n; i++) {
+    const uint8_t *o = mix.out[j[i].user_tag % 64] = (uint8_t *)(uintptr_t)j[i].out;
+    for (unsigned b = 0; b < SS_RSP_MAX; b++) mix.unfilled += o[b] != 0xa5;
+  }
   return ss_submit(mix.c, j, n);
 }
 static int mx_reap(void *b, struct ss_cpl *o, unsigned max, unsigned min, uint64_t ns) {
@@ -503,6 +512,10 @@ static void t_mixups(void) {
   w.lib = 0;
   w.here = ss_open_backend(&ops, &mix);
   T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 48 && o.bad == 0, "raw: 48 right answers through a second backend");
+  w.n = 200; /* so that each buffer is used again */
+  mix.unfilled = 0;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 200 && mix.unfilled == 0, "raw: the whole answer buffer is filled before each job");
+  w.n = 48;
   mix.tag = 1;
   T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 47 && o.bad == 1, "raw: another job's tag is an error");
   mix.twice = 1;

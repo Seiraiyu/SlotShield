@@ -42,8 +42,8 @@
 #             the equal mix in 4 processes for about a minute, in 1, and through the library's calls; then each
 #             operation alone. min=N: fail if the first of these is under N jobs/s
 #   elat      (engine, release build; plan 7.E) 20,000 single calls of each operation, one at a time, with the
-#             histogram, and every time in alone-<op>.txt; then the same with every CPU kept from sleeping, in
-#             alone-awake-<op>.txt. idle-*.txt are the host's idle states before and after each. The median must be under 150 us
+#             histogram, and every time in alone-<op>.txt; idle-0.txt and
+#             idle-1.txt are the host's idle states before and after. The median must be under 150 us
 #   escale    (engine, debug; plan 7.E) the mix with 1 engine on, then 2, up to all; decaps alone likewise
 #   estrike   (engine, debug; plan 7.E) single engines reset under full traffic: 10,000 with raw jobs, 10,000
 #             with library calls, 4,000 so far apart that each failed job has one reset to blame, and 8,000 on an
@@ -342,6 +342,15 @@ count() { # count <completed|irqs> <file>: a counter of the driver's, from slots
   sed -n "s/^submitted.* $1 \([0-9]*\).*/\1/p" "$OUT/$2"
 }
 
+said() { # said <name> <times> <what a result line must hold>: a run that did less than it should have isn't a pass
+  if [ "$(grep -cE "^SSLIB_RESULT $3( .*)? errors=0\$" "$OUT/tool-$1.txt")" != "$2" ]; then fin fail "$1_count"; fi
+}
+
+kats() { # kats <detail>: every NIST case, all 167
+  tool kat kat || fin fail "$1"
+  said kat 1 'mode=kat cases=167'
+}
+
 irq_check() { # irq_check <name>: did the jobs since info come back by interrupt?
   # The driver's thread also reaps every 10 ms, so with a dead interrupt every answer is right, only
   # late. At most one interrupt a job; fewer when completions share one, but at least one for two
@@ -523,6 +532,7 @@ eload() { # eload: OPTS may hold min=<jobs per second>
     tool "stream-$w" --procs 4 stream 250000 "$w" || fin fail "stream_$w"
   done
   tool info-after info || fin fail info_after
+  add "eload_jobs=$(($(count completed tool-info-after.txt) - $(count completed tool-info.txt))) eload_irqs=$(($(count irqs tool-info-after.txt) - $(count irqs tool-info.txt)))"
   if [ "${r:-0}" -lt "$min" ]; then fin fail below_min; fi
 }
 
@@ -546,10 +556,6 @@ elat() {
   idle_states 0
   tool alone --out "$OUT" alone 20000 || fin fail alone
   idle_states 1
-  mkdir -p "$OUT/awake"
-  tool alone-awake --out "$OUT/awake" --awake 1 alone 20000 || fin fail alone_awake
-  for w in keygen encaps decaps; do mv "$OUT/awake/alone-$w.txt" "$OUT/alone-awake-$w.txt" 2> /dev/null; done # out/* is what a run keeps
-  idle_states 2
   irq_check alone
   median_ok tool-alone.txt
 }
@@ -585,7 +591,7 @@ estrike() {
   tool strike-apart engine-resets-apart 4000 || fin fail engine_resets_apart
   tool strike-idle engine-resets-idle 8000 || fin fail engine_resets_idle
   engines_worked
-  tool kat kat || fin fail kat_after_resets
+  kats kat_after_resets
 }
 
 ehold() {
@@ -712,9 +718,9 @@ case $MODE in
     ;;
   handback) lib; handback ;;
   einfo) IMG=2; lib; info ;;
-  kat) IMG=2; lib; info; tool kat kat || fin fail kat; irq_check kat ;;
-  chains) IMG=2; lib; info; tool chains procs 8 chains 12500 || fin fail chains; engines_worked ;;
-  statuses) IMG=2; lib; info; tool statuses statuses || fin fail statuses ;;
+  kat) IMG=2; lib; info; kats kat; irq_check kat ;;
+  chains) IMG=2; lib; info; tool chains procs 8 chains 12500 || fin fail chains; said chains 8 'mode=chains chains=12500'; engines_worked ;;
+  statuses) IMG=2; lib; info; tool statuses statuses || fin fail statuses; said statuses 1 'mode=statuses checks=12' ;;
   emodes) IMG=2; lib; modes 20000 2000; tool cycles cycles 200 || fin fail cycles ;;
   eload) eload ;;
   elat) elat ;;
@@ -736,7 +742,7 @@ case $MODE in
     info
     tool kill kill 100 || fin fail kill
     tool reset reset 10000 || fin fail reset
-    tool kat kat || fin fail kat_after_reset
+    kats kat_after_reset
     ;;
   *)
     echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|idle|handback|kat|chains|statuses|emodes|ereset|eload|elat|escale|estrike|ehold|ct-a|ct-b|ct-c|ct-dec|ct-enc|tls-<step> <commit> [poll] [debug] [seed=N] [min=N] [stack=...] [deb=...]"

@@ -62,7 +62,7 @@ while :; do
   case $1 in
     --seed) echo "$2" >> "$FAKE/seeds"; shift 2 ;;
     --out) case $* in *" ct "*) echo samples > "$2/ct-$4.raw" ;; *" alone "*) for w in keygen encaps decaps; do echo "$w $2" > "$2/alone-$w.txt"; done ;; esac; shift 2 ;; # their captures
-    --procs | --awake) o="$o${1#--}=$2 "; shift 2 ;;
+    --procs) o="$o${1#--}=$2 "; shift 2 ;;
     *) break ;;
   esac
 done
@@ -96,7 +96,7 @@ case $m in
     if [ -e "$FAKE/engine" ]; then im=2; fi
     # the driver's counters: probe's job, and after a kat the 167 jobs more in kat-count
     n="1 0"
-    if grep -qE '^(kat|ct|alone)' "$FAKE/tool-calls"; then
+    if grep -qE '^(kat|ct|alone|procs=4 stream)' "$FAKE/tool-calls"; then
       if [ "$dm" = 2 ]; then n="168 167"; else n="168 0"; fi
       if [ -e "$FAKE/kat-count" ]; then n=$(cat "$FAKE/kat-count"); fi
     fi
@@ -119,6 +119,11 @@ case $m in
     echo "SSLIB_RESULT mode=alone errors=0" ;;
   engines) for k in 0 1; do echo "engine $k: on faults=0 jobs=$((k * $(cat "$FAKE/engine1" 2> /dev/null || echo 5) + 1 - k))"; done; echo "SSLIB_RESULT mode=engines count=2 errors=0" ;;
   times*) echo "SSLIB_RESULT mode=$m wd_jobs=0 wd_missed=$(cat "$FAKE/wd" 2> /dev/null || echo 0) errors=0" ;;
+  kat) echo "SSLIB_RESULT mode=kat cases=$(cat "$FAKE/kat-cases" 2> /dev/null || echo 167) checks=295 errors=0" ;;
+  statuses) echo "SSLIB_RESULT mode=statuses checks=$(cat "$FAKE/checks" 2> /dev/null || echo 12) errors=0" ;;
+  procs)
+    if [ "$3" = chains ]; then for k in $(seq "$(cat "$FAKE/chain-procs" 2> /dev/null || echo 8)"); do echo "SSLIB_RESULT mode=chains chains=$(cat "$FAKE/chain-n" 2> /dev/null || echo "$4") checks=9 errors=0"; done; fi
+    echo "SSLIB_RESULT mode=procs errors=0" ;;
   *) echo "SSLIB_RESULT mode=$m errors=0" ;;
 esac
 EOF
@@ -465,6 +470,16 @@ expect "einfo: the engine image, poll" 0 "result=pass" "info=0"
 run chains "$A"
 expect "chains: 8 processes" 0 "result=pass" "chains=0"
 check "chains: 100,000 chains in 8 processes" "$(tail -n 1 "$T/tool-calls")" "procs 8 chains 12500"
+short() { # short <mode> <file> <figure>: every result says errors=0, and one of them did less than it should have
+  echo "$3" > "$T/$2"
+  run "$1" "$A"
+  expect "$1: $2 $3 fails it" 1 "detail=$1_count" "$1=0"
+  rm "$T/$2"
+}
+short kat kat-cases 166
+short chains chain-procs 7
+short chains chain-n 1250
+short statuses checks 11
 run statuses "$A"
 expect "statuses: the engine's statuses" 0 "result=pass" "statuses=0"
 check "statuses: the tool's call" "$(tail -n 1 "$T/tool-calls")" "statuses"
@@ -653,7 +668,7 @@ expect "info: the engine image where loopback is expected fails it" 1 "detail=in
 
 # plan 7.E: the cluster's modes
 run eload "$A" min=100000
-expect "eload: the mix, one process, the library, each operation" 0 "result=pass" "mix_jobs_per_s=120000 min=100000" "stream-decaps=0"
+expect "eload: the mix, one process, the library, each operation" 0 "result=pass" "mix_jobs_per_s=120000 min=100000" "stream-decaps=0" "eload_jobs=167 eload_irqs=167"
 check "eload: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;procs=4 stream 1500000;procs=1 stream 500000;procs=4 calls 250000;procs=4 stream 250000 keygen;procs=4 stream 250000 encaps;procs=4 stream 250000 decaps;info;"
 check "eload: drv-load gets no min" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
 echo 99999 > "$T/rate"
@@ -667,14 +682,15 @@ expect "eload: a minimum that is no number" 1 "detail=eload_min"
 run eload "$A" debug
 expect "eload: refused with debug" 1 "detail=eload_needs_release"
 run elat "$A"
-expect "elat: as it comes, then awake" 0 "result=pass" "alone=0" "alone-awake=0" "alone_jobs=167"
-for w in keygen encaps decaps awake-keygen awake-encaps awake-decaps; do
+expect "elat: single calls" 0 "result=pass" "alone=0" "alone_jobs=167"
+for w in keygen encaps decaps; do
   check "elat: a hash of alone-$w.txt" "$(sed -n "s/^SSDRV_CAPTURE name=alone-$w.txt .*sha256=//p" "$T/out.txt")" "$(sha256sum < "$T/run/out/alone-$w.txt" | cut -d' ' -f1)"
 done
-check "elat: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;alone 20000;awake=1 alone 20000;info;"
+check "elat: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;alone 20000;info;"
 echo 150.0 > "$T/p50"
 run elat "$A"
 expect "elat: a median of 150 us fails it" 1 "detail=median"
+check "elat: and the medians are printed all the same" "$(grep -c "^ALONE .* p50_us=150.0 " "$T/out.txt")" 3
 rm "$T/p50"
 for w in escale estrike ehold; do
   run $w "$A"

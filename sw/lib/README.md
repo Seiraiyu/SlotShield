@@ -31,7 +31,7 @@ The modes that test errors and recovery:
 | `reset N` | after each of N resets at a random moment, the jobs in flight end with `EIO` and the next ones are right. Fails if too few resets found a job, or a half-written answer | engine image, debug driver |
 | `recover` | with completions held (`SS_IOC_DBG_HOLD`), the jobs in flight time out, the card resets once and the rest complete | loopback image, debug driver |
 | `stream N [OP]`, `calls N [OP]` | N jobs in each of `--procs` processes, raw or through `ss_mlkem768_batch`, each answer compared with a golden one. Without OP: keygen, encaps and decaps in equal parts | engine image |
-| `alone N [OP]` | N single library calls, each timed: p50, p90, p99, p99.9. With `--awake 1`, no CPU sleeps meanwhile | engine image |
+| `alone N [OP]` | N single library calls, each timed: p50, p90, p99, p99.9. | engine image |
 | `scale MS [OP]` | `stream` with 1 engine, 2, up to all | engine image from ss 7.D on, debug driver |
 | `engine-resets N`, `-lib N`, `-apart N`, `-idle N` | N resets of single engines under `stream`; under `calls`; under `stream`, but so far apart that each failed job has one reset to blame; and of engines that get no jobs. `found_idle` counts the resets that met an engine without a job | engine image from ss 7.D on, debug driver |
 | `engines` | prints each engine's state, faults and jobs. `engines-on MASK` chooses which take jobs, `engine-reset K` resets one | engine image from ss 7.D on, debug driver |

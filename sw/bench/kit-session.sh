@@ -37,6 +37,8 @@ runs() { "$SUYA" hw history | awk -F'\t' '$2 == "splash-a" && $1 ~ /^[0-9]+$/ { 
 guard() {
   echo "echo KIT_TOKEN $TOKEN; . sw/bench/kit-run.sh; grep . /proc/pressure/*; grep MemAv /proc/meminfo; echo BOOT \$(cat /proc/sys/kernel/random/boot_id); $1"
 }
+# For the preflight's log: the kernel's preemption model and its tick. They decide when a woken program gets a busy CPU (run 741)
+KERNEL='echo KERNEL $(uname -rv) $(grep -hE "^CONFIG_(PREEMPT[A-Z_]*|HZ)=" /boot/config-$(uname -r)) $(grep -o "preempt=[a-z]*" /proc/cmdline || echo preempt=unset)'
 token() { TOKEN=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n'); [ ${#TOKEN} = 24 ] || stop "$1: no token"; }
 
 # hw <name> <build> <flags>: one run, waited for. Leaves suya's exit status in RC, the run's id in R, its log in L
@@ -59,7 +61,7 @@ hw() {
   done
   [ -n "$R" ] || stop "$name: suya exit $RC, and no run in the history has our token ($out)"
   echo "$name run=$R $(date -u +%FT%TZ) suya_exit=$RC log_sha256=$(sha256sum < "$L" | cut -d' ' -f1)" | tee -a "$D/runs.txt"
-  grep -E '^(KIT_[A-SU-Z]|SS[A-Z]*_RESULT)' "$L" | cut -c1-400
+  grep -E '^(KIT_[A-SU-Z]|KERNEL |SS[A-Z]*_RESULT|\[bench\] .* repeated [0-9]+ more times)' "$L" | cut -c1-400
   boot=$(sed -n 's/^BOOT //p' "$L" | sort -u)
   [ -n "$boot" ] || stop "$name (run $R, suya exit $RC): the log has no boot id"
   [ "$boot" = "$BOOT" ] || stop "$name (run $R): bc2 has restarted: $boot, not $BOOT"
@@ -95,7 +97,7 @@ for s in "$@"; do
   fits $((most + 120)) "$step"
   echo "== $s"
   token "$step"
-  hw "pre-$step" "$b" --script-timeout 120 --script "$(guard kit_preflight)"
+  hw "pre-$step" "$b" --script-timeout 120 --script "$(guard "$KERNEL; kit_preflight")"
   [ "$RC" = 0 ] || stop "the preflight of $step (run $R, suya exit $RC)"
   sh "$(dirname "$0")/kit-ready.sh" < "$L" || stop "the preflight of $step (run $R)"
   [ "$kind" != pre ] || continue

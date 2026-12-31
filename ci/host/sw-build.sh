@@ -115,6 +115,7 @@ engine:miscount|engine-resets 12|the engines computed [0-9]+ answers, and the pr
 engine:miscount|scale 4|1 engines: [0-9]+ answers computed, [0-9]+ right ones
 engine:harsh|engine-resets 12|12 resets, 0 of them of an engine without a job, failed 36 jobs
 engine:harsh|engine-resets-apart 12|one engine reset failed 3 jobs, and an engine holds two
+engine:neighbour|engine-resets-idle 8|8 resets, 0 of them of an engine without a job, failed 8 jobs
 engine:harsh|engine-resets-lib 8|8 resets, 0 of them of an engine without a job, failed 24 jobs
 EOF
 # The two headline figures as they are printed: the rate against this script's own clock, and the quantiles against

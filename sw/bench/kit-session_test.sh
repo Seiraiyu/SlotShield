@@ -18,7 +18,7 @@ log() { # log <number> <arguments>
     [ -e "$F/noboot" ] || echo "BOOT $(cat "$F/boot")"
     case $a in
       *kit_preflight*) cat "$F/ready" ;;
-      *kit_gate*) echo "KIT_GATE result=$(cat "$F/gate") jobs=1 sha256=$(printf '%064d' 7)"; echo "KIT_RESULT step=enum result=pass rc=0 kernel_bad=0" ;;
+      *kit_gate*) echo "KIT_GATE result=$(cat "$F/gate") jobs=1 sha256=$(printf '%064d' "$(cat "$F/gatehash" 2> /dev/null || echo 7)")"; echo "KIT_RESULT step=enum result=pass rc=0 kernel_bad=0" ;;
       *run-driver.sh*) m=${a##*run-driver.sh }; m=${m%% *}
         echo "SSDRV_RESULT mode=$m result=$(cat "$F/drv") x dmar=0"; echo "KIT_RESULT step=$m result=pass rc=0 kernel_bad=0" ;;
       *) m=${a##*run-mlkem-kat.sh }; m=${m%% *}
@@ -32,13 +32,14 @@ case $2 in
   run)
     echo "$*" >> "$F/calls"
     n=$(($(cat "$F/n") + 1))
-    if [ -e "$F/refused" ]; then echo "refused: the lease is taken" >&2
+    if [ -e "$F/refused" ] || [ "$(cat "$F/refused-at" 2> /dev/null)" = "$(wc -l < "$F/calls")" ]; then echo "refused: the lease is taken" >&2; : > "$F/was-refused"
     else log "$n" "$*"; echo "$n" > "$F/n"; n=$((n + 1)); fi
     if [ -e "$F/other" ]; then # somebody else's run of the same step, newer than ours, and it passed
       log "$n" "$(sed 's/KIT_TOKEN [0-9a-f]*/KIT_TOKEN 00ff00ff00ff00ff00ff00ff/g' <<< "$*")"; echo "$n" > "$F/n"
     fi
     if [ -e "$F/slow" ]; then echo $(($(cat "$F/now") + $(cat "$F/slow"))) > "$F/now"; fi
-    if [ -e "$F/refused" ]; then exit 7; fi
+    if [ -e "$F/was-refused" ]; then exit 7; fi
+    if [ "$(cat "$F/dropped-at" 2> /dev/null)" = "$(wc -l < "$F/calls")" ]; then exit 1; fi
     if [ -e "$F/dropped" ]; then exit 1; fi
     if [ -e "$F/reboot" ] && [ "$(wc -l < "$F/calls")" = 2 ]; then echo b2 > "$F/boot"; fi ;;
 esac
@@ -57,7 +58,7 @@ ready() {
 }
 reset() { echo 700 > "$T/n"; echo b1 > "$T/boot"; echo pass > "$T/gate"; echo pass > "$T/drv"; ready pass; 
   date -u -d 2027-01-31T23:50 +%s > "$T/now"
-  rm -f "$T"/{calls,dropped,refused,other,nohistory,noboot,slow,reboot}; rm -rf "$T/logs"; }
+  rm -f "$T"/{calls,dropped,dropped-at,refused,refused-at,was-refused,gatehash,other,nohistory,noboot,slow,reboot}; rm -rf "$T/logs"; }
 t() { # t <name> <exit status> <text in the output> <runs sent> <step>...
   n=$1 want=$2 text=$3 runs=$4
   shift 4
@@ -69,11 +70,19 @@ t() { # t <name> <exit status> <text in the output> <runs sent> <step>...
 }
 reset; t "program, driver, VFIO: a preflight before each" 0 "KIT_SESSION result=pass steps=3" 6 "prog:1086:$J" drv:1086:300:einfo vfio:1086:300:nist
 grep -q -- "--script-ref $A" "$T/calls" || { echo "FAIL no --script-ref"; fails=$((fails + 1)); }
+[ "$(grep -o 'KIT_TOKEN [0-9a-f]\{24\}' "$T/calls" | sort -u | wc -l)" = 6 ] || { echo "FAIL a token of its own for each run"; fails=$((fails + 1)); }
+K=$(sed -n "s/^KERNEL='\(.*\)'\$/\1/p" "$D/kit-session.sh")
+grep -qF "$K; kit_preflight" "$T/calls" && sh -c "$K" 2> /dev/null | grep -Eq "^KERNEL $(uname -r) .*preempt=" || { echo "FAIL the preflight prints the kernel's version and its preemption setting"; fails=$((fails + 1)); }
 [ "$(wc -l < "$T/logs/runs.txt")" = 6 ] || { echo "FAIL runs.txt"; fails=$((fails + 1)); }
 reset; echo fail > "$T/drv"; t "a failed step stops the session" 1 "KIT_STOP at drv-1086-kat" 2 drv:1086:300:kat drv:1086:300:chains
 reset; t "words go to run-driver.sh" 0 "steps=1" 2 drv:1086:600:eload:min=100000
 grep -q "run-driver.sh eload $A min=100000" "$T/calls" || { echo "FAIL the words"; fails=$((fails + 1)); }
 reset; echo fail > "$T/gate"; t "a bitstream with another hash stops it" 1 "KIT_STOP at prog-1086" 2 "prog:1086:$J" drv:1086:300:einfo
+reset; echo 8 > "$T/gatehash"; t "a gate that passes another file than the one asked for" 1 "KIT_STOP at prog-1086" 2 "prog:1086:$J" drv:1086:300:einfo
+reset; echo 2 > "$T/dropped-at"; t "a step whose log says pass, but suya didn't end well" 1 "KIT_STOP at drv-1086-einfo (run 702, suya exit 1)" 2 drv:1086:300:einfo pre:1086
+printf '#!/bin/sh\necho " 11 11 11 11 11 11 11 11 11 11 11 11"\n' > "$T/bin/od"; chmod +x "$T/bin/od"
+reset; echo 2 > "$T/refused-at"; t "only a run newer than the last one before it is ours, whatever its token" 1 "suya exit 7, and no run in the history has our token" 2 drv:1086:300:einfo
+rm "$T/bin/od"
 reset; ready fail; t "a preflight that fails: nothing more is sent" 1 "KIT_STOP at the preflight" 1 drv:1086:300:einfo
 reset; : > "$T/refused"; t "a refused run: an old log isn't read for it" 1 "suya exit 7, and no run in the history has our token" 1 drv:1086:300:einfo
 grep -q "the lease is taken" "$T/logs"/hw-*.txt || { echo "FAIL what suya printed is kept"; fails=$((fails + 1)); }

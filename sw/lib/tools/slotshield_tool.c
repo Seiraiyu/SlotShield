@@ -3,8 +3,8 @@
 /* slotshield-tool: the SlotShield card through libslotshield (design 1765, "The library"; plan 6.A
    Task 19). Runs on bc2 against /dev/slotshield0 (plans 6.C, 6.D), or on any host with --fake.
 
-     slotshield-tool [--dev PATH | --fake loopback|engine[:miscount|:harsh]] [--vectors DIR] [--seed N] [--out DIR]
-                     [--load K] [--clk-mhz F] [--procs P] [--awake 1] MODE [ARG [OP]]
+     slotshield-tool [--dev PATH | --fake loopback|engine[:miscount|:harsh|:neighbour]] [--vectors DIR] [--seed N] [--out DIR]
+                     [--load K] [--clk-mhz F] [--procs P] MODE [ARG [OP]]
        info             the driver's view of the card
        kat              every NIST ML-KEM-768 case and both check sets (engine)
        chains N         N random chains against the golden model (engine)
@@ -49,8 +49,7 @@
                         equal parts (engine; plan 7.E)
        calls N [OP]     the same through the library's batch calls
        alone N [OP]     N single library calls of each operation, one at a time: p50, p90, p99, p99.9, the
-                        histogram, and with --out every time (engine; plan 7.E). --awake 1 (any mode) keeps every
-                        CPU from sleeping meanwhile
+                        histogram, and with --out every time (engine; plan 7.E).
        scale MS [OP]    (debug driver builds) stream for MS milliseconds with 1 engine on, then 2, up to all
        engine-resets N  (debug driver builds) N single engines reset under stream's load: only jobs that were
                         on the card then may come back ENGINE_FAULT, two a reset at most, and none may be wrong
@@ -65,7 +64,6 @@
 #define _GNU_SOURCE /* SCHED_IDLE */
 #include <dirent.h>
 #include <errno.h>
-#include <sched.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,7 +92,6 @@ static const char *outdir;  /* ct */
 static unsigned long load = 1;
 static double clk_mhz = 100;
 static unsigned procs = 4; /* stream, calls, engine-resets*, scale */
-static int awake;
 
 static uint64_t now_ns(void) {
   struct timespec t;
@@ -160,11 +157,12 @@ static uint64_t xs(uint64_t *s) {
 }
 
 static ss_ctx *open_ctx(void) {
-  /* engine:miscount and engine:harsh are cards with a fault that a mode must find (ci/host/sw-build.sh) */
+  /* engine:miscount, engine:harsh and engine:neighbour are cards with a fault that a mode must find (ci/host/sw-build.sh) */
   ss_ctx *c = fake ? ss_fake_open(strncmp(fake, "engine", 6) == 0, 8, &fk) : ss_open(dev);
   if (c && fake) {
     fk->card.miscount = !strcmp(fake, "engine:miscount");
     fk->card.harsh = !strcmp(fake, "engine:harsh");
+    fk->card.neighbour = !strcmp(fake, "engine:neighbour");
   }
   if (!c) printf("cannot open %s: %s\n", fake ? "the fake card" : dev ? dev : SS_DEFAULT_DEV, strerror(errno));
   return c;
@@ -710,13 +708,14 @@ static int m_reset(ss_ctx *c, unsigned long n) {
   if (n == 0 || engine_only(c, "reset") || ss_info(c, &a)) return result("reset", "", 1);
   if (ss_gold_init(seed)) return result("golden", "", 1);
   for (i = 0; i < n && rd.errors == 0; i++) {
-    unsigned k = (unsigned)(xs(&s) % 49);
+    int first = i % 5 == 0; /* aimed at the first 4 us of the traffic, which the other rounds hardly ever meet */
+    unsigned k = first ? 0 : (unsigned)(xs(&s) % 49);
     round_start();
     rd.keygens = i % 4 != 3;
     if (round_send(c, LOAD)) break;
     t0 = now_ns();
     if (round_reap(c, k) || round_send(c, k)) break;
-    spin_ns(xs(&s) % 200000);
+    spin_ns(xs(&s) % (first ? 4000 : 200000));
     us = (now_ns() - t0) / 1000;
     least = us < least ? us : least;
     most = us > most ? us : most;
@@ -750,8 +749,12 @@ static int m_reset(ss_ctx *c, unsigned long n) {
     rd.errors++;
   }
   /* The time from the round's first jobs, accepted by the driver, to the order to reset. ss_dma_tb's resets come
-     61 to 400 cycles into the traffic (0.6 to 4 us), and RyuSim 2.4.3 cuts that wait short (RyuSimAlt #1014):
-     these come later, except the ones counted in under_5us */
+     61 to 400 cycles into the traffic (0.6 to 4 us), and RyuSim 2.4.3 cuts that wait short (RyuSimAlt #1014).
+     So one round in five aims there, and under_5us counts all that came so early */
+  if (early * 10 < i) {
+    printf("CHECK FAILED only %lu of %lu resets came within 5 us of the first jobs\n", early, i);
+    rd.errors++;
+  }
   snprintf(fig, sizeof fig, "resets=%lu with_jobs_in_flight=%lu mid_answer=%llu ok=%lu eio=%lu after_us_min=%llu after_us_mean=%llu after_us_max=%llu under_5us=%lu",
            i, hit, (unsigned long long)(b.mid_answer - a.mid_answer), ok, eio, (unsigned long long)(i ? least : 0),
            (unsigned long long)(i ? sum / i : 0), (unsigned long long)most, early);
@@ -911,14 +914,16 @@ static int m_stream(ss_ctx *c, const char *mode, unsigned long n, const char *wo
   struct ss_traffic_out o = {0};
   char fig[320];
   struct cpu a, k;
+  struct ss_info x, y;
   int op = op_of(word), r;
-  if (op < 0 || n == 0 || engine_only(c, mode) || ss_gold_init(seed)) return result(mode, "", 1);
+  if (op < 0 || n == 0 || engine_only(c, mode) || ss_gold_init(seed) || ss_info(c, &x)) return result(mode, "", 1);
   t.op = (unsigned)op;
   a = cpu_now(RUSAGE_SELF);
   k = cpu_now(RUSAGE_CHILDREN);
   r = ss_traffic_run(&t, &o);
-  snprintf(fig, sizeof fig, "op=%s procs=%u jobs=%llu jobs_per_s=%.0f secs=%.1f", op_name[op], t.here ? 1 : procs,
-           (unsigned long long)o.good[0], ss_traffic_rate(&o), o.secs);
+  if (ss_info(c, &y)) return result(mode, "", 1);
+  snprintf(fig, sizeof fig, "op=%s procs=%u jobs=%llu jobs_per_s=%.0f secs=%.1f completed=%llu irqs=%llu", op_name[op], t.here ? 1 : procs,
+           (unsigned long long)o.good[0], ss_traffic_rate(&o), o.secs, (unsigned long long)(y.completed - x.completed), (unsigned long long)(y.irqs - x.irqs));
   cpu_fig(fig, sizeof fig, fk ? RUSAGE_SELF : RUSAGE_CHILDREN, fk ? &a : &k, 1e3 * (double)(o.good[0] ? o.good[0] : 1));
   return result(mode, fig, o.bad + o.fault + o.twice + (r != 0) + (o.good[0] != (uint64_t)n * (t.here ? 1 : procs)));
 }
@@ -1018,13 +1023,13 @@ static int m_strike(ss_ctx *c, const char *mode, unsigned long n) {
            (unsigned long long)computed, (unsigned long long)o.good[0]);
     errors++;
   }
-  if (k.idle ? hit != 0 : !ss_struck_enough(k.lib, n, k.found_idle, hit) || (!k.lib && hit != o.fault)) {
+  if (!ss_struck_ok(k.idle ? SS_STRUCK_IDLE : k.lib ? SS_STRUCK_LIB : SS_STRUCK_RAW, n, k.found_idle, hit, o.fault)) {
     printf("CHECK FAILED %lu resets, %lu of them of an engine without a job, failed %llu jobs (raw answers with ENGINE_FAULT: %llu)\n",
            n, k.found_idle, (unsigned long long)hit, (unsigned long long)o.fault);
     errors++;
   }
   /* Resets further apart than a job is out: each failed job has one reset to blame, and that can't have more than two */
-  if (k.apart && (o.most > 2 || o.unsure * 2 > hit)) {
+  if (k.apart && !ss_blame_ok(o.most, o.unsure, hit)) {
     printf("CHECK FAILED one engine reset failed %llu jobs, and an engine holds two (%llu of %llu failed jobs met more than one reset)\n",
            (unsigned long long)o.most, (unsigned long long)o.unsure, (unsigned long long)hit);
     errors++;
@@ -1143,46 +1148,6 @@ static int m_alone(ss_ctx *c, unsigned long n, const char *word) {
   }
   free(ns);
   return result("alone", fig, errors);
-}
-
-/* --awake 1: one process per CPU that only counts, at SCHED_IDLE: it runs when nothing else wants that CPU, so no
-   CPU has a reason to sleep, and any other task takes the CPU from it at once. Needs no root */
-static pid_t awake_pid[256];
-static unsigned awake_n;
-
-static void awake_stop(void) {
-  while (awake_n) {
-    kill(awake_pid[--awake_n], SIGKILL);
-    waitpid(awake_pid[awake_n], NULL, 0);
-  }
-}
-
-static int awake_start(void) {
-  pid_t me = getpid();
-  cpu_set_t may;
-  if (sched_getaffinity(0, sizeof may, &may)) return -1;
-  fflush(stdout);
-  for (int i = 0; i < CPU_SETSIZE && awake_n < 256; i++) {
-    pid_t pid;
-    if (!CPU_ISSET(i, &may)) continue;
-    if ((pid = fork()) == 0) {
-      cpu_set_t one;
-      struct sched_param p = {0};
-      volatile unsigned long x = 0;
-      ss_die_with(me);
-      CPU_ZERO(&one);
-      CPU_SET(i, &one);
-      if (sched_setscheduler(0, SCHED_IDLE, &p) || sched_setaffinity(0, sizeof one, &one)) _exit(1);
-      for (;;) ++x;
-    }
-    if (pid < 0) return -1;
-    awake_pid[awake_n++] = pid;
-  }
-  nanosleep(&(struct timespec){0, 100000000}, NULL);
-  for (unsigned i = 0; i < awake_n; i++)
-    if (waitpid(awake_pid[i], NULL, WNOHANG)) return -1; /* it couldn't get its class or its CPU */
-  printf("AWAKE cpus=%u\n", awake_n);
-  return 0;
 }
 
 static int m_ct_sweep(ss_ctx *c, unsigned long n) {
@@ -1321,7 +1286,7 @@ static int m_procs(unsigned p, const char *mode, const char *arg) {
 }
 
 static int usage(void) {
-  fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F] [--procs P] [--awake 1]\n"
+  fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F] [--procs P]\n"
                   "       info | kat | chains N | statuses | loop MIB | rate N | latency N | holdoff US | times N | times-low N | idle N |\n"
                   "       recover | reset N | nudge N | hold [S] | kill N | cycles N |\n"
                   "       engines | engines-on MASK | engine-reset K | engine-resets[-lib|-apart|-idle] N | scale MS [OP] |\n"
@@ -1342,7 +1307,6 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--load")) load = strtoul(argv[i + 1], NULL, 0);
     else if (!strcmp(argv[i], "--clk-mhz")) clk_mhz = strtod(argv[i + 1], NULL);
     else if (!strcmp(argv[i], "--procs")) procs = (unsigned)strtoul(argv[i + 1], NULL, 0);
-    else if (!strcmp(argv[i], "--awake")) awake = !strcmp(argv[i + 1], "1");
     else return usage();
   }
   if (i >= argc) return usage();
@@ -1352,12 +1316,5 @@ int main(int argc, char **argv) {
                    i + 3 < argc ? argv[i + 3] : NULL);
   }
   if (!strcmp(argv[i], "ct-judge")) return m_ct_judge(i + 1 < argc ? argv[i + 1] : NULL, i + 2 < argc ? argv[i + 2] : NULL);
-  if (awake && awake_start()) {
-    awake_stop();
-    printf("cannot keep the CPUs awake\n");
-    return result(argv[i], "", 1);
-  }
-  i = run(argv[i], i + 1 < argc ? argv[i + 1] : NULL, i + 2 < argc ? argv[i + 2] : NULL);
-  awake_stop();
-  return i;
+  return run(argv[i], i + 1 < argc ? argv[i + 1] : NULL, i + 2 < argc ? argv[i + 2] : NULL);
 }

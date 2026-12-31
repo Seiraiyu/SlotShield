@@ -271,6 +271,13 @@ int ss_struck_enough(int lib, uint64_t n, uint64_t idle, uint64_t failed) {
   return idle <= n && failed <= 2 * n && failed * 10 >= busy * 9 && busy * 10 >= n;
 }
 
+int ss_struck_ok(enum ss_struck mode, uint64_t n, uint64_t idle, uint64_t failed, uint64_t faults) {
+  if (mode == SS_STRUCK_IDLE) return failed == 0;
+  return ss_struck_enough(mode == SS_STRUCK_LIB, n, idle, failed) && (mode == SS_STRUCK_LIB || failed == faults);
+}
+
+int ss_blame_ok(uint64_t most, uint64_t unsure, uint64_t failed) { return most <= 2 && unsure * 2 <= failed; }
+
 int ss_traffic_run(const struct ss_traffic *t, struct ss_traffic_out *o) {
   unsigned p = t->here ? 1 : t->procs, up = 0;
   uint64_t t0 = ~0ull, t1 = 0;

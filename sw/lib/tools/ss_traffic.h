@@ -73,6 +73,15 @@ void ss_struck_after(void);
    the look and the reset, which is seldom, as a busy engine mostly has two jobs. And one reset in ten must have
    met a busy engine: that is 1,000 retries in a run of 10,000, and below it the run tests too little. */
 int ss_struck_enough(int lib, uint64_t n, uint64_t idle, uint64_t failed);
+/* Whether the failed jobs of a whole run are what its resets explain. IDLE: the engine that is reset has no job, so
+   none may fail. RAW: enough, and the driver's count of them is the programs' count of ENGINE_FAULT answers. LIB:
+   enough (its programs see no ENGINE_FAULT: the library retries) */
+enum ss_struck { SS_STRUCK_RAW, SS_STRUCK_LIB, SS_STRUCK_IDLE };
+int ss_struck_ok(enum ss_struck mode, uint64_t n, uint64_t idle, uint64_t failed, uint64_t faults);
+/* engine-resets-apart: no reset failed more than the two jobs an engine holds, as far as can be told, and that can be
+   told for at least half of the failed jobs. It can't see a reset that fails one job of its own engine and one of
+   another: that is two as well */
+int ss_blame_ok(uint64_t most, uint64_t unsure, uint64_t failed);
 
 /* n single library calls of one op, one after another, each timed from the call to its return and compared
    after it. ns[n] in the order they ran. Returns the number of wrong ones. */
