@@ -58,6 +58,19 @@ module ss_dma_twin #(
   logic [63:0] h_tdata, c_tdata;
   logic        irq;               // SsDmaTop's o_irq (ss 6.B)
 
+  // ss 7.D: what a cluster of six engines might report, each field with its own value, for dma-regs. The
+  // cycles in which each bit of o_eng_rst was high are counted.
+  localparam ssDmaPkg::eng_t ENG = '{count: 4'd6, busy: 8'h2A, off: 8'h11, faults: 64'h0000_0605_0403_0201,
+      jobs: {32'h0, 32'h0, 32'h5000_0005, 32'h4000_0004, 32'h3000_0003, 32'h2000_0002, 32'h1000_0001, 32'h0000_00AA}};
+  logic [7:0]  eng_en, eng_rst;
+  int unsigned n_eng_rst [8];
+  always @(posedge clk) begin
+    for (int i = 0; i < 8; i++) begin
+      if (!rst_n) n_eng_rst[i] <= 0;
+      else if (eng_rst[i]) n_eng_rst[i] <= n_eng_rst[i] + 1;
+    end
+  end
+
   SsDmaTop u_dut (
     .i_clk(clk), .i_rst_n(rst_n), .i_link(link), .i_irq_hw(irq_hw),
     .i_s_awvalid(s_awvalid), .o_s_awready(s_awready), .i_s_awid(s_awid), .i_s_awaddr(s_awaddr),
@@ -79,7 +92,7 @@ module ss_dma_twin #(
     .i_m_bvalid(m_bvalid), .o_m_bready(m_bready), .i_m_bid(m_bid), .i_m_bresp(m_bresp),
     .o_h2c_tvalid(h_tvalid), .i_h2c_tready(h_tready), .o_h2c_tdata_sec(h_tdata), .o_h2c_tlast(h_tlast),
     .i_c2h_tvalid(c_tvalid), .o_c2h_tready(c_tready), .i_c2h_tdata_sec(c_tdata), .i_c2h_tlast(c_tlast),
-    .o_clr(clr), .o_irq(irq)
+    .o_clr(clr), .i_eng(ENG), .o_eng_en(eng_en), .o_eng_rst(eng_rst), .o_irq(irq)
   );
 
   SsDmaLeakyLoop #(.DEPTH(LOOP_DEPTH), .AW(LOOP_AW)) u_loop (
