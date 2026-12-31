@@ -342,6 +342,20 @@ static void t_hold(void) {
 
 /* Plan 6.D: a reset with jobs in flight. The jobs fail EIO, and an answer from before the reset that
    turns up in the slot a later job uses is refused: the tag's generation tells them apart. */
+/* A mask written through the last driver must not outlive it: no soft reset clears ENG_EN (PR review, ss 7.D) */
+static void t_eng_start(void) {
+  static struct ss_fake f;
+  T(ss_fake_setup(&f, 1, 2) == 0, "eng start: a card");
+  f.card.eng_en = 1; /* the last driver's */
+  T(ss_fake_start(&f, 2, SEC) == 0 && f.card.eng_en == 0xff, "eng start: a new driver switches every engine on");
+  ss_fake_free(&f);
+  T(ss_fake_setup(&f, 0, 2) == 0, "eng start: a card without engines");
+  f.card.eng_count = 0;
+  f.card.eng_en = 1;
+  T(ss_fake_start(&f, 2, SEC) == 0 && f.card.eng_en == 1, "eng start: no write to an image without engines");
+  ss_fake_free(&f);
+}
+
 /* The engines' registers (ss 7.D) */
 static void t_dbg_eng(void) {
   struct ss_fake f;
@@ -751,6 +765,7 @@ int main(void) {
   t_timeout();
   t_hold();
   t_dbg_reset();
+  t_eng_start();
   t_dbg_eng();
   t_ring_errors();
   t_shutdown();

@@ -246,7 +246,7 @@ int ss_ring_dbg_reset(struct ss_ring *r);
  * mask < 0 and reset 0 write nothing; otherwise mask goes to ENG_EN and reset to ENG_RESET. v
  * takes ENG_COUNT, ENG_EN, ENG_STATUS, ENG_FAULTS and the eight ENG_JOBS words. -EOPNOTSUPP
  * without engines, before anything is written. ENG_EN outlives a soft reset, so a recovery
- * keeps it.
+ * keeps it. ss_ring_init() switches every engine on again: a mask lasts until the driver reloads.
  */
 #define SS_RING_ENG_WORDS 12
 int ss_ring_dbg_eng(struct ss_ring *r, int mask, u32 reset, u64 v[SS_RING_ENG_WORDS]);
