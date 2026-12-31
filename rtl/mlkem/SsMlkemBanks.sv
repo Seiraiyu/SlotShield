@@ -125,8 +125,8 @@ module SsMlkemBanks (
         iwe     = (in_q[gb] == B_WIPE) || (i_ld_we && (ld_q == 1'(gb)));
         iwa     = (in_q[gb] == B_WIPE) ? iw_q[gb] : i_ld_addr;
         iwd_sec = i_ld_data_sec & {64{in_q[gb] != B_WIPE}};
-        owe     = (out_q[gb] == B_WIPE) || (i_ob_wr_en && (ex_q == 1'(gb)) && (out_q[gb] == B_FREE));
-        owa     = (out_q[gb] == B_WIPE) ? ow_q[gb] : i_ob_wr_addr;
+        owe     = (out_q[gb] == B_WIPE) || (out_q[gb] == B_HELD) || (i_ob_wr_en && (ex_q == 1'(gb)) && (out_q[gb] == B_FREE));
+        owa     = (out_q[gb] == B_WIPE) ? ow_q[gb] : ((out_q[gb] == B_HELD) ? 9'd511 : i_ob_wr_addr);
         owd_sec = i_ob_wr_data_sec & {64{out_q[gb] != B_WIPE}};
         ora     = (out_q[gb] == B_HELD) ? i_sd_addr : i_ob_rd_addr;
       end
