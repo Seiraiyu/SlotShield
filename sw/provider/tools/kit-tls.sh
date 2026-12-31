@@ -820,10 +820,21 @@ vpnwhy() {
   CPUS=${CPUS:-$(nproc)}
   [ "$CPUS" -le 8 ] || CPUS=8
   echo "WHY cpu.max=$(cat /sys/fs/cgroup/cpu.max 2>&1) nproc=$(nproc)"
-  why aim-clients 5 no clients
-  why aim-clients-lost 5 yes clients
-  why aim-servers 4 no servers
-  why aim-servers-lost 4 yes servers
+  # no card goes away here. A client that ends right after its one handshake, then a gap, then the gate (2 s quiet + clients)
+  for round in 1 2 3; do
+    for d in 0 0.5 1 1.5 2 2.5 4; do
+      [ $(($(date +%s) - WHY0)) -lt 1200 ] || { echo "WHY no time left"; return; }
+      start software "$MODULE" || return
+      from=$(($(wc -l < "$R/logs/error.log") + 1))
+      vpn 4 0 > "$W/x" 2>&1
+      echo "WHY case=gap-$d lost=no with=none round=$round start=$(date +%s.%N | cut -c1-14)"
+      sleep $d
+      tunnel "gap $d $round" 20
+      t_from=$from
+      why_logs
+      down
+    done
+  done
 }
 
 split
