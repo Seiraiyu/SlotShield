@@ -633,14 +633,17 @@ bursts() { for n in ${KIT_THREADS:-64 256}; do threads "$n"; done; }
 tunnel() { # tunnel <what> <sessions>: with one renegotiation each
   rm -f "$W"/vpn-logs.*
   t_bad=$BAD
-  t_from=$(($(wc -l < "$R/logs/error.log") + 1))
+  t_from=$(log_end)
   VPN_KEEP="$W/vpn-logs"
   export VPN_KEEP
   through "$1" vpn "$2" 1
   unset VPN_KEEP
+  # A handshake that a server breaks off and repeats is one more on the card. The gate sees that only if the card had done
+  # its part before; this sees it always
+  is "$1: handshakes that the servers broke off" "$(broken "$t_from")" 0
   if [ $BAD != $t_bad ]; then # OpenVPN repeats a handshake by itself: only its logs say which one, and why
     echo "== the servers' log from the start of this gate"
-    tail -n "+$t_from" "$R/logs/error.log" | cut -c1-220
+    tail -n "+$((t_from + 1))" "$R/logs/error.log" | cut -c1-220
     echo "== the clients' logs"
     cat "$W"/vpn-logs.* | cut -c1-220
     echo "== the end of the logs"

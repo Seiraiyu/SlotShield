@@ -132,7 +132,11 @@ for APP in haproxy openvpn; do
     ctl set open_err 0
     sleep 1.5
     if [ $APP = haproxy ]; then through "$APP, $POL: the same server with the card back" "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 50
-    else through "$APP, $POL: the same servers with the card back" vpn 8 0; fi
+    else
+      from=$(log_end)
+      through "$APP, $POL: the same servers with the card back" vpn 8 0
+      t "$APP, $POL: handshakes that the servers broke off" "$(broken "$from")" 0
+    fi
     down
   done
 done

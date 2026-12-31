@@ -15,6 +15,8 @@
 #   workers                                     the process IDs of the server's workers
 #   reload                                      new workers with the same configuration (not OpenVPN)
 #   vpn <sessions> <renegotiations>             sessions with the OpenVPN servers: a client for gate
+#   log_end, broken <log_end>                   the last line of the server's log; how many handshakes OpenVPN's
+#                                               servers have broken off since that line
 #   checked <command...>                        that command behind slotshield-start.sh, for 5 s at most
 # The caller sets S (the unpacked archive), R (nginx's directory, with certs/), STATS (the counters'
 # file), INFO (the command that prints the driver's counters) and CONF_CHECK (provcheck's messages), and
@@ -89,6 +91,8 @@ vpn() {
   # shellcheck disable=SC2086
   VPN_ENV=${SRV_ENV:-} VPN_CONF=${VPN_CONF:-} ${C_ON:-} sh "$S/bin/vpn-load.sh" "$S/bin/openvpn" "$R/conf/openvpn-client-" "${PAIRS:-4}" "$@"
 }
+log_end() { wc -l < "$R/logs/error.log"; }
+broken() { tail -n "+$(($1 + 1))" "$R/logs/error.log" | grep -c 'TLS handshake failed'; }
 reload() {
   case ${APP:-nginx} in
     nginx)
