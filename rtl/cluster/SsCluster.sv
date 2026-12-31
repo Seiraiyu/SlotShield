@@ -140,7 +140,7 @@ module SsCluster #(
   end
 
   always_ff @(posedge i_clk) begin
-    b_sec_q <= ld_sec & {64{ld_we}};       // zero between words, so no request's last word stays here or in an engine
+    b_sec_q <= ld_sec;
   end
 
   // ---- the engines ----

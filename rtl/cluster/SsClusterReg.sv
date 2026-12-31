@@ -3,7 +3,6 @@
 // SsClusterReg: one register stage of a 64-bit stream, both ways (design 1828; plan 7.D; first used in 7.A's probe).
 // Data, valid and ready are all registered here, so a long wire on either side has a whole cycle. Two
 // words deep, so it still passes one word a cycle.
-// Data is zero when no word is there, so an answer's last word (part of K) doesn't stay behind.
 `default_nettype none
 module SsClusterReg (
   input  var logic        i_clk,
@@ -40,7 +39,7 @@ module SsClusterReg (
 
   always_ff @(posedge i_clk) begin
     if (o_ready) begin
-      spare_sec_q  <= i_data_sec & {64{i_valid}};
+      spare_sec_q  <= i_data_sec;
       spare_last_q <= i_last;
     end else begin
       spare_sec_q  <= spare_sec_q;
@@ -50,7 +49,7 @@ module SsClusterReg (
 
   always_ff @(posedge i_clk) begin
     if (move) begin
-      o_data_sec <= (spare_sec_q & {64{spare_v_q}}) | (i_data_sec & {64{!spare_v_q && i_valid}});
+      o_data_sec <= (spare_sec_q & {64{spare_v_q}}) | (i_data_sec & {64{!spare_v_q}});
       o_last     <= spare_v_q ? spare_last_q : i_last;
     end else begin
       o_data_sec <= o_data_sec;
