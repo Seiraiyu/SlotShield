@@ -231,7 +231,7 @@ def gate(where, reset):
     """The two output nets of the SsMlkemClrGate in where, after checking that it is an AND with reset."""
     out = []
     for g in (f'{where}u_gate/tvalid_g', f'{where}u_gate/tready_g'):
-        if g not in cells or init[g] != 8 or not re.search(reset, cells[g][1]['B'][0]):
+        if g not in cells or init[g] != 8 or not any(re.search(reset, cells[g][1][k][0]) for k in 'AB'):
             fail(f'{g} is not an AND with {reset} in this netlist')
         out.append(cells[g][1]['Y'][0])
     return out
