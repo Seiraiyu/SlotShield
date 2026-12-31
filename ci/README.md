@@ -4069,8 +4069,21 @@ a server that calls a client that is gone.
 | `tls-kit-apps` (search 3) | 37045 | 55db1c0 | `05a4fb7a459b0a56fc057126ca122681d42a8f1ff0c4707bca357d3fc41dbf5c` | fail, as every search run (it is no test). Paused clients and busy CPUs: each gate's encapsulations match its handshakes |
 | `tls-kit-apps` (search 4) | 37072 | 9371870 | `0fbc2023e368c5122199363ef1d2cfe90e1d5f454657b73e24a7bb38b15c3d3b` | **the fault, seen:** in one of 18 rounds 41 encapsulations for 40 handshakes |
 | `tls-kit-apps` (search 5) | 37073 | 4498635 | `db5edc1200151ee5435ea7212f2f57159431b766f7eba7ecd3bde4de6b0cab50` | no card goes away: all 21 gates exact, but from a gap of 2 s on the servers break off attempts to reach clients that are gone |
-@@ROWS@@
-The search runs' commits are on the tag `evidence/ss-8d-vpnwhy`; that code is not for `main`.
+| `tls-apps` (new check, red) | 37085 | bd2625b | `64725329ba53ec7fd0667bd6824b09e5daf64b0cfe63b4e00899c03619161890` | fail, as expected: without the fix, servers broke off handshakes at all three places. The gate itself passed. The late answer wasn't set yet (the card fake's tool had no `lag_ms`), so no encapsulation was doubled |
+| `tls-kit-apps` (new check, red) | 37093 | bd2625b | `ad11eb804b2b9100302362ee6ca80d89e6317d3e24484e18bb4b7c99ef8f4f3a` | fail, as expected, only at "software: the card back": 6 handshakes broken off |
+| `tls-apps` (fix) | 37109 | 726268c | `fd0860b359b6070dcae1c04ae60fa3b8a62dcdda2fa480d82805140b8694f481` | pass. The forced case: 3 encapsulations for 2 handshakes, rejected; after `forget` the same gate passes |
+| `tls-kit-apps` (fix, round 1) | 37120 | 726268c | `6f619ddf348e6181bb5576bab7c789e4a6ab63d129c7a7bcf84e4312fce0f9a3` | pass |
+| `tls-kit-apps` (fix, round 2) | 37140 | 726268c | `87d619ef8b827c8d5a204bd05876c149359b8b12170d17c72504de975f61b24e` | pass |
+| `tls-kit-apps` (fix, round 3) | 37175 | 726268c | `f1eb12c2ebe543af4ecc47437d7e098972af24d04cf7487fa9632cfcb40f0767` | pass |
+| `tls-kit-apps` (final, round 1) | 37198 | 095750d | `f539083954cf58e42132b278f1d068b2c882b9139292afbcf83459dcf3d5a7b9` | pass |
+| `tls-kit-apps` (final, round 2) | 37210 | 095750d | `1293609fdfc2966c602b4a6a7994a390c38bd694be64f087ce65e96ff4a16edc` | pass |
+| `tls-kit-apps` (final, round 3) | 37212 | 095750d | `f82af4c4258521ec40d044e86a0319302bf369a9375a5c772c9452b6639dfc7c` | pass |
+| `tls-kit-apps` (final, round 4) | 37211 | 095750d | `afba259687f4aaa1d191ae57c5cfc5098f748bc08cb4a42661e27cea0e2ad01d` | pass |
+| `tls-kit-apps` (final, round 5) | 37213 | 095750d | `62ef41dc6644fb9b4119b51a27d732de0b25e3b7066e9c748d9ab66fc71d17f3` | pass |
+| `tls-kit` (final) | 37199 | 095750d | `b7a191684e04d695b96f6ec3b63ac28e447c16b6e670a5ddd8c39b8e71fe47a6` | pass |
+| `tls-apps` (final) | 37217 | 095750d | `bab1ccd426df4c049f8f70b5ac309376fa1ab9eca1204e9ec6fd434800ffb113` | pass |
+The search runs' commits are on the tag `evidence/ss-8d-vpnwhy`; that code is not for `main`. The commits of the other runs are
+on `evidence/ss-8d-vpngate`. The final runs are on 095750d, which has `main` with ss 7.D.
 
 ## ss 8.C results
 
