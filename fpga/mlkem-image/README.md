@@ -1,9 +1,11 @@
 # fpga/mlkem-image
 
-The ss 5 image: the PCIe shell with one ML-KEM-768 engine behind the DMA (design 1738; plan 5.C). Register map: SSPC v3 (`rtl/dma/ssDmaPkg.sv`).
+The engine image: the PCIe shell with eight ML-KEM-768 engines behind the DMA (design 1828; plan 7.D). Until 7.D it had one (design 1738; plan 5.C). Register map: SSPC v4 with the ENG_* registers (`rtl/dma/ssDmaPkg.sv`).
 
 - `SsPcieUser.sv` is the only RTL here. The top level is the shared shell, `fpga/pcie/SsPcieTop.sv`.
 - `components/` and `constraints/` are copies of `fpga/pcie`'s, because Subaya's generated flow reads them from the App's directory. Change them in `fpga/pcie` and copy: `bench-build` fails when they differ.
-- Clock: the engine runs on the 100 MHz AXI clock. The gate is timing `met`.
+- `N_ENG` in `SsPcieUser.sv` is the number of engines, 1 to 8.
+- Clock: the engines run on the 100 MHz AXI clock. The gate is timing `met`.
 - Build: `ci/run mlkem-image`. Run on the kit: `sw/bench/run-mlkem-kat.sh`.
-- **Proven on the kit** (build 1050, plan 5.D): programmed in run 518, then every NIST case, two error cases, 100,000 chains and 8,000 soft resets in runs 520 to 528 (`docs/hw/runs/hw-505-528.md`). It stays on the kit for ss 6.D.
+- Reset trace: `flow/clr_trace.py` on `mlkem-image-async`'s netlist, and once more with `--open <k>`, which must fail.
+- **The one-engine image is proven on the kit** (build 1050, plan 5.D): programmed in run 518, then every NIST case, two error cases, 100,000 chains and 8,000 soft resets in runs 520 to 528 (`docs/hw/runs/hw-505-528.md`).
