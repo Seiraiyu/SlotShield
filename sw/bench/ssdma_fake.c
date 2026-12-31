@@ -71,7 +71,7 @@ static size_t fk_eng(struct ssdma_fake *f, uint8_t *rsp, size_t m) {
     do k = f->eng_next++ % f->eng_count;
     while (!(on >> k & 1u));
     if (!f->eng_hit[k]) {
-      f->eng_jobs[k]++;
+      f->eng_jobs[k] += f->miscount && f->eng_jobs[k] % 8 == 7 ? 2 : 1;
       return m;
     }
     f->eng_hit[k]--;
@@ -280,7 +280,7 @@ static void fk_wr(void *ctx, uint32_t off, uint64_t v) {
     else {
       f->eng_rst = v & 0xffu;
       for (int k = 0; k < 8; k++)
-        if (v >> k & 1u && f->eng_en >> k & 1u) f->eng_hit[k] = 2; /* its two input banks were full */
+        if (v >> k & 1u && f->eng_en >> k & 1u) f->eng_hit[k] = f->harsh ? 3 : 2; /* its two input banks were full */
     }
     return;
   }

@@ -4,11 +4,13 @@
 #include "ss_traffic.h"
 
 #include <errno.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -19,13 +21,16 @@
 #define WIN 64u     /* jobs a process keeps on the card */
 #define REAP_MIN 16u /* and it refills when this many are back: 48 are left, three for each of 8 engines' two banks */
 #define SEC 1000000000ull
+#define RESETS 32768u /* resets whose failed jobs are counted one by one */
+#define POISON 0xa5 /* what an answer's buffer holds before each job, so an answer of an earlier job can't stay in it */
 
 struct ss_gold ss_gold[SS_GOLD];
 
 /* What the processes share. begun and ended count engine resets, so a process can tell whether one of its
    jobs was on the card during a reset. That makes ENGINE_FAULT without a cause an error, not a statistic. */
 struct shared {
-  _Atomic uint64_t ready, go, stop, begun, ended;
+  _Atomic uint64_t ready, go, stop, begun, ended, unsure;
+  _Atomic uint32_t hit[RESETS]; /* ENGINE_FAULT answers by engine reset */
   struct {
     uint64_t good[4], fault, twice, bad, t0, t1;
   } w[SS_WORKERS];
@@ -115,12 +120,13 @@ struct raw_slot {
   uint8_t in[SS_REQ_MAX], out[SS_RSP_MAX];
 };
 
-static void raw_take(unsigned me, struct raw_slot *s, const struct ss_cpl *p) {
+/* 1 if this was the answer to a job that is out */
+static unsigned raw_take(unsigned me, struct raw_slot *s, const struct ss_cpl *p) {
   struct raw_slot *x = p->user_tag < WIN ? &s[p->user_tag] : NULL;
   const uint8_t *o;
   if (!x || !x->busy) {
     bad(me, "an answer to no job of ours: tag, err", x ? x->g : NULL, (long)p->user_tag, p->err);
-    return;
+    return 0;
   }
   x->busy = 0;
   o = x->out;
@@ -129,8 +135,12 @@ static void raw_take(unsigned me, struct raw_slot *s, const struct ss_cpl *p) {
            o[2] != SSMLKEM_VERSION || o[3] != x->g->op || memcmp(o + 4, x->in + 4, 4))
     bad(me, "not this job's header: len, op", x->g, p->len, o[3]);
   else if (o[8] == SSMLKEM_ST_ENGINE_FAULT && p->len == 16) {
-    if (atomic_load(&sh->begun) > x->ended) sh->w[me].fault++;
-    else bad(me, "ENGINE_FAULT, and no engine was reset while the job was on the card", x->g, 0, 0);
+    uint64_t b = atomic_load(&sh->begun);
+    if (b > x->ended) {
+      sh->w[me].fault++;
+      if (b == x->ended + 1 && b <= RESETS) atomic_fetch_add(&sh->hit[b - 1], 1);
+      else atomic_fetch_add(&sh->unsure, 1);
+    } else bad(me, "ENGINE_FAULT, and no engine was reset while the job was on the card", x->g, 0, 0);
   } else if (p->len != x->g->len || memcmp(o + 16, x->g->pay, x->g->len - 16))
     bad(me, "a wrong answer: len, status", x->g, p->len, o[8]);
   else if (memcmp(o + 8, x->g->w1, 8))
@@ -140,6 +150,7 @@ static void raw_take(unsigned me, struct raw_slot *s, const struct ss_cpl *p) {
     sh->w[me].good[0]++;
     sh->w[me].good[x->g->op]++;
   }
+  return 1;
 }
 
 static void raw_work(ss_ctx *c, const struct ss_traffic *t, unsigned me) {
@@ -164,7 +175,7 @@ static void raw_work(ss_ctx *c, const struct ss_traffic *t, unsigned me) {
       memcpy(x->in, x->g->req, x->g->in_len);
       memcpy(x->in + 4, &tag, 4);
       tag++;
-      memset(x->out, 0, 16);
+      memset(x->out, POISON, sizeof x->out);
       x->busy = 1;
       j[held++] = (struct ss_job){i, (uintptr_t)x->in, (uintptr_t)x->out, x->g->in_len, SS_RSP_MAX};
     }
@@ -187,8 +198,7 @@ static void raw_work(ss_ctx *c, const struct ss_traffic *t, unsigned me) {
       break;
     }
     if (r) last = now_ns();
-    for (int i = 0; i < r; i++) raw_take(me, s, &p[i]);
-    out -= (unsigned)r;
+    for (int i = 0; i < r; i++) out -= raw_take(me, s, &p[i]);
     if (sh->w[me].bad > 100) break;
   }
   if (!out) free(s); /* a job that is still on the card may write into it */
@@ -210,6 +220,8 @@ static void lib_work(ss_ctx *c, const struct ss_traffic *t, unsigned me) {
       const uint8_t *q;
       g[i] = pick(t->op, made++ + 7u * me);
       q = g[i]->req + 8;
+      memset(x[i], POISON, sizeof x[i]);
+      memset(y[i], POISON, sizeof y[i]);
       o[i] = (struct ss_mlkem768_op){g[i]->op, q,
                                      q + (g[i]->op == SS_OP_KEYGEN ? 32 : g[i]->op == SS_OP_ENCAPS ? SS_EK_BYTES : SS_DK_BYTES),
                                      x[i], y[i], 0};
@@ -244,6 +256,16 @@ static void work(ss_ctx *c, const struct ss_traffic *t, unsigned me) {
 void ss_struck_before(void) { atomic_fetch_add(&sh->begun, 1); }
 void ss_struck_after(void) { atomic_fetch_add(&sh->ended, 1); }
 
+double ss_traffic_rate(const struct ss_traffic_out *o) { return (double)o->good[0] / o->secs; }
+
+void ss_die_with(pid_t parent) {
+  if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(1);
+}
+
+uint64_t ss_quantile(const uint64_t *sorted, unsigned long n, unsigned permille) {
+  return sorted[(unsigned long)((uint64_t)n * permille / 1000)];
+}
+
 int ss_struck_enough(int lib, uint64_t n, uint64_t idle, uint64_t failed) {
   uint64_t busy = lib ? n - idle : n;
   return idle <= n && failed <= 2 * n && failed * 10 >= busy * 9 && busy * 10 >= n;
@@ -260,11 +282,13 @@ int ss_traffic_run(const struct ss_traffic *t, struct ss_traffic_out *o) {
   if (t->here) work(t->here, t, 0);
   else {
     ss_ctx *c = NULL;
+    pid_t me = getpid();
     fflush(stdout);
     for (; up < p; up++) {
       pid_t pid = fork();
       if (pid < 0) break;
       if (pid == 0) {
+        ss_die_with(me);
         c = t->open();
         if (!c) _exit(1);
         atomic_fetch_add(&sh->ready, 1);
@@ -294,6 +318,9 @@ int ss_traffic_run(const struct ss_traffic *t, struct ss_traffic_out *o) {
     if (sh->w[i].t0 < t0) t0 = sh->w[i].t0;
     if (sh->w[i].t1 > t1) t1 = sh->w[i].t1;
   }
+  for (unsigned i = 0; i < RESETS; i++)
+    if (sh->hit[i] > o->most) o->most = sh->hit[i];
+  o->unsure = sh->unsure;
   o->secs = t1 > t0 ? (double)(t1 - t0) / 1e9 : 1e-9;
   munmap(sh, sizeof *sh);
   return rc;
@@ -306,10 +333,14 @@ unsigned long ss_alone(ss_ctx *c, unsigned op, unsigned long n, uint64_t *ns) {
     const struct ss_gold *g = pick(op, i);
     const uint8_t *q = g->req + 8;
     size_t a = op == SS_OP_KEYGEN ? SS_EK_BYTES : op == SS_OP_ENCAPS ? SS_CT_BYTES : 32;
-    uint64_t t0 = now_ns();
-    int r = op == SS_OP_KEYGEN ? ss_mlkem768_keygen(c, q, q + 32, x, y)
-            : op == SS_OP_ENCAPS ? ss_mlkem768_encaps(c, q, q + SS_EK_BYTES, x, y)
-                                 : ss_mlkem768_decaps(c, q, q + SS_DK_BYTES, x);
+    uint64_t t0;
+    int r;
+    memset(x, POISON, sizeof x);
+    memset(y, POISON, sizeof y);
+    t0 = now_ns();
+    r = op == SS_OP_KEYGEN ? ss_mlkem768_keygen(c, q, q + 32, x, y)
+        : op == SS_OP_ENCAPS ? ss_mlkem768_encaps(c, q, q + SS_EK_BYTES, x, y)
+                             : ss_mlkem768_decaps(c, q, q + SS_DK_BYTES, x);
     ns[i] = now_ns() - t0;
     if (r != SS_OK || memcmp(x, g->pay, a) || memcmp(y, g->pay + a, g->len - 16 - a)) {
       printf("CHECK FAILED op %u, call %lu: result %d, or a wrong answer\n", op, i, r);

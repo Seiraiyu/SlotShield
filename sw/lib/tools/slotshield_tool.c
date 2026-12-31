@@ -3,7 +3,7 @@
 /* slotshield-tool: the SlotShield card through libslotshield (design 1765, "The library"; plan 6.A
    Task 19). Runs on bc2 against /dev/slotshield0 (plans 6.C, 6.D), or on any host with --fake.
 
-     slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR]
+     slotshield-tool [--dev PATH | --fake loopback|engine[:miscount|:harsh]] [--vectors DIR] [--seed N] [--out DIR]
                      [--load K] [--clk-mhz F] [--procs P] [--awake 1] MODE [ARG [OP]]
        info             the driver's view of the card
        kat              every NIST ML-KEM-768 case and both check sets (engine)
@@ -30,7 +30,7 @@
                         driver has reset it, or for S seconds, 30 if not given (engine; plan 8.C)
        kill N           N clients killed with jobs in flight: the next client's jobs are good, and
                         the driver never resets the card (engine; plan 6.D)
-       cycles N         the engine's own job_cycles over N x 24 golden jobs, per operation (engine)
+       cycles N         the engine's own job_cycles over N x 21 golden jobs, per operation (engine)
        ct-sweep N       N rounds of 23 jobs with structured secrets: every answer and cycle count
                         must be the engine model's (engine; design 1827)
        ct CMP           one timing comparison: aa, dec, enc, next, known or inject (engine; design
@@ -55,6 +55,7 @@
        engine-resets N  (debug driver builds) N single engines reset under stream's load: only jobs that were
                         on the card then may come back ENGINE_FAULT, two a reset at most, and none may be wrong
        engine-resets-lib N   the same under calls' load: the library's retry gives the right answer
+       engine-resets-apart N as the first, 6 to 10 ms apart, so that each failed job has one reset to blame: two each at most
        engine-resets-idle N  the same as the first, but the engine being reset gets no jobs: no job may fail
        procs P MODE ARG MODE in P processes at once, each with its own context; the CPU times are
                         then totals over all of them, in milliseconds
@@ -159,7 +160,12 @@ static uint64_t xs(uint64_t *s) {
 }
 
 static ss_ctx *open_ctx(void) {
-  ss_ctx *c = fake ? ss_fake_open(strcmp(fake, "engine") == 0, 8, &fk) : ss_open(dev);
+  /* engine:miscount and engine:harsh are cards with a fault that a mode must find (ci/host/sw-build.sh) */
+  ss_ctx *c = fake ? ss_fake_open(strncmp(fake, "engine", 6) == 0, 8, &fk) : ss_open(dev);
+  if (c && fake) {
+    fk->card.miscount = !strcmp(fake, "engine:miscount");
+    fk->card.harsh = !strcmp(fake, "engine:harsh");
+  }
   if (!c) printf("cannot open %s: %s\n", fake ? "the fake card" : dev ? dev : SS_DEFAULT_DEV, strerror(errno));
   return c;
 }
@@ -690,7 +696,7 @@ static int dbg_reset(ss_ctx *c) {
 }
 
 /* reset: n times, 64 jobs go in (all keygens three times in four, for their long answers), up to 48 come back and are replaced, and within 200 us, while the
-   engine works, the driver is told to recover. 24 more jobs follow at once. Every job must come back
+   engine works, the driver is told to recover. 21 more jobs follow at once. Every job must come back
    exactly once. One in flight at the reset may fail EIO; any other must carry its own golden answer,
    so a stale or mixed answer shows. The driver must count exactly n resets: an answer from before a
    reset that its tag check refused would add one. On a card, at least 1 reset in 50 must have cut an
@@ -804,7 +810,7 @@ static int m_hold(ss_ctx *c, unsigned long secs) {
 }
 
 /* kill: n times, a child process with its own open file puts 64 jobs on the card and is killed with
-   SIGKILL up to 4 ms later. The driver must let its jobs finish and drop them: the 24 jobs this
+   SIGKILL up to 4 ms later. The driver must let its jobs finish and drop them: the 21 jobs this
    process sends next get their own answers, nothing stays in flight, and no reset happens. */
 static int m_kill(ss_ctx *c, unsigned long n) {
   struct ss_info a, b;
@@ -815,12 +821,15 @@ static int m_kill(ss_ctx *c, unsigned long n) {
   if (ss_gold_init(seed)) return result("golden", "", 1);
   fflush(stdout);
   for (i = 0; i < n && rd.errors == 0; i++) {
+    const pid_t me = getpid();
     int p[2], st = 0;
     char go = 0;
     pid_t pid;
     if (pipe(p)) break;
     if ((pid = fork()) == 0) {
-      ss_ctx *k = open_ctx();
+      ss_ctx *k;
+      ss_die_with(me);
+      k = open_ctx();
       round_start();
       rd.base += 1000003; /* other golden jobs than the parent's next ones: a mix-up shows */
       if (!k || round_send(k, LOAD) || write(p[1], "x", 1) != 1) _exit(1);
@@ -909,18 +918,18 @@ static int m_stream(ss_ctx *c, const char *mode, unsigned long n, const char *wo
   k = cpu_now(RUSAGE_CHILDREN);
   r = ss_traffic_run(&t, &o);
   snprintf(fig, sizeof fig, "op=%s procs=%u jobs=%llu jobs_per_s=%.0f secs=%.1f", op_name[op], t.here ? 1 : procs,
-           (unsigned long long)o.good[0], (double)o.good[0] / o.secs, o.secs);
+           (unsigned long long)o.good[0], ss_traffic_rate(&o), o.secs);
   cpu_fig(fig, sizeof fig, fk ? RUSAGE_SELF : RUSAGE_CHILDREN, fk ? &a : &k, 1e3 * (double)(o.good[0] ? o.good[0] : 1));
   return result(mode, fig, o.bad + o.fault + o.twice + (r != 0) + (o.good[0] != (uint64_t)n * (t.here ? 1 : procs)));
 }
 
-/* engine-resets, engine-resets-lib, engine-resets-idle: n resets, one engine after another in random order, under
+/* engine-resets, engine-resets-lib, engine-resets-apart, engine-resets-idle: n resets, one engine after another in random order, under
    full traffic. The random pause between two is short for raw jobs. For the library it is longer than a call and
    its retry take, or the retry would meet the next reset. idle: the engine that is reset gets no jobs. */
 struct strike {
   unsigned long n, done;
   uint64_t s;
-  int lib, idle, err, open;
+  int lib, idle, apart, err, open;
   unsigned count;
   unsigned long found_idle; /* resets of an engine that had no job, by its busy bit just before */
 };
@@ -959,7 +968,7 @@ static int strike(ss_ctx *c, unsigned long step, void *arg) {
     return strike_one(c, k);
   }
   while (k->done < k->n) {
-    uint64_t ns = k->lib ? 6000000 + xs(&k->s) % 4000000 : 200000 + xs(&k->s) % 800000;
+    uint64_t ns = k->lib || k->apart ? 6000000 + xs(&k->s) % 4000000 : 200000 + xs(&k->s) % 800000;
     nanosleep(&(struct timespec){0, (long)ns}, NULL);
     if (strike_one(c, k)) return -1;
   }
@@ -967,7 +976,7 @@ static int strike(ss_ctx *c, unsigned long step, void *arg) {
 }
 
 static int m_strike(ss_ctx *c, const char *mode, unsigned long n) {
-  struct strike k = {.n = n, .s = seed ? seed : 1, .lib = !strcmp(mode, "engine-resets-lib"), .idle = !strcmp(mode, "engine-resets-idle")};
+  struct strike k = {.n = n, .s = seed ? seed : 1, .lib = !strcmp(mode, "engine-resets-lib"), .idle = !strcmp(mode, "engine-resets-idle"), .apart = !strcmp(mode, "engine-resets-apart")};
   struct ss_traffic t = {.procs = procs, .lib = k.lib, .open = open_real, .during = strike, .arg = &k, .here = fk ? c : NULL};
   struct ss_traffic_out o = {0};
   struct ss_dbg_eng a = {0}, b = {0};
@@ -1014,15 +1023,21 @@ static int m_strike(ss_ctx *c, const char *mode, unsigned long n) {
            n, k.found_idle, (unsigned long long)hit, (unsigned long long)o.fault);
     errors++;
   }
+  /* Resets further apart than a job is out: each failed job has one reset to blame, and that can't have more than two */
+  if (k.apart && (o.most > 2 || o.unsure * 2 > hit)) {
+    printf("CHECK FAILED one engine reset failed %llu jobs, and an engine holds two (%llu of %llu failed jobs met more than one reset)\n",
+           (unsigned long long)o.most, (unsigned long long)o.unsure, (unsigned long long)hit);
+    errors++;
+  }
   if (y.resets != x.resets || y.timeouts != x.timeouts || y.ring_errors != x.ring_errors || y.inflight || y.flags) {
     printf("CHECK FAILED the driver's counters: %llu card resets, %llu timeouts, %llu ring errors, %u in flight, flags %u\n",
            (unsigned long long)(y.resets - x.resets), (unsigned long long)(y.timeouts - x.timeouts),
            (unsigned long long)(y.ring_errors - x.ring_errors), y.inflight, y.flags);
     errors++;
   }
-  snprintf(fig, sizeof fig, "resets=%lu found_idle=%lu engines=%u right=%llu failed_jobs=%llu twice=%llu wrong=%llu jobs_per_s=%.0f", k.done, k.found_idle,
-           k.count, (unsigned long long)o.good[0], (unsigned long long)hit, (unsigned long long)o.twice,
-           (unsigned long long)o.bad, (double)o.good[0] / o.secs);
+  snprintf(fig, sizeof fig, "resets=%lu found_idle=%lu engines=%u right=%llu failed_jobs=%llu most_on_one=%llu unsure=%llu twice=%llu wrong=%llu jobs_per_s=%.0f", k.done, k.found_idle,
+           k.count, (unsigned long long)o.good[0], (unsigned long long)hit, (unsigned long long)o.most, (unsigned long long)o.unsure, (unsigned long long)o.twice,
+           (unsigned long long)o.bad, ss_traffic_rate(&o));
   return result(mode, fig, errors + o.bad);
 }
 
@@ -1078,7 +1093,7 @@ static int m_scale(ss_ctx *c, unsigned long ms, const char *word) {
       errors++;
     }
     errors += o.bad + o.fault + o.twice;
-    all = (double)o.good[0] / o.secs;
+    all = ss_traffic_rate(&o);
     if (m == 1) one = all;
     printf("SCALE op=%s engines=%u jobs_per_s=%.0f times_one=%.2f least=%u most=%u\n", op_name[op], m, all, all / one, least, most);
     a = (struct ss_dbg_eng){.count = b.count};
@@ -1121,9 +1136,10 @@ static int m_alone(ss_ctx *c, unsigned long n, const char *word) {
     }
     for (unsigned long i = n; i > 0 && ns[i - 1] > 150000; i--) over++;
     printf("ALONE op=%s calls=%lu p50_us=%.1f p90_us=%.1f p99_us=%.1f p999_us=%.1f max_us=%.1f over_150=%lu\n", op_name[op], n,
-           ns[n / 2] / 1e3, ns[n * 90 / 100] / 1e3, ns[n * 99 / 100] / 1e3, ns[n * 999 / 1000] / 1e3, ns[n - 1] / 1e3, over);
-    snprintf(fig + at, sizeof fig - at, "%s%s_p50_us=%.1f %s_p99_us=%.1f", at ? " " : "", op_name[op], ns[n / 2] / 1e3, op_name[op],
-             ns[n * 99 / 100] / 1e3);
+           ss_quantile(ns, n, 500) / 1e3, ss_quantile(ns, n, 900) / 1e3, ss_quantile(ns, n, 990) / 1e3,
+           ss_quantile(ns, n, 999) / 1e3, ns[n - 1] / 1e3, over);
+    snprintf(fig + at, sizeof fig - at, "%s%s_p50_us=%.1f %s_p99_us=%.1f", at ? " " : "", op_name[op],
+             ss_quantile(ns, n, 500) / 1e3, op_name[op], ss_quantile(ns, n, 990) / 1e3);
   }
   free(ns);
   return result("alone", fig, errors);
@@ -1153,12 +1169,11 @@ static int awake_start(void) {
       cpu_set_t one;
       struct sched_param p = {0};
       volatile unsigned long x = 0;
+      ss_die_with(me);
       CPU_ZERO(&one);
       CPU_SET(i, &one);
       if (sched_setscheduler(0, SCHED_IDLE, &p) || sched_setaffinity(0, sizeof one, &one)) _exit(1);
-      while (++x % (1ul << 24) || getppid() == me) {
-      }
-      _exit(0);
+      for (;;) ++x;
     }
     if (pid < 0) return -1;
     awake_pid[awake_n++] = pid;
@@ -1284,10 +1299,12 @@ static int m_procs(unsigned p, const char *mode, const char *arg) {
   char fig[256];
   struct cpu a = cpu_now(RUSAGE_CHILDREN);
   uint64_t t0 = now_ns();
+  const pid_t me = getpid();
   fflush(stdout);
   for (unsigned i = 0; i < p; i++) {
     pid_t pid = fork();
     if (pid == 0) {
+      ss_die_with(me);
       counted = 1;
       seed += (uint64_t)(i + 1) * 1000003u;
       _exit(run(mode, arg, NULL));
@@ -1307,7 +1324,7 @@ static int usage(void) {
   fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F] [--procs P] [--awake 1]\n"
                   "       info | kat | chains N | statuses | loop MIB | rate N | latency N | holdoff US | times N | times-low N | idle N |\n"
                   "       recover | reset N | nudge N | hold [S] | kill N | cycles N |\n"
-                  "       engines | engines-on MASK | engine-reset K | engine-resets[-lib|-idle] N | scale MS [OP] |\n"
+                  "       engines | engines-on MASK | engine-reset K | engine-resets[-lib|-apart|-idle] N | scale MS [OP] |\n"
                   "       stream N [OP] | calls N [OP] | alone N [OP] |\n"
                   "       ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
   return 2;

@@ -6,11 +6,15 @@
 #define SS_TRAFFIC_H
 
 #include <stdint.h>
+#include <sys/types.h>
 
 #include "slotshield.h"
 #include "ssmlkem_job.h"
 
-#define SS_GOLD 24u /* 8 each of keygen, encaps and decaps, in turn */
+/* 7 each of keygen, encaps and decaps, in turn. 7 and 21 share no factor with the card's 8 engines, a process's 64
+   jobs or the driver's 256 slots. So whatever goes round in one of those never gets the same golden job twice in a
+   row, and an old answer left in an engine or a buffer is a wrong one (t_stale in ss_lib_test) */
+#define SS_GOLD 21u
 #define SS_REQ_MAX (SSMLKEM_REQ_WORDS_DECAPS * 8u)
 #define SS_RSP_MAX (SSMLKEM_RSP_WORDS_KEYGEN * 8u)
 #define SS_WORKERS 16u
@@ -42,6 +46,9 @@ struct ss_traffic {
 struct ss_traffic_out {
   uint64_t good[4];     /* right answers, by op; [0] is all of them */
   uint64_t fault;       /* raw: ENGINE_FAULT answers. Each one's job was on the card during an engine reset */
+  uint64_t most;        /* raw: the most ENGINE_FAULT answers on one reset's account, of those that can be told: the job
+                           was on the card during one reset only. For resets further apart than a job is out */
+  uint64_t unsure;      /* raw: the ENGINE_FAULT answers that can't be told */
   uint64_t twice;       /* lib: -EIO results. Each one's call saw two engine resets or more */
   uint64_t bad;         /* anything else */
   double secs;          /* from the first process's start to the last one's end */
@@ -49,6 +56,12 @@ struct ss_traffic_out {
 
 /* 0, or -1: a process or its context could not be had, or during() failed. */
 int ss_traffic_run(const struct ss_traffic *t, struct ss_traffic_out *o);
+double ss_traffic_rate(const struct ss_traffic_out *o); /* right answers a second */
+/* Call it first in a child. The child then dies when its parent does, and doesn't start if that is gone already:
+   a client that nobody waits for would keep the card and the CPUs busy for ever. */
+void ss_die_with(pid_t parent);
+/* The time that permille of n sorted ones stay under: 500 is the median (the later one of an even n's two) */
+uint64_t ss_quantile(const uint64_t *sorted, unsigned long n, unsigned permille);
 void ss_struck_before(void);
 void ss_struck_after(void);
 
