@@ -4109,8 +4109,15 @@ a server that calls a client that is gone.
 | `tls-kit-apps` (final, round 5) | 37213 | 095750d | `62ef41dc6644fb9b4119b51a27d732de0b25e3b7066e9c748d9ab66fc71d17f3` | pass |
 | `tls-kit` (final) | 37199 | 095750d | `b7a191684e04d695b96f6ec3b63ac28e447c16b6e670a5ddd8c39b8e71fe47a6` | pass |
 | `tls-apps` (final) | 37217 | 095750d | `bab1ccd426df4c049f8f70b5ac309376fa1ab9eca1204e9ec6fd434800ffb113` | pass |
+| `tls-apps` (ss 8.D part 2, red) | 37254 | a038e8b | `eb47188ec6b2bfaa0ee608835d5d4a8a91154c0cbcb20c642e2961f7b8a6afd9` | **fail, not expected,** in the forced case only: the client that is to vanish got no session within 10 s. It started while the server still paused after the last goodbye. This log has no client or server lines; the cause comes from 37257 |
+| `tls-apps` (measurement) | 37257 | 04b6667 | `d79af1051c1bfa9d98c919f0ac9445f110f57f8d78beeae4ed42e0c20627996c` | fail, as it must (it is no test). 33 clients at eleven moments after a goodbye: in the server's pause a session takes 6.1 to 12.7 s (14 clients, two over 10 s), with the server listening 1.0 to 1.2 s (19) |
+| `tls-apps` (waits for the server, round 1) | 37263 | 7a4fb79 | `91ae9c3c5b4beefa9227dc01d3a401a0ec4a79e8a6a1b769cfed1233e9dd16c9` | pass |
+| `tls-apps` (waits for the server, round 2) | 37282 | 7a4fb79 | `98b80aadf699498529fbb24b86e3ea177cb0bb742786197f2318870fba237e5d` | pass |
+| `tls-apps` (waits for the server, round 3) | 37284 | 7a4fb79 | `369fd98840f353bf5357fcf284e2d27c15f117a4c284ab2819cfdde42d82d063` | pass |
+
 The search runs' commits are on the tag `evidence/ss-8d-vpnwhy`; that code is not for `main`. The commits of the other runs are
-on `evidence/ss-8d-vpngate`. The final runs are on 095750d, which has `main` with ss 7.D.
+on `evidence/ss-8d-vpngate`. The final runs are on 095750d, which has `main` with ss 7.D. The last five
+rows are later: a038e8b is on `evidence/ss-8d-vanish-red`, 04b6667 on `evidence/ss-8d-vanish`, 7a4fb79 on `evidence/ss-8d-vanish-fix`.
 
 ## ss 8.C results
 
