@@ -25,6 +25,8 @@ module SsMlkemBanks (
   input  var logic [7:0]  i_ld_op,
   input  var logic [31:0] i_ld_tag,
   input  var logic [7:0]  i_ld_err,         // ST_OK, or the framing error
+  input  var logic        i_fault,          // one cycle: every job waiting or computing here gets ST_ENGINE_FAULT
+  output var logic        o_idle,           // no job waits or computes here
   // the engine
   output var logic        o_job_rdy,
   output var logic [7:0]  o_job_op,
@@ -76,6 +78,7 @@ module SsMlkemBanks (
 
   always_comb begin
     o_ld_free      = (in_q[ld_q] == B_FREE);
+    o_idle         = (in_q[0] != B_HELD) && (in_q[1] != B_HELD);
     o_job_rdy      = (in_q[ex_q] == B_HELD) && (out_q[ex_q] == B_FREE);
     o_job_op       = in_op_q[ex_q];
     o_job_err      = (in_err_q[ex_q] != ST_OK);
@@ -122,7 +125,7 @@ module SsMlkemBanks (
         iwe     = (in_q[gb] == B_WIPE) || (i_ld_we && (ld_q == 1'(gb)));
         iwa     = (in_q[gb] == B_WIPE) ? iw_q[gb] : i_ld_addr;
         iwd_sec = i_ld_data_sec & {64{in_q[gb] != B_WIPE}};
-        owe     = (out_q[gb] == B_WIPE) || (i_ob_wr_en && (ex_q == 1'(gb)));
+        owe     = (out_q[gb] == B_WIPE) || (i_ob_wr_en && (ex_q == 1'(gb)) && (out_q[gb] == B_FREE));
         owa     = (out_q[gb] == B_WIPE) ? ow_q[gb] : i_ob_wr_addr;
         owd_sec = i_ob_wr_data_sec & {64{out_q[gb] != B_WIPE}};
         ora     = (out_q[gb] == B_HELD) ? i_sd_addr : i_ob_rd_addr;
@@ -157,7 +160,13 @@ module SsMlkemBanks (
           endcase
           in_op_q[gb]   <= fill ? i_ld_op : in_op_q[gb];
           in_tag_q[gb]  <= fill ? i_ld_tag : in_tag_q[gb];
-          in_err_q[gb]  <= fill ? i_ld_err : in_err_q[gb];
+          if (fill) begin
+            in_err_q[gb] <= i_ld_err;
+          end else if (i_fault && (in_q[gb] == B_HELD) && (in_err_q[gb] == ST_OK)) begin
+            in_err_q[gb] <= ST_ENGINE_FAULT;   // its answer, two words, is made without the engine
+          end else begin
+            in_err_q[gb] <= in_err_q[gb];
+          end
           out_op_q[gb]  <= resp ? in_op_q[gb] : out_op_q[gb];
           out_tag_q[gb] <= resp ? in_tag_q[gb] : out_tag_q[gb];
           out_err_q[gb] <= resp ? in_err_q[gb] : out_err_q[gb];

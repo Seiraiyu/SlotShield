@@ -39,6 +39,11 @@
        ct-judge A [B]   the verdict from a run's samples and its repeat's, which must have another
                         seed and the same options. dec, enc and next only: the controls are judged
                         in the run itself. No card
+       engines          (debug driver builds) the image's engines: on, busy, off, faults, jobs (ss 7.D)
+       engines-on MASK  (debug driver builds) only these engines take new jobs, bit k is engine k, until the
+                        driver reloads; 0xff is all. A comparison from one engine to eight on one image
+       engine-reset K   (debug driver builds) resets engine K: its jobs are answered ENGINE_FAULT, and the
+                        library sends those operations once more
        procs P MODE ARG MODE in P processes at once, each with its own context; the CPU times are
                         then totals over all of them, in milliseconds
 
@@ -345,6 +350,32 @@ static int m_holdoff(ss_ctx *c, unsigned long us) {
   if (!r && !fk && (ss_info(c, &i) || i.irq_hold_us != us)) r = -EIO;
   snprintf(fig, sizeof fig, "us=%lu", us);
   return result("holdoff", fig, r != 0);
+}
+
+/* engines, engines-on, engine-reset: the ENG_* registers through SS_IOC_DBG_ENG, or the fake's ring core */
+static int m_engines(ss_ctx *c, const char *mode, uint32_t set, unsigned long arg) {
+  struct ss_dbg_eng e = {0};
+  char fig[160];
+  uint64_t v[SS_RING_ENG_WORDS] = {0};
+  int r;
+  if ((set == SS_DBG_ENG_RESET && arg > 7) || (set == SS_DBG_ENG_EN && arg > 0xff)) r = -EINVAL;
+  else {
+    e.set = set;
+    e.en = (uint8_t)arg;
+    e.reset = set == SS_DBG_ENG_RESET ? (uint8_t)(1u << arg) : 0;
+    if (fk) {
+      r = ss_ring_dbg_eng(&fk->ring, set == SS_DBG_ENG_EN ? (int)arg : -1, e.reset, v);
+      e.count = (uint8_t)v[0];
+      e.en = (uint8_t)v[1];
+    } else r = ioctl(ss_fd(c), SS_IOC_DBG_ENG, &e) ? -errno : 0;
+  }
+  if (r) printf("%s: refused (%s): an image without engine registers, or not a debug build of the driver\n", mode, strerror(-r));
+  for (unsigned k = 0; !r && k < e.count; k++)
+    printf("engine %u: %s%s%s faults=%u jobs=%u\n", k, e.en >> k & 1 ? "on" : "disabled", e.busy >> k & 1 ? " busy" : "",
+           e.off >> k & 1 ? " OFF AFTER FAULTS" : "", e.faults[k], e.jobs[k]);
+  if (!r && set == SS_DBG_ENG_EN && e.en != (arg & ((1u << e.count) - 1))) r = -EIO;
+  snprintf(fig, sizeof fig, "count=%u on=0x%02x busy=0x%02x off=0x%02x", e.count, e.en, e.busy, e.off);
+  return result(mode, fig, r != 0);
 }
 
 /* times: rate, or latency when low, with the driver's counters on. Per job, in nanoseconds; the shares overlap as the UAPI says. */
@@ -943,6 +974,9 @@ static int run(const char *mode, const char *word) {
   else if (!strcmp(mode, "rate")) rc = m_rate(c, arg);
   else if (!strcmp(mode, "latency")) rc = m_latency(c, arg);
   else if (!strcmp(mode, "holdoff")) rc = m_holdoff(c, arg);
+  else if (!strcmp(mode, "engines")) rc = m_engines(c, mode, 0, 0);
+  else if (!strcmp(mode, "engines-on")) rc = m_engines(c, mode, SS_DBG_ENG_EN, arg);
+  else if (!strcmp(mode, "engine-reset")) rc = m_engines(c, mode, SS_DBG_ENG_RESET, arg);
   else if (!strcmp(mode, "times")) rc = m_times(c, arg, 0);
   else if (!strcmp(mode, "times-low")) rc = m_times(c, arg, 1);
   else if (!strcmp(mode, "idle")) rc = m_idle(c, arg);

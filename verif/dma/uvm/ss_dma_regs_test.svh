@@ -91,6 +91,18 @@ class ss_dma_regs_test extends ss_dma_base_test;
     raw_wr(32'h040, 64'hFFFF_FFFF_FFFF_FFFF);
     raw_rd(32'h040, v);
     ss_check(v == 64'h0, "IRQ_PEND (0x040) is not set by a write");
+    // ss 7.D: ENG_RESET pulses each bit written as 1 for one cycle and reads 0. ENG_EN keeps to the engines
+    // there are (six in ss_dma_twin) and honours the strobe.
+    raw_wr(32'h318, 64'hFFFF_FFFF_FFFF_FF05);
+    raw_wr(32'h318, 64'h0000_0000_0000_0004);
+    raw_rd(32'h318, v);
+    ss_check(v == 64'd0, "ENG_RESET (0x318) reads 0");
+    for (int unsigned k = 0; k < 8; k++)
+      ss_check(env.mem.eng_rst_count(k) == ((k == 0) ? 1 : ((k == 2) ? 2 : 0)),
+               $sformatf("ENG_RESET bit %0d: %0d cycles high", k, env.mem.eng_rst_count(k)));
+    raw_wr(32'h308, 64'hFFFF_FFFF_FFFF_FFD5);
+    raw_rd(32'h308, v);
+    ss_check(v == 64'h15, "ENG_EN (0x308) shows the image's engines only");
     // RING_BASE and RING_LOG2 rules.
     h.wr(rm.h2c.base, 64'h0000_0012_3456_7ABC);
     h.expect_reg(rm.h2c.base, 0, "RING_BASE with bits above the DMA address width is dropped");
@@ -120,6 +132,7 @@ class ss_dma_regs_test extends ss_dma_base_test;
     h.soft_reset();
     h.expect_reg(rm.h2c.base, 64'h1000_0000, "soft reset keeps RING_BASE");
     h.expect_reg(rm.h2c.log2, 3, "soft reset keeps RING_LOG2");
+    h.expect_reg(rm.eng_en, 6'h15, "soft reset keeps ENG_EN");
     // Bursts: INCR read of 4 words, FIXED read of SCRATCH, INCR write over SCRATCH and LINK.
     burst(1'b0, 32'h000, 2'b01, 8'd3, d, s, q);
     ss_check(q[0] == ssDmaPkg::ID_VALUE, "INCR read beat 0: ID");

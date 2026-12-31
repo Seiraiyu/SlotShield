@@ -120,7 +120,11 @@ One operation, retries included, keeps to the two limits together (150 ms by def
 no new try starts with less than 65 ms left. **It has two tries at most:** the second comes after a reset, or on a
 new context when the card had been away. So if the card returns and is reset in that same moment, the operation
 fails, counted in `failures` (or, with `software`, runs on the CPU). A third try would only help in those few
-milliseconds. The check at start-up may take a second. A card that is
+milliseconds. **These are the provider's tries.** When an engine on the card fails (`ENGINE_FAULT`), libslotshield
+sends that job once more by itself, within the same time. So an operation can be up to four jobs on the card, and
+the provider counts only its own second try, in `retries`. `tls-gate.sh` therefore rejects a run in which an engine
+failed: the driver has more jobs than it should. That run needs a look. If the provider's second try fails too, the policy
+decides, and the card isn't marked down. The check at start-up may take a second. A card that is
 only busy is never marked down, except at start-up, where "ready" means that it gave a right answer.
 One exception to the limit: a signal whose handler was installed with `SA_RESTART`. The kernel then
 restarts the driver's wait itself, with its full time, so the limit doesn't hold: the wait can then last

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The system tests (plan 5.C). ss_mlkem_sys_base_test sets up host memory, reads BAR0's ID, brings the
 // rings up, runs body(), then requires: every KAT job checked, everything posted finished (HEADs, byte
-// counts and STATUS, ss_dma_host::finish), every wipe the engine owed done, and the
-// slot port checker to have been watching.
+// counts and STATUS, ss_dma_host::finish), every wipe the engine owed done, the
+// slot port checker to have been watching, and every engine to have done its part (check_engines).
 
 // 200_000_000 default units = 20M cycles of the 10-unit clock; the bench's watchdog stops at 25M.
 localparam time SS_SYS_TIMEOUT = 200_000_000;
@@ -53,6 +53,28 @@ class ss_mlkem_sys_base_test extends ss_base_test;
     `uvm_info("ROLE", $sformatf("role checker: %0d cycles with a slot write", req_vif.role_writes), UVM_LOW)
   endfunction
 
+  // A cluster that sent every job to one engine would give right answers too. So each engine must have answered
+  // at least a quarter of its fair share since the last soft reset (ENG_JOBS), and written its polynomial slots.
+  task check_engines();
+    uvm_reg_data_t   n, j;
+    longint unsigned sum = 0, jobs [8];
+    env.host.rd(env.host.rm.eng_count, n);
+    ss_check(n == 2, $sformatf("%0d engines", n));
+    for (int unsigned k = 0; k < n && k < 8; k++) begin
+      env.host.rd(env.host.rm.eng_jobs[k], j);
+      jobs[k] = j;
+      sum += j;
+    end
+    for (int unsigned k = 0; k < n && k < 8; k++) begin
+      ss_check(jobs[k] > 0 && 4 * n * jobs[k] >= sum,
+               $sformatf("engine %0d answered %0d of the last %0d jobs", k, jobs[k], sum));
+      ss_check(req_vif.eng_writes[k] > 1000,
+               $sformatf("engine %0d: %0d cycles with a slot write", k, req_vif.eng_writes[k]));
+      `uvm_info("ENGINE", $sformatf("engine %0d: %0d of the last %0d jobs, %0d cycles with a slot write", k, jobs[k], sum,
+                                    req_vif.eng_writes[k]), UVM_LOW)
+    end
+  endtask
+
   virtual task run_phase(uvm_phase phase);
     phase.raise_objection(this);
     ss_kat_require_golden();
@@ -62,12 +84,13 @@ class ss_mlkem_sys_base_test extends ss_base_test;
     wait (env.host.vif.rst_n === 1'b1);
     env.host.cycles(4);
     env.host.expect_reg(env.host.rm.id, 64'h5353_5043_0000_0004, "BAR0 ID reads SSPC v4");
-    env.host.init(4, 4);
+    env.host.init(5, 5);
     env.sb.jobs_restart();
     env.drv.go();
     body();
     env.drv.wait_idle();
     env.drv.hold();
+    check_engines();
     env.host.finish(env.drv.cmin, env.drv.cmax);
     check_wipes();
     check_roles();
@@ -118,6 +141,9 @@ class ss_mlkem_sys_smoke_test extends ss_mlkem_sys_base_test;
     good_packet(SS_KAT_KEYGEN, 32'h0BAD_0001, w);
     w[0][15:0] = 16'h0000;
     raw("bad magic", w, ssMlkemPkg::ST_BAD_HEADER);
+    // The answer's status is in host memory before the DMA has its write response, and only that raises the
+    // interrupt. 100 cycles are ample for it, and a pulse too many would show as well.
+    env.host.cycles(100);
     ss_check(env.dmae.mem.irq_count() == irq0 + 2, "one interrupt pulse on enable, one for the answer");
     good_packet(SS_KAT_KEYGEN, 32'h600D_0001, w);
     raw("a good keygen after the error", w, ssMlkemPkg::ST_OK);
@@ -146,7 +172,7 @@ class ss_mlkem_sys_smoke_test extends ss_mlkem_sys_base_test;
     env.host.cycles(3000);
     env.drv.hold();
     ss_check(env.sb.n_done != env.sb.n_posted, "the decaps was still running at the soft reset");
-    env.host.init(4, 4);
+    env.host.init(5, 5);
     env.sb.jobs_restart();
     env.cyc.flush();                   // the dropped decaps never answers
     env.drv.go();
@@ -203,7 +229,7 @@ class ss_mlkem_sys_reset_test extends ss_mlkem_sys_base_test;
     if (beat < 0) ss_check(n >= 8, "the answer was moving when the reset was asked for");
     else ss_check(still == 40 && n == beat, $sformatf("beat %0d of the answer is stuck (expected %0d)", n, beat));
     ss_check(beat != ssMlkemPkg::RSP_WORDS_KEYGEN - 1 || rsp_vif.tlast, "the stuck beat is the last");
-    env.host.init(4, 4);
+    env.host.init(5, 5);
     env.sb.jobs_restart();
     env.cyc.flush();                   // the dropped keygen never answers
     env.drv.go();
@@ -223,6 +249,114 @@ class ss_mlkem_sys_reset_test extends ss_mlkem_sys_base_test;
     reset_at(8 * 384, 448);
     reset_at(8 * 385, 449);
     reset_at(4096, -1);
+    seq.start(env.sqr);
+    drain(seq.n_sent);
+  endtask
+endclass
+
+// mlkem-sys-engines (plan 7.D): the ENG_* registers against a real cluster of two, through the rings.
+//   1. engines are reset at random times under a stream of jobs: every job gets exactly one answer, either
+//      the right one or ST_ENGINE_FAULT (may_fault), and nothing else on the card notices
+//   2. with only one engine on, only that engine computes; with none, every job gets ST_ENGINE_FAULT
+//   3. after a soft reset both work again, ENG_EN is kept, and KAT jobs score as always
+// The waits between resets are arguments of a task, not a repeat's count (RyuSimAlt #1014).
+class ss_mlkem_sys_engines_test extends ss_mlkem_sys_base_test;
+  `uvm_component_utils(ss_mlkem_sys_engines_test)
+  localparam int unsigned N_JOBS = 60, N_RESETS = 24;
+  protected bit [31:0] tag = 32'hE000_0000;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  // n random good jobs, posted as fast as the driver takes them. They needn't be answered yet.
+  task jobs(int unsigned n);
+    for (int unsigned i = 0; i < n; i++) begin
+      ss_mlkem_raw_seq seq = ss_mlkem_raw_seq::type_id::create("job");
+      bit [63:0]       w[$];
+      ss_kat_op_e      op;
+      case (env.host.urange(0, 2))
+        0:       op = SS_KAT_KEYGEN;
+        1:       op = SS_KAT_ENCAPS;
+        default: op = SS_KAT_DECAPS;
+      endcase
+      good_packet(op, tag, w);
+      tag++;
+      seq.words = w;
+      seq.start(env.sqr);
+    end
+  endtask
+
+  // BAR0 belongs to the driver's pump: park it for the one register access. The engines run on.
+  task poke(uvm_reg r, uvm_reg_data_t v);
+    env.drv.hold();
+    env.host.wr(r, v);
+    env.drv.go();
+  endtask
+
+  task count(output uvm_reg_data_t j0, output uvm_reg_data_t j1);
+    env.drv.wait_idle();
+    env.drv.hold();
+    env.host.rd(env.host.rm.eng_jobs[0], j0);
+    env.host.rd(env.host.rm.eng_jobs[1], j1);
+    env.drv.go();
+  endtask
+
+  virtual task body();
+    ss_mlkem_smoke_seq seq = ss_mlkem_smoke_seq::type_id::create("seq");
+    ss_dma_reg_block   rm  = env.host.rm;
+    uvm_reg_data_t     a0, a1, b0, b1;
+    int unsigned       f;
+    env.drv.hold();
+    env.host.expect_reg(rm.eng_count, 2, "two engines");
+    env.host.expect_reg(rm.eng_en, 3, "both on after reset");
+    env.host.expect_reg(rm.eng_status, 0, "neither busy nor off");
+    env.drv.go();
+    // 1
+    env.sb.may_fault = 1'b1;
+    fork
+      jobs(N_JOBS);
+      begin
+        for (int unsigned i = 0; i < N_RESETS; i++) begin
+          env.host.cycles(env.host.urange(3000, 20000));
+          poke(rm.eng_reset, env.host.urange(1, 3));
+        end
+      end
+    join
+    count(a0, a1);
+    ss_check(env.sb.n_done == env.sb.n_posted, "every job has one answer");
+    ss_check(env.sb.n_fault >= N_RESETS / 4 && a0 + a1 >= N_JOBS / 4 && a0 + a1 + env.sb.n_fault == N_JOBS,
+             $sformatf("%0d jobs: %0d and %0d computed, %0d met a reset", N_JOBS, a0, a1, env.sb.n_fault));
+    `uvm_info("ENGINES", $sformatf("%0d jobs: %0d and %0d computed, %0d met a reset, %0d answers overtook an older job's",
+                                   N_JOBS, a0, a1, env.sb.n_fault, env.sb.n_overtook), UVM_LOW)
+    env.sb.may_fault = 1'b0;
+    env.drv.hold();
+    ss_check(req_vif.eng_resets >= N_RESETS, $sformatf("ss_cluster_rst_check saw %0d resets", req_vif.eng_resets));
+    env.host.expect_reg(rm.eng_faults, 0, "a host's reset is no fault");
+    env.host.expect_reg(rm.eng_status, 0, "neither engine is off");
+    env.drv.go();
+    // 2
+    poke(rm.eng_en, 2);
+    jobs(6);
+    count(b0, b1);
+    ss_check(b0 == a0 && b1 == a1 + 6, "with engine 1 alone on, it computed all six");
+    env.sb.may_fault = 1'b1;
+    f = env.sb.n_fault;
+    poke(rm.eng_en, 0);
+    jobs(4);
+    count(a0, a1);
+    ss_check(a0 == b0 && a1 == b1 && env.sb.n_fault == f + 4, "with none on, four jobs got ST_ENGINE_FAULT");
+    env.sb.may_fault = 1'b0;
+    // 3
+    poke(rm.eng_en, 3);
+    env.drv.wait_idle();
+    env.drv.hold();
+    env.host.init(5, 5);
+    env.sb.jobs_restart();
+    env.cyc.flush();
+    env.host.expect_reg(rm.eng_en, 3, "ENG_EN outlives a soft reset");
+    env.host.expect_reg(rm.eng_jobs[1], 0, "ENG_JOBS doesn't");
+    env.drv.go();
     seq.start(env.sqr);
     drain(seq.n_sent);
   endtask

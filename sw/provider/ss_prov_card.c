@@ -212,7 +212,8 @@ static int on_card(struct ss_prov *p, const struct ss_be_op *b) {
       if (o.result == SS_OK) return SS_BE_OK;
       if (o.result > 0) return SS_BE_REFUSED;
       rc = o.result;
-      /* the card was reset, or an engine failed twice (ss 7): the context is still good */
+      /* the card was reset, or an engine failed and the library's own second try didn't help (ss 7): the
+         context is still good, and the library kept to the limits above */
       if (rc != -EIO && rc != -ETIMEDOUT) drop(t);
     } else if (rc == -EBUSY) { /* full rings: our job never went, and the context is still good */
       SS_COUNT(p, BUSY);

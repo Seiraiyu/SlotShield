@@ -14,7 +14,8 @@
 // role_writes is the same engine's ss_mlkem_role_check count, carried the same way: how many cycles
 // with a slot write the checker looked at, so a test can tell a clean run from a blind checker. overlaps
 // counts the cycles with two or more units busy, and doing says what the engine is doing now
-// (ss_mlkem_checks.svh), so the reset test can say what its resets hit.
+// (ss_mlkem_checks.svh), so the reset test can say what its resets hit. eng_writes is role_writes for each engine
+// of a cluster, and eng_resets how often an engine was reset alone (ss_mlkem_sys_tb; 0 in the others).
 interface ss_mlkem_axis_if (input logic clk, input logic rst_n);
   logic        tvalid;
   logic        tready;
@@ -29,6 +30,8 @@ interface ss_mlkem_axis_if (input logic clk, input logic rst_n);
   int unsigned     wipe_owed = 0;
   int unsigned     role_writes = 0;
   int unsigned     overlaps = 0;
+  int unsigned     eng_writes [8] = '{default: 0};
+  int unsigned     eng_resets = 0;
   logic [5:0]      doing = '0;
   logic        fire;
   logic [63:0] fire_data;

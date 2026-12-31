@@ -12,7 +12,9 @@
 `include "ss_tb_defs.svh"
 `include "ss_mlkem_checks.svh"
 
-module ss_mlkem_sys_tb;
+module ss_mlkem_sys_tb #(
+  parameter int unsigned N_ENG = 2
+);
   import uvm_pkg::*;
   import ss_dma_uvm_pkg::*;
   import ss_mlkem_sys_pkg::*;
@@ -26,6 +28,8 @@ module ss_mlkem_sys_tb;
   ss_mlkem_axis_if req_if (.clk(clk), .rst_n(rst_n));
   ss_mlkem_axis_if rsp_if (.clk(clk), .rst_n(rst_n));
   logic            clr, irq;
+  logic [7:0]      eng_en, eng_rst;
+  ssDmaPkg::eng_t  eng;
   assign req_if.clr = clr;
   assign rsp_if.clr = clr;
 
@@ -50,13 +54,14 @@ module ss_mlkem_sys_tb;
     .i_m_bvalid(dma_if.bvalid), .o_m_bready(dma_if.bready), .i_m_bid(dma_if.bid), .i_m_bresp(dma_if.bresp),
     .o_h2c_tvalid(req_if.tvalid), .i_h2c_tready(req_if.tready), .o_h2c_tdata_sec(req_if.tdata), .o_h2c_tlast(req_if.tlast),
     .i_c2h_tvalid(rsp_if.tvalid), .o_c2h_tready(rsp_if.tready), .i_c2h_tdata_sec(rsp_if.tdata), .i_c2h_tlast(rsp_if.tlast),
-    .o_clr(clr), .o_irq(irq)
+    .o_clr(clr), .i_eng(eng), .o_eng_en(eng_en), .o_eng_rst(eng_rst), .o_irq(irq)
   );
 
-  SsPcieUser u_user (
+  SsPcieUser #(.N_ENG(N_ENG)) u_user (
     .i_clk(clk), .i_rst_n(rst_n), .i_clr(clr),
     .i_tvalid(req_if.tvalid), .o_tready(req_if.tready), .i_tdata_sec(req_if.tdata), .i_tlast(req_if.tlast),
-    .o_tvalid(rsp_if.tvalid), .i_tready(rsp_if.tready), .o_tdata_sec(rsp_if.tdata), .o_tlast(rsp_if.tlast)
+    .o_tvalid(rsp_if.tvalid), .i_tready(rsp_if.tready), .o_tdata_sec(rsp_if.tdata), .o_tlast(rsp_if.tlast),
+    .i_eng_en(eng_en), .i_eng_rst(eng_rst), .o_eng(eng)
   );
 
   ss_dma_host_mem u_mem (
@@ -107,13 +112,28 @@ module ss_mlkem_sys_tb;
     else begin $error("a stream still valid after soft reset"); `SS_CHECK(0, "soft reset empties the streams") end
 
   // The engine as the image has it: who owns what, and the wipes.
-  `SS_MLKEM_CHECKS(a, u_user.u_mlkem, 1'b0, 1'b0)
-  always @(a_wipes or a_owed) begin
-    req_if.wipe_done = a_wipes;
-    req_if.wipe_owed = a_owed;
+  int unsigned c_wipes [N_ENG+1], c_owed [N_ENG+1], c_writes [N_ENG+1], c_overlap [N_ENG+1], c_rst [N_ENG+1];   // running sums
+  assign c_wipes[0]   = 0;
+  assign c_owed[0]    = 0;
+  assign c_writes[0]  = 0;
+  assign c_overlap[0] = 0;
+  assign c_rst[0]     = 0;
+  for (genvar ge = 0; ge < N_ENG; ge++) begin: l_chk
+    `SS_CLUSTER_ENG_CHECKS(a, u_user.u_cluster.l_eng[ge].l_on.u_eng)
+    assign c_wipes[ge+1]   = c_wipes[ge] + a_wipes;
+    assign c_owed[ge+1]    = c_owed[ge] + a_owed;
+    assign c_writes[ge+1]  = c_writes[ge] + a_writes;
+    assign c_overlap[ge+1] = c_overlap[ge] + a_overlap;
+    assign c_rst[ge+1]     = c_rst[ge] + a_resets;
+    always @(a_writes) req_if.eng_writes[ge] = a_writes;
   end
-  always @(a_writes) req_if.role_writes = a_writes;
-  always @(a_overlap) req_if.overlaps = a_overlap;
+  always @(c_wipes[N_ENG] or c_owed[N_ENG]) begin
+    req_if.wipe_done = c_wipes[N_ENG];
+    req_if.wipe_owed = c_owed[N_ENG];
+  end
+  always @(c_writes[N_ENG]) req_if.role_writes = c_writes[N_ENG];
+  always @(c_overlap[N_ENG]) req_if.overlaps = c_overlap[N_ENG];
+  always @(c_rst[N_ENG]) req_if.eng_resets = c_rst[N_ENG];
 
   // A hard stop past the UVM phase timeout (20M cycles).
   ss_tb_watchdog #(.MAX_CYCLES(25_000_000)) u_wd (.i_clk(clk));
@@ -170,6 +190,9 @@ module ss_mlkem_sys_tb;
     endfunction
     virtual function longint unsigned irq_count();
       return f_n_irq();
+    endfunction
+    virtual function int unsigned eng_rst_count(int unsigned k);
+      return 0;
     endfunction
   endclass
 

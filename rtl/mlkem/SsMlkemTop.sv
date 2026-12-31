@@ -55,6 +55,7 @@ module SsMlkemTop (
     .i_clk(i_clk), .i_rst_n(rst_e_n_q),
     .o_ld_free(ld_free), .i_ld_we(ld_we), .i_ld_addr(ld_addr), .i_ld_data_sec(ld_data_sec),
     .i_ld_done(ld_done), .i_ld_op(ld_op), .i_ld_tag(ld_tag), .i_ld_err(ld_err),
+    .i_fault(1'b0), .o_idle(),
     .o_job_rdy(job_rdy), .o_job_op(job_op), .o_job_err(job_err),
     .i_respond(respond), .i_job_cycles(job_cycles), .i_sample_cycles(sample_cycles), .i_status_sec(status_sec),
     .i_ib_rd_addr(ib_ra), .o_ib_rd_data_sec(ib_rd_sec), .i_ob_rd_addr(ob_ra), .o_ob_rd_data_sec(ob_rd_sec),

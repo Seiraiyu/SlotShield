@@ -8,7 +8,8 @@
 # OpenSSL configuration VPN_CONF (default: none, so OpenSSL's own ML-KEM); VPN_ENV adds settings to their
 # environment. A handshake counts when OpenVPN logs its "Control Channel" line, with the group. One that
 # doesn't come within VPN_WAIT seconds (10) is failed. VPN_KEEP=<file> keeps every client's whole log in <file>.<k>,
-# also when nothing failed: OpenVPN can repeat a handshake by itself, and then none is missing here. Its last line is what tls-gate.sh reads:
+# also when nothing failed: OpenVPN can repeat a handshake by itself, and then none is missing here. Its last line
+# is what tls-gate.sh reads:
 #   TLS_RESULT client=openvpn handshakes=<n> failed=<n> group=<name> sessions=<n> renegotiations=<n> ...
 set -u
 [ $# = 5 ] || { echo "usage: vpn-load.sh <openvpn> <client config prefix> <pairs> <sessions> <renegotiations>" >&2; exit 2; }
@@ -30,7 +31,7 @@ pair() { # pair <k> <sessions>
     while ! grep -q "$at" /proc/net/udp && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
     : > "$W/$1.log" # now, not when the client starts: the first look must not find the last client's log
     # shellcheck disable=SC2086
-    env ${VPN_ENV:-} OPENSSL_CONF="${VPN_CONF:-/dev/null}" "$O" --config "$C$1.conf" > "$W/$1.log" 2>&1 &
+    env ${VPN_ENV:-} OPENSSL_CONF="${VPN_CONF:-/dev/null}" "$O" --config "$C$1.conf" --machine-readable-output > "$W/$1.log" 2>&1 &
     c=$! i=0
     while [ "$(groups "$W/$1.log" | wc -l)" -le "$REN" ] && [ $i -lt $((${VPN_WAIT:-10} * 10)) ] && kill -0 $c 2>/dev/null; do
       sleep 0.1

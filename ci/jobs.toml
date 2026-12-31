@@ -1364,10 +1364,10 @@ sources = ["rtl/dma"]
 [job."mlkem-image"]
 lane    = "libero"
 sets    = ["manual"]
-timeout = "2h"
+timeout = "4h"
 app     = "mlkem-image"
 path    = "fpga/mlkem-image"
-sources = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+sources = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/cluster", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
 
 # PR #84 review, finding 1: the committed flow of mlkem-image, then timing with asynchronous pins no longer
 # ending paths, and the netlist after place and route (fpga/mlkem-image/flow/async.tcl). It makes a .job
@@ -1375,77 +1375,12 @@ sources = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/k
 [job."mlkem-image-async"]
 lane          = "libero-cmd"
 sets          = ["manual"]
-timeout       = "2h"
-app           = "mlkem-image"
-path          = "fpga/mlkem-image"
-sources       = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh flow/async.sh"
-artifact_glob = "out/async.tar.gz"
-
-# ss 7.A (design 1828): the cluster probe. Throwaway: plan 7.D deletes fpga/cluster-probe and these jobs.
-[job."cluster-probe-tb"]
-lane     = "sim"
-sets     = ["manual"]
-timeout  = "90m"
-trace    = false          # over 10 minutes (ci/README.md, "Adding a sim job")
-top      = "ss_cluster_probe_tb"
-tb       = "verif/mlkem/tb/ss_cluster_probe_tb.sv"
-sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "fpga/cluster-probe"]
-include  = ["verif/common"]
-dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
-
-# N engines in the real PCIe shell, AXI clock constrained at 8.0 ns (fpga/cluster-probe/README.md). They borrow
-# the App mlkem-image, whose committed flow they start from. A green check says only that the reports were
-# packed: probe_report.py says what was measured. Never programmed, and never evidence that an image meets timing.
-[job."cluster-probe-synth"]
-lane          = "libero-cmd"
-sets          = ["manual"]
 timeout       = "4h"
 app           = "mlkem-image"
 path          = "fpga/mlkem-image"
-sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 9 synth 210m"
-artifact_glob = "out/probe.tar.gz"
-
-[job."cluster-probe-10"]
-lane          = "libero-cmd"
-sets          = ["manual"]
-timeout       = "12h"
-app           = "mlkem-image"
-path          = "fpga/mlkem-image"
-sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 10 full 690m"
-artifact_glob = "out/probe.tar.gz"
-
-[job."cluster-probe-9"]
-lane          = "libero-cmd"
-sets          = ["manual"]
-timeout       = "12h"
-app           = "mlkem-image"
-path          = "fpga/mlkem-image"
-sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 9 full 690m"
-artifact_glob = "out/probe.tar.gz"
-
-[job."cluster-probe-8"]
-lane          = "libero-cmd"
-sets          = ["manual"]
-timeout       = "12h"
-app           = "mlkem-image"
-path          = "fpga/mlkem-image"
-sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 8 full 690m"
-artifact_glob = "out/probe.tar.gz"
-
-[job."cluster-probe-7"]
-lane          = "libero-cmd"
-sets          = ["manual"]
-timeout       = "12h"
-app           = "mlkem-image"
-path          = "fpga/mlkem-image"
-sources       = ["fpga/cluster-probe", "fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
-command       = "sh _shared/fpga/cluster-probe/flow/probe.sh 7 full 690m"
-artifact_glob = "out/probe.tar.gz"
+sources       = ["fpga/pcie/SsPcieTop.sv", "fpga/pcie/SsPcieIrq.sv", "rtl/cluster", "rtl/dma", "rtl/keccak", "rtl/mlkem", "rtl/poly"]
+command       = "sh flow/async.sh"
+artifact_glob = "out/async.tar.gz"
 
 # ss 4.C (plan 1726 Task 9a): the pcie-diag image, the loopback image plus a UART status line
 # (fpga/pcie-diag/README.md). Same sources as pcie-regen, plus fpga/bringup/rtl for SsUartTx.
@@ -1838,7 +1773,7 @@ timeout  = "60m"
 trace    = false
 top      = "ss_mlkem_sys_tb"
 tb       = "verif/mlkem/sys/ss_mlkem_sys_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/cluster", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/cluster/tb/ss_cluster_rst_check.sv"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
@@ -1852,11 +1787,25 @@ timeout  = "60m"
 trace    = false
 top      = "ss_mlkem_sys_tb"
 tb       = "verif/mlkem/sys/ss_mlkem_sys_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/cluster", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/cluster/tb/ss_cluster_rst_check.sv"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_mlkem_sys_reset_test"]
+
+# ss 7.D: the engine registers, and engines reset under traffic, through the real rings.
+[job."mlkem-sys-engines"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_mlkem_sys_tb"
+tb       = "verif/mlkem/sys/ss_mlkem_sys_tb.sv"
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/cluster", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
+uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
+plusargs = ["+UVM_TESTNAME=ss_mlkem_sys_engines_test"]
 
 # Every NIST ML-KEM-768 case through the rings, in four shards. Untraced: a traced run's memory grows
 # with its length (RyuSim #916; a traced engine shard reached 9.6 GiB and was evicted).
@@ -1867,7 +1816,7 @@ timeout  = "60m"
 trace    = false
 top      = "ss_mlkem_sys_tb"
 tb       = "verif/mlkem/sys/ss_mlkem_sys_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/cluster", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex", "verif/cluster/tb/ss_cluster_rst_check.sv"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
@@ -1880,7 +1829,7 @@ timeout  = "60m"
 trace    = false
 top      = "ss_mlkem_sys_tb"
 tb       = "verif/mlkem/sys/ss_mlkem_sys_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/cluster", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex", "verif/cluster/tb/ss_cluster_rst_check.sv"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
@@ -1893,7 +1842,7 @@ timeout  = "60m"
 trace    = false
 top      = "ss_mlkem_sys_tb"
 tb       = "verif/mlkem/sys/ss_mlkem_sys_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/cluster", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex", "verif/cluster/tb/ss_cluster_rst_check.sv"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
@@ -1906,7 +1855,7 @@ timeout  = "60m"
 trace    = false
 top      = "ss_mlkem_sys_tb"
 tb       = "verif/mlkem/sys/ss_mlkem_sys_tb.sv"
-sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex"]
+sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "verif/kat/common", "verif/kat/uvm/ss_kat_pkg.sv", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/cluster", "verif/mlkem/tb/ss_mlkem_wipe_check.sv", "verif/mlkem/tb/ss_mlkem_role_check.sv", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/mlkem/prog/ss_mlkem_model_pkg.sv", "verif/mlkem/prog/ss_mlkem_prog_exec.h", "verif/mlkem/prog/ss_mlkem_prog.h", "sw/include/ssmlkem_job.h", "verif/mlkem/uvm", "rtl/dma", "verif/dma/SsDmaLeakyLoop.sv", "verif/dma/tb/ss_axi4_sva.sv", "verif/dma/tb/ss_dma_host_mem.sv", "verif/dma/tb/ss_dma_twin.sv", "verif/dma/uvm", "fpga/mlkem-image/SsPcieUser.sv", "verif/mlkem/sys", "verif/kat/vectors/mlkem768_keygen.hex", "verif/kat/vectors/mlkem768_encaps.hex", "verif/kat/vectors/mlkem768_decaps.hex", "verif/kat/vectors/mlkem768_ekcheck.hex", "verif/kat/vectors/mlkem768_dkcheck.hex", "verif/cluster/tb/ss_cluster_rst_check.sv"]
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm", "verif/mlkem/uvm", "verif/mlkem/sys", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c", "verif/mlkem/prog/ss_mlkem_prog_exec.c", "verif/mlkem/prog/ss_mlkem_prog_dpi.c"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
@@ -2303,3 +2252,127 @@ sources  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common"
 include  = ["verif/third_party/uvm-core/src", "verif/common", "verif/uvm_common", "verif/dma/uvm"]
 uvm_dpi  = "verif/third_party/uvm-core/src/dpi"
 plusargs = ["+UVM_TESTNAME=ss_dma_starve_test"]
+
+# ss 7.D (design 1828): the cluster.
+[job."cluster-mix"]
+lane     = "sim"
+sets     = ["pr"]
+timeout  = "30m"
+trace    = false
+top      = "ss_cluster_tb"
+tb       = "verif/cluster/tb/ss_cluster_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mix", "+jobs=56"]
+
+# All five operations, the two key checks with good and bad keys, right on every one of the eight engines
+[job."cluster-ops"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_cluster_tb"
+tb       = "verif/cluster/tb/ss_cluster_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=ops", "+jobs=224"]
+
+[job."cluster-rate"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_cluster_tb"
+tb       = "verif/cluster/tb/ss_cluster_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=rate", "+jobs=160", "+limit=840"]
+
+[job."cluster-errors"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_cluster_tb"
+tb       = "verif/cluster/tb/ss_cluster_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=errors", "+jobs=112"]
+
+[job."cluster-slow"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_cluster_slow_tb"
+tb       = "verif/cluster/tb/ss_cluster_slow_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_tb.sv", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=slow", "+jobs=84"]
+
+# cluster-mix with every bank full of random words after each wipe: no job reads a word it did not write
+# (rtl/cluster/README.md, "What a late address can do").
+[job."cluster-junk"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "30m"
+trace    = false
+top      = "ss_cluster_tb"
+tb       = "verif/cluster/tb/ss_cluster_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem/SsMlkemBanks.sv", "rtl/mlkem/SsMlkemClrGate.sv", "rtl/mlkem/SsMlkemCmp.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemCodec.sv", "rtl/mlkem/SsMlkemEngine.sv", "rtl/mlkem/SsMlkemHashIo.sv", "rtl/mlkem/SsMlkemLoad.sv", "rtl/mlkem/SsMlkemPolyFile.sv", "rtl/mlkem/SsMlkemSeeds.sv", "rtl/mlkem/SsMlkemSend.sv", "rtl/mlkem/SsMlkemSeq.sv", "rtl/mlkem/SsMlkemTop.sv", "rtl/mlkem/SsMlkemWords.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/ssMlkemProgPkg.sv", "verif/cluster/junk/SsMlkemBuf.sv", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=mix", "+jobs=56"]
+
+[job."cluster-resets"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_cluster_tb"
+tb       = "verif/cluster/tb/ss_cluster_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=resets", "+jobs=168"]
+
+[job."cluster-enable"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_cluster_tb"
+tb       = "verif/cluster/tb/ss_cluster_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=enable", "+jobs=126"]
+
+[job."cluster-soft"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_cluster_tb"
+tb       = "verif/cluster/tb/ss_cluster_tb.sv"
+sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
+include  = ["verif/common", "verif/mlkem/tb"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+test=soft"]
+
+[job."cluster-ni"]
+lane     = "sim"
+sets     = ["nightly"]
+timeout  = "60m"
+trace    = false
+top      = "ss_cluster_ni_tb"
+tb       = "verif/cluster/tb/ss_cluster_ni_tb.sv"
+sources  = ["verif/common", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem", "rtl/dma/ssDmaPkg.sv", "rtl/cluster"]
+include  = ["verif/common"]
+dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
+plusargs = ["+ni_keys=4"]

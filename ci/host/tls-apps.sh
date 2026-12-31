@@ -129,10 +129,18 @@ for APP in haproxy openvpn; do
     VPN_WAIT=3 "$@" > "$W/hs" 2>&1
     t "$APP, $POL, the card is gone: handshakes" "$(sed -n 's/.* handshakes=\([0-9]*\) .*/\1/p' "$W/hs" | tail -n 1)" $([ $POL = fail ] && echo 0 || echo 8)
     t "$APP, $POL: its log names the cause" "$(said 'slotshield.*card down')" yes
+    if [ $APP = openvpn ]; then # before the card returns: the servers must find it by themselves
+      forget
+      t "$APP, $POL: the servers forget these clients" $? 0
+    fi
     ctl set open_err 0
     sleep 1.5
     if [ $APP = haproxy ]; then through "$APP, $POL: the same server with the card back" "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 50
-    else through "$APP, $POL: the same servers with the card back" vpn 8 0; fi
+    else
+      from=$(log_end)
+      through "$APP, $POL: the same servers with the card back" vpn 8 1 # a client that stays for new keys can say goodbye
+      t "$APP, $POL: handshakes that the servers broke off" "$(broken "$from")" 0
+    fi
     down
   done
 done
@@ -174,10 +182,44 @@ VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS="encaps keygens decaps"
 through "the card at both ends" vpn 16 1
 VPN_CONF=
 reject "the client's half on the CPU" "the provider's card did 0 keygens" vpn 8 0
+forget # or a handshake made twice would be a 9th decaps
+t "the servers forget these clients" $? 0
 VPN_CONF=$R/conf/openssl.cnf SS_GATE_OPS=encaps
 reject "operations that the gate wasn't told of" "the provider's card did 8 decaps, not 0" vpn 8 0
 unset VPN_CONF SS_GATE_OPS
 down
+
+echo "== OpenVPN clients that leave without a goodbye"
+# The server keeps such a client's session, wants new keys after reneg-sec and calls it again and again. Who comes then
+# lands in one of these attempts, and if that one's time runs out, the server makes the handshake twice (host run 37072)
+PAIRS=1
+start fail "$FAKE"
+through "a first client, which says goodbye" vpn 1 1 # with the thread's self-test, so that the next ones have none
+vanish() {
+  n=$(grep -c 'Initialization Sequence Completed' "$R/logs/error.log") i=0
+  OPENSSL_CONF=/dev/null "$S/bin/openvpn" --config "$R/conf/openvpn-client-0.conf" > "$W/vanish" 2>&1 &
+  c=$!
+  while [ "$(grep -c 'Initialization Sequence Completed' "$R/logs/error.log")" -le "$n" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  t "a session, and then its client vanishes" "$([ $i -lt 100 ] && echo yes)" yes
+  kill -KILL $c
+  wait $c 2>/dev/null
+}
+set -- sh "$ROOT/ci/host/vpn-aimed.sh" "$R/logs/error.log" "$B/ss-fakectl" "$CTL" \
+  sh "$S/bin/vpn-load.sh" "$S/bin/openvpn" "$R/conf/openvpn-client-" 1 1 1
+vanish
+reject "a gate that starts in the server's attempt" "the provider's card did 3 encaps" "$@"
+grep '^vpn-aimed' "$W/gate"
+forget
+t "the server forgets" $? 0
+vanish
+forget
+t "the server forgets that client" $? 0
+from=$(log_end)
+through "after that, the same gate" "$@"
+grep '^vpn-aimed' "$W/gate"
+t "after that: handshakes that the server broke off" "$(broken "$from")" 0
+down
+PAIRS=4
 logs > /dev/null
 at "done"
 echo "$N checks, $BAD failed"

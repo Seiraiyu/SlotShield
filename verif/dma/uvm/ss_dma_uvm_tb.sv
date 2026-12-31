@@ -228,6 +228,9 @@ module ss_dma_uvm_tb;
     virtual function longint unsigned irq_count();
       return f_n_irq();
     endfunction
+    virtual function int unsigned eng_rst_count(int unsigned k);
+      return u_a.n_eng_rst[k];
+    endfunction
   endclass
 
   initial begin
