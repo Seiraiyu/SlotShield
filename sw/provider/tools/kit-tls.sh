@@ -776,6 +776,7 @@ why_clients() { for x in $(grep -l "$R/conf/openvpn-client-" /proc/[0-9]*/cmdlin
 why() { # why <name> <times> <lost: yes|no> <none|hogs|servers|clients>
   j=0
   while [ $j -lt "$2" ]; do
+    [ $(($(date +%s) - WHY0)) -lt 1200 ] || { echo "WHY no time left for $1 $j"; return; }
     start software "$MODULE" || return
     pids=$(serving)
     if [ "$3" = yes ]; then
@@ -784,7 +785,7 @@ why() { # why <name> <times> <lost: yes|no> <none|hogs|servers|clients>
     fi
     H=
     case $4 in
-      hogs) x=0; while [ $x -lt $(($(nproc) * 3)) ]; do sh -c 'while :; do :; done' & H="$H $!"; x=$((x + 1)); done ;;
+      hogs) x=0; while [ $x -lt $((CPUS * 2)) ]; do sh -c 'while :; do :; done' & H="$H $!"; x=$((x + 1)); done ;;
       servers | clients)
         ( sleep 3; while :; do
             nap 500 5000
@@ -793,7 +794,7 @@ why() { # why <name> <times> <lost: yes|no> <none|hogs|servers|clients>
             kill -STOP $p 2>/dev/null; sleep 2.5; kill -CONT $p 2>/dev/null
           done ) & H=$! ;;
     esac
-    echo "WHY case=$1 lost=$3 with=$4 round=$j cpus=$(nproc) load=$(cut -d' ' -f1-3 /proc/loadavg | tr ' ' /) start=$(date +%s.%N | cut -c1-14)"
+    echo "WHY case=$1 lost=$3 with=$4 round=$j cpus=$CPUS of $(nproc) load=$(cut -d' ' -f1-3 /proc/loadavg | tr ' ' /) start=$(date +%s.%N | cut -c1-14)"
     tunnel "$1 $j" 20
     kill $H 2>/dev/null; wait $H 2>/dev/null; kill -CONT $(workers) $(why_clients) 2>/dev/null
     why_logs
@@ -803,14 +804,20 @@ why() { # why <name> <times> <lost: yes|no> <none|hogs|servers|clients>
 }
 vpnwhy() {
   APP=openvpn
+  WHY0=$(date +%s)
+  # the processor share we really have: a container's quota, not the machine's cores
+  CPUS=$(awk '$1 != "max" { n = int($1 / $2 + 0.5); print n < 1 ? 1 : n }' /sys/fs/cgroup/cpu.max 2>/dev/null)
+  CPUS=${CPUS:-$(nproc)}
+  [ "$CPUS" -le 8 ] || CPUS=8
+  echo "WHY cpu.max=$(cat /sys/fs/cgroup/cpu.max 2>&1) nproc=$(nproc)"
   why calm 1 no none
-  why calm-lost 1 yes none
-  why hogs 4 no hogs
-  why hogs-lost 4 yes hogs
   why stop-servers 2 no servers
   why stop-servers-lost 2 yes servers
   why stop-clients 2 no clients
   why stop-clients-lost 2 yes clients
+  why hogs 3 no hogs
+  why hogs-lost 3 yes hogs
+  why calm-lost 4 yes none
 }
 
 split

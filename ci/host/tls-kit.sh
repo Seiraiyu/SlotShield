@@ -39,7 +39,7 @@ step() { # step <step> [setting...]
   : > "$W/helper-calls"
   env KIT_KERNEL="cat $W/kernel" KIT_LOST='slotshield .*: the card did not come back' KIT_S="$S" KIT_TOOL="$B/ss-fakectl $CTL" KIT_HELPER="sh $W/helper" KIT_DEV="$W/device" KIT_MODULE="$FAKE" \
     KIT_ENV="SS_FAKE_CTL=$CTL" KIT_N=200 KIT_AVX2= KIT_CYCLES=10000000 KIT_SLACK_MS=1000 KIT_PATH=$LIBPATH KIT_NGINX="$S/bin/nginx" "$@" \
-    sh "$ROOT/sw/provider/tools/kit-tls.sh" "$s" > "$W/$s.txt" 2>&1
+    sh "$ROOT/sw/provider/tools/kit-tls.sh" "$s" > "${STEP_OUT:-$W/$s.txt}" 2>&1
 }
 red() { # red <what> <step> <the check that must fail> [setting...]
   w=$1 x=$2 c=$3
@@ -62,7 +62,7 @@ if [ "${1:-}" = apps ]; then
   # 256 threads need 512 jobs, over a second
   sed -i 's/^answer_wait_ms = 100/answer_wait_ms = 10000/' "$S/conf/openssl-card.cnf"
   grep -q '^answer_wait_ms = 10000' "$S/conf/openssl-card.cnf" || die error "no answer_wait_ms to raise"
-  step vpnwhy KIT_BURST_MS=10000; cat "$W/vpnwhy.txt"; die fail "scratch"
+  STEP_OUT=/proc/self/fd/1; step vpnwhy KIT_BURST_MS=10000; die fail "scratch"
   for x in short haproxy tunnels happens vpnpens; do
     step $x KIT_THREADS="16 256" KIT_BURST_MS=10000 || BAD="$BAD $x"
     cat "$W/$x.txt"
