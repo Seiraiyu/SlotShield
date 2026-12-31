@@ -62,7 +62,7 @@ class ss_mlkem_sys_base_test extends ss_base_test;
     wait (env.host.vif.rst_n === 1'b1);
     env.host.cycles(4);
     env.host.expect_reg(env.host.rm.id, 64'h5353_5043_0000_0004, "BAR0 ID reads SSPC v4");
-    env.host.init(4, 4);
+    env.host.init(5, 5);
     env.sb.jobs_restart();
     env.drv.go();
     body();
@@ -146,7 +146,7 @@ class ss_mlkem_sys_smoke_test extends ss_mlkem_sys_base_test;
     env.host.cycles(3000);
     env.drv.hold();
     ss_check(env.sb.n_done != env.sb.n_posted, "the decaps was still running at the soft reset");
-    env.host.init(4, 4);
+    env.host.init(5, 5);
     env.sb.jobs_restart();
     env.cyc.flush();                   // the dropped decaps never answers
     env.drv.go();
@@ -203,7 +203,7 @@ class ss_mlkem_sys_reset_test extends ss_mlkem_sys_base_test;
     if (beat < 0) ss_check(n >= 8, "the answer was moving when the reset was asked for");
     else ss_check(still == 40 && n == beat, $sformatf("beat %0d of the answer is stuck (expected %0d)", n, beat));
     ss_check(beat != ssMlkemPkg::RSP_WORDS_KEYGEN - 1 || rsp_vif.tlast, "the stuck beat is the last");
-    env.host.init(4, 4);
+    env.host.init(5, 5);
     env.sb.jobs_restart();
     env.cyc.flush();                   // the dropped keygen never answers
     env.drv.go();
