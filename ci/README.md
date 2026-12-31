@@ -3621,6 +3621,16 @@ UVM negatives (18):
 | `neg-mlkem-rom-badlat` | 36449 | no count | `5f4f0edb49bb5db1faf3ef1bfb2b59f0fb343098067b3cdce91ae529469aac24` |
 | `neg-mlkem-clr-nogate` | 36450 | checks=372 errors=47 | `78d53935217dfc5bb9c204e74d992cd4ff263cdc034462f321919a9dddb5f421` |
 
+**Known silent faults in 2.4.3 to keep out of new benches.** Each one loses a write without an error, so a check behind it can pass and mean nothing. Our code used none of these shapes on 2026-12-31, by a search of `main` at abc2324 and of ss 7.D's branch. The planned fixes are as told by the RyuSim project; check them against the release notes when 2.4.4 is published.
+
+| Shape | What happens | In 2.4.4 |
+|---|---|---|
+| `$sscanf` or `$fscanf` into a bit or part select or a packed member (RyuSimAlt #1086) | nothing is stored | fix planned |
+| `$cast` into a select, or into an element of a queue, dynamic or associative array (RyuSimAlt #1087) | returns 1, stores nothing. This also hits UVM's `uvm_field_*` macros on arrays of objects | fix planned |
+| a write in place to a queue, dynamic or associative array inside a struct that is itself an element of one (`sb[id].q.push_back(x)`), or to a nested struct member there (`a[0].in.b = 7`) | the write is lost | **not fixed** |
+
+For the last one, copy the element, change the copy and write it back: `t = sb[k]; t.q.push_back(x); sb[k] = t;`.
+
 ## ss CT.A results
 
 Design 1827, plan 1830: the timing harness (`sw/lib/README.md`, "The timing harness"). Every run is a
