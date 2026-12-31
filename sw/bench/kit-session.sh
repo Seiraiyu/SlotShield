@@ -12,8 +12,12 @@
 # KIT_COMMIT must be on a branch or tag of the repository: Subaya checks it out on bc2 (suya hw run --script-ref), and
 # the root helper builds the driver from it. KIT_UNTIL=<YYYY-MM-DDTHH:MM, UTC> is the end of
 # the slot: a step starts only if its preflight and its own time limit still fit before it.
-# KIT_LOGS/runs.txt gets a line for each run: step, run id, end time, sha256 of the log. A dropped connection is not
-# a failed run: read `suya hw history` before anything is sent again. Its test is kit-session_test.sh.
+# KIT_BOOT=<bc2's boot id>: a session on a box that has restarted since stops. The first call needs it; later ones
+# with the same KIT_LOGS read it from KIT_LOGS/boot.
+# KIT_LOGS/runs.txt gets a line for each run: step, run id, end time, sha256 of the log. What suya itself printed is
+# in hw-<n>-<step>.txt beside it. Each run prints a token drawn here, and only a log with that token is taken for
+# ours: bc2's runs come from several people. A dropped connection is not a failed run: read `suya hw history`
+# before anything is sent again. Its test is kit-session_test.sh.
 set -u
 export SUBAYA_PROJECT=360
 SUYA=${SUYA:-suya}
@@ -23,71 +27,95 @@ UNTIL=$(date -u -d "$KIT_UNTIL" +%s) || exit 2
 mkdir -p "$D"
 case $C in *[!0-9a-f]*) echo "KIT_STOP: bad commit"; exit 2 ;; esac
 [ ${#C} = 40 ] || { echo "KIT_STOP: bad commit"; exit 2; }
+BOOT=${KIT_BOOT:-$(cat "$D/boot" 2> /dev/null)}
+[ -n "$BOOT" ] || { echo "KIT_STOP: KIT_BOOT must be bc2's boot id (/proc/sys/kernel/random/boot_id)"; exit 2; }
 
-hw() { # hw <build> <flags>: one run, waited for
-  b=$1
-  shift
-  "$SUYA" hw run --runner polarfire-bench-1 --board splash-a --build "$b" --script-ref "$C" --capture 'out/*' --wait "$@"
-}
-last() { "$SUYA" hw history | awk -F'\t' '$2 == "splash-a" { print $1; exit }'; }
+N=0
 stop() { echo "KIT_STOP at $1 $(date -u +%T)"; exit 1; }
-keep() { # keep <name> <the newest run before this one>: the run's log
-  r=$(last)
-  if [ -z "$r" ] || [ "$r" = "$2" ]; then stop "$1: no new run in the history"; fi
-  L=$D/run-$r-$1.log
-  "$SUYA" hw logs "$r" > "$L" 2>&1
-  echo "$1 run=$r $(date -u +%FT%TZ) log_sha256=$(sha256sum < "$L" | cut -d' ' -f1)" | tee -a "$D/runs.txt"
-  grep -E '^(KIT_|SS[A-Z]*_RESULT)' "$L" | cut -c1-400
+runs() { "$SUYA" hw history | awk -F'\t' '$2 == "splash-a" && $1 ~ /^[0-9]+$/ { print $1 }'; }
+# What every script starts with. $TOKEN is the run's
+guard() {
+  echo "echo KIT_TOKEN $TOKEN; . sw/bench/kit-run.sh; grep . /proc/pressure/*; grep MemAv /proc/meminfo; echo BOOT \$(cat /proc/sys/kernel/random/boot_id); $1"
+}
+token() { TOKEN=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n'); [ ${#TOKEN} = 24 ] || stop "$1: no token"; }
+
+# hw <name> <build> <flags>: one run, waited for. Leaves suya's exit status in RC, the run's id in R, its log in L
+hw() {
+  name=$1 b=$2
+  shift 2
+  N=$((N + 1))
+  out=$D/hw-$(date -u +%H%M%S)-$N-$name.txt
+  was=$(runs | head -n 1)
+  [ -n "$was" ] || stop "$name: the history can't be read, so nothing was sent"
+  RC=0
+  "$SUYA" hw run --runner polarfire-bench-1 --board splash-a --build "$b" --script-ref "$C" --capture 'out/*' --wait "$@" > "$out" 2>&1 || RC=$?
+  R=
+  for r in $(runs | head -n 20); do # ours is newer than the newest one before it, and has our token
+    [ "$r" -gt "$was" ] || break
+    L=$D/run-$r-$name.log
+    "$SUYA" hw logs "$r" > "$L" 2>&1
+    if grep -q "^KIT_TOKEN $TOKEN\$" "$L"; then R=$r; break; fi
+    rm -f "$L"
+  done
+  [ -n "$R" ] || stop "$name: suya exit $RC, and no run in the history has our token ($out)"
+  echo "$name run=$R $(date -u +%FT%TZ) suya_exit=$RC log_sha256=$(sha256sum < "$L" | cut -d' ' -f1)" | tee -a "$D/runs.txt"
+  grep -E '^(KIT_[A-SU-Z]|SS[A-Z]*_RESULT)' "$L" | cut -c1-400
+  boot=$(sed -n 's/^BOOT //p' "$L" | sort -u)
+  [ -n "$boot" ] || stop "$name (run $R, suya exit $RC): the log has no boot id"
+  [ "$boot" = "$BOOT" ] || stop "$name (run $R): bc2 has restarted: $boot, not $BOOT"
+  echo "$BOOT" > "$D/boot"
 }
 pass() { # pass <pattern>...: the log has a line for each
   for p in "$@"; do grep -Eq "$p" "$L" || return 1; done
 }
-guard() { echo ". sw/bench/kit-run.sh; grep . /proc/pressure/*; grep MemAv /proc/meminfo; echo BOOT \$(cat /proc/sys/kernel/random/boot_id); $1"; }
-
-pre() { # pre <build> <name>
-  was=$(last)
-  hw "$1" --script-timeout 120 --script "$(guard kit_preflight)" > /dev/null 2>&1
-  keep "pre-$2" "$was"
-  sh "$(dirname "$0")/kit-ready.sh" < "$L" || stop "the preflight of $2"
-  boot=$(sed -n 's/^BOOT //p' "$L")
-  if [ -n "${BOOT:-}" ] && [ "$boot" != "$BOOT" ]; then stop "$2: bc2 has restarted"; fi
-  BOOT=$boot
+fits() { # fits <seconds> <name>: they are left before the end of the slot
+  now=$(date -u +%s)
+  if [ $((now + $1)) -gt "$UNTIL" ]; then stop "$2: it may take $1 s, and the slot ends in $((UNTIL - now)) s"; fi
 }
 
-for s in "$@"; do
+for s in "$@"; do # look at all of them before the first is sent
   IFS=: read -r kind b x y rest <<< "$s"
-  name=$kind-$b${y:+-$y}${rest:+-${rest//:/-}}
-  case $kind in # the longest it can take, in seconds: the preflight, the scripts, and for prog the programming
-    pre) most=120 ;;
-    prog) most=1200 ;;
-    drv | vfio) case $x in '' | *[!0-9]*) stop "$s: no such step" ;; esac; most=$((120 + x + 180)) ;;
+  case $s in *[!a-zA-Z0-9:=.,_-]*) stop "$s: no such step" ;; esac
+  case $b in '' | *[!0-9]*) stop "$s: no such step" ;; esac
+  case $kind in
+    pre) ;;
+    prog) [[ $x =~ ^[0-9a-f]{64}$ ]] || stop "$s: no such step" ;;
+    drv | vfio) [[ $x =~ ^[0-9]+$ && -n $y ]] || stop "$s: no such step" ;;
     *) stop "$s: no such step" ;;
   esac
-  now=$(date -u +%s)
-  if [ $((now + most)) -gt "$UNTIL" ]; then stop "$name: it may take $most s, and the slot ends in $((UNTIL - now)) s"; fi
-  echo "== $s"
-  pre "$b" "$name"
-  was=$(last)
-  rc=0
-  case $kind in
-    pre) continue ;;
-    prog)
-      hw "$b" --program splash-a --pre-script-timeout 120 --script-timeout 420 \
-        --pre-script "$(guard "kit_gate $x && kit_run remove 60 sh sw/bench/run-loopback.sh remove")" \
-        --script "$(guard 'kit_run enum 300 sh sw/bench/run-mlkem-kat.sh enum')" > /dev/null 2>&1 || rc=$?
-      keep "$name" "$was"
-      pass "^KIT_GATE result=pass .*sha256=$x" '^KIT_RESULT step=enum result=pass' || rc=1 ;;
-    drv)
-      hw "$b" --script-timeout $((x + 180)) \
-        --script "$(guard "kit_run $y $x sh sw/driver/run-driver.sh $y $C ${rest//:/ }")" > /dev/null 2>&1 || rc=$?
-      keep "$name" "$was"
-      pass "^KIT_RESULT step=$y result=pass .*kernel_bad=0" "^SSDRV_RESULT mode=$y result=pass .*dmar=0" || rc=1 ;;
-    vfio)
-      hw "$b" --script-timeout $((x + 180)) \
-        --script "$(guard "kit_run kat-$y $x sh sw/bench/run-mlkem-kat.sh $y ${rest//:/ }")" > /dev/null 2>&1 || rc=$?
-      keep "$name" "$was"
-      pass "^KIT_RESULT step=kat-$y result=pass .*kernel_bad=0" '^SSBENCH_RESULT .*result=pass' || rc=1 ;;
+done
+for s in "$@"; do
+  IFS=: read -r kind b x y rest <<< "$s"
+  step=$kind-$b${y:+-$y}${rest:+-${rest//:/-}}
+  case $kind in # the longest the step itself can take, in seconds; the preflight comes on top
+    pre) most=0 ;;
+    prog) most=1080 ;; # both scripts, and the programming
+    *) most=$((x + 180)) ;;
   esac
-  [ "$rc" = 0 ] || stop "$name (run $r)"
+  fits $((most + 120)) "$step"
+  echo "== $s"
+  token "$step"
+  hw "pre-$step" "$b" --script-timeout 120 --script "$(guard kit_preflight)"
+  [ "$RC" = 0 ] || stop "the preflight of $step (run $R, suya exit $RC)"
+  sh "$(dirname "$0")/kit-ready.sh" < "$L" || stop "the preflight of $step (run $R)"
+  [ "$kind" != pre ] || continue
+  fits "$most" "$step" # again: the preflight may have waited for another run on bc2
+  token "$step"
+  case $kind in
+    prog)
+      hw "$step" "$b" --program splash-a --pre-script-timeout 120 --script-timeout 420 \
+        --pre-script "$(guard "kit_gate $x && kit_run remove 60 sh sw/bench/run-loopback.sh remove")" \
+        --script "$(guard 'kit_run enum 300 sh sw/bench/run-mlkem-kat.sh enum')"
+      pass "^KIT_GATE result=pass .*sha256=$x" '^KIT_RESULT step=enum result=pass' || stop "$step (run $R, suya exit $RC)" ;;
+    drv)
+      hw "$step" "$b" --script-timeout "$most" \
+        --script "$(guard "kit_run $y $x sh sw/driver/run-driver.sh $y $C ${rest//:/ }")"
+      pass "^KIT_RESULT step=$y result=pass .*kernel_bad=0" "^SSDRV_RESULT mode=$y result=pass .*dmar=0" || stop "$step (run $R, suya exit $RC)" ;;
+    vfio)
+      hw "$step" "$b" --script-timeout "$most" \
+        --script "$(guard "kit_run kat-$y $x sh sw/bench/run-mlkem-kat.sh $y ${rest//:/ }")"
+      pass "^KIT_RESULT step=kat-$y result=pass .*kernel_bad=0" '^SSBENCH_RESULT .*result=pass' || stop "$step (run $R, suya exit $RC)" ;;
+  esac
+  [ "$RC" = 0 ] || stop "$step (run $R, suya exit $RC)"
 done
 echo "KIT_SESSION result=pass steps=$#"

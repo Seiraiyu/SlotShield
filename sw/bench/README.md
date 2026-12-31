@@ -46,9 +46,10 @@ The answers themselves (keys, ciphertexts) are the same with both engines, and t
 `kit-session.sh` sends a list of bench runs from any box with `suya`, one at a time, with a read-only preflight before each. It stops at the first one that doesn't pass, and it starts none that might not end within the slot. Get the project coxswain's go for the slot first: bc2 is shared.
 
     export KIT_COMMIT=<40 hex, pushed> KIT_LOGS=<a directory> KIT_UNTIL=2027-01-05T14:00   # UTC
+    export KIT_BOOT=<bc2's boot id, as the last session's record has it>
     bash sw/bench/kit-session.sh drv:1086:300:einfo drv:1086:300:kat vfio:1086:600:nist
 
-The head of the script lists the kinds of steps. `KIT_LOGS/runs.txt` gets each run's id and the sha256 of its log.
+The head of the script lists the kinds of steps. `KIT_LOGS/runs.txt` gets each run's id and the sha256 of its log. A run counts as ours only if its log has the token that the script drew for it, because other people's runs are in the same history.
 
 ## Checks
 
