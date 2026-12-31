@@ -30,6 +30,7 @@ The modes that test errors and recovery:
 | `kill N` | a client killed with jobs on the card harms nobody: the next client's jobs are right, none are left over and the card isn't reset | engine image |
 | `reset N` | after each of N resets at a random moment, the jobs in flight end with `EIO` and the next ones are right. Fails if too few resets found a job, or a half-written answer | engine image, debug driver |
 | `recover` | with completions held (`SS_IOC_DBG_HOLD`), the jobs in flight time out, the card resets once and the rest complete | loopback image, debug driver |
+| `engines` | prints each engine's state, faults and jobs. `engines-on MASK` chooses which take jobs, `engine-reset K` resets one | engine image from ss 7.D on, debug driver |
 
 ## The timing harness (design 1827)
 

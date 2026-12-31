@@ -115,6 +115,7 @@ int ss_fake_setup(struct ss_fake *f, int engine, unsigned log2) {
   arena = 2 * dpage + (2 * n + SS_FAKE_SPARES) * SS_RING_BUF_BYTES;
   if (ssdma_fake_init(&f->card, &f->dev, arena, FAKE_IOVA)) return -ENOMEM;
   if (engine) f->card.engine = ss_mlkem_prog_job;
+  if (engine) f->card.eng_count = 8;
   f->jobs = calloc(n, sizeof *f->jobs);
   if (!f->jobs) return -ENOMEM;
   off = 0;

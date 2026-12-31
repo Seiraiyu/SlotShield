@@ -206,6 +206,9 @@ static uint64_t fk_rd(void *ctx, uint32_t off) {
   case SSDMA_OFF_R_CYCLES: return f->cycles;
   case SSDMA_OFF_R_IRQ_EN: return f->version >= 3 ? f->irq_en : 0;
   case SSDMA_OFF_R_IRQ_HOLD: return f->version >= 4 ? f->irq_hold : 0;
+  case SSDMA_OFF_R_ENG_COUNT: return f->ones ? ~0ull : f->eng_count;
+  case SSDMA_OFF_R_ENG_EN: return f->eng_en & ((1u << f->eng_count) - 1);
+  case SSDMA_OFF_R_ENG_FAULTS: return f->eng_rst; /* the last ENG_RESET, for the tests to see */
   case SSDMA_OFF_R_IRQ_PEND: return f->ones ? ~0ull : f->version >= 3 ? f->irq_pend : 0;
   default: break;
   }
@@ -235,6 +238,11 @@ static void fk_wr(void *ctx, uint32_t off, uint64_t v) {
     if (off == SSDMA_OFF_R_IRQ_EN) f->irq_en = v & 3u;
     else f->irq_pend &= ~(v & 3u);
     fk_irq(f);
+    return;
+  }
+  if (off == SSDMA_OFF_R_ENG_EN || off == SSDMA_OFF_R_ENG_RESET) {
+    if (off == SSDMA_OFF_R_ENG_EN) f->eng_en = v & 0xffu;
+    else f->eng_rst = v & 0xffu;
     return;
   }
   if (off == SSDMA_OFF_R_IRQ_HOLD) {
@@ -287,6 +295,7 @@ int ssdma_fake_init(struct ssdma_fake *f, struct ssdma_dev *d, size_t arena_len,
   f->log2[0] = 1;
   f->log2[1] = 1;
   f->version = 4;
+  f->eng_en = 0xff;
   d->ctx = f;
   d->rd = fk_rd;
   d->wr = fk_wr;
