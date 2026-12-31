@@ -228,6 +228,113 @@ class ss_mlkem_sys_reset_test extends ss_mlkem_sys_base_test;
   endtask
 endclass
 
+// mlkem-sys-engines (plan 7.D): the ENG_* registers against a real cluster of two, through the rings.
+//   1. engines are reset at random times under a stream of jobs: every job gets exactly one answer, either
+//      the right one or ST_ENGINE_FAULT (may_fault), and nothing else on the card notices
+//   2. with only one engine on, only that engine computes; with none, every job gets ST_ENGINE_FAULT
+//   3. after a soft reset both work again, ENG_EN is kept, and KAT jobs score as always
+// The waits between resets are arguments of a task, not a repeat's count (RyuSimAlt #1014).
+class ss_mlkem_sys_engines_test extends ss_mlkem_sys_base_test;
+  `uvm_component_utils(ss_mlkem_sys_engines_test)
+  localparam int unsigned N_JOBS = 60, N_RESETS = 24;
+  protected bit [31:0] tag = 32'hE000_0000;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  // n random good jobs, posted as fast as the driver takes them. They needn't be answered yet.
+  task jobs(int unsigned n);
+    for (int unsigned i = 0; i < n; i++) begin
+      ss_mlkem_raw_seq seq = ss_mlkem_raw_seq::type_id::create("job");
+      bit [63:0]       w[$];
+      ss_kat_op_e      op;
+      case (env.host.urange(0, 2))
+        0:       op = SS_KAT_KEYGEN;
+        1:       op = SS_KAT_ENCAPS;
+        default: op = SS_KAT_DECAPS;
+      endcase
+      good_packet(op, tag, w);
+      tag++;
+      seq.words = w;
+      seq.start(env.sqr);
+    end
+  endtask
+
+  // BAR0 belongs to the driver's pump: park it for the one register access. The engines run on.
+  task poke(uvm_reg r, uvm_reg_data_t v);
+    env.drv.hold();
+    env.host.wr(r, v);
+    env.drv.go();
+  endtask
+
+  task count(output uvm_reg_data_t j0, output uvm_reg_data_t j1);
+    env.drv.wait_idle();
+    env.drv.hold();
+    env.host.rd(env.host.rm.eng_jobs[0], j0);
+    env.host.rd(env.host.rm.eng_jobs[1], j1);
+    env.drv.go();
+  endtask
+
+  virtual task body();
+    ss_mlkem_smoke_seq seq = ss_mlkem_smoke_seq::type_id::create("seq");
+    ss_dma_reg_block   rm  = env.host.rm;
+    uvm_reg_data_t     a0, a1, b0, b1;
+    int unsigned       f;
+    env.drv.hold();
+    env.host.expect_reg(rm.eng_count, 2, "two engines");
+    env.host.expect_reg(rm.eng_en, 3, "both on after reset");
+    env.host.expect_reg(rm.eng_status, 0, "neither busy nor off");
+    env.drv.go();
+    // 1
+    env.sb.may_fault = 1'b1;
+    fork
+      jobs(N_JOBS);
+      begin
+        for (int unsigned i = 0; i < N_RESETS; i++) begin
+          env.host.cycles(env.host.urange(3000, 20000));
+          poke(rm.eng_reset, env.host.urange(1, 3));
+        end
+      end
+    join
+    count(a0, a1);
+    ss_check(env.sb.n_done == env.sb.n_posted, "every job has one answer");
+    ss_check(env.sb.n_fault >= N_RESETS / 4 && a0 + a1 >= N_JOBS / 4 && a0 + a1 + env.sb.n_fault == N_JOBS,
+             $sformatf("%0d jobs: %0d and %0d computed, %0d met a reset", N_JOBS, a0, a1, env.sb.n_fault));
+    `uvm_info("ENGINES", $sformatf("%0d jobs: %0d and %0d computed, %0d met a reset, %0d answers overtook an older job's",
+                                   N_JOBS, a0, a1, env.sb.n_fault, env.sb.n_overtook), UVM_LOW)
+    env.sb.may_fault = 1'b0;
+    env.drv.hold();
+    env.host.expect_reg(rm.eng_faults, 0, "a host's reset is no fault");
+    env.host.expect_reg(rm.eng_status, 0, "neither engine is off");
+    env.drv.go();
+    // 2
+    poke(rm.eng_en, 2);
+    jobs(6);
+    count(b0, b1);
+    ss_check(b0 == a0 && b1 == a1 + 6, "with engine 1 alone on, it computed all six");
+    env.sb.may_fault = 1'b1;
+    f = env.sb.n_fault;
+    poke(rm.eng_en, 0);
+    jobs(4);
+    count(a0, a1);
+    ss_check(a0 == b0 && a1 == b1 && env.sb.n_fault == f + 4, "with none on, four jobs got ST_ENGINE_FAULT");
+    env.sb.may_fault = 1'b0;
+    // 3
+    poke(rm.eng_en, 3);
+    env.drv.wait_idle();
+    env.drv.hold();
+    env.host.init(5, 5);
+    env.sb.jobs_restart();
+    env.cyc.flush();
+    env.host.expect_reg(rm.eng_en, 3, "ENG_EN outlives a soft reset");
+    env.host.expect_reg(rm.eng_jobs[1], 0, "ENG_JOBS doesn't");
+    env.drv.go();
+    seq.start(env.sqr);
+    drain(seq.n_sent);
+  endtask
+endclass
+
 // mlkem-sys-nist-s<k>: the NIST cases of +kat_vectors, shard k of +kat_shards.
 class ss_mlkem_sys_nist_test extends ss_mlkem_sys_base_test;
   `uvm_component_utils(ss_mlkem_sys_nist_test)
