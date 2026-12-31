@@ -796,7 +796,7 @@ why() { # why <name> <times> <lost: yes|no> <none|hogs|servers|clients>
     esac
     echo "WHY case=$1 lost=$3 with=$4 round=$j cpus=$CPUS of $(nproc) load=$(cut -d' ' -f1-3 /proc/loadavg | tr ' ' /) start=$(date +%s.%N | cut -c1-14)"
     tunnel "$1 $j" 20
-    kill $H 2>/dev/null; wait $H 2>/dev/null; kill -CONT $(workers) $(why_clients) 2>/dev/null
+    [ -z "$H" ] || { kill $H; wait $H; } 2>/dev/null; kill -CONT $(workers) $(why_clients) 2>/dev/null
     why_logs
     down
     j=$((j + 1))
