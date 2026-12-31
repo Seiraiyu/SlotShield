@@ -14,6 +14,7 @@
 
 #include "slotshield.h"
 #include "ss_checks.h"
+#include "ss_traffic.h"
 #include "ss_fake.h"
 #include "ss_mlkem_prog_exec.h"
 #include "ssmlkem_job.h"
@@ -370,6 +371,53 @@ static void t_signals(void) {
   ss_close(c);
 }
 
+/* The cluster's traffic (plan 7.E): what slotshield-tool's stream, calls and engine-resets count. Each thing it must
+   catch is broken once here. */
+static size_t slow_decaps(const uint8_t *req, size_t n, uint8_t *rsp) { /* one cycle more than the engine's program */
+  size_t m = ss_mlkem_prog_job(req, n, rsp);
+  if (req[3] == SS_OP_DECAPS) rsp[12]++;
+  return m;
+}
+
+static void t_traffic(void) {
+  struct ss_traffic w = {.procs = 1, .n = 48};
+  struct ss_traffic_out o;
+  struct ss_fake *f;
+  uint64_t ns[8];
+  ss_ctx *c = ss_fake_open(1, 8, &f);
+  if (!c) return;
+  w.here = c;
+  T(ss_struck_enough(0, 100, 5, 90) && !ss_struck_enough(0, 100, 5, 89) && ss_struck_enough(0, 100, 0, 200) && !ss_struck_enough(0, 100, 0, 201),
+    "raw: 100 engine resets fail 90 to 200 jobs");
+  T(ss_struck_enough(1, 100, 60, 36) && !ss_struck_enough(1, 100, 60, 35), "library: nine in ten resets of a busy engine fail a job");
+  T(ss_struck_enough(1, 100, 90, 9) && !ss_struck_enough(1, 100, 91, 20) && !ss_struck_enough(1, 100, 101, 100),
+    "library: one reset in ten must meet a busy engine");
+  T(ss_gold_init(7) == 0, "the golden model and the engine's program agree on 24 jobs");
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 48 && o.good[1] == 16 && o.good[2] == 16 && o.good[3] == 16 && !o.bad && !o.fault,
+    "raw: 48 right answers, 16 of each operation");
+  w.lib = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 48 && !o.bad && !o.twice, "library: 48 right answers");
+  printf("the CHECK FAILED lines from here to the end of the traffic tests are expected\n");
+  f->card.corrupt = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 47 && o.bad == 1, "library: one flipped bit is one wrong answer");
+  w.lib = 0;
+  f->card.corrupt = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 47 && o.bad == 1, "raw: one flipped bit is one wrong answer");
+  f->card.eng_hit[3] = 2;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 46 && o.fault == 0 && o.bad == 2, "raw: ENGINE_FAULT without an engine reset is an error");
+  f->card.engine = slow_decaps;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 32 && o.bad == 16, "raw: a decaps of one cycle more is an error");
+  f->card.engine = ss_mlkem_prog_job;
+  f->card.eng_en = 0;
+  w.lib = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 0 && o.twice == 0 && o.bad == 48, "library: -EIO without two engine resets is an error");
+  f->card.eng_en = 0xff;
+  T(ss_alone(c, SS_OP_DECAPS, 8, ns) == 0 && ns[0] > 0 && ns[7] > 0, "alone: eight decaps, each timed");
+  f->card.corrupt = 1;
+  T(ss_alone(c, SS_OP_DECAPS, 8, ns) == 1, "alone: a wrong answer is counted");
+  ss_close(c);
+}
+
 int main(int argc, char **argv) {
   ss_ctx *c;
   if (argc != 4) {
@@ -412,6 +460,7 @@ int main(int argc, char **argv) {
   t_dead();
   t_fault();
   t_retry();
+  t_traffic();
   t_waits();
   t_signals();
   printf("LIB_RESULT cases=%lu checks=%lu errors=%lu\n", t.cases, t.checks, t.errors);

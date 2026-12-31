@@ -81,6 +81,14 @@ loopback holdoff 20
 engine engines
 engine engines-on 0x05
 engine engine-reset 3
+engine stream 200
+engine stream 48 decaps
+engine calls 200
+engine alone 10
+engine scale 4
+engine engine-resets 12
+engine engine-resets-lib 8
+engine engine-resets-idle 8
 loopback idle 5
 engine idle 2
 loopback recover
