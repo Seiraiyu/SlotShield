@@ -102,8 +102,11 @@ static void judge(struct kat_run *r, const struct kat_job *j, const uint8_t *rsp
   if (job > r->hi[j->op]) r->hi[j->op] = job;
 }
 
+/* The answers come in any order when the image has several engines (ss 7.D): the tag says whose each one is */
 int kat_batch(struct kat_run *r, struct kat_job *j, unsigned n) {
   uint8_t *src = r->d.arena + SRC_OFF, *dst = r->d.arena + DST_OFF;
+  const uint32_t first = r->tag + 1;
+  uint8_t seen[KAT_BATCH] = {0};
   uint64_t end;
   unsigned done = 0;
   char m[200];
@@ -132,8 +135,15 @@ int kat_batch(struct kat_run *r, struct kat_job *j, unsigned n) {
     if (done < n && ssdma_reap(&r->d, &r->c, &x)) {
       got = 1;
       if (x.status & SSDMA_ST_ERR) break;
-      judge(r, &j[done], dst + (size_t)done * KAT_BUF, x.status);
-      done++;
+      const uint8_t *rsp = dst + (size_t)done++ * KAT_BUF;
+      const uint32_t at = ss_le32(rsp + 4) - first;
+      if (at >= n || seen[at]) {
+        snprintf(m, sizeof m, "answer %u of a batch has tag 0x%x, which no job is waiting for", done, ss_le32(rsp + 4));
+        kat_note(r, m);
+        continue;
+      }
+      seen[at] = 1;
+      judge(r, &j[at], rsp, x.status);
     }
     if (!got && ssdma_now_ns() > end) break;
   }
@@ -301,8 +311,8 @@ static int reset_once(struct kat_run *r, struct kat_job *j, int room, unsigned w
   t = in + (uint64_t)wait_us * 1000u;
   while (ssdma_now_ns() < t) {
   }
-  /* A decaps takes 145 us from its last beat: past that, the reset lands on a waiting answer instead. */
-  if (room < 0 && ssdma_now_ns() - in > 140000u) hit = 0;
+  /* A decaps takes 77 us from its last beat (7,731 cycles, ss 7.B): past that, the reset lands on a waiting answer instead. */
+  if (room < 0 && ssdma_now_ns() - in > 74000u) hit = 0;
   if (hit) r->hits++;
   r->resets++;
   if (kat_setup(r)) {
@@ -322,12 +332,12 @@ int kat_resets(struct kat_run *r, unsigned long n, uint64_t seed) {
   for (unsigned long i = 0; i < n && rc == 0 && r->errors == 0; i++) {
     uint64_t before = r->hits;
     chain(r, j, i, &s);
-    for (unsigned k = 0; k < 5 && rc == 0; k++) rc = reset_once(r, j, rooms[k], 200); /* a keygen takes 69 us */
+    for (unsigned k = 0; k < 5 && rc == 0; k++) rc = reset_once(r, j, rooms[k], 200); /* a keygen takes 45 us */
     if (rc == 0 && r->hits - before < 5) {
       kat_note(r, "a reset meant for a stuck answer came with the card in another state");
       break;
     }
-    for (unsigned k = 0; k < 3 && rc == 0; k++) rc = reset_once(r, j, -1, (unsigned)(xs(&s) % 130u)); /* a decaps, 145 */
+    for (unsigned k = 0; k < 3 && rc == 0; k++) rc = reset_once(r, j, -1, (unsigned)(xs(&s) % 65u)); /* a decaps, 77 */
   }
   if (rc == 0 && r->errors == 0 && r->hits * 10 < r->resets * 9) kat_note(r, "under 90% of the resets landed on the job they were meant for");
   free(j);
