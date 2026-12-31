@@ -32,7 +32,7 @@ Run, each with `ci/run <job>` (nothing here is compiled or run outside Subaya):
 - the engine in UVM: `mlkem-smoke` (the block's smoke), `mlkem-uvm-nist-s0` to `-s3` (every NIST ML-KEM-768 case, in shards), `mlkem-uvm-rand`, `mlkem-uvm-errors`, `mlkem-uvm-pairs` (every ordered pair of ops back to back), `mlkem-uvm-rate` (the cycle gate), `mlkem-uvm-resets-s0` and `-s1` (soft resets in the middle of an overlap), `mlkem-uvm-ni`;
 - the negatives, which must fail: `neg-mlkem-clr-nogate` (without the gate, a late clear gives the next answer a stale beat), `neg-mlkem-uvm-leak` (the latency check catches a secret-dependent stall), `neg-mlkem-uvm-leaknext` and `neg-mlkem-ni-leak` (the time line and the lockstep comparison catch one job's secret in the next one's time), `neg-mlkem-uvm-mask` (the ownership check catches a wait mask with one bit missing), `neg-mlkem-uvm-flip` (the scoreboard catches a corrupted output), `neg-mlkem-uvm-nowipe` (the wipe checker catches a missing wipe), and `neg-mlkem-uvm-norole` and `neg-mlkem-ni-norole` (the test catches a role checker that has stopped watching; the second blinds only twin B's).
 
-- the engine behind the DMA: `mlkem-sys-smoke`, `mlkem-sys-nist-s0` to `-s3` (every NIST case through the rings), and `neg-mlkem-sys-corrupt`, which must fail.
+- the engine behind the DMA: `mlkem-sys-smoke`, `mlkem-sys-reset`, `mlkem-sys-engines` (engines reset one by one under traffic), `mlkem-sys-nist-s0` to `-s3` (every NIST case through the rings), and `neg-mlkem-sys-corrupt`, which must fail.
 
 The UVM jobs need RyuSim 2.4.3 or later (RyuSimAlt#920, #921); results are in `ci/README.md`, "ss 5.B results".
 
@@ -47,7 +47,13 @@ A job's path: sequence → `ss_mlkem_sys_driver` → `ss_mlkem_sys_host::post_jo
 | ss 4's DMA scoreboard, told to expect the program model's answer | a wrong burst, status word or buffer, or a wrong answer word, on the wire and in memory |
 | `ss_mlkem_sys_sb`: the answer rebuilt from host memory equals what the engine sent | words lost, repeated or misplaced between the engine and memory (`SYS_SEAM`) |
 | ss 1's KAT scoreboard, on the copy in host memory | a wrong answer against NIST or the golden model, or a request that changed on the way (`KAT_WIRE`) |
-| 5.B's cycle check and the latency check, on passive monitors at the engine's ports | a cycle count that differs from the model, or timing that depends on a secret. Cycles when the DMA held the answer back are excluded, so stalls can't hide or fake a leak |
+| 5.B's cycle check, on passive monitors at the cluster's ports | a cycle count that differs from the model. The latency check only reports here since ss 7.D (below) |
 | the wipe and role checkers, with their counts required | a missing wipe, a loose slot port, or a checker that stopped watching |
 
 `mlkem-sys-smoke` also covers a framing error, the completion interrupt, a request over exactly 3 descriptors, an answer over 8 buffers, and a soft reset in the middle of a decaps followed by seven more KAT jobs. All of it runs under 20% random memory stalls. `mlkem-sys-reset` does five more soft resets while an answer is on its way out: four with a chosen beat stuck (the last one included), one while beats move.
+
+**Since ss 7.D the engine behind the DMA is a cluster** (`rtl/cluster`), here with two engines, `ss_mlkem_sys_tb`'s `N_ENG`. The image has eight. Two is the smallest number where answers can overtake each other; UVM with eight ran at 111 cycles a second (sim 36154), too slow for every NIST case. What that changes:
+- **Answers are matched by tag,** not by order, in the scoreboards and in the driver.
+- **The exact time line of a job isn't checked here any more.** When an answer leaves now depends on the other engine too. The time line stays in the engine's own benches (`ss_mlkem_timeline.svh`), and `cluster-ni` compares two whole clusters cycle by cycle. The cycle count inside each answer is still checked against the model.
+- **`check_engines`** ends every test: each engine must have answered at least a quarter of its share and written its slots. Without it, a dispatcher that used one engine only would pass.
+- **`mlkem-sys-engines`** resets engines at random times under a stream of jobs, switches them off and on, and requires exactly one answer for every job: the right one, or `ST_ENGINE_FAULT`. `ss_cluster_rst_check` looks at the banks at every one of those resets (`rtl/cluster/README.md`, "What a late address can do").

@@ -108,7 +108,7 @@ RTL cites green `ci/run` runs of the `nightly` jobs it relies on.
 | Set | What runs it | Jobs |
 |-----|--------------|------|
 | `pr` | every PR and push to `main` (required by the `main` ruleset, not strict) | `lint-sv`, `reuse-lint`, `secret-scan`, `kat-regen`, `bench-build` (ss 4's bench tool: header, `-Werror` build, unit tests, `--fake` runs, helper test; and ss 5's: `ssmlkem-kat`, its tests and bench script on fakes, and the check that `fpga/mlkem-image`'s shell copies equal `fpga/pcie`'s; 27 s on the lane), `sw-build` (ss 6's library: build, ring and library tests, tool modes on the fake; 13 s on the lane), `tls-smoke` (ss 8's smoke: one NIST case per operation through OpenSSL, then 50 handshakes with nginx through the gate; about 4 min, 5 on a busy lane, nearly all of it building OpenSSL and nginx), `drv-build` (ss 6's kernel module: `W=1 -Werror` against linux-7.0 and `checkpatch.pl --strict`; about 60 s), `plain-smoke` (the seam's self-test, 31 s), `uvm-smoke` (the UVM seam's self-test, about 30 s warm) and the block smokes below |
-| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (145 today): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests; and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL), and `tls-stack`, `tls-interop` and `tls-negative` (ss 8.B; 5 to 10 min each) |
+| `nightly` | Subaya's nightly schedule; `ci/run --set nightly` or `ci/run <job>` by hand | every other sim job (156 on 2026-12-31, two of them the cluster's negatives, which only `ci/run` runs): the golden KATs, the UVM KAT env on its stand-in DUT (`kat-uvm-*`, ss 1.B), the Keccak UVM KAT env (`keccak-uvm-*`, ss 2.C) and the poly, Keccak, DMA, bring-up and pcie-diag unit tests, and the eight-engine cluster's (`cluster-*`, `neg-cluster-*`, ss 7.D); and the host jobs `uart-check-test` (env 2.C's bench transcript checker) `mlkem-prog` (ss 5.A's program check; 13 s on the host lane), and `prov-kat` and `prov-secrets` (ss 8.A's OpenSSL provider on the fake card; about 5 min each, most of it building OpenSSL), and `tls-stack`, `tls-interop` and `tls-negative` (ss 8.B; 5 to 10 min each) |
 | `manual` | `ci/run <job>` / `suya ci run` on demand | the Libero jobs (P&R stays off public CI), `public-audit`, `public-audit-test`, `public-check-test`, `bringup-flow`, `disclosure-check`, `prov-mutants` (ss 8.A), and `ci/jobs.negative.toml` |
 | `pending` | by name only | jobs waiting on a fix: none today |
 
@@ -123,6 +123,7 @@ four green `pr` checks on `main` (two for Keccak), 2026-12-23:
 | golden model | `golden-kat-dkcheck` | 34 s | the other ML-KEM KATs 35–36 s, golden-poly 37–39 s, FIPS 202 KATs 41–42 s |
 | ML-KEM engine (ss 5.B) | `mlkem-smoke` (UVM) | 52 s warm (sim 29521 at 7a1661f) | the coxswain's bar for a UVM smoke is a warm run of about 5 min or less end to end. Untraced for speed and memory. `mlkem-top`, the engine without UVM, stays `nightly` with its waveform |
 | DMA (ss 4.A) | `dma-smoke` (UVM) | 43 s warm | chosen by the coxswain's bar for a UVM smoke, a warm run of about 5 min or less end to end: sim 23627 at 1c27f25 took 43 s wall (27 s on the runner, 5.7 s simulating, object cache 88 hits / 0 misses). A cold compile of a new source set takes about 13 min (sim 23549 at 9777db4, 805 s). The plain `dma-plain-smoke` stays `nightly`: the UVM env is the stage's gate |
+| cluster (ss 7.D) | `cluster-mix`, eight engines, plain bench | 104 s and 106 s on the runner, warm (sims 36342 and 36368) | slower than the other smokes because eight engines are simulated, but well under the coxswain's 5 min. `cluster-errors` tests refusals only. The UVM bench with two engines, `mlkem-sys-smoke`, stays `nightly` |
 
 The PCIe responder block (`pcie-resp-*`) was retired in plan 4.B with `SsPcieAxiResp`: `SsDmaRegs` replaced it, `dma-regs` and `dma-plain-regs` carry its checks (the mapping is in "ss 4.B results"), and `dma-smoke` exercises BAR0 in `pr`.
 
@@ -2975,6 +2976,54 @@ Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "
 - **A slow SUBMIT during a removal of the driver.** An independent Claude session, which reviewed the driver, traced that path by reading; no run holds a SUBMIT in its copy while the removal goes on.
 - **ss CT's timing runs are for the old path.** They used build 1050 and the old driver, so ss 9 must repeat them on the final image and driver.
 - **Handshakes, and joules.** Those are ss 8's and ss 9's.
+
+## ss 7.D results: eight engines in one image
+
+**The card's image now holds eight ML-KEM-768 engines behind one DMA, and it meets 100 MHz.** In simulation the eight give one answer every 752 cycles for an equal mix of keygen, encaps and decaps. That is 133,000 answers/s at 100 MHz, against a claim of 100,000. An engine that hangs is reset alone; its jobs come back with a status that the library retries, and the other seven carry on.
+
+**Nothing here has been on the kit.** The rate is simulated at the cluster's streams, without PCIe, driver or host. Plan 7.E measures it.
+
+Design 1828, phases 6 and 7; plan 1869. How it works: `rtl/cluster/README.md`. The image: `fpga/mlkem-image/README.md`.
+
+**What was tested on how many engines.** Every NIST case ran on two engines behind the DMA. Every operation ran on each of eight engines, against the golden model. No run takes all NIST cases through eight engines, because UVM with eight runs at 111 cycles a second (sim 36154). Two is the smallest number where one answer can overtake another.
+
+**The claim: at least 100,000 operations/s for an equal mix** (proposal §5). Only the 752 cycles are measured, in simulation. The "no loss" columns are calculated from the cycles of one engine:
+
+| Work | Cycles for one job in one engine | 8 engines, no loss | 8 engines, with the dispatcher's 2.3% loss | 7 engines, no loss |
+|---|---|---|---|---|
+| **equal mix (the claim)** | 5,877 (sim 35201) | 136,100/s | **133,000/s** (752 cycles, `cluster-rate`) | 119,100/s |
+| encaps only (a TLS server) | 5,141 | 155,600/s | 152,100/s | 136,200/s |
+| keygen only | 4,623 | 173,000/s | 169,100/s | 151,400/s |
+| decaps only | 7,866 | 101,700/s | 99,400/s | 89,000/s |
+
+**Decaps alone: with the dispatcher's 2.3% loss it comes out just under 100,000/s.** The claim is about the mix, so never write "100,000 of any operation". The last three rows assume that the loss, and the 135 cycles a job spends outside the engine's program, are the same as measured for the mix.
+
+**The gates:**
+
+| Gate | Limit | Result | Where |
+|---|---|---|---|
+| Cluster rate, equal mix, host always ready | at most 840 cycles an answer | **752** | `cluster-rate` |
+| Area | at most 252,265 4LUT, the fullest design we had routed (build 1069) | **231,675** (77.34%) | build 1086 |
+| Clock | 10 ns met in every corner, nothing unconstrained | **met, 2.598 ns to spare**; 0 of 143,450 checks unconstrained | build 1086 |
+
+So eight engines stay, and not seven. The coxswain agreed on 2026-12-31.
+
+**The image for 7.E is build 1086** (`mlkem-image`, 977af71): 231,675 4LUT, 89,011 DFF, 528 uSRAM, 70 LSRAM, 368 math blocks. Worst setup slack 2.598 ns (slow_lv_ht), from the PCIe clock's domain into the DMA's descriptor queue and not in the cluster. Worst hold slack 0.029 ns (slow_lv_lt), met. `.job` sha256 `e1468ac01d9a44be0ae329e1e8931424c1dee75fb17a1fe89212b13e25fa7ab5`. **Not programmed.** No RTL has changed since that commit.
+
+**The run table is still to come.** The whole nightly suite runs once, on the final commit, on the RyuSim that fixes [#1014](https://github.com/Seiraiyu/RyuSimAlt/issues/1014). `cluster-resets`, `cluster-enable` and `cluster-soft` wait for the same fix.
+
+**What this doesn't show:**
+- **The claim on the card.** PCIe, driver and host are not in the 752 cycles. The driver path alone carried 180,073 jobs/s on loopback (7.C), so the engines should set the limit; 7.E checks that.
+- **An engine reset on silicon.** Libero doesn't time what leaves a flop through its reset pin. `clr_trace.py` shows where such a change can go. That a late address can't harm an answer already finished rests partly on **an assumption** about how the fabric's LUTs switch, which we found in no Microchip document: `rtl/cluster/README.md`, "What a late address can do".
+- **Power.** Every request's words go to all eight engines, and one keeps them. ss 9 measures what that costs.
+- **A card on which all engines have failed.** It doesn't come back by itself: every operation returns `EIO` until software resets the engines (`rtl/cluster/README.md`, "When an engine fails"). No kit run has shown that yet.
+
+**What 7.E and ss 9 take from here:**
+- 7.E starts with image 1083 (one engine, 7.C's DMA), so that a fault there is the DMA's and not the dispatcher's. Then build 1086.
+- The driver's interface is UAPI 5: tools and driver must come from the same tree.
+- If every operation returns `-EIO`, read `ENG_STATUS` first.
+- **A kit test for the engine reset:** thousands of resets over all eight engines under full traffic, every answer compared with the expected bytes, and no wrong answer with a good status. It can find a fault but can't prove there is none.
+- ss 9 can switch engines off with `ENG_EN` to measure power for each engine.
 
 ## ss 5.C results
 
