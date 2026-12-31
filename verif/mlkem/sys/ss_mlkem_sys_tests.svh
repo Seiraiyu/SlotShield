@@ -292,7 +292,7 @@ class ss_mlkem_sys_engines_test extends ss_mlkem_sys_base_test;
       jobs(N_JOBS);
       begin
         for (int unsigned i = 0; i < N_RESETS; i++) begin
-          env.host.cycles(env.host.urange(500, 9000));
+          env.host.cycles(env.host.urange(3000, 20000));
           poke(rm.eng_reset, env.host.urange(1, 3));
         end
       end
