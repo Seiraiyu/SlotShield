@@ -15,6 +15,7 @@
 #include "slotshield.h"
 #include "ss_checks.h"
 #include "ss_fake.h"
+#include "ss_mlkem_prog_exec.h"
 #include "ssmlkem_job.h"
 
 #define SEC 1000000000ull
@@ -83,6 +84,55 @@ static void t_dead(void) {
       "layer 1 refuses a broken context too (its old out buffers are gone)");
   }
   T(ss_info(c, &i) == 0 && (i.flags & SS_INFO_DEAD), "INFO says dead");
+  ss_close(c);
+}
+
+/* An engine that fails (design 1828, "Who retries a failed job"): the card answers ENGINE_FAULT for the jobs
+   whose number, counted from the first, has its bit set in flt.mask. */
+static struct {
+  uint64_t mask;
+  unsigned n;
+} flt;
+static size_t faulty(const uint8_t *req, size_t n, uint8_t *rsp) {
+  size_t m = ss_mlkem_prog_job(req, n, rsp);
+  if (flt.n < 64 && (flt.mask >> flt.n) & 1u) {
+    memset(rsp + 8, 0, 8);
+    rsp[8] = SSMLKEM_ST_ENGINE_FAULT;
+    m = 16;
+  }
+  flt.n++;
+  return m;
+}
+
+static void t_fault(void) {
+  static uint8_t d[32] = {1}, z[32] = {2}, ek[2][SS_EK_BYTES], dk[2][SS_DK_BYTES], bek[4][SS_EK_BYTES], bdk[4][SS_DK_BYTES];
+  struct ss_mlkem768_op o[4];
+  struct ss_fake *f = NULL;
+  struct ss_cpl k;
+  static uint8_t req[72], rsp[SS_MAX_JOB_BYTES];
+  struct ss_job j = {7, (uintptr_t)req, (uintptr_t)rsp, sizeof req, sizeof rsp};
+  ss_ctx *c = ss_fake_open(1, 4, &f);
+  T(c != NULL, "an engine context opens");
+  if (!c) return;
+  T(ss_mlkem768_keygen(c, d, z, ek[0], dk[0]) == SS_OK, "the answer without a fault");
+  f->card.engine = faulty;
+  flt.n = 0, flt.mask = 1;
+  T(ss_mlkem768_keygen(c, d, z, ek[1], dk[1]) == SS_OK && flt.n == 2, "one ENGINE_FAULT: the library sends the job once more");
+  T(!memcmp(ek[0], ek[1], SS_EK_BYTES) && !memcmp(dk[0], dk[1], SS_DK_BYTES), "and the answer is the same");
+  flt.n = 0, flt.mask = 3;
+  T(ss_mlkem768_keygen(c, d, z, ek[1], dk[1]) == -EIO && flt.n == 2, "two in a row: -EIO, and no third try");
+  T(ss_mlkem768_keygen(c, d, z, ek[1], dk[1]) == SS_OK, "the context still works");
+  for (unsigned i = 0; i < 4; i++) o[i] = (struct ss_mlkem768_op){SS_OP_KEYGEN, d, z, bek[i], bdk[i], 0};
+  flt.n = 0, flt.mask = 0x1a; /* of four: 1 and 3 fail; the first of the two retries fails again */
+  T(ss_mlkem768_batch(c, o, 4) == 0 && flt.n == 6, "a batch retries only the failed jobs");
+  T(o[0].result == SS_OK && o[1].result == -EIO && o[2].result == SS_OK && o[3].result == SS_OK,
+    "each op has its own result");
+  T(!memcmp(bek[3], ek[0], SS_EK_BYTES) && !memcmp(bdk[3], dk[0], SS_DK_BYTES), "a retried op's output is right");
+  flt.n = 0, flt.mask = 1;
+  put64(req, SSMLKEM_REQ_MAGIC | (uint64_t)SSMLKEM_VERSION << 16 | (uint64_t)SSMLKEM_OP_KEYGEN << 24 | (uint64_t)3 << 32);
+  T(ss_submit(c, &j, 1) == 1 && ss_reap(c, &k, 1, 1, SEC) == 1 && k.err == 0 && k.len == 16 &&
+        rsp[8] == SSMLKEM_ST_ENGINE_FAULT && flt.n == 1,
+    "layer 1 hands ENGINE_FAULT on and doesn't retry");
   ss_close(c);
 }
 
@@ -209,6 +259,7 @@ int main(int argc, char **argv) {
   }
   t_loopback();
   t_dead();
+  t_fault();
   t_waits();
   t_signals();
   printf("LIB_RESULT cases=%lu checks=%lu errors=%lu\n", t.cases, t.checks, t.errors);

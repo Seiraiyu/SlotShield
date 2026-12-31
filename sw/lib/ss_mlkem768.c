@@ -23,6 +23,9 @@ _Static_assert(SS_OK == SSMLKEM_ST_OK && SS_EK_INVALID == SSMLKEM_ST_EK_INVALID 
                    SS_DK_INVALID == SSMLKEM_ST_DK_INVALID,
                "layer 2's results are the engine's statuses");
 
+/* Between take() and the batch call only: the card answered ENGINE_FAULT, so the job runs once more */
+#define AGAIN (-EAGAIN)
+
 struct slot {
   uint8_t req[REQ_MAX];
   uint8_t rsp[RSP_MAX];
@@ -108,12 +111,14 @@ static size_t frame(const struct ss_mlkem768_op *o, uint32_t tag, uint8_t *req) 
 static int decode(struct ss_mlkem768_op *o, uint32_t tag, const uint8_t *rsp, uint32_t len) {
   uint64_t w0 = get64(rsp);
   unsigned st;
-  if (len != rsp_words(o->op) * 8u) return -EPROTO;
+  if (len < SSMLKEM_RSP_WORDS_CHECK * 8u) return -EPROTO;
   if ((w0 & 0xffffu) != SSMLKEM_RSP_MAGIC || ((w0 >> 16) & 0xffu) != SSMLKEM_VERSION ||
       ((w0 >> 24) & 0xffu) != o->op || (uint32_t)(w0 >> 32) != tag)
     return -EPROTO;
   st = (unsigned)(get64(rsp + 8) & 0xffu);
+  if (st == SSMLKEM_ST_ENGINE_FAULT && len == SSMLKEM_RSP_WORDS_CHECK * 8u) return AGAIN;
   if (st != SSMLKEM_ST_OK && st != SSMLKEM_ST_EK_INVALID && st != SSMLKEM_ST_DK_INVALID) return -EPROTO;
+  if (len != rsp_words(o->op) * 8u) return -EPROTO;
   switch (o->op) {
   case SS_OP_KEYGEN:
     memcpy(o->x, rsp + 16, SS_EK_BYTES);
@@ -193,6 +198,25 @@ static int window(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct sl
   return 0;
 }
 
+/* The jobs of a finished window whose engine failed (ENGINE_FAULT, design 1828, "Who retries a failed
+   job"), once more with the same inputs. The card has reset or switched off that engine by now. A
+   second ENGINE_FAULT is that op's -EIO, and the context still works. */
+static int again(ss_ctx *ctx, struct ss_mlkem768_op *ops, unsigned k, struct slot *s, unsigned *out) {
+  struct ss_mlkem768_op re[WIN];
+  unsigned at[WIN], m = 0;
+  int rc;
+  for (unsigned i = 0; i < k; i++)
+    if (ops[i].result == AGAIN) {
+      re[m] = ops[i];
+      re[m].result = ops[i].result = -ECANCELED;
+      at[m++] = i;
+    }
+  if (!m) return 0;
+  rc = window(ctx, re, m, s, out);
+  for (unsigned i = 0; i < m; i++) ops[at[i]].result = re[i].result == AGAIN ? -EIO : re[i].result;
+  return rc;
+}
+
 int ss_mlkem768_batch(ss_ctx *ctx, struct ss_mlkem768_op *ops, size_t n) {
   size_t w = n < WIN ? n : WIN;
   struct slot *s;
@@ -210,6 +234,7 @@ int ss_mlkem768_batch(ss_ctx *ctx, struct ss_mlkem768_op *ops, size_t n) {
   for (size_t base = 0; base < n && !rc; base += WIN) {
     unsigned k = (unsigned)(n - base < WIN ? n - base : WIN);
     rc = window(ctx, ops + base, k, s, &left);
+    if (!rc) rc = again(ctx, ops + base, k, s, &left);
     explicit_bzero(s, (size_t)k * sizeof *s);
   }
   free(s);
