@@ -4033,6 +4033,58 @@ times again at 502b7bc, because of run 36075. Eight runs that a newer commit had
 adf94d1, 36095 to 36098 at b08e132); they say nothing. **These runs are on the card fake,** and the
 fake's times say nothing about the card's speed.
 
+### A red nightly run: OpenVPN handshakes made twice (2026-12-31)
+
+Main's nightly run of `tls-kit-apps` at abc2324 failed: in the step `vpnpens`, after the card's return, the gate counted 43
+encapsulations for 40 handshakes. The card fake, the provider and the driver's counts agreed with each other. **The cause
+is the test's set-up:**
+
+1. While the card is away, the step makes four short sessions. It stops each client about 0.3 s after its
+   handshake. The server isn't fully up by then, misses the goodbye and keeps the session.
+2. After `reneg-sec` (3 s here) the server wants new keys from a client that is gone. It gives up after `hand-window`
+   (2 s here) and tries again, and so on.
+3. The next gate's client lands in such an attempt. If the attempt's time runs out during the handshake, the server
+   breaks it off. The card may have done its encapsulation by then. The handshake is made again, and that is one more.
+
+**Seen** in run 37072, with the servers' log in microseconds, before the test had paused anything. **Inferred** for run 36766:
+its log has no server lines, but its counts and its step fit. Run 37073 shows that a server keeps such
+sessions without any card going away. So neither the card's return nor the provider is part of the cause. In real use nobody
+loses anything: OpenVPN repeats the handshake by itself.
+
+**What changed.** The gate is as exact as before. OpenVPN's servers now forget those clients (SIGUSR1, the restart
+that a goodbye causes too, in the same process) *before* the card returns. After it, such a restart could hide a server
+that finds the card only because it started anew. A new check wants no handshake broken off by a server during a gate. It sees the
+fault also when no encapsulation is doubled. `tls-apps` now forces the coincidence: a client vanishes, and the gate
+starts inside the server's attempt (`ci/host/vpn-aimed.sh`). The gate must reject that, and accept the same after `forget`.
+
+**`hand-window 2` stays.** It must be shorter than the 3 s between two renegotiations, and those are short so that a test
+sees renegotiations at all. OpenVPN's default is 60 s. That would make the coincidence rarer, not impossible, and would hide
+a server that calls a client that is gone.
+
+| Job | Run | Commit | Log sha256 | Result |
+|---|---|---|---|---|
+| `tls-kit-apps` (main, nightly) | 36766 | abc2324 | `e28bf306623b1d35affe4dd24a693862f25642da3e677eef93b69df2d05ec09e` | **fail, not expected:** as above (cause inferred) |
+| `tls-kit-apps` (search 1) | 36905 | a324f8d | none, cancelled | cancelled after 87 min: the search script waited for the servers' end, which never comes. Says nothing |
+| `tls-kit-apps` (search 2) | 36979 | bf18d2d | none, cancelled | cancelled after about 50 min, for the same reason. Says nothing |
+| `tls-kit-apps` (search 3) | 37045 | 55db1c0 | `05a4fb7a459b0a56fc057126ca122681d42a8f1ff0c4707bca357d3fc41dbf5c` | fail, as every search run (it is no test). Paused clients and busy CPUs: each gate's encapsulations match its handshakes |
+| `tls-kit-apps` (search 4) | 37072 | 9371870 | `0fbc2023e368c5122199363ef1d2cfe90e1d5f454657b73e24a7bb38b15c3d3b` | **the fault, seen:** in one of 18 rounds 41 encapsulations for 40 handshakes |
+| `tls-kit-apps` (search 5) | 37073 | 4498635 | `db5edc1200151ee5435ea7212f2f57159431b766f7eba7ecd3bde4de6b0cab50` | no card goes away: all 21 gates exact, but from a gap of 2 s on the servers break off attempts to reach clients that are gone |
+| `tls-apps` (new check, red) | 37085 | bd2625b | `64725329ba53ec7fd0667bd6824b09e5daf64b0cfe63b4e00899c03619161890` | fail, as expected: without the fix, servers broke off handshakes at all three places. The gate itself passed. The late answer wasn't set yet (the card fake's tool had no `lag_ms`), so no encapsulation was doubled |
+| `tls-kit-apps` (new check, red) | 37093 | bd2625b | `ad11eb804b2b9100302362ee6ca80d89e6317d3e24484e18bb4b7c99ef8f4f3a` | fail, as expected, only at "software: the card back": 6 handshakes broken off |
+| `tls-apps` (fix) | 37109 | 726268c | `fd0860b359b6070dcae1c04ae60fa3b8a62dcdda2fa480d82805140b8694f481` | pass. The forced case: 3 encapsulations for 2 handshakes, rejected; after `forget` the same gate passes |
+| `tls-kit-apps` (fix, round 1) | 37120 | 726268c | `6f619ddf348e6181bb5576bab7c789e4a6ab63d129c7a7bcf84e4312fce0f9a3` | pass |
+| `tls-kit-apps` (fix, round 2) | 37140 | 726268c | `87d619ef8b827c8d5a204bd05876c149359b8b12170d17c72504de975f61b24e` | pass |
+| `tls-kit-apps` (fix, round 3) | 37175 | 726268c | `f1eb12c2ebe543af4ecc47437d7e098972af24d04cf7487fa9632cfcb40f0767` | pass |
+| `tls-kit-apps` (final, round 1) | 37198 | 095750d | `f539083954cf58e42132b278f1d068b2c882b9139292afbcf83459dcf3d5a7b9` | pass |
+| `tls-kit-apps` (final, round 2) | 37210 | 095750d | `1293609fdfc2966c602b4a6a7994a390c38bd694be64f087ce65e96ff4a16edc` | pass |
+| `tls-kit-apps` (final, round 3) | 37212 | 095750d | `f82af4c4258521ec40d044e86a0319302bf369a9375a5c772c9452b6639dfc7c` | pass |
+| `tls-kit-apps` (final, round 4) | 37211 | 095750d | `afba259687f4aaa1d191ae57c5cfc5098f748bc08cb4a42661e27cea0e2ad01d` | pass |
+| `tls-kit-apps` (final, round 5) | 37213 | 095750d | `62ef41dc6644fb9b4119b51a27d732de0b25e3b7066e9c748d9ab66fc71d17f3` | pass |
+| `tls-kit` (final) | 37199 | 095750d | `b7a191684e04d695b96f6ec3b63ac28e447c16b6e670a5ddd8c39b8e71fe47a6` | pass |
+| `tls-apps` (final) | 37217 | 095750d | `bab1ccd426df4c049f8f70b5ac309376fa1ab9eca1204e9ec6fd434800ffb113` | pass |
+The search runs' commits are on the tag `evidence/ss-8d-vpnwhy`; that code is not for `main`. The commits of the other runs are
+on `evidence/ss-8d-vpngate`. The final runs are on 095750d, which has `main` with ss 7.D.
+
 ## ss 8.C results
 
 Design 1829, plan 1847: the provider and nginx on the real card. The kit runs, 580 to 648, are in

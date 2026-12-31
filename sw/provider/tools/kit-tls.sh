@@ -631,7 +631,23 @@ haproxy() {
 }
 bursts() { for n in ${KIT_THREADS:-64 256}; do threads "$n"; done; }
 tunnel() { # tunnel <what> <sessions>: with one renegotiation each
+  rm -f "$W"/vpn-logs.*
+  t_bad=$BAD
+  t_from=$(log_end)
+  VPN_KEEP="$W/vpn-logs"
+  export VPN_KEEP
   through "$1" vpn "$2" 1
+  unset VPN_KEEP
+  # A handshake that a server breaks off and repeats is one more on the card. The gate sees that only if the card had done
+  # its part before; this sees it always
+  is "$1: handshakes that the servers broke off" "$(broken "$t_from")" 0
+  if [ $BAD != $t_bad ]; then # OpenVPN repeats a handshake by itself: only its logs say which one, and why
+    echo "== the servers' log from the start of this gate"
+    tail -n "+$((t_from + 1))" "$R/logs/error.log" | cut -c1-220
+    echo "== the clients' logs"
+    cat "$W"/vpn-logs.* | cut -c1-220
+    echo "== the end of the logs"
+  fi
   is "$1: new sessions and renegotiations" "$(sed -n 's/.* sessions=\([0-9]*\) renegotiations=\([0-9]*\) .*/\1 \2/p' "$W/gate")" "$2 $2"
 }
 tunnels() {
@@ -746,6 +762,10 @@ vpnpens() {
     fi
     VPN_WAIT=3 vpn 4 0 > "$W/without" 2>&1
     is "$policy: handshakes without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 4)
+    # Those clients left early, and the servers still have their sessions (forget says what that does to a gate). Now, while
+    # the card is away: after its return, a restart could be what finds it, and the servers must do that by themselves
+    forget
+    is "$policy: the servers forget these clients" $? 0
     back "$policy" || return
     tunnel "$policy: the card back" 20
     same "$policy: the card back" "$pids"
