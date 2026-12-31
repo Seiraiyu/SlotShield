@@ -6,7 +6,11 @@
 //   +test=rate    the same with tready always high, and the cluster rate gate: mean cycles between answers, from
 //                 the first answer after 2 * N_ENG to the last, at most +limit. Every engine must have given a right
 //                 answer to each of the three operations
+//   +test=resets  mix, while engines are reset one by one at random moments: a job may be answered with
+//                 ST_ENGINE_FAULT, two words, and every other answer must be right
+//   +test=enable  mix, while engines are switched off and on; and with all off, every job gets ST_ENGINE_FAULT
 //   +test=errors  bad magic, version, op and length between good jobs
+//   +test=soft    soft resets at random moments: nothing old comes out, and the jobs after them are right
 //   +test=slow    DEADLINE too short for DECAPS: those are answered with ST_ENGINE_FAULT and the engines go off
 // Bound to every engine: ss_cluster_rst_check, what its banks hold when it is reset alone.
 `include "ss_tb_defs.svh"
@@ -216,9 +220,14 @@ module ss_cluster_tb #(
     while (want.size() != 0) @(negedge clk);
   endtask
 
+  bit stirring = 1'b0;           // resets, enable: the second process runs
+  // A random wait is drawn into this variable first: RyuSim 2.4.3 draws the count of `repeat ($urandom_range(...))`
+  // again in every round, so the wait ends far too early (RyuSimAlt #1014; IEEE 1800-2017 12.7.2).
+  int unsigned gap;
+
   initial begin
     string       test;
-    int unsigned n, limit;
+    int unsigned n, limit, was, n_rst = 0, n_hit = 0;
     longint unsigned sum;
     if (!$value$plusargs("test=%s", test)) test = "mix";
     if (!$value$plusargs("jobs=%d", n)) n = 48;
@@ -236,22 +245,75 @@ module ss_cluster_tb #(
     rst_n = 1'b1;
     @(negedge clk);
     `SS_CHECK_EQ(eng.count, N_ENG, "engine count");
-    may_fault = (test == "slow");
-    case (test)
-      "errors": for (int unsigned i = 0; i < n; i++) one(i, ($urandom_range(1) == 0) ? 0 : $urandom_range(5, 1));
-      default: for (int unsigned i = 0; i < n; i++) one(i, 0);
-    endcase
-    drain();
+    may_fault = (test == "resets") || (test == "slow");
+    stirring  = (test == "resets") || (test == "enable");
+    fork
+      begin
+        case (test)
+          "errors": for (int unsigned i = 0; i < n; i++) one(i, ($urandom_range(1) == 0) ? 0 : $urandom_range(5, 1));
+          "soft": begin
+            for (int unsigned r = 0; r < 6; r++) begin
+              // The pulse belongs to this process and not to one that `disable fork` ends: send() returns as soon as
+              // it sees clr, and killing the pulse then would leave clr high for good (sim 36339).
+              fork
+                for (int unsigned i = 0; i < 40 && !clr; i++) one(i, 0);
+              join_none
+              gap = $urandom_range(16000, 500);
+              repeat (gap) @(negedge clk);
+              n_rst = n_rst + 1;
+              if (want.size() != 0) n_hit = n_hit + 1;
+              clr = 1'b1;
+              @(negedge clk);
+              clr = 1'b0;
+              disable fork;
+              tvalid = 1'b0;
+              tlast  = 1'b0;
+              want.delete();
+              k = 0;
+              n_bad = 0;
+              repeat (600) @(negedge clk);
+              check_left("after a soft reset");
+              for (int unsigned i = 0; i < 6; i++) one(i, 0);
+              drain();
+            end
+          end
+          default: for (int unsigned i = 0; i < n; i++) one(i, 0);
+        endcase
+        drain();
+        stirring = 1'b0;
+      end
+      while (stirring) begin
+        gap = (test == "resets") ? $urandom_range(16000, 500) : $urandom_range(3000, 200);
+        repeat (gap) @(negedge clk);
+        if (test == "resets") begin
+          erst  = 8'(1) << $urandom_range(N_ENG - 1);
+          n_rst = n_rst + 1;
+          @(negedge clk);
+          erst  = '0;
+        end else begin
+          en = 8'($urandom_range(255)) | (8'(1) << $urandom_range(N_ENG - 1));
+        end
+      end
+    join
     en = '1;
     `SS_CHECK_EQ(want.size(), 0, "every request was answered once");
     sum = 0;
     for (int unsigned e = 0; e < N_ENG; e++) sum += eng.jobs[e];
     $display("CLUSTER test=%s engines=%0d in=%0d ok=%0d fault=%0d off=%b jobs=%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d faults=%h",
              test, N_ENG, n_in, n_ok, n_fault, eng.off, eng.jobs[0], eng.jobs[1], eng.jobs[2], eng.jobs[3], eng.jobs[4], eng.jobs[5], eng.jobs[6], eng.jobs[7], eng.faults);
-    if (test == "mix" || test == "rate") begin
+    if (test == "mix" || test == "rate" || test == "enable") begin
       `SS_CHECK_EQ(n_fault, 0, "no job got ST_ENGINE_FAULT");
       `SS_CHECK_EQ(sum, n_ok, "the engines' job counters add up");
       for (int unsigned e = 0; e < N_ENG; e++) `SS_CHECK(eng.jobs[e] != 0, $sformatf("engine %0d did no job", e));
+    end
+    if (test == "soft") begin
+      $display("CLUSTER soft: resets=%0d with jobs in the card=%0d", n_rst, n_hit);
+      `SS_CHECK(n_rst == 6 && n_hit >= 4, "six soft resets, most of them with jobs in the card");
+    end
+    if (test == "resets") begin            // both must happen often, or the run shows little
+      `SS_CHECK(n_fault >= n_in / 16, $sformatf("resets hit only %0d of %0d jobs", n_fault, n_in));
+      `SS_CHECK(n_ok >= n_in / 2, $sformatf("only %0d of %0d jobs were computed", n_ok, n_in));
+      `SS_CHECK_EQ(sum, n_ok, "the engines' job counters add up");
     end
     if (test == "rate") begin
       $display("CLUSTER_RATE engines=%0d answers=%0d cycles=%0d mean=%0d limit=%0d", N_ENG, n_out - n_skip, t_last - t_first,
@@ -263,6 +325,20 @@ module ss_cluster_tb #(
                   $sformatf("engine %0d didn't answer each of the three operations", e));
         `SS_CHECK_EQ(n_op[e][0] + n_op[e][1] + n_op[e][2], eng.jobs[e], "the bench's count and the engine's own");
       end
+    end
+    if (test == "enable") begin            // every engine off: an answer at once, and it says so
+      en = '0;
+      repeat (4) @(negedge clk);
+      may_fault = 1'b1;
+      was = n_fault;
+      for (int unsigned i = 0; i < 6; i++) one(i, 0);
+      drain();
+      `SS_CHECK_EQ(n_fault - was, 6, "with no engine on, six jobs got ST_ENGINE_FAULT");
+      en = '1;
+      repeat (4) @(negedge clk);
+      may_fault = 1'b0;
+      for (int unsigned i = 0; i < 6; i++) one(i, 0);
+      drain();
     end
     if (test == "slow") begin              // one deadline answers up to two jobs, so 8 an engine is enough for three
       `SS_CHECK_EQ(eng.off, 0, "KEYGEN and ENCAPS in between: no engine has three deadlines in a row yet");
@@ -279,6 +355,7 @@ module ss_cluster_tb #(
     repeat (700) @(negedge clk);
     `SS_CHECK_EQ(eng.busy, 0, "no engine is busy at the end");
     $display("CLUSTER engine resets checked: %0d", c_rst[N_ENG]);
+    if (test == "resets") `SS_CHECK_EQ(c_rst[N_ENG], n_rst, "ss_cluster_rst_check saw every reset");
     if (test == "slow") `SS_CHECK(c_rst[N_ENG] >= 3 * N_ENG, "ss_cluster_rst_check saw every deadline's reset");
     check_left("at the end");
     tb_done();

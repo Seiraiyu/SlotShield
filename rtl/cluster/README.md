@@ -69,7 +69,7 @@ So it isn't true that every word of a free, wiped or loading bank is written aga
 **How each part is checked:**
 
 - *No job reads what it didn't write:* `cluster-junk` runs `cluster-mix` with a memory that fills the whole bank with random words after every wipe. Every answer is still right. `neg-cluster-junk-live` also replaces a word that is used, and fails.
-- *The marks, the poison, the header, and the write port:* `ss_cluster_rst_check` looks at every engine's banks at exactly that edge, at every engine reset in `cluster-slow` and `mlkem-sys-engines`.
+- *The marks, the poison, the header, and the write port:* `ss_cluster_rst_check` looks at every engine's banks at exactly that edge, at every engine reset in `cluster-slow`, `cluster-resets` and `mlkem-sys-engines`.
 - *The finished answer, in the netlist:* `clr_trace.py` holds each output bank's state at "has an answer" and walks from the cleared flops again. No address pin of a selected port may be reached. The output of the lookup table that chooses between the two read addresses doesn't depend on the engine's address then. That it doesn't glitch either when the ignored input changes is our reading of how a lookup table is built (a tree of multiplexers, here over equal cells). Microchip doesn't state it, and no timing report shows it.
 
 **Inside the engine** the same edge can cost a word of the slots or the seed file. The engine writes all of them with zero before its next job (`ss_mlkem_wipe_check`). Its program and constants can't be hit: they are lookup tables, not RAMs, and `clr_trace.py` fails if a RAM appears in the cluster anywhere but in the banks, the slots and the seed files.
