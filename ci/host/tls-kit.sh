@@ -157,6 +157,17 @@ echo "$K the card did not come back from its soft reset (-110), STATUS 2" >> "$W
 red "a card that got stuck when it was taken away" gone "fail: the driver let go of the card cleanly"
 if grep -q 'rescan\|drv-bind' "$W/helper-calls"; then echo "RED: a stuck card was bound again"; BAD="$BAD red-rebound"; fi
 sh "$W/helper" drv-bind
+# the driver crashes while the card is taken away (rev-8d2, B2): nothing may touch the card or its bus after that
+printf '%s\n' "$K slotshield0: SSPC v4, engine image, 256 slots, interrupt mode, hold-off 20 us" > "$W/kernel"
+cat > "$W/oops" <<END
+#!/bin/sh
+sh "$W/helper" "\$1" || exit
+[ "\$1" != remove ] || echo 'bc2 kernel: BUG: kernel NULL pointer dereference, address: 0000000000000018' >> "$W/kernel"
+END
+red "a driver that crashed when the card was taken away" gone ".*kernel log" KIT_HELPER="sh $W/oops"
+removals "a driver that crashed when the card was taken away" 1
+if grep -q 'rescan\|drv-bind' "$W/helper-calls"; then echo "RED: a card was bound again after a crash"; BAD="$BAD red-crash"; fi
+sh "$W/helper" drv-bind
 # what sets a rate? The rule of docs/hw/runs/hw-ss-8c.md, case by case
 eval "$(sed -n '/^bound_by() {/,/^}/p' "$ROOT/sw/provider/tools/kit-tls.sh")"
 CARD_RATE=7819
