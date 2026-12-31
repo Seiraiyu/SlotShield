@@ -129,12 +129,16 @@ for APP in haproxy openvpn; do
     VPN_WAIT=3 "$@" > "$W/hs" 2>&1
     t "$APP, $POL, the card is gone: handshakes" "$(sed -n 's/.* handshakes=\([0-9]*\) .*/\1/p' "$W/hs" | tail -n 1)" $([ $POL = fail ] && echo 0 || echo 8)
     t "$APP, $POL: its log names the cause" "$(said 'slotshield.*card down')" yes
+    if [ $APP = openvpn ]; then # before the card returns: the servers must find it by themselves
+      forget
+      t "$APP, $POL: the servers forget these clients" $? 0
+    fi
     ctl set open_err 0
     sleep 1.5
     if [ $APP = haproxy ]; then through "$APP, $POL: the same server with the card back" "$S/bin/ss-tlsload" -C "$R/certs/ca.crt" -n 50
     else
       from=$(log_end)
-      through "$APP, $POL: the same servers with the card back" vpn 8 0
+      through "$APP, $POL: the same servers with the card back" vpn 8 1 # a client that stays for new keys can say goodbye
       t "$APP, $POL: handshakes that the servers broke off" "$(broken "$from")" 0
     fi
     down
@@ -201,11 +205,17 @@ vanish() {
 set -- sh "$ROOT/ci/host/vpn-aimed.sh" "$R/logs/error.log" "$B/ss-fakectl" "$CTL" \
   sh "$S/bin/vpn-load.sh" "$S/bin/openvpn" "$R/conf/openvpn-client-" 1 1 1
 vanish
+reject "a gate that starts in the server's attempt" "the provider's card did 3 encaps" "$@"
+grep '^vpn-aimed' "$W/gate"
+forget
+t "the server forgets" $? 0
+vanish
+forget
+t "the server forgets that client" $? 0
 from=$(log_end)
-through "after a client that vanished" "$@"
-t "after a client that vanished: handshakes that the server broke off" "$(broken "$from")" 0
-grep vpn-aimed "$W/gate"
-tail -n "+$((from + 1))" "$R/logs/error.log" | cut -c1-160
+through "after that, the same gate" "$@"
+grep '^vpn-aimed' "$W/gate"
+t "after that: handshakes that the server broke off" "$(broken "$from")" 0
 down
 PAIRS=4
 logs > /dev/null

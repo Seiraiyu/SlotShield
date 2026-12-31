@@ -762,6 +762,10 @@ vpnpens() {
     fi
     VPN_WAIT=3 vpn 4 0 > "$W/without" 2>&1
     is "$policy: handshakes without the card" "$(field handshakes "$W/without")" $([ $policy = fail ] && echo 0 || echo 4)
+    # Those clients left early, and the servers still have their sessions (forget says what that does to a gate). Now, while
+    # the card is away: after its return, a restart could be what finds it, and the servers must do that by themselves
+    forget
+    is "$policy: the servers forget these clients" $? 0
     back "$policy" || return
     tunnel "$policy: the card back" 20
     same "$policy: the card back" "$pids"

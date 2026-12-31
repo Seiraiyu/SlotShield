@@ -15,6 +15,8 @@
 #   workers                                     the process IDs of the server's workers
 #   reload                                      new workers with the same configuration (not OpenVPN)
 #   vpn <sessions> <renegotiations>             sessions with the OpenVPN servers: a client for gate
+#   forget                                      OpenVPN's servers end their sessions, as after a client's goodbye.
+#                                               The processes stay. Fails if their log doesn't say within 10 s that all did
 #   log_end, broken <log_end>                   the last line of the server's log; how many handshakes OpenVPN's
 #                                               servers have broken off since that line
 #   checked <command...>                        that command behind slotshield-start.sh, for 5 s at most
@@ -90,6 +92,27 @@ ready_openvpn() { # its log may not be there yet, and then grep counts nothing a
 vpn() {
   # shellcheck disable=SC2086
   VPN_ENV=${SRV_ENV:-} VPN_CONF=${VPN_CONF:-} ${C_ON:-} sh "$S/bin/vpn-load.sh" "$S/bin/openvpn" "$R/conf/openvpn-client-" "${PAIRS:-4}" "$@"
+}
+forget() {
+  # A server that missed the goodbye (the client left before the server was fully up, or just vanished) wants new keys
+  # after reneg-sec and calls the client again and again. A new client then lands in such an attempt, and if that one's
+  # time runs out, the server makes the handshake twice. SIGUSR1 is the restart that a goodbye causes too
+  again=$(settled) || return 1 # a server in its pause of 1 s after a goodbye could miss the signal
+  # shellcheck disable=SC2046
+  kill -USR1 $(workers) && [ "$(settled $((again + ${PAIRS:-4})))" = $((again + ${PAIRS:-4})) ]
+}
+settled() { # settled [n]: wait until all servers listen, after n restarts or more; print how many it were
+  i=0
+  while [ $i -lt 100 ]; do
+    a=$(grep -c 'process restarting' "$R/logs/error.log")
+    if [ "$a" -ge "${1:-0}" ] && [ "$(grep -c 'link local (bound)' "$R/logs/error.log")" = $((a + ${PAIRS:-4})) ]; then
+      echo "$a"
+      return
+    fi
+    sleep 0.1
+    i=$((i + 1))
+  done
+  return 1
 }
 log_end() { wc -l < "$R/logs/error.log"; }
 broken() { tail -n "+$(($1 + 1))" "$R/logs/error.log" | grep -c 'TLS handshake failed'; }
