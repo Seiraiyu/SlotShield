@@ -5,7 +5,8 @@
 //   +test=mix     +jobs=N of seven kinds in turn, as fast as the card takes them: KEYGEN, ENCAPS, DECAPS (one in four of
 //                 them tampered), and EKCHECK and DKCHECK, each with a good key and with a bad one. The scenarios
 //                 below use the same seven, but for rate
-//   +test=ops     mix, and every engine must have given a right answer to each of the seven kinds
+//   +test=ops     mix, and every engine must have given a right answer to each of the seven kinds. The dispatcher and
+//                 chance decide who gets what, so after +jobs more of the missing kinds follow, up to 4 * +jobs
 //   +test=rate    KEYGEN, ENCAPS and DECAPS in equal parts (the claim's mix) with tready always high, and the
 //                 cluster rate gate: mean cycles between answers, from the first answer after 2 * N_ENG to the last,
 //                 at most +limit. Every engine must have given a right answer to each of the three
@@ -270,6 +271,12 @@ module ss_cluster_tb #(
     endcase
   endtask
 
+  // Has some engine given no right answer of this kind yet?
+  function automatic bit missing(input int unsigned kind);
+    for (int unsigned e = 0; e < N_ENG; e++) if (n_op[e][kind] == 0) return 1'b1;
+    return 1'b0;
+  endfunction
+
   task automatic drain();
     while (want.size() != 0) @(negedge clk);
   endtask
@@ -306,6 +313,11 @@ module ss_cluster_tb #(
     fork
       begin
         case (test)
+          "ops": begin
+            for (int unsigned i = 0; i < n; i++) one(i % KINDS, 0);
+            drain();
+            for (int unsigned i = 0; i < 4 * n; i++) if (missing(i % KINDS)) one(i % KINDS, 0);
+          end
           "errors": for (int unsigned i = 0; i < n; i++) one(i % kinds, ($urandom_range(1) == 0) ? 0 : $urandom_range(5, 1));
           "soft": begin
             for (int unsigned r = 0; r < 6; r++) begin
