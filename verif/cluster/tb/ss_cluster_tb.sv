@@ -80,6 +80,7 @@ module ss_cluster_tb #(
   int unsigned     r_kind = 0;
   int unsigned     eng_of[bit [31:0]];   // which engine took a tag's job
   int unsigned     n_op [8][KINDS];      // right answers by engine and kind
+  int unsigned     n_flt_of [8];         // ST_ENGINE_FAULT answers by engine
   int unsigned     n_bad = 0;            // wrong words in the answer now arriving
   always @(posedge clk) if (rst_n && u_dut.b_done_q)
     for (int unsigned e = 0; e < N_ENG; e++) if (u_dut.b_sel_q[e]) eng_of[u_dut.b_tag_q] = e;
@@ -117,6 +118,38 @@ module ss_cluster_tb #(
     end
   endgenerate
 
+  // Which engines should be off: those that passed three deadlines with no answer between them, until their reset.
+  // Worked out from the counters of deadlines and answers, and compared in every cycle of +test=slow.
+  bit              watch_off = 1'b0;
+  bit [7:0]        m_off = '0, erst_d = '0, erst_dd = '0, off_diff = '0;
+  int unsigned     m_row [8], m_jobs [8], m_faults [8];
+  always @(posedge clk) begin                // an engine is on again two clock edges after erst (SsCluster's erst_q, o_off)
+    erst_d  <= erst;
+    erst_dd <= erst_d;
+  end
+  always @(negedge clk) begin
+    for (int unsigned e = 0; e < N_ENG; e++) begin
+      if (watch_off) begin
+        if (eng.faults[e] != 8'(m_faults[e])) begin
+          m_row[e] = m_row[e] + 1;
+          $display("CLUSTER deadline: engine=%0d in_a_row=%0d answers=%0d", e, m_row[e], eng.jobs[e]);
+        end
+        if (eng.jobs[e] != m_jobs[e]) m_row[e] = 0;
+        if (m_row[e] == 3) m_off[e] = 1'b1;
+        if (erst_dd[e]) begin
+          m_row[e] = 0;
+          m_off[e] = 1'b0;
+        end
+      end
+      m_jobs[e]   = eng.jobs[e];
+      m_faults[e] = 32'(eng.faults[e]);
+    end
+    if (watch_off && (eng.off ^ m_off) != off_diff) begin      // once for each difference, not in every cycle of it
+      off_diff = eng.off ^ m_off;
+      `SS_CHECK(off_diff == '0, $sformatf("engines off: %b, and by their deadlines %b", eng.off, m_off));
+    end
+  end
+
   task automatic check_left(input string at);
     for (int unsigned e = 0; e <= N_ENG; e++) begin
       `SS_CHECK(left[e] == '0, $sformatf("%s: %h stayed in the data registers of %s", at, left[e],
@@ -150,6 +183,7 @@ module ss_cluster_tb #(
         want.delete(r_tag);
         n_out = n_out + 1;
         if (r_flt) n_fault = n_fault + 1; else n_ok = n_ok + 1;
+        if (r_flt && eng_of.exists(r_tag)) n_flt_of[eng_of[r_tag]]++;
         if (!r_flt && n_bad == 0) n_op[eng_of[r_tag]][r_kind]++;
         n_bad = 0;
         if (n_out == n_skip) t_first = cyc;
@@ -310,6 +344,7 @@ module ss_cluster_tb #(
     `SS_CHECK_EQ(eng.count, N_ENG, "engine count");
     may_fault = (test == "resets") || (test == "slow");
     stirring  = (test == "resets") || (test == "enable");
+    watch_off = (test == "slow");
     fork
       begin
         case (test)
@@ -344,6 +379,24 @@ module ss_cluster_tb #(
               for (int unsigned i = 0; i < 6; i++) one(i % kinds, 0);
               drain();
             end
+          end
+          "slow": begin
+            // Four times one deadline and then one answer on every engine: four deadlines, never two in a row, so none
+            // may go off. Two jobs at a time go to two idle engines. Then traffic in which chance may put three in a row.
+            for (int unsigned i = 0; i < 4; i++) begin
+              for (int unsigned e = 0; e < N_ENG; e++) one(2, 0);
+              drain();
+              repeat (8) @(negedge clk);
+              for (int unsigned e = 0; e < N_ENG; e++) one(0, 0);
+              drain();
+              repeat (8) @(negedge clk);
+            end
+            for (int unsigned e = 0; e < N_ENG; e++) begin
+              `SS_CHECK_EQ(eng.faults[e], 4, $sformatf("engine %0d passed a deadline in each round", e));
+              `SS_CHECK_EQ(eng.jobs[e], 4, $sformatf("engine %0d answered in between", e));
+            end
+            `SS_CHECK_EQ(eng.off, 0, "four deadlines with answers in between: no engine is off");
+            for (int unsigned i = 0; i < n; i++) one(i % kinds, 0);
           end
           default: for (int unsigned i = 0; i < n; i++) one(i % kinds, 0);
         endcase
@@ -443,10 +496,16 @@ module ss_cluster_tb #(
       drain();
     end
     if (test == "slow") begin              // one deadline answers up to two jobs, so 8 an engine is enough for three
-      `SS_CHECK_EQ(eng.off, 0, "KEYGEN and ENCAPS in between: no engine has three deadlines in a row yet");
       for (int unsigned i = 0; i < 8 * N_ENG; i++) one(2, 0);
       drain();
       $display("CLUSTER slow: off=%b faults=%h", eng.off, eng.faults);
+      for (int unsigned e = 0; e < N_ENG; e++) begin
+        right = 0;
+        for (int unsigned j = 0; j < KINDS; j++) right += n_op[e][j];
+        `SS_CHECK_EQ(right, eng.jobs[e], "the bench's count of answers and the engine's own");
+        `SS_CHECK(n_flt_of[e] >= eng.faults[e] && n_flt_of[e] <= 2 * eng.faults[e],
+                  $sformatf("engine %0d: %0d deadlines answered %0d jobs, and each answers one or two", e, eng.faults[e], n_flt_of[e]));
+      end
       `SS_CHECK_EQ(eng.off, 8'((1 << N_ENG) - 1), "DECAPS only: every engine is off after three deadlines in a row");
       erst = '1;
       @(negedge clk);
