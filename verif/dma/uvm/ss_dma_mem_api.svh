@@ -26,4 +26,5 @@ virtual class ss_dma_mem_api extends uvm_object;
   pure virtual function bit twin_on();                                              // +twin
   pure virtual function longint unsigned lockstep_cycles();                         // cycles compared
   pure virtual function longint unsigned irq_count();                               // twin A's o_irq pulses (ss 6.B)
+  pure virtual function int unsigned eng_rst_count(int unsigned k);                 // cycles with o_eng_rst[k] high (ss 7.D)
 endclass
