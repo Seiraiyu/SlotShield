@@ -143,6 +143,7 @@ struct script {
   struct ss_job j[2 * 64];
   uint8_t req[2 * 64][SS_MAX_JOB_BYTES];
   unsigned n, done, room, answers, odd, delay_ms;
+  uint64_t asked_ns; /* the longest wait asked for once every answer there will be was given */
   uint64_t faults;
 };
 
@@ -166,6 +167,7 @@ static int sc_reap(void *b, struct ss_cpl *out, unsigned max, unsigned min, uint
   struct script *s = b;
   const struct timespec d = {0, (long)s->delay_ms * 1000000}, all = {0, (long)timeout_ns};
   unsigned k = 0;
+  if (s->done == s->answers && timeout_ns > s->asked_ns) s->asked_ns = timeout_ns;
   for (; k < max && s->done < s->n && s->done < s->answers; k++, s->done++) {
     const struct ss_job *j = &s->j[s->done];
     uint8_t *rsp = (uint8_t *)(uintptr_t)j->out;
@@ -195,6 +197,7 @@ static struct script sc;
 static ss_ctx *sc_open(unsigned room, unsigned answers, uint64_t faults, uint64_t slot_ms, uint64_t answer_ms) {
   ss_ctx *c;
   sc.n = sc.done = sc.delay_ms = 0;
+  sc.asked_ns = 0;
   sc.room = room, sc.answers = answers, sc.faults = faults, sc.odd = 1000;
   c = ss_open_backend(&sc_ops, &sc);
   T(c != NULL, "a scripted card opens");
@@ -241,7 +244,9 @@ static void t_retry(void) {
   sc.room = 99;
   T(ss_mlkem768_keygen(c, d, z, ek, dk) == SS_OK, "and the context still works");
   ss_close(c);
-  if (!(c = sc_open(3, 2, 3, 20, 40))) return;
+  /* a second try is made only if as much time is left as the first took, so the limits are wide: a busy host
+     may stop this test for a while */
+  if (!(c = sc_open(3, 2, 3, 100, 800))) return;
   memcpy(o, two, sizeof o);
   r = ss_mlkem768_batch(c, o, 2);
   T(r == -ETIMEDOUT && o[0].result == -EIO && o[1].result == -EIO && sc.n == 3,
@@ -249,14 +254,16 @@ static void t_retry(void) {
   T(ss_mlkem768_keygen(c, d, z, ek, dk) == -EIO, "and the context is broken");
   ss_close(c);
 
-  /* One deadline for both tries: 10 + 200 ms, not 100 + 10 + 200 */
-  if (!(c = sc_open(9, 1, 1, 10, 200))) return;
+  /* One deadline for both tries. The first takes at least 100 ms of 10 + 900, so the second may wait for at most
+     810, and not for 900 again. Both bounds hold however long the host keeps this test waiting; for the second try
+     to be made at all, the first must end within 455 ms. */
+  if (!(c = sc_open(9, 1, 1, 10, 900))) return;
   sc.delay_ms = 100;
   memcpy(o, two, sizeof o);
   t0 = ms_now();
   r = ss_mlkem768_batch(c, o, 1);
   took = ms_now() - t0;
-  T(r == -ETIMEDOUT && sc.n == 2 && took >= 205 && took < 290, "both tries end by the first one's limits");
+  T(r == -ETIMEDOUT && sc.n == 2 && took >= 905 && sc.asked_ns && sc.asked_ns <= 810000000u, "both tries end by the first one's limits");
   ss_close(c);
   if (!(c = sc_open(9, 9, 1, 10, 200))) return;
   sc.delay_ms = 150;

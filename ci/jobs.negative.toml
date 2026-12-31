@@ -753,4 +753,4 @@ tb       = "verif/cluster/tb/ss_cluster_tb.sv"
 sources  = ["verif/common", "verif/mlkem/tb/ss_mlkem_checks.svh", "verif/golden/ss_golden_pkg.sv", "verif/golden/ss_fips202.h", "verif/golden/ss_mlkem.h", "rtl/poly", "rtl/keccak", "rtl/mlkem/SsMlkemBanks.sv", "rtl/mlkem/SsMlkemClrGate.sv", "rtl/mlkem/SsMlkemCmp.sv", "rtl/mlkem/SsMlkemCodecCtrl.sv", "rtl/mlkem/SsMlkemCodec.sv", "rtl/mlkem/SsMlkemEngine.sv", "rtl/mlkem/SsMlkemHashIo.sv", "rtl/mlkem/SsMlkemLoad.sv", "rtl/mlkem/SsMlkemPolyFile.sv", "rtl/mlkem/SsMlkemSeeds.sv", "rtl/mlkem/SsMlkemSend.sv", "rtl/mlkem/SsMlkemSeq.sv", "rtl/mlkem/SsMlkemTop.sv", "rtl/mlkem/SsMlkemWords.sv", "rtl/mlkem/ssMlkemPkg.sv", "rtl/mlkem/ssMlkemProgPkg.sv", "verif/cluster/junk/SsMlkemBuf.sv", "rtl/dma/ssDmaPkg.sv", "rtl/cluster", "verif/cluster/tb/ss_cluster_rst_check.sv"]
 include  = ["verif/common", "verif/mlkem/tb"]
 dpi      = ["verif/golden/ss_fips202.c", "verif/golden/ss_mlkem.c", "verif/golden/ss_golden_dpi.c"]
-plusargs = ["+test=mix", "+jobs=12", "+junk_live=1"]
+plusargs = ["+test=mix", "+jobs=14", "+junk_live=1"]
