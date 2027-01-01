@@ -4097,11 +4097,26 @@ are on the tag `evidence/ss-8d-kit-2`. **The second ran ed35e72,** part 2's code
 | `bench-build` (kit commit) | 37335 | ed35e72 | `9fc7d195c576b8ba856e4f38912594de5fc34262b2569ec65c89015d3a21cc01` | pass |
 | `tls-kit-apps` (kit commit) | 37336 | ed35e72 | `1362126d8cbedd344090daee2c76dcdb6e65f2b8e359227eeeed314459e7ee30` | pass |
 | `sw-build` (kit commit) | 37337 | ed35e72 | `84a0a51a6edae50de63dfaa597d44ff2276ce19434016ccc756103aefb6a8d62` | pass |
+| `tls-kit` (after the session) | 38039 | 7f72b0a | `a382a1e78624bd39d3cad834c38c21b2e0af96b511eba3438344ae337b12b6d2` | pass |
+| `tls-kit-apps` (after the session) | 38040 | 7f72b0a | `247fedcad51180c0de326bcfef02f293fac4c5c05a97ab8e2e9487a49f375216` | pass: a step with resets whose figure is missing, or 0, now fails |
+| `reuse-lint` (after the session) | 38076 | 7f72b0a | `1b3c71df48d78e4710113d49a9275de0e025c8054f09bdf3b2235004ee5b44bc` | pass |
+| `sw-build` (with ss 7.E) | 38073 | 91129b1 | `481798793fa5ff9ef6645f1055dd0fbc4352093c6315d2fbce8183da92b3f79e` | pass |
+| `tls-stack` (with ss 7.E) | 38074 | 91129b1 | `029213d17bd4899dded202df32d6ce63ce9aec847ea9d6d42ef102465b055640` | pass |
+| `tls-negative` (with ss 7.E) | 38075 | 91129b1 | `dab56c5527f0455fc25f0e7100f5753edabf42e9e8be1d83cbdb7d506aec2f59` | pass |
+| `bench-build` (with ss 7.E) | 38079 | 91129b1 | `a1785b83dbb2d82f1d11e2c19310bceb83c10933a617ec7cf1805fa3182a6464` | pass |
+| `tls-apps` (with ss 7.E) | 38080 | 91129b1 | `78dfad81f1d4986c30aad77178ef4f1f7b582a0c06bd2fd75ba60886cc105774` | pass |
+| `tls-kit` (with ss 7.E) | 38078 | 91129b1 | `9e0f42c7aaaca05ea98567a49f1ab44525173c1cc7c9a0176162be23af931d2d` | pass |
+| `tls-kit-apps` (with ss 7.E) | 38077 | 91129b1 | `062904739e3c024bb6277b4b58976f4f81211431873875f915e261b009f02cad` | pass: no program beside OpenVPN, or one that used only the CPU, now fails the step |
 
 **Part 2's set** has two rounds. The first is on 5d14ce4. The second is on a038e8b, which has `main` with ss 7.D (driver, library, interface
 version 5) and #100. There `tls-apps` failed once (run 37254, a fault in the test's own set-up, below). Its fix is in 7cdde15, where `tls-apps` ran
 three times and `tls-kit-apps` twice; its first round is on a038e8b. The fix changes only `ci/host/tls-apps.sh`, which no other job uses. The kit's archive is the one of `tls-stack` run
 37255, `STACK_SUMS` `a650c72314cc1cdb6fd2daa0d13dba9f2e5385252ae336ec2e36f4e16329d208`. The commits are on `evidence/ss-8d-kit-3`.
+
+**After the kit session** only test scripts, the kit script's own checks, the job's time limit and documents changed on this branch. The provider
+is the one that the kit ran. f290f6c adds the check that a step with resets prints how many found a job; 77c77d0 adds the check that the
+program beside OpenVPN used the card. 91129b1 brings in `main` with ss 7.E (the tool, its load generator and the driver's test script), and what
+that touches ran again there.
 
 **The kit's commit is ed35e72,** tag `evidence/ss-8d-kit-4`. The review before the kit session found that `kit-tls.sh` looked only for the driver's
 own lines about a lost card. After a kernel crash it would have gone on removing the card and rescanning. Now each single removal and each return has a look at the kernel's lines, and the first bad one ends the step. `gone` also goes from the least risky removal to the most:
