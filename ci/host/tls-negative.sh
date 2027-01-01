@@ -81,6 +81,7 @@ for POL in fail software; do
   fault "it works again a second later" 1 1 "encaps+1" 1 "encaps+1"
   mark; ctl set losses 1
   fault "a card that was away while the server was idle" 1 1 "encaps+1" 1 "encaps+1"
+  t "$POL, and the log says that the card was away" "$(grep -c 'card was away' "$R/logs/error.log")" 1
   mark; ctl set losses 2; ctl set open_err 2
   fault "a lost card" 1 0 "failures+1 downs+1" 1 "fallbacks+1 downs+1"
   ctl set open_err 0; sleep 1.1; mark

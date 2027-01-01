@@ -58,7 +58,8 @@ static int nudge(struct ss_fake_ctl *c, int n) {
     c->op_err_n = 1;
     for (int ms = 0; c->resets == last && ms < 5000; ms++) nap_ms(1);
   }
-  printf("resets %d of %d\n", c->resets - from, n);
+  /* worded as slotshield-tool's line. Here every reset takes a job with it */
+  printf("SSLIB_RESULT mode=nudge resets=%d with_jobs_in_flight=%d\n", n, c->resets - from);
   return c->resets - from != n;
 }
 
