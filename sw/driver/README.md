@@ -43,7 +43,7 @@ there are 6.7 µs a job for everything done under one lock. (`times` measures ea
   next 20 µs share the next interrupt. One engine's answers are more than 20 µs apart, so nothing is
   shared and nothing waits. Jobs sent one after another less than 20 µs apart, as on the loopback
   image, can wait for the hold-off.
-  With eight engines the default of 20 µs gives 0.36 interrupts a job at full load (`docs/hw/runs/hw-748-818.md`,
+  With eight engines the default of 20 µs gives 0.36 interrupts a job at full load (`docs/hw/runs/hw-748-824.md`,
   which also says why it isn't 50 µs).
   The hold-off is a trade: it saves the driver CPU time and makes callers sleep longer, and a caller's own
   CPU time grows with its sleep (hw run 611: 5.5 µs a job after 140 µs, 22 µs after 512 µs).
