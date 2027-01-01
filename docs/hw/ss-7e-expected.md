@@ -57,6 +57,8 @@ The other waits of this kind, for eight engines (calculated from the measured 13
 
 More than 1,000 misses fail the run: so it can't pass if the aimed rounds all miss, or one ordinary round in eight.
 
+**Added after the run (816):** every reset met jobs in flight, and 5,647 cut an answer short. "At most about 5,300" was too strong: it was scaled from one run with one engine. The reviewer's model of the ordinary rounds has at least 17 jobs still on the card when the reset comes, at a normal wake-up. The 57 to 59 above are at the last submission, up to 200 µs earlier.
+
 ## What these sessions can't show
 
 Other temperatures and voltages, another host, an engine that fails by itself, and power. Correctness over many different inputs rests on `kat`, `nist` and `chains`: the load tests repeat 21 jobs.
