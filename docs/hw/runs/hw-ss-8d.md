@@ -2,7 +2,7 @@
 
 Two sessions. The first was short, on one engine. The second was the full one, on ss 7's eight engines. Every step of both passed.
 
-**Running servers use the card again after it was taken away, without a restart** (session 2). The card was taken off the bus 12 times, 6 of them under load, and came back each time. nginx, HAProxy and OpenVPN went on with the same processes, though they still had files of the removed card open. With `on_card_failure = software` no handshake was lost, not even at the moment itself. The kernel's log had no bad line.
+**Running servers use the card again after it was taken away** (session 2): nginx and HAProxy without a restart or a signal, OpenVPN with the same processes after a soft restart (SIGUSR1) while the card was away. The card was taken off the bus 12 times, 6 of them under load, and came back each time. With `on_card_failure = software` no handshake was lost, not even at the moment itself. The kernel's log had no bad line.
 
 **Unmodified HAProxy and OpenVPN work on the real driver** (both sessions). Each time the gate accepted the run: the driver counted exactly the jobs that the handshakes and the provider's self-tests need.
 
@@ -51,7 +51,7 @@ Many threads of one process, and several programs at once, work on the real driv
 
 ## What session 1 doesn't show
 
-Session 2 has since shown the first two.
+Session 2 has since shown the first, and TLS with a newer driver and library than the second names (interface version 5).
 
 - **A card that is lost and comes back under a running server.** No load ran in 8.C either when the card returned. It is tested on the fake card (`tls-kit`, `tls-kit-apps`), and comes in the next session.
 - **TLS with ss 7.C's driver and library** (interface version 4). That driver has run on this image (`hw-649-706.md`), but not under the provider. The next session does it.
@@ -97,7 +97,7 @@ The logs also print rates and times. Don't quote them: server and clients share 
 
 "Taken away" means that the kernel removed the PCI device, and a rescan brought it back. Nobody pulled a card.
 
-**Until this session the kit had shown this twice,** once per policy, in [run 645](hw-ss-8c.md), and there the server had stopped before the card returned. New here: a rescan and a bind while running servers still hold files of the removed card.
+**Until this session the kit had shown this twice,** once per policy, in [run 645](hw-ss-8c.md), and there the server had stopped before the card returned. New here: the card comes back while servers run. In 8 of the 12 removals a server had the card's file open. In two, the idle nginx and the idle HAProxy, it still had it open when the card came back. Under load a thread closes the old file at its next operation, and for OpenVPN and nginx the counters show that every process had done so before the return (`downs+4`).
 
 | | No server runs | An idle server | A server under load |
 |---|---|---|---|
@@ -111,7 +111,7 @@ The logs also print rates and times. Don't quote them: server and clients share 
 - **Idle server:** nginx and HAProxy served the next 200 handshakes with none lost, and logged that the card had been away.
 - **A server started without a card** used it as soon as it was there.
 - **After each return** the same server processes did a clean run through the gate: 1,000 handshakes for nginx and HAProxy, 20 sessions with a renegotiation each for OpenVPN.
-- **OpenVPN's servers got a signal (SIGUSR1) while the card was away,** so that they forgot clients that had left. So this doesn't show OpenVPN finding the card again with no signal at all. nginx and HAProxy got none.
+- **OpenVPN's servers got a SIGUSR1 while the card was away,** so that they forgot clients that had left. That is OpenVPN's soft restart: the process stays, and its log says "process restarting". The signal came before the card's return, and each server did a new self-test on the card afterwards, so the signal isn't what found the card. But this doesn't show OpenVPN finding it with no signal at all. nginx and HAProxy got none.
 
 ## Resets
 
@@ -123,14 +123,15 @@ We wrote down what to expect before the session: [`../ss-8d-expected.md`](../ss-
 | OpenVPN (840) | **not shown** | about 85; 70 to 95 | 80 per policy, none failed |
 
 - **So 50 resets under HAProxy's load are shown,** not 200. The others met an empty card. The share is at the upper edge of the estimate.
-- **Why OpenVPN's figure is missing:** `kit-tls.sh` wrote the tool's line to a file in that step and never printed it, and no capture has it. All 200 resets happened. The script now prints the figure in every step with resets, and fails when it is missing or under 1 in 20. We didn't repeat the step: it would have meant two more removals under load, for a figure about another program's jobs.
-- **None of OpenVPN's own handshakes met a reset** (`retries=0`), as expected. What is shown is that its sessions work while the card is being reset beside them.
+- **Why OpenVPN's figure is missing:** `kit-tls.sh` wrote the tool's line to a file in that step and never printed it, and no capture has it. All 200 resets happened. The script now prints the figure in every step with resets, and fails when it is missing or under 1 in 20. **The log doesn't show either that the other program (`ss-kemcost`) ran:** its output and counters stayed in files too. We didn't repeat the step: it would have meant two more removals under load, for a figure about another program's jobs.
+- **None of OpenVPN's own handshakes met a reset** (`retries=0`), as expected. What is shown is that its sessions work while the card is being reset.
 
 ## What session 2 doesn't show
 
 - A removal or a reset with all eight engines busy. Three connections put at most three jobs on the card.
 - How many of the 200 resets beside OpenVPN found a job.
 - An OpenVPN handshake that itself meets a reset.
-- OpenVPN finding a returned card without a signal.
-- An engine that fails (`ENGINE_FAULT`) under TLS. None did.
+- Whether a job was on the card at the moment of any removal. OpenVPN's load was thin: 4 and 5 handshakes before the card went.
+- OpenVPN finding a returned card without a signal, or with the removed card's file still open.
+- An engine that fails (`ENGINE_FAULT`) under TLS. None did in the gated runs. Elsewhere the library's silent retry wouldn't show.
 - Any rate, latency or energy.
