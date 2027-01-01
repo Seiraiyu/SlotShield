@@ -109,3 +109,5 @@ The dispatcher sees handshakes, packet lengths, the header (D1), bank states and
 - Not run: every NIST case on each of the eight. All engines are the same module.
 
 `cluster-mix` (the block's smoke), `cluster-ops`, `cluster-rate` (the gate: at most 840 cycles an answer over all eight engines), `cluster-errors`, `cluster-enable`, `cluster-resets`, `cluster-soft`, `cluster-slow` (deadlines), `cluster-ni` and its negative `neg-cluster-ni-leak`, `cluster-junk` and its negative `neg-cluster-junk-live`. Through the DMA and host memory: `mlkem-sys-*`, with two engines. Run ids: `ci/README.md`, "ss 7.D results".
+
+**On the kit** (build 1086, 2027-01-01, `docs/hw/runs/hw-748-824.md`): 136,159 mixed jobs a second from eight engines, 8.00 times one engine's, with the busiest and the idlest engine within 0.4% of each other. All eight engines took part in 100,000 random chains without a wrong answer. In 48,000 resets of single engines under full load no answer was wrong, and where the resets were far enough apart to tell, none cost more than the two jobs an engine holds. An engine that fails by itself hasn't been seen on the kit: every reset there was ordered.

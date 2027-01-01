@@ -40,6 +40,17 @@ static size_t no_hash_check(const uint8_t *req, size_t n, uint8_t *rsp) {
   return m;
 }
 
+/* A card that gives every second answer the tag of the one before it. */
+static size_t twice(const uint8_t *req, size_t n, uint8_t *rsp) {
+  static uint8_t last[4];
+  static int odd;
+  size_t m = ss_mlkem_prog_job(req, n, rsp);
+  if (odd) memcpy(rsp + 4, last, 4);
+  memcpy(last, rsp + 4, 4);
+  odd = !odd;
+  return m;
+}
+
 static int open_fake(struct kat_run *r, struct ssdma_fake *f, size_t (*engine)(const uint8_t *, size_t, uint8_t *)) {
   memset(r, 0, sizeof *r);
   if (ssdma_fake_init(f, &r->d, KAT_ARENA_MIN, 0x10000000u)) return -1;
@@ -102,6 +113,13 @@ int main(int argc, char **argv) {
   ssdma_fake_free(&f);
   if (open_fake(&r, &f, no_hash_check)) return 2;
   T(kat_setup(&r) == 0 && kat_red(&r, 8) == 0 && r.errors > 0, "red: a card that skips the dk check is caught");
+  ssdma_fake_free(&f);
+  if (open_fake(&r, &f, ss_mlkem_prog_job)) return 2;
+  f.swap = 1;
+  T(kat_setup(&r) == 0 && kat_chains(&r, 20, 1) == 0 && r.errors == 0 && r.cases == 80, "answers out of order pass");
+  ssdma_fake_free(&f);
+  if (open_fake(&r, &f, twice)) return 2;
+  T(kat_setup(&r) == 0 && kat_chains(&r, 1, 1) == 0 && r.errors >= 2, "red: two answers with one tag are caught");
   ssdma_fake_free(&f);
   if (open_fake(&r, &f, ss_mlkem_prog_job)) return 2;
   f.version = 2;
