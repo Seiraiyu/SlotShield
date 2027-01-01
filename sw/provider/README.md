@@ -74,7 +74,8 @@ says anything when `slotshield.so` is missing, so start them through `slotshield
 - **HAProxy's log can't count handshakes.** It drops a line when another thread is writing one. Use the counters.
 - **A server should need no restart when a lost card comes back,** and that goes for nginx too. A process that did
   nothing while the card was away finds the new one at its first job, and logs `the card was away; it is back and gave
-  a right answer`, at most once a minute. So far this is tested on the fake card only.
+  a right answer`, at most once a minute. On the kit, nginx, HAProxy and OpenVPN used the returned card with the same processes
+  ([`hw-ss-8d.md`](../../docs/hw/runs/hw-ss-8d.md)). OpenVPN's servers had got a SIGUSR1 in between.
 - **When a lost card comes back**, one thread tests it, and the policy still serves the others until the test has
   passed. So a few handshakes at that moment can fail, or run on the CPU with `software`.
 - **OpenVPN** does its TLS in one thread, one handshake at a time. Its client can use the card too; then the card

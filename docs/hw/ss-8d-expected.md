@@ -1,6 +1,8 @@
 # What ss 8.D's full kit session should show about resets
 
-Written on 2027-01-01 before the session, so that the result can't shape the expectation. The record will be in [`runs/hw-ss-8d.md`](runs/hw-ss-8d.md).
+Written on 2027-01-01 before the session, so that the result can't shape the expectation. The record is [`runs/hw-ss-8d.md`](runs/hw-ss-8d.md).
+
+*Added after the session:* HAProxy's figure was 25 and 25. OpenVPN's is missing: this page took for granted that the step prints it, and it didn't. Everything below is as written before.
 
 **Most of HAProxy's 200 resets will probably meet an empty card.** `tls-happens` and `tls-vpnpens` each reset the card 100 times per policy, at random moments 5 to 50 ms apart (`slotshield-tool nudge`). `nudge` prints how many resets found a job on the card (`with_jobs_in_flight`), but it has no lower limit for it. An engine of ss 7 is about twice as fast as the one that nginx's resets met in run 641, so a job is there for a shorter time. That there are eight engines hardly matters, because three connections have at most three jobs on the card.
 
