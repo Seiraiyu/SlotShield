@@ -86,6 +86,16 @@ if [ "${1:-}" = apps ]; then
   red "resets without the figure" vpnpens "fail: at least 1 in 20 resets found a job on the card: got no figure" KIT_TOOL="sh $W/share"
   echo " with_jobs_in_flight=0" > "$W/share-says"
   red "resets that all met an empty card" happens "fail: at least 1 in 20 resets found a job on the card: got 0" KIT_TOOL="sh $W/share"
+  red "no program beside OpenVPN" vpnpens "fail: the other program used the card during the resets" KIT_BESIDE=false
+  "$B/ss-fakectl" "$W/dead" new && "$B/ss-fakectl" "$W/dead" set open_err 2 || die error "no fake card that can't be opened"
+  cat > "$W/cpu" <<END
+#!/bin/sh
+SS_FAKE_CTL="$W/dead" exec "$S/bin/ss-kemcost" "\$@"
+END
+  chmod +x "$W/cpu"
+  red "a program beside OpenVPN that did it all on the CPU" vpnpens "fail: the other program used the card during the resets" KIT_BESIDE="$W/cpu"
+  n=$(grep '^KITTLS step=vpnpens policy=fail beside_' "$W/vpnpens.txt" | sed -n 's/.* beside_encaps=0 beside_fallbacks=\([0-9]*\).*/\1/p')
+  if [ "${n:-0}" = 0 ]; then echo "RED: that program did nothing on the CPU either"; BAD="$BAD red-cpu"; fi
   # an error of the shell or of awk in the bench script must not hide in a pass
   if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
   red "jobs that the driver never saw" tunnels "OpenVPN, the card at the servers: the gate" KIT_TOOL="sh $W/deaf"

@@ -734,6 +734,10 @@ vpn_done() { # LIVE: was it still running when we came?
   LOADER=
   DONE=$(field handshakes "$W/vpn") LOST=$(field failed "$W/vpn")
 }
+beside() { # beside <counter>: of the program beside OpenVPN, which has counters of its own
+  x=$(STATS=$W/beside.stats; count "$1" 2> /dev/null)
+  echo "${x:-0}" # no file yet: it did nothing
+}
 vpnpens() {
   : "${KIT_KERNEL:?}" "${KIT_LOST:?}" "${KIT_OOPS:?}"
   APP=openvpn
@@ -749,11 +753,17 @@ vpnpens() {
     mark
     r=$(driver resets)
     # shellcheck disable=SC2086
-    $C_ON env $SRV_ENV OPENSSL_CONF="$W/beside.cnf" "$S/bin/ss-kemcost" -e slotshield -n 10000000 > "$W/beside" 2>&1 &
+    $C_ON env $SRV_ENV OPENSSL_CONF="$W/beside.cnf" "${KIT_BESIDE:-$S/bin/ss-kemcost}" -e slotshield -n 10000000 > "$W/beside" 2>&1 &
     BG=$!
     vpn_busy "$few" 10
     sleep 1
+    # it is killed below, so its exit says nothing. Its counters do; with software, only encaps are the card's work
+    e=$(beside encaps) f=$(beside fallbacks) t=$(beside retries)
     nudges "$policy"
+    e=$(($(beside encaps) - e))
+    note "policy=$policy beside_encaps=$e beside_fallbacks=$(($(beside fallbacks) - f)) beside_retries=$(($(beside retries) - t))"
+    is "$policy: the other program used the card during the resets, at least once for each" "$([ $e -ge "$(part 100)" ] && echo yes || echo "$e encapsulations")" yes
+    [ $e -gt 0 ] || tail -n 5 "$W/beside"
     # shellcheck disable=SC2046
     kill $BG $(kids $BG) 2>/dev/null
     wait $BG 2>/dev/null
