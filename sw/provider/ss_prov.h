@@ -34,6 +34,7 @@ struct ss_prov {
   _Atomic uint64_t down_until;  /* card backend: 0, or don't try the card before this time (ns) */
   _Atomic unsigned outage;      /* card backend: raised by each outage; an older context is stale */
   _Atomic uint64_t last_log;    /* repeats at most once a minute */
+  _Atomic uint64_t last_away;   /* the same for "the card was away", which other lines mustn't hide */
 };
 
 /* What computes. Seeds come in and nothing is drawn here. Each returns SS_BE_OK, SS_BE_REFUSED (the

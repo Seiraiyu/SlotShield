@@ -36,6 +36,9 @@ struct ssdma_fake {
   int stuck;   /* knob (plan 6.D): a soft reset never finishes, CTRL[8] reads 1 for good */
   int ones;    /* knob (plan 6.D): CTRL and IRQ_PEND read all ones, as when the link is down */
   int resetting; /* a stuck reset was asked for */
+  int swap;    /* knob (plan 7.E): answers leave in pairs, the later one first, as from two engines */
+  size_t kept; /* swap: bytes of the answer that waits in keep */
+  uint8_t keep[SSDMA_FAKE_RSP_MAX];
   int halt;    /* knob: the next H2C descriptor halts the channel with ERR_DATA */
   int tagflip; /* knob: flip the tag's top bit in the next C2H packet (a generation never issued) */
   /* plan 6.B Task 11: register map v3. IRQ_PEND [0] is set by each C2H status with EOP and [1] when
@@ -48,8 +51,13 @@ struct ssdma_fake {
   int version;      /* 2, 3 or 4 (ssdma_fake_init: 4) */
   uint64_t irq_en, irq_pend;
   uint64_t irq_hold; /* v4's IRQ_HOLD: kept and read back; the fake has no time, so it holds nothing off */
-  uint32_t eng_count; /* ENG_COUNT (ss 7.D): 0 without engines. The fake has no engines to switch: it keeps ... */
-  uint32_t eng_en, eng_rst; /* ... ENG_EN, and the last ENG_RESET, which it shows in ENG_FAULTS */
+  uint32_t eng_count; /* ENG_COUNT (ss 7.D): 0 without engines */
+  uint32_t eng_en, eng_rst; /* ENG_EN, and the last ENG_RESET, for the tests to see */
+  uint32_t eng_next, eng_hit[8], eng_jobs[8]; /* plan 7.E: the round robin; jobs an ENG_RESET will still fail, two for
+                                                 an engine that is on; and ENG_JOBS. No engine ever misses a deadline */
+  int miscount; /* knob (plan 7.E): ENG_JOBS counts every 8th answer twice */
+  int harsh;    /* knob: an engine reset fails three jobs, one more than the engine can hold */
+  int neighbour; /* knob: an engine reset fails a job of the next engine too */
   uint64_t rds;      /* register reads so far */
   int irq_line;     /* |(IRQ_PEND & IRQ_EN) after the last change */
   uint64_t msi, msi_seen;

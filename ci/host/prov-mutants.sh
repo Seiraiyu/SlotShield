@@ -53,11 +53,13 @@ mutant() {
     "slow calls in a row: the policy, never down" &
   mutant every-thread-retries procs ss_prov_card.c 's/    again = now_ns() + DOWN_NS;/    again = down;/' \
     "one thread tries the card again, not each of them" &
+  mutant looks-twice procs ss_prov_card.c 's/    if (!(t->c = open_checked(p, b, &err, &load))) {/    if (!(t->c = open_checked(p, b, \&err, \&load)) \&\& !(t->c = open_checked(p, b, \&err, \&load))) {/' \
+    "and none looks for a new card more than once" &
   mutant lock-kept procs ss_prov_stats.c '/flock(fd, LOCK_UN)/d' \
     "another program loads the provider while this one runs" &
   mutant tries-with-no-time-left fault ss_prov_card.c 's/return now_ns() + RING_NS + PROBE_NS <= b->end;/return b->end != 0;/' \
     "and no wait may end after 130 ms" &
   wait
 } | tee "$W/all"
-[ "$(grep -c '^ok ' "$W/all")" = 10 ] || { out fail "a mutant got through"; exit 1; }
+[ "$(grep -c '^ok ' "$W/all")" = 11 ] || { out fail "a mutant got through"; exit 1; }
 out pass

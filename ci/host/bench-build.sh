@@ -107,5 +107,9 @@ if ! sh "$B/kit-run_test.sh"; then
   out fail "kit-run test"
   exit 1
 fi
+if ! bash "$B/kit-session_test.sh"; then
+  out fail "kit-session test"
+  exit 1
+fi
 rm -rf "$TMP"
 out pass

@@ -61,11 +61,12 @@ shift 2
 while :; do
   case $1 in
     --seed) echo "$2" >> "$FAKE/seeds"; shift 2 ;;
-    --out) echo samples > "$2/ct-$4.raw"; shift 2 ;; # ct's captures
+    --out) case $* in *" ct "*) echo samples > "$2/ct-$4.raw" ;; *" alone "*) for w in keygen encaps decaps; do echo "$w $2" > "$2/alone-$w.txt"; done ;; esac; shift 2 ;; # their captures
+    --procs) o="$o${1#--}=$2 "; shift 2 ;;
     *) break ;;
   esac
 done
-echo "$*" >> "$FAKE/tool-calls"
+echo "$o$*" >> "$FAKE/tool-calls"
 m=$1
 if [ -e "$FAKE/busy" ] && [ "$m" = ct ]; then cp "$FAKE/busy" "$FAKE/proc/pressure/cpu"; echo "9.50 1 1 1/1 1" > "$FAKE/proc/loadavg"; fi
 if [ -e "$FAKE/setup" ] && [ "$m" = ct ]; then
@@ -95,7 +96,7 @@ case $m in
     if [ -e "$FAKE/engine" ]; then im=2; fi
     # the driver's counters: probe's job, and after a kat the 167 jobs more in kat-count
     n="1 0"
-    if grep -qE '^(kat|ct)' "$FAKE/tool-calls"; then
+    if grep -qE '^(kat|ct|alone|procs=4 stream)' "$FAKE/tool-calls"; then
       if [ "$dm" = 2 ]; then n="168 167"; else n="168 0"; fi
       if [ -e "$FAKE/kat-count" ]; then n=$(cat "$FAKE/kat-count"); fi
     fi
@@ -112,6 +113,17 @@ case $m in
       sleep 20
     fi
     echo "SSLIB_RESULT mode=loop bytes=1 errors=0" ;;
+  stream) echo "SSLIB_RESULT mode=stream op=mix procs=4 jobs=1 jobs_per_s=$(cat "$FAKE/rate" 2> /dev/null || echo 120000) secs=1.0 errors=0" ;;
+  alone)
+    for op in keygen encaps decaps; do echo "ALONE op=$op calls=1 p50_us=$(cat "$FAKE/p50" 2> /dev/null || echo 114.2) p99_us=200.0"; done
+    echo "SSLIB_RESULT mode=alone errors=0" ;;
+  engines) for k in 0 1; do echo "engine $k: on faults=0 jobs=$((k * $(cat "$FAKE/engine1" 2> /dev/null || echo 5) + 1 - k))"; done; echo "SSLIB_RESULT mode=engines count=2 errors=0" ;;
+  times*) echo "SSLIB_RESULT mode=$m wd_jobs=0 wd_missed=$(cat "$FAKE/wd" 2> /dev/null || echo 0) errors=0" ;;
+  kat) echo "SSLIB_RESULT mode=kat cases=$(cat "$FAKE/kat-cases" 2> /dev/null || echo 167) checks=295 errors=0" ;;
+  statuses) echo "SSLIB_RESULT mode=statuses checks=$(cat "$FAKE/checks" 2> /dev/null || echo 12) errors=0" ;;
+  procs)
+    if [ "$3" = chains ]; then for k in $(seq "$(cat "$FAKE/chain-procs" 2> /dev/null || echo 8)"); do echo "SSLIB_RESULT mode=chains chains=$(cat "$FAKE/chain-n" 2> /dev/null || echo "$4") checks=9 errors=0"; done; fi
+    echo "SSLIB_RESULT mode=procs errors=0" ;;
   *) echo "SSLIB_RESULT mode=$m errors=0" ;;
 esac
 EOF
@@ -133,6 +145,7 @@ echo "$1 s=$(cat "$KIT_S/bin/x") tool=$(basename "${KIT_TOOL%% *}") ${KIT_TOOL#*
 if [ -e "$FAKE/card-reset" ]; then cat "$FAKE/card-reset" >> "$FAKE/kernel.txt"; fi
 if [ -e "$FAKE/left-off" ]; then $KIT_HELPER remove > /dev/null; fi
 if [ "$1" = gone ]; then sh -c "$KIT_KERNEL" | grep -cE "$KIT_LOST" > "$FAKE/kittls-lost"; fi
+if [ "$1" = gone ]; then sh -c "$KIT_KERNEL" | grep -cE "$KIT_OOPS" > "$FAKE/kittls-oops"; fi
 if [ -e "$FAKE/fail-kittls" ]; then echo "KITTLS_RESULT step=$1 result=fail checks=9 errors=1"; exit 1; fi
 echo "KITTLS_RESULT step=$1 result=pass checks=9 errors=0"
 EOF
@@ -458,6 +471,16 @@ expect "einfo: the engine image, poll" 0 "result=pass" "info=0"
 run chains "$A"
 expect "chains: 8 processes" 0 "result=pass" "chains=0"
 check "chains: 100,000 chains in 8 processes" "$(tail -n 1 "$T/tool-calls")" "procs 8 chains 12500"
+short() { # short <mode> <file> <figure>: every result says errors=0, and one of them did less than it should have
+  echo "$3" > "$T/$2"
+  run "$1" "$A"
+  expect "$1: $2 $3 fails it" 1 "detail=$1_count" "$1=0"
+  rm "$T/$2"
+}
+short kat kat-cases 166
+short chains chain-procs 7
+short chains chain-n 1250
+short statuses checks 11
 run statuses "$A"
 expect "statuses: the engine's statuses" 0 "result=pass" "statuses=0"
 check "statuses: the tool's call" "$(tail -n 1 "$T/tool-calls")" "statuses"
@@ -532,6 +555,29 @@ tls_run tls-gone "$A" "stack=$ST"
 expect "tls-gone: a stuck card stays off the bus" 1 "card_lost=1" "card=off_the_bus" "busmaster=none"
 check "tls-gone: no rescan for it" "$(grep -c '^rescan' "$T/calls")" 0
 check "tls-gone: and the step sees why" "$(cat "$T/kittls-lost")" 1
+check "tls-gone: which is no crash" "$(cat "$T/kittls-oops")" 0
+# every line that must end the step (rev-8d2, B2): the step sees it, and a card that is off the bus stays off
+while read -r line; do
+  if [ -e "$T/off" ]; then mv "$T/off" "$P"; fi
+  : > "$T/kernel.txt"
+  echo "bc2 kernel: $line" > "$T/at-remove"
+  tls_run tls-gone "$A" "stack=$ST"
+  check "tls-gone: the step sees \"$line\"" "$(cat "$T/kittls-oops")" 1
+  expect "tls-gone: and the card stays off the bus" 1 "card=off_the_bus" "busmaster=none"
+  check "tls-gone: with no rescan" "$(grep -c '^rescan' "$T/calls")" 0
+done <<'EOF'
+BUG: unable to handle page fault for address: ffffc90001234000
+Oops: 0000 [#1] SMP NOPTI
+WARNING: CPU: 2 PID: 99 at kernel/dma/debug.c:1100 check_unmap
+WARNING: drivers/pci/remove.c:41 at pci_stop_dev+0x1c/0x80, CPU#3: tee/77
+general protection fault, probably for non-canonical address 0xdead000000000100
+Call Trace:
+watchdog: BUG: soft lockup - CPU#4 stuck for 26s! [nginx:1234]
+INFO: task nginx:1234 blocked for more than 122 seconds.
+rcu: INFO: rcu_preempt detected stalls on CPUs/tasks:
+DMAR: [DMA Write NO_PASID] Request device [85:00.0] fault addr 0xfff00000
+pcieport 0000:80:01.0: DPC: containment event, status:0x1f01 source:0x0000
+EOF
 rm "$T/at-remove" "$T/left-off" "$T/fail-kittls"
 if [ -e "$T/off" ]; then mv "$T/off" "$P"; fi
 : > "$T/kernel.txt"
@@ -643,6 +689,71 @@ expect "statuses: a card reset nobody asked for fails it" 1 "detail=card_reset" 
 mv "$T/kernel.keep" "$T/kernel.txt"
 run info "$A"
 expect "info: the engine image where loopback is expected fails it" 1 "detail=info_fields"
+
+# plan 7.E: the cluster's modes
+run eload "$A" min=100000
+expect "eload: the mix, one process, the library, each operation" 0 "result=pass" "mix_jobs_per_s=120000 min=100000" "stream-decaps=0" "eload_jobs=167 eload_irqs=167"
+check "eload: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;procs=4 stream 1500000;procs=1 stream 500000;procs=4 calls 250000;procs=4 stream 250000 keygen;procs=4 stream 250000 encaps;procs=4 stream 250000 decaps;info;"
+check "eload: drv-load gets no min" "$(grep '^drv-load' "$T/calls")" "drv-load $A"
+echo 99999 > "$T/rate"
+run eload "$A" min=100000
+expect "eload: under the minimum fails it, after every measurement" 1 "detail=below_min" "mix_jobs_per_s=99999" "stream-decaps=0"
+run eload "$A"
+expect "eload: without a minimum it only records" 0 "result=pass" "min=0"
+rm "$T/rate"
+run eload "$A" engines=2
+expect "eload: counts the engines on a debug build first" 0 "result=pass" "image_engines=2" "mix_jobs_per_s=120000"
+check "eload: and measures on the release build" "$(grep '^drv-load' "$T/calls" | tr '\n' ';')" "drv-load $A debug;drv-load $A;"
+run eload "$A" engines=8
+expect "eload: an image with another number of engines fails it" 1 "detail=engine_count" "image_engines=2"
+check "eload: before anything is measured" "$(grep -c stream "$T/tool-calls")" 0
+run eload "$A" engines=x
+expect "eload: a number of engines that is no number" 1 "detail=engines_option"
+run eload "$A" min=x
+expect "eload: a minimum that is no number" 1 "detail=eload_min"
+run eload "$A" debug
+expect "eload: refused with debug" 1 "detail=eload_needs_release"
+run elat "$A"
+expect "elat: single calls" 0 "result=pass" "alone=0" "alone_jobs=167"
+for w in keygen encaps decaps; do
+  check "elat: a hash of alone-$w.txt" "$(sed -n "s/^SSDRV_CAPTURE name=alone-$w.txt .*sha256=//p" "$T/out.txt")" "$(sha256sum < "$T/run/out/alone-$w.txt" | cut -d' ' -f1)"
+done
+check "elat: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;alone 20000;info;"
+echo 150.0 > "$T/p50"
+run elat "$A"
+expect "elat: a median of 150 us fails it" 1 "detail=median"
+check "elat: and the medians are printed all the same" "$(grep -c "^ALONE .* p50_us=150.0 " "$T/out.txt")" 3
+rm "$T/p50"
+for w in escale estrike ehold; do
+  run $w "$A"
+  expect "$w: refused without debug" 1 "detail=${w}_needs_debug"
+done
+run chains "$A" debug
+expect "chains debug: every engine did some of it" 0 "result=pass" "chains=0" "engines=0"
+echo 0 > "$T/engine1"
+run chains "$A" debug
+expect "chains debug: an engine that did nothing fails it" 1 "detail=an_engine_did_nothing"
+rm "$T/engine1"
+run escale "$A" debug engines=8
+expect "escale: an image with another number of engines fails it" 1 "detail=engine_count" "image_engines=2"
+run escale "$A" debug engines=2
+expect "escale: with the right one it passes" 0 "result=pass" "image_engines=2" "scale=0"
+run escale "$A" debug
+expect "escale: passes" 0 "result=pass" "scale=0" "scale-decaps=0"
+run estrike "$A" debug
+expect "estrike: passes" 0 "result=pass" "strike=0" "strike-lib=0" "strike-idle=0" "kat=0"
+check "estrike: what it runs" "$(tr '\n' ';' < "$T/tool-calls")" "info;engine-resets 10000;engine-resets-lib 10000;engine-resets-apart 4000;engine-resets-idle 8000;engines;kat;"
+cp "$T/kernel.txt" "$T/kernel.keep"
+echo "2026-12-31T10:00:01-0500 bc2 kernel: slotshield 0000:85:00.0: card soft-reset: 1" >> "$T/kernel.txt"
+run estrike "$A" debug
+expect "estrike: a reset of the whole card fails it" 1 "detail=card_reset"
+mv "$T/kernel.keep" "$T/kernel.txt"
+run ehold "$A" debug
+expect "ehold: passes" 0 "result=pass" "hold-0=0" "four-50=0"
+echo 1 > "$T/wd"
+run ehold "$A" debug
+expect "ehold: a missed interrupt fails it" 1 "detail=wd_missed"
+rm "$T/wd"
 rm "$T/engine"
 run kat "$A"
 expect "kat: the loopback image fails it" 1 "detail=info_fields"

@@ -36,6 +36,8 @@ Full design rationale: [`docs/contest/SlotShield_Proposal.md`](docs/contest/Slot
 | Side channels | Constant-time: no secret-dependent branches or memory indexing |
 | Integration | Stock nginx serving hybrid X25519MLKEM768 TLS 1.3 through the card |
 
+**Measured on the kit so far** (2027-01-01, [runs 748–824](docs/hw/runs/hw-748-824.md)): 136,159 ops/s for an equal mix of keygen, encaps and decaps, and 64 to 102 µs at the median for a lone call. About 0.3% of lone calls took longer than 150 µs. The two figures were measured separately. Energy isn't measured yet.
+
 ## Verification
 
 Every RTL change is gated on the NIST FIPS 203 Known-Answer Tests. They run in a **SystemVerilog UVM** testbench on **RyuSim** and are checked against a golden model. All simulation logs are kept as evidence.

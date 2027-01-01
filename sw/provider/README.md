@@ -73,7 +73,10 @@ says anything when `slotshield.so` is missing, so start them through `slotshield
   has to be larger than the number of cores.
 - **HAProxy's log can't count handshakes.** It drops a line when another thread is writing one. Use the counters.
 - **A server should need no restart when a lost card comes back,** and that goes for nginx too. A process that did
-  nothing while the card was away finds the new one at its first job. So far this is tested on the fake card only.
+  nothing while the card was away finds the new one at its first job, and logs `the card was away; it is back and gave
+  a right answer`, at most once a minute. On the kit, nginx, HAProxy and OpenVPN used the returned card with the same processes
+  ([`hw-ss-8d.md`](../../docs/hw/runs/hw-ss-8d.md)). OpenVPN's servers had got a SIGUSR1, its
+  soft restart, while the card was away.
 - **When a lost card comes back**, one thread tests it, and the policy still serves the others until the test has
   passed. So a few handshakes at that moment can fail, or run on the CPU with `software`.
 - **OpenVPN** does its TLS in one thread, one handshake at a time. Its client can use the card too; then the card
@@ -116,7 +119,15 @@ client whose key was bad (`refused`). libssl sends the same alert for both. Logs
 hold keys, seeds, ciphertexts or addresses.
 
 One operation, retries included, keeps to the two limits together (150 ms by default):
-no new try starts with less than 65 ms left. The check at start-up may take a second. A card that is
+no new try starts with less than 65 ms left. **It has two tries at most:** the second comes after a reset, or on a
+new context when the card had been away. So if the card returns and is reset in that same moment, the operation
+fails, counted in `failures` (or, with `software`, runs on the CPU). A third try would only help in those few
+milliseconds. **These are the provider's tries.** When an engine on the card fails (`ENGINE_FAULT`), libslotshield
+sends that job once more by itself, within the same time. So an operation can be up to four jobs on the card, and
+the provider counts only its own second try, in `retries`. `tls-gate.sh` therefore rejects a run in which an engine
+failed, because the driver has more jobs than it should. That run needs a look. Only what runs through the gate is
+checked like this: a load beside resets, or while the card is away, isn't, and there the driver's counters have to be read. If the provider's second try fails too, the policy
+decides, and the card isn't marked down. The check at start-up may take a second. A card that is
 only busy is never marked down, except at start-up, where "ready" means that it gave a right answer.
 One exception to the limit: a signal whose handler was installed with `SA_RESTART`. The kernel then
 restarts the driver's wait itself, with its full time, so the limit doesn't hold: the wait can then last

@@ -6,14 +6,21 @@
    loopback card (-EPROTO, echo) and a dead card (-ENODEV). Prints CHECK FAILED lines and
    LIB_RESULT cases=<n> checks=<m> errors=<e>; exits 1 on any failure. */
 #include <errno.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "slotshield.h"
 #include "ss_checks.h"
+#include "ss_traffic.h"
 #include "ss_fake.h"
 #include "ss_mlkem_prog_exec.h"
 #include "ssmlkem_job.h"
@@ -370,6 +377,233 @@ static void t_signals(void) {
   ss_close(c);
 }
 
+/* The cluster's traffic (plan 7.E): what slotshield-tool's stream, calls and engine-resets count. Each thing it must
+   catch is broken once here. */
+static size_t slow_decaps(const uint8_t *req, size_t n, uint8_t *rsp) { /* one cycle more than the engine's program */
+  size_t m = ss_mlkem_prog_job(req, n, rsp);
+  if (req[3] == SS_OP_DECAPS) rsp[12]++;
+  return m;
+}
+
+static void t_traffic(void) {
+  struct ss_traffic w = {.procs = 1, .n = 48};
+  struct ss_traffic_out o;
+  struct ss_fake *f;
+  uint64_t ns[8];
+  ss_ctx *c = ss_fake_open(1, 8, &f);
+  if (!c) return;
+  w.here = c;
+  T(ss_struck_enough(0, 100, 5, 90) && !ss_struck_enough(0, 100, 5, 89) && ss_struck_enough(0, 100, 0, 200) && !ss_struck_enough(0, 100, 0, 201),
+    "raw: 100 engine resets fail 90 to 200 jobs");
+  T(ss_struck_enough(1, 100, 60, 36) && !ss_struck_enough(1, 100, 60, 35), "library: nine in ten resets of a busy engine fail a job");
+  T(ss_struck_enough(1, 100, 90, 9) && !ss_struck_enough(1, 100, 91, 20) && !ss_struck_enough(1, 100, 101, 100),
+    "library: one reset in ten must meet a busy engine");
+  T(ss_struck_ok(SS_STRUCK_RAW, 100, 0, 150, 150) && !ss_struck_ok(SS_STRUCK_RAW, 100, 0, 150, 149) && !ss_struck_ok(SS_STRUCK_RAW, 100, 0, 89, 89),
+    "raw: every failed job is an ENGINE_FAULT answer that a program got, and there are enough");
+  T(ss_struck_ok(SS_STRUCK_LIB, 100, 60, 36, 0) && !ss_struck_ok(SS_STRUCK_LIB, 100, 60, 35, 0), "library: its programs see no ENGINE_FAULT");
+  T(ss_struck_ok(SS_STRUCK_IDLE, 100, 100, 0, 0) && !ss_struck_ok(SS_STRUCK_IDLE, 100, 100, 1, 1), "an engine without jobs: its reset fails none");
+  T(ss_blame_ok(2, 50, 100) && !ss_blame_ok(3, 0, 100) && !ss_blame_ok(2, 51, 100), "a reset fails two jobs at most, and half of them can be told");
+  T(ss_gold_init(7) == 0, "the golden model and the engine's program agree on 21 jobs");
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 48 && o.good[1] == 16 && o.good[2] == 16 && o.good[3] == 16 && !o.bad && !o.fault,
+    "raw: 48 right answers, 16 of each operation");
+  w.lib = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 48 && !o.bad && !o.twice, "library: 48 right answers");
+  printf("the CHECK FAILED lines from here to the end of the traffic tests are expected\n");
+  f->card.corrupt = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 47 && o.bad == 1, "library: one flipped bit is one wrong answer");
+  w.lib = 0;
+  f->card.corrupt = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 47 && o.bad == 1, "raw: one flipped bit is one wrong answer");
+  f->card.eng_hit[3] = 2;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 46 && o.fault == 0 && o.bad == 2, "raw: ENGINE_FAULT without an engine reset is an error");
+  f->card.engine = slow_decaps;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 32 && o.bad == 16, "raw: a decaps of one cycle more is an error");
+  f->card.engine = ss_mlkem_prog_job;
+  f->card.eng_en = 0;
+  w.lib = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 0 && o.twice == 0 && o.bad == 48, "library: -EIO without two engine resets is an error");
+  f->card.eng_en = 0xff;
+  T(ss_alone(c, SS_OP_DECAPS, 8, ns) == 0 && ns[0] > 0 && ns[7] > 0, "alone: eight decaps, each timed");
+  f->card.corrupt = 1;
+  T(ss_alone(c, SS_OP_DECAPS, 8, ns) == 1, "alone: a wrong answer is counted");
+  ss_close(c);
+}
+
+/* Each of 8 engines, taken in turn, answers with an old payload under this job's header: that of its previous job
+   (any == 1; a changed op changes the length, and then the payload is right), or of its previous job of the same op.
+   Found in review: with 24 golden jobs every one of these passed as right. */
+static int stale_any;
+static size_t stale(const uint8_t *req, size_t n, uint8_t *rsp) {
+  static uint8_t kept[8][4][SS_MAX_JOB_BYTES], now[SS_MAX_JOB_BYTES];
+  static size_t len[8][4];
+  static unsigned next;
+  const unsigned e = next++ % 8, q = stale_any ? 0 : req[3] & 3;
+  const size_t m = ss_mlkem_prog_job(req, n, now);
+  memcpy(rsp, now, m);
+  if (len[e][q] == m) memcpy(rsp + 16, kept[e][q] + 16, m - 16);
+  memcpy(kept[e][q], now, m);
+  len[e][q] = m;
+  return m;
+}
+
+static void t_stale(void) {
+  struct ss_fake *f;
+  ss_ctx *c = ss_fake_open(1, 8, &f);
+  if (!c) return;
+  printf("the CHECK FAILED lines from here to the end of the stale tests are expected\n");
+  f->card.engine = stale;
+  for (int i = 0; i < 12; i++) {
+    struct ss_traffic w = {.procs = 1, .n = 96, .here = c, .lib = i & 1, .op = i < 4 ? 0 : i < 8 ? SS_OP_DECAPS : SS_OP_KEYGEN};
+    struct ss_traffic_out o;
+    char what[80];
+    stale_any = i >> 1 & 1;
+    if (i < 4 && stale_any) continue; /* in the mix an engine's next job is another op, of another length */
+    snprintf(what, sizeof what, "%s, op %u: an engine's old answer is a wrong one", w.lib ? "library" : "raw", w.op);
+    T(ss_traffic_run(&w, &o) == 0 && o.good[0] + o.bad == 96 && o.bad >= 72, what);
+  }
+  ss_close(c);
+}
+
+/* The last byte of an answer: the shared secret or the last of dk. It is the library's second output */
+static size_t last_byte(const uint8_t *req, size_t n, uint8_t *rsp) {
+  const size_t m = ss_mlkem_prog_job(req, n, rsp);
+  if (m > 16) rsp[m - 1] ^= 1;
+  return m;
+}
+
+/* A driver that mixes something up, once: another job's tag in an answer, or an answer given twice */
+static struct {
+  ss_ctx *c;
+  uint8_t *out[64];
+  int tag, twice;
+  unsigned long unfilled; /* bytes of answer buffers that weren't filled before their job was sent */
+} mix;
+static int mx_info(void *b, struct ss_info *i) { return (void)b, ss_info(mix.c, i); }
+static int mx_submit(void *b, const struct ss_job *j, unsigned n) {
+  (void)b;
+  for (unsigned i = 0; i < n; i++) {
+    const uint8_t *o = mix.out[j[i].user_tag % 64] = (uint8_t *)(uintptr_t)j[i].out;
+    for (unsigned b = 0; b < SS_RSP_MAX; b++) mix.unfilled += o[b] != 0xa5;
+  }
+  return ss_submit(mix.c, j, n);
+}
+static int mx_reap(void *b, struct ss_cpl *o, unsigned max, unsigned min, uint64_t ns) {
+  int r = ss_reap(mix.c, o, max, min, ns);
+  (void)b;
+  if (r > 0 && mix.tag) mix.out[o[0].user_tag % 64][4] ^= 1, mix.tag = 0;
+  if (r > 0 && (unsigned)r < max && mix.twice) o[r++] = o[0], mix.twice = 0;
+  return r;
+}
+static int mx_fd(void *b) { return (void)b, -1; }
+static void mx_close(void *b) { (void)b; }
+
+static void t_mixups(void) {
+  static const struct ss_backend ops = {mx_info, mx_submit, mx_reap, mx_fd, mx_close};
+  struct ss_traffic w = {.procs = 1, .n = 48, .lib = 1};
+  struct ss_traffic_out o;
+  struct ss_fake *f;
+  mix.c = ss_fake_open(1, 8, &f);
+  if (!mix.c) return;
+  printf("the CHECK FAILED lines from here to the end of the mix-up tests are expected\n");
+  w.here = mix.c;
+  f->card.engine = last_byte;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 0 && o.bad == 48, "library: the last byte of each answer is compared");
+  f->card.engine = ss_mlkem_prog_job;
+  w.lib = 0;
+  w.here = ss_open_backend(&ops, &mix);
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 48 && o.bad == 0, "raw: 48 right answers through a second backend");
+  w.n = 200; /* so that each buffer is used again */
+  mix.unfilled = 0;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 200 && mix.unfilled == 0, "raw: the whole answer buffer is filled before each job");
+  w.n = 48;
+  mix.tag = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 47 && o.bad == 1, "raw: another job's tag is an error");
+  mix.twice = 1;
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 48 && o.bad == 1, "raw: an answer given twice is an error");
+  ss_close(w.here);
+  ss_close(mix.c);
+}
+
+/* What the card is used for: several processes, here each with a fake card of its own */
+static _Atomic unsigned *opened;
+static int crash_one;
+static size_t crash(const uint8_t *req, size_t n, uint8_t *rsp) {
+  static unsigned jobs;
+  if (++jobs == 20) raise(SIGKILL);
+  return ss_mlkem_prog_job(req, n, rsp);
+}
+static ss_ctx *open_own(void) {
+  struct ss_fake *f;
+  ss_ctx *c = ss_fake_open(1, 8, &f);
+  if (c && atomic_fetch_add(opened, 1) == 1 && crash_one) f->card.engine = crash;
+  return c;
+}
+static int for_300ms(ss_ctx *c, unsigned long step, void *arg) {
+  (void)c, (void)step;
+  nanosleep(&(struct timespec){0, 300000000}, NULL);
+  if (arg) raise(SIGKILL); /* only the parent dies */
+  return 0;
+}
+static double secs_now(void) {
+  struct timespec s;
+  clock_gettime(CLOCK_MONOTONIC, &s);
+  return (double)s.tv_sec + (double)s.tv_nsec / 1e9;
+}
+
+static void t_procs(void) {
+  struct ss_traffic w = {.procs = 3, .n = 48, .open = open_own};
+  struct ss_traffic_out o;
+  int p[2], st, i;
+  double a, wall;
+  pid_t pid;
+  char x;
+  opened = mmap(NULL, sizeof *opened, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  if (opened == MAP_FAILED || pipe(p)) {
+    T(0, "shared memory and a pipe");
+    return;
+  }
+  for (i = 0; i < 2; i++) {
+    w.lib = i;
+    T(ss_traffic_run(&w, &o) == 0 && o.good[0] == 144 && o.good[1] == 48 && o.good[2] == 48 && o.good[3] == 48 && !o.bad,
+      "three processes: 48 right answers from each");
+  }
+  /* The rate against a clock of our own. The processes work for at least the 300 ms, and for less than the call takes */
+  w = (struct ss_traffic){.procs = 3, .open = open_own, .during = for_300ms};
+  a = secs_now();
+  T(ss_traffic_run(&w, &o) == 0 && o.good[0] > 0 && !o.bad && !o.fault, "three processes until they are stopped");
+  wall = secs_now() - a;
+  T(ss_traffic_rate(&o) >= (double)o.good[0] / wall && ss_traffic_rate(&o) <= (double)o.good[0] / 0.3,
+    "right answers a second, by the wall clock");
+  *opened = 0;
+  crash_one = 1;
+  w = (struct ss_traffic){.procs = 3, .n = 48, .open = open_own};
+  T(ss_traffic_run(&w, &o) == -1, "a process that dies fails the run");
+  crash_one = 0;
+  /* Every process holds the pipe's write end. It is at its end only when none is left */
+  fflush(stdout);
+  if ((pid = fork()) == 0) {
+    w = (struct ss_traffic){.procs = 3, .open = open_own, .during = for_300ms, .arg = &w};
+    ss_traffic_run(&w, &o);
+    _exit(0);
+  }
+  close(p[1]);
+  T(pid > 0 && waitpid(pid, &st, 0) == pid && WIFSIGNALED(st), "the parent is killed in the middle of the traffic");
+  {
+    struct pollfd q = {.fd = p[0], .events = POLLIN};
+    T(poll(&q, 1, 5000) == 1 && read(p[0], &x, 1) == 0, "and its processes die with it");
+  }
+  close(p[0]);
+  munmap((void *)opened, sizeof *opened);
+}
+
+static void t_quantile(void) {
+  uint64_t v[1000];
+  for (unsigned i = 0; i < 1000; i++) v[i] = i + 1;
+  T(ss_quantile(v, 1000, 500) == 501 && ss_quantile(v, 1000, 900) == 901 && ss_quantile(v, 1000, 990) == 991 && ss_quantile(v, 1000, 999) == 1000,
+    "the quantiles of 1 to 1000");
+  T(ss_quantile(v, 1, 500) == 1 && ss_quantile(v, 1, 999) == 1 && ss_quantile(v, 3, 500) == 2, "and of one, and of three");
+}
+
 int main(int argc, char **argv) {
   ss_ctx *c;
   if (argc != 4) {
@@ -412,6 +646,11 @@ int main(int argc, char **argv) {
   t_dead();
   t_fault();
   t_retry();
+  t_traffic();
+  t_stale();
+  t_mixups();
+  t_procs();
+  t_quantile();
   t_waits();
   t_signals();
   printf("LIB_RESULT cases=%lu checks=%lu errors=%lu\n", t.cases, t.checks, t.errors);
