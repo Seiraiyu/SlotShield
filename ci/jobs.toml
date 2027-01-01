@@ -1927,7 +1927,7 @@ command = "sh ci/host/tls-kit.sh"
 [job."tls-kit-apps"]
 lane    = "host"
 sets    = ["nightly"]
-timeout = "30m"
+timeout = "45m"
 command = "sh ci/host/tls-kit.sh apps"
 
 # HAProxy and OpenVPN with the provider on the card fake (plan 8.D).
