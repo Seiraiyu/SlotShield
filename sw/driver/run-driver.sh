@@ -33,10 +33,25 @@
 #   handback  info and loop 256; unload; run-loopback.sh sweep 1 (VFIO); info and loop 256 again
 #   kat       (engine) info, then every NIST ML-KEM-768 case and both check sets. The jobs must come
 #             back by interrupt (irq_check below), or in poll mode with none
-#   chains    (engine) info, then 100,000 random chains against the golden model in 8 processes
+#   chains    (engine) info, then 100,000 random chains against the golden model in 8 processes. With debug, on a
+#             cluster image: every engine must have done some of it (plan 7.E)
 #   statuses  (engine) info, then every engine status from bad raw jobs, and good jobs after them
 #   emodes    (engine) rate 20000 (encaps) and latency 2000 in interrupt mode, with the MSI count,
 #             then in poll mode
+#   eload     (engine, release build; plan 7.E) jobs as fast as they go, every answer and cycle count compared:
+#             the equal mix in 4 processes for about a minute, in 1, and through the library's calls; then each
+#             operation alone. min=N: fail if the first of these is under N jobs/s.
+#             engines=N (escale too): fail if the image has another number of engines
+#   elat      (engine, release build; plan 7.E) 20,000 single calls of each operation, one at a time, with the
+#             histogram, and every time in alone-<op>.txt; idle-0.txt and
+#             idle-1.txt are the host's idle states before and after. The median must be under 150 us
+#   escale    (engine, debug; plan 7.E) the mix with 1 engine on, then 2, up to all; decaps alone likewise
+#   estrike   (engine, debug; plan 7.E) single engines reset under full traffic: 10,000 with raw jobs, 10,000
+#             with library calls, 4,000 so far apart that each failed job has one reset to blame, and 8,000 on an
+#             engine that gets no jobs; then every KAT. The card itself must
+#             never be reset
+#   ehold     (engine, debug; plan 7.E) the interrupt hold-off at 0, 10, 20 and 50 us: at each, the mix in 1 process
+#             and in 4, 5,000 decaps one at a time, and times and times-low for wd_missed. All of it once
 #   ct-a      (engine, interrupts, release build; design 1827) the timing harness's own checks: 16
 #             rounds of structured secrets, then the comparisons aa, known and inject
 #   ct-b      (the same) the comparisons dec and enc
@@ -234,7 +249,7 @@ fin() { # fin pass|fail [detail]: unload, read the kernel log, then the verdict
     ereset | tls-resets | tls-limit | tls-happens | tls-vpnpens) if [ "$v" = pass ] && [ "$CARDRESET" -eq 0 ]; then v=fail why=no_reset_line; fi ;;
     *) if [ "$v" = pass ] && [ "$CARDRESET" -gt 0 ]; then v=fail why=card_reset; fi ;;
   esac
-  case $MODE in ct-* | tls-*) captures ;; esac
+  case $MODE in ct-* | tls-* | elat) captures ;; esac
   echo "SSDRV_RESULT mode=$MODE result=$v$FIELDS${why:+ detail=$why}"
   if [ "$v" = pass ]; then exit 0; fi
   exit 1
@@ -326,6 +341,34 @@ info() { # load, then the link and the driver's view of the card
 
 count() { # count <completed|irqs> <file>: a counter of the driver's, from slotshield-tool info
   sed -n "s/^submitted.* $1 \([0-9]*\).*/\1/p" "$OUT/$2"
+}
+
+engines_word() { # takes engines=N out of $OPTS (the helper's drv-load doesn't know it) and puts N into $ENGINES
+  ENGINES= o=
+  for w in $OPTS; do
+    case $w in
+      engines=[1-8]) ENGINES=${w#engines=} ;;
+      engines=*) fin fail engines_option ;;
+      *) o="$o $w" ;;
+    esac
+  done
+  OPTS=$o
+}
+
+engines_are() { # with engines=N, on a debug build: the image has N engines, or its figures would go under a wrong name
+  if [ -z "$ENGINES" ]; then return; fi
+  tool engine-count engines || fin fail engines
+  add "image_engines=$(figure tool-engine-count.txt count)"
+  if [ "$(figure tool-engine-count.txt count)" != "$ENGINES" ]; then fin fail engine_count; fi
+}
+
+said() { # said <name> <times> <what a result line must hold>: a run that did less than it should have isn't a pass
+  if [ "$(grep -cE "^SSLIB_RESULT $3( .*)? errors=0\$" "$OUT/tool-$1.txt")" != "$2" ]; then fin fail "$1_count"; fi
+}
+
+kats() { # kats <detail>: every NIST case, all 167
+  tool kat kat || fin fail "$1"
+  said kat 1 'mode=kat cases=167'
 }
 
 irq_check() { # irq_check <name>: did the jobs since info come back by interrupt?
@@ -429,7 +472,7 @@ ct_fail() { # neither a possible leak in the engine nor a setup fault may read a
 
 captures() { # one line per file a judgement needs. fin calls it, so a run that fails or detects
                 # something prints them too: those samples matter most
-  for f in "$OUT"/ct-* "$OUT"/tool-ct-* "$OUT"/tls-*; do
+  for f in "$OUT"/ct-* "$OUT"/tool-ct-* "$OUT"/tls-* "$OUT"/alone-*; do
     [ -f "$f" ] || continue
     echo "SSDRV_CAPTURE name=${f##*/} bytes=$(wc -c < "$f" | tr -d ' ') sha256=$(sha256sum < "$f" | cut -d' ' -f1)"
   done
@@ -480,6 +523,120 @@ ct() { # ct <comparison>...: ss CT's timing runs. Jobs must come back by interru
     if [ "$ok" = 0 ]; then ct_fail "$w"; fi
   done
   irq_check ct
+}
+
+figure() { # figure <file> <name>: a figure of a tool's result line
+  sed -n "s/^SSLIB_RESULT .* $2=\([0-9][0-9]*\).*/\1/p" "$OUT/$1" | tail -n 1
+}
+
+eload() { # eload: OPTS may hold min=<jobs per second> and engines=<N>
+  engines_word
+  min=0 opts=
+  for w in $OPTS; do
+    case $w in
+      min=*[!0-9]* | min=) fin fail eload_min ;;
+      min=*) min=${w#min=} ;;
+      debug) fin fail eload_needs_release ;;
+      *) opts="$opts $w" ;;
+    esac
+  done
+  IMG=2
+  lib
+  if [ -n "$ENGINES" ]; then # only a debug build can ask the card, and the figures are the release build's
+    OPTS="$opts debug"
+    info
+    engines_are
+    unload
+  fi
+  OPTS=$opts # the helper's drv-load knows no min
+  info
+  tool stream-4 --procs 4 stream 1500000 || fin fail stream_4
+  r=$(figure tool-stream-4.txt jobs_per_s)
+  add "mix_jobs_per_s=${r:-none} min=$min"
+  tool stream-1 --procs 1 stream 500000 || fin fail stream_1
+  tool calls-4 --procs 4 calls 250000 || fin fail calls_4
+  for w in keygen encaps decaps; do
+    tool "stream-$w" --procs 4 stream 250000 "$w" || fin fail "stream_$w"
+  done
+  tool info-after info || fin fail info_after
+  add "eload_jobs=$(($(count completed tool-info-after.txt) - $(count completed tool-info.txt))) eload_irqs=$(($(count irqs tool-info-after.txt) - $(count irqs tool-info.txt)))"
+  if [ "${r:-0}" -lt "$min" ]; then fin fail below_min; fi
+}
+
+idle_states() { # idle_states <name>: each CPU's idle states, how often it took them and for how long
+  grep -s . "$SYS"/devices/system/cpu/cpu[0-9]*/cpuidle/state*/name "$SYS"/devices/system/cpu/cpu[0-9]*/cpuidle/state*/latency \
+    "$SYS"/devices/system/cpu/cpu[0-9]*/cpuidle/state*/usage "$SYS"/devices/system/cpu/cpu[0-9]*/cpuidle/state*/time \
+    "$SYS"/devices/system/cpu/cpu0/cpufreq/scaling_governor "$SYS"/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq \
+    > "$OUT/idle-$1.txt" || true
+}
+
+median_ok() { # every ALONE line of a run: the claim is a median under 150 us
+  if ! awk '/^ALONE / { n++; for (i = 2; i <= NF; i++) if ($i ~ /^p50_us=/) { sub(/.*=/, "", $i); if ($i + 0 >= 150) bad = 1 } }
+            END { exit !(n == 3 && !bad) }' "$OUT/$1"; then fin fail median; fi
+}
+
+elat() {
+  case " $OPTS " in *" debug "*) fin fail elat_needs_release ;; esac
+  IMG=2
+  lib
+  info
+  idle_states 0
+  tool alone --out "$OUT" alone 20000 || fin fail alone
+  idle_states 1
+  irq_check alone
+  median_ok tool-alone.txt
+}
+
+engines_worked() { # with debug: every engine of the cluster computed something since the driver loaded, and none is off
+  case " $OPTS " in *" debug "*) ;; *) return ;; esac
+  tool engines engines || fin fail engines
+  if ! awk '/^engine [0-7]: / { n++; if (/ jobs=0$/ || !/: on/ || / OFF /) bad = 1 } END { exit !(n > 0 && !bad) }' "$OUT/tool-engines.txt"; then
+    fin fail an_engine_did_nothing
+  fi
+}
+
+needs_debug() { case " $OPTS " in *" debug "*) ;; *) fin fail "${MODE}_needs_debug" ;; esac; }
+
+escale() {
+  needs_debug
+  engines_word
+  IMG=2
+  lib
+  info
+  engines_are
+  tool engines engines || fin fail engines
+  tool scale scale 5000 || fin fail scale
+  tool scale-decaps scale 3000 decaps || fin fail scale_decaps
+  tool engines-after engines || fin fail engines_after
+}
+
+estrike() {
+  needs_debug
+  IMG=2
+  lib
+  info
+  tool strike engine-resets 10000 || fin fail engine_resets
+  tool strike-lib engine-resets-lib 10000 || fin fail engine_resets_lib
+  tool strike-apart engine-resets-apart 4000 || fin fail engine_resets_apart
+  tool strike-idle engine-resets-idle 8000 || fin fail engine_resets_idle
+  engines_worked
+  kats kat_after_resets
+}
+
+ehold() {
+  needs_debug
+  IMG=2
+  lib
+  info
+  for us in 0 10 20 50; do
+    tool "hold-$us" holdoff "$us" || fin fail "hold_$us"
+    tool "one-$us" --procs 1 stream 300000 || fin fail "one_$us"
+    tool "four-$us" --procs 4 stream 150000 || fin fail "four_$us"
+    tool "decaps-$us" alone 5000 decaps || fin fail "decaps_$us"
+    tool "times-$us" times 100000 || fin fail "times_$us"
+    tool "times-low-$us" times-low 20000 || fin fail "times_low_$us"
+  done
+  if grep -h '^SSLIB_RESULT mode=times' "$OUT"/tool-times-*.txt | grep -vq ' wd_missed=0 '; then fin fail wd_missed; fi
 }
 
 stack() { # the archive, as Subaya staged it (packed or not), into ./stack, and every file by its checksum
@@ -590,10 +747,15 @@ case $MODE in
     ;;
   handback) lib; handback ;;
   einfo) IMG=2; lib; info ;;
-  kat) IMG=2; lib; info; tool kat kat || fin fail kat; irq_check kat ;;
-  chains) IMG=2; lib; info; tool chains procs 8 chains 12500 || fin fail chains ;;
-  statuses) IMG=2; lib; info; tool statuses statuses || fin fail statuses ;;
+  kat) IMG=2; lib; info; kats kat; irq_check kat ;;
+  chains) IMG=2; lib; info; tool chains procs 8 chains 12500 || fin fail chains; said chains 8 'mode=chains chains=12500'; engines_worked ;;
+  statuses) IMG=2; lib; info; tool statuses statuses || fin fail statuses; said statuses 1 'mode=statuses checks=12' ;;
   emodes) IMG=2; lib; modes 20000 2000; tool cycles cycles 200 || fin fail cycles ;;
+  eload) eload ;;
+  elat) elat ;;
+  escale) escale ;;
+  estrike) estrike ;;
+  ehold) ehold ;;
   ct-a) ct sweep aa known inject ;;
   ct-b) ct dec enc ;;
   ct-c) ct next ;;
@@ -609,10 +771,10 @@ case $MODE in
     info
     tool kill kill 100 || fin fail kill
     tool reset reset 10000 || fin fail reset
-    tool kat kat || fin fail kat_after_reset
+    kats kat_after_reset
     ;;
   *)
-    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|idle|handback|kat|chains|statuses|emodes|ereset|ct-a|ct-b|ct-c|ct-dec|ct-enc|tls-<step> <commit> [poll] [debug] [seed=N] [stack=...] [deb=...]"
+    echo "usage: run-driver.sh build|info|einfo|loop|procs|recover|reload|modes|cost|times|idle|handback|kat|chains|statuses|emodes|ereset|eload|elat|escale|estrike|ehold|ct-a|ct-b|ct-c|ct-dec|ct-enc|tls-<step> <commit> [poll] [debug] [seed=N] [min=N] [engines=N] [stack=...] [deb=...]"
     exit 2
     ;;
 esac

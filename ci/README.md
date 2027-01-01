@@ -2977,11 +2977,31 @@ Design 1828; plan 1853. How it works: `rtl/dma/README.md`, "Reading ahead" and "
 - **ss CT's timing runs are for the old path.** They used build 1050 and the old driver, so ss 9 must repeat them on the final image and driver.
 - **Handshakes, and joules.** Those are ss 8's and ss 9's.
 
+## ss 7.E results: the cluster on the kit
+
+**On the kit, eight engines do 136,159 mixed ML-KEM-768 operations a second over PCIe, against a claim of 100,000, and a lone call takes 64 to 102 µs at the median, against a claim of 150 µs.** The two were measured separately and don't hold at the same time. Plan 1883. Every run, with what stopped and why: `docs/hw/runs/hw-748-824.md` (eight engines, build 1086) and `hw-722-746.md` (one engine, build 1083). What we expected was written down first: `docs/hw/ss-7e-expected.md`.
+
+| | Claimed | Simulated | On the kit, medians of three |
+|---|---|---|---|
+| **equal mix** | at least 100,000/s | 133,000/s | **136,159/s** (runs 768, 776, 782); again 136,160 (790, 794, 798) |
+| keygen / encaps / decaps alone | none | 169,100 / 152,100 / 99,400 | 173,113 / 155,662 / 101,699 |
+| a lone call, median: keygen / encaps / decaps | under 150 µs | | **63.8 / 70.8 / 101.9 µs** (770, 778, 784); again 64.6 / 70.8 / 101.9 (792, 796, 800) |
+| the same, worst p99 of the six runs | none | | 156.5 / 80.1 / 107.7 µs |
+
+- **The engines are the limit:** eight do 8.00 times the work of one (runs 766, 820, 822). That is 734 cycles an answer, 2.4% better than simulated, for a reason we don't know.
+- **Decaps alone is 1.7% above 100,000.** Write its number, never "100,000 of any operation".
+- **1,082 of 360,000 lone calls took longer than 150 µs,** 348 µs at most. So the claim is about the median. The cause isn't known.
+- **The interrupt hold-off stays at 20 µs,** although the plan's rule picks 50 µs: batches from one process lose 4.4% there, and latency with a few calls at once isn't measured.
+- **No reset gave a wrong answer:** 48,000 resets of single engines under full load, 16,000 of engines without jobs, and 11,600 of the whole card with jobs on it.
+- **Run 808 failed through a mistake in the test,** whose wait was made for one engine. Its repeat, run 816, passes.
+
+**For ss 9:** these aren't the official figures; ss 9 measures those, with power. It also takes up the slow calls, latency at 2 to 16 calls at once (then the hold-off), power per engine, by switching engines off with `ENG_EN`, and a limit for `slotshield-tool nudge`, which prints how many resets met a job but fails on none.
+
 ## ss 7.D results: eight engines in one image
 
 **The card's image now holds eight ML-KEM-768 engines behind one DMA, and it meets 100 MHz.** In simulation the eight give one answer every 752 cycles for an equal mix of keygen, encaps and decaps. That is 133,000 answers/s at 100 MHz, against a claim of 100,000. An engine that hangs is reset alone; its jobs come back with a status that the library retries, and the other seven carry on.
 
-**Nothing here has been on the kit.** The rate is simulated at the cluster's streams, without PCIe, driver or host. Plan 7.E measures it.
+**Nothing in this section was measured on the kit.** The rate is simulated at the cluster's streams, without PCIe, driver or host. Plan 7.E measured it: see "ss 7.E results".
 
 Design 1828, phases 6 and 7; plan 1869. How it works: `rtl/cluster/README.md`. The image: `fpga/mlkem-image/README.md`.
 

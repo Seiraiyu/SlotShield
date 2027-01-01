@@ -33,6 +33,18 @@ case $MODE in
     enum
     rc=0
     loop "$MODE" || rc=$?
+    # A run that did less than it should have isn't a pass, though it found no error
+    case $MODE in
+      nist) want=167 ;;
+      red) want=4 ;; # a good keygen, two bad jobs, a good keygen
+      chains) want=$((${2:-$N} * 4)) ;; # keygen, encaps, decaps, and decaps of a changed ciphertext
+      resets) want=$((${2:-$N} * 32)) ;;
+      *) want= ;;
+    esac
+    if [ "$rc" = 0 ] && [ -n "$want" ] && ! grep -qE "^SSMLKEM_RESULT mode=$MODE .* cases=$want .*errors=0( |\$)" "out/$CAP-$MODE.txt"; then
+      add "cases_wanted=$want"
+      rc=1
+    fi
     finish "$rc"
     ;;
   *)

@@ -3,8 +3,8 @@
 /* slotshield-tool: the SlotShield card through libslotshield (design 1765, "The library"; plan 6.A
    Task 19). Runs on bc2 against /dev/slotshield0 (plans 6.C, 6.D), or on any host with --fake.
 
-     slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR]
-                     [--load K] [--clk-mhz F] MODE [ARG]
+     slotshield-tool [--dev PATH | --fake loopback|engine[:miscount|:harsh|:neighbour]] [--vectors DIR] [--seed N] [--out DIR]
+                     [--load K] [--clk-mhz F] [--procs P] MODE [ARG [OP]]
        info             the driver's view of the card
        kat              every NIST ML-KEM-768 case and both check sets (engine)
        chains N         N random chains against the golden model (engine)
@@ -30,7 +30,7 @@
                         driver has reset it, or for S seconds, 30 if not given (engine; plan 8.C)
        kill N           N clients killed with jobs in flight: the next client's jobs are good, and
                         the driver never resets the card (engine; plan 6.D)
-       cycles N         the engine's own job_cycles over N x 24 golden jobs, per operation (engine)
+       cycles N         the engine's own job_cycles over N x 21 golden jobs, per operation (engine)
        ct-sweep N       N rounds of 23 jobs with structured secrets: every answer and cycle count
                         must be the engine model's (engine; design 1827)
        ct CMP           one timing comparison: aa, dec, enc, next, known or inject (engine; design
@@ -44,11 +44,24 @@
                         driver reloads; 0xff is all. A comparison from one engine to eight on one image
        engine-reset K   (debug driver builds) resets engine K: its jobs are answered ENGINE_FAULT, and the
                         library sends those operations once more
+       stream N [OP]    P processes (--procs, 4 if not given), N raw jobs each, as fast as they go; every answer
+                        and cycle count compared. OP is keygen, encaps or decaps; without it, all three in
+                        equal parts (engine; plan 7.E)
+       calls N [OP]     the same through the library's batch calls
+       alone N [OP]     N single library calls of each operation, one at a time: p50, p90, p99, p99.9, the
+                        histogram, and with --out every time (engine; plan 7.E).
+       scale MS [OP]    (debug driver builds) stream for MS milliseconds with 1 engine on, then 2, up to all
+       engine-resets N  (debug driver builds) N single engines reset under stream's load: only jobs that were
+                        on the card then may come back ENGINE_FAULT, two a reset at most, and none may be wrong
+       engine-resets-lib N   the same under calls' load: the library's retry gives the right answer
+       engine-resets-apart N as the first, 6 to 10 ms apart, so that each failed job has one reset to blame: two each at most
+       engine-resets-idle N  the same as the first, but the engine being reset gets no jobs: no job may fail
        procs P MODE ARG MODE in P processes at once, each with its own context; the CPU times are
                         then totals over all of them, in milliseconds
 
    Ends with: SSLIB_RESULT mode=<mode> <figures> errors=<n>; exit 0 only with errors=0.
    rate and latency record numbers with no bar: the targets are ss 9's. */
+#define _GNU_SOURCE /* SCHED_IDLE */
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
@@ -66,6 +79,7 @@
 #include "ss_ct.h"
 #include "ss_fake.h"
 #include "ss_mlkem.h"
+#include "ss_traffic.h"
 #include "ssmlkem_job.h"
 
 #define WIN 64u
@@ -77,6 +91,7 @@ static uint64_t seed = 1;
 static const char *outdir;  /* ct */
 static unsigned long load = 1;
 static double clk_mhz = 100;
+static unsigned procs = 4; /* stream, calls, engine-resets*, scale */
 
 static uint64_t now_ns(void) {
   struct timespec t;
@@ -142,7 +157,13 @@ static uint64_t xs(uint64_t *s) {
 }
 
 static ss_ctx *open_ctx(void) {
-  ss_ctx *c = fake ? ss_fake_open(strcmp(fake, "engine") == 0, 8, &fk) : ss_open(dev);
+  /* engine:miscount, engine:harsh and engine:neighbour are cards with a fault that a mode must find (ci/host/sw-build.sh) */
+  ss_ctx *c = fake ? ss_fake_open(strncmp(fake, "engine", 6) == 0, 8, &fk) : ss_open(dev);
+  if (c && fake) {
+    fk->card.miscount = !strcmp(fake, "engine:miscount");
+    fk->card.harsh = !strcmp(fake, "engine:harsh");
+    fk->card.neighbour = !strcmp(fake, "engine:neighbour");
+  }
   if (!c) printf("cannot open %s: %s\n", fake ? "the fake card" : dev ? dev : SS_DEFAULT_DEV, strerror(errno));
   return c;
 }
@@ -352,22 +373,34 @@ static int m_holdoff(ss_ctx *c, unsigned long us) {
   return result("holdoff", fig, r != 0);
 }
 
+/* The engines' registers through SS_IOC_DBG_ENG, or the fake's ring core: writes what e names, reads them all */
+static int dbg_eng(ss_ctx *c, struct ss_dbg_eng *e) {
+  uint64_t v[SS_RING_ENG_WORDS] = {0};
+  int r;
+  if (!fk) return ioctl(ss_fd(c), SS_IOC_DBG_ENG, e) ? -errno : 0;
+  r = ss_ring_dbg_eng(&fk->ring, e->set & SS_DBG_ENG_EN ? e->en : -1, e->set & SS_DBG_ENG_RESET ? e->reset : 0, v);
+  e->count = (uint8_t)v[0];
+  e->en = (uint8_t)v[1];
+  e->busy = (uint8_t)v[2];
+  e->off = (uint8_t)(v[2] >> 8);
+  for (unsigned k = 0; k < 8; k++) {
+    e->faults[k] = (uint8_t)(v[3] >> (8 * k));
+    e->jobs[k] = (uint32_t)v[4 + k];
+  }
+  return r;
+}
+
 /* engines, engines-on, engine-reset: the ENG_* registers through SS_IOC_DBG_ENG, or the fake's ring core */
 static int m_engines(ss_ctx *c, const char *mode, uint32_t set, unsigned long arg) {
   struct ss_dbg_eng e = {0};
   char fig[160];
-  uint64_t v[SS_RING_ENG_WORDS] = {0};
   int r;
   if ((set == SS_DBG_ENG_RESET && arg > 7) || (set == SS_DBG_ENG_EN && arg > 0xff)) r = -EINVAL;
   else {
     e.set = set;
     e.en = (uint8_t)arg;
     e.reset = set == SS_DBG_ENG_RESET ? (uint8_t)(1u << arg) : 0;
-    if (fk) {
-      r = ss_ring_dbg_eng(&fk->ring, set == SS_DBG_ENG_EN ? (int)arg : -1, e.reset, v);
-      e.count = (uint8_t)v[0];
-      e.en = (uint8_t)v[1];
-    } else r = ioctl(ss_fd(c), SS_IOC_DBG_ENG, &e) ? -errno : 0;
+    r = dbg_eng(c, &e);
   }
   if (r) printf("%s: refused (%s): an image without engine registers, or not a debug build of the driver\n", mode, strerror(-r));
   for (unsigned k = 0; !r && k < e.count; k++)
@@ -540,60 +573,12 @@ static int m_recover(ss_ctx *c) {
   return result("recover", fig, errors);
 }
 
-/* ---- plan 6.D: engine jobs with known answers, for reset, kill and cycles ---- */
-#define GOLD 24u        /* 8 each of keygen, encaps and decaps */
+/* ---- plan 6.D: engine jobs with known answers (ss_traffic.h), for reset, kill and cycles ---- */
+#define GOLD SS_GOLD
 #define LOAD 64u        /* jobs in flight when the card is reset or the client dies */
 #define MAXJ (2 * LOAD + GOLD)
-#define REQ_MAX (SSMLKEM_REQ_WORDS_DECAPS * 8u)
-#define RSP_MAX (SSMLKEM_RSP_WORDS_KEYGEN * 8u)
-
-struct gold {
-  unsigned op;
-  uint32_t in_len, len;
-  uint8_t req[REQ_MAX], pay[RSP_MAX]; /* the request; the response from byte 16 */
-};
-static struct gold gold[GOLD];
-
-/* The golden model works out every answer before the card is asked anything */
-static void gold_init(void) {
-  static uint8_t ek[SS_EK_BYTES], dk[SS_DK_BYTES], ct[SS_CT_BYTES], k[32], r[96];
-  uint64_t s = seed ? seed : 1;
-  for (unsigned i = 0; i < GOLD; i++) {
-    struct gold *g = &gold[i];
-    uint8_t *p = g->req + 8;
-    for (unsigned b = 0; b < sizeof r; b += 8) {
-      uint64_t v = xs(&s);
-      memcpy(r + b, &v, 8);
-    }
-    ss_mlkem768_keygen_internal(ek, dk, r, r + 32);
-    ss_mlkem768_encaps_internal(k, ct, ek, r + 64);
-    g->op = SS_OP_KEYGEN + i % 3;
-    if (g->op == SS_OP_KEYGEN) {
-      memcpy(p, r, 64);
-      memcpy(g->pay, ek, sizeof ek);
-      memcpy(g->pay + sizeof ek, dk, sizeof dk);
-      g->in_len = SSMLKEM_REQ_WORDS_KEYGEN * 8u;
-      g->len = SSMLKEM_RSP_WORDS_KEYGEN * 8u;
-    } else if (g->op == SS_OP_ENCAPS) {
-      memcpy(p, ek, sizeof ek);
-      memcpy(p + sizeof ek, r + 64, 32);
-      memcpy(g->pay, ct, sizeof ct);
-      memcpy(g->pay + sizeof ct, k, 32);
-      g->in_len = SSMLKEM_REQ_WORDS_ENCAPS * 8u;
-      g->len = SSMLKEM_RSP_WORDS_ENCAPS * 8u;
-    } else {
-      memcpy(p, dk, sizeof dk);
-      memcpy(p + sizeof dk, ct, sizeof ct);
-      memcpy(g->pay, k, 32);
-      g->in_len = SSMLKEM_REQ_WORDS_DECAPS * 8u;
-      g->len = SSMLKEM_RSP_WORDS_DECAPS * 8u;
-    }
-    g->req[0] = SSMLKEM_REQ_MAGIC & 0xff;
-    g->req[1] = SSMLKEM_REQ_MAGIC >> 8;
-    g->req[2] = SSMLKEM_VERSION;
-    g->req[3] = (uint8_t)g->op;
-  }
-}
+#define REQ_MAX SS_REQ_MAX
+#define RSP_MAX SS_RSP_MAX
 
 /* One round's jobs. Job x's user_tag is base + x and picks its golden job; base never repeats, so a completion of an earlier round's job names no job of this one. */
 struct round {
@@ -602,7 +587,7 @@ struct round {
   unsigned long errors;
   int keygens; /* only the 8 keygens: their long answers are where a reset can cut one short */
   uint8_t seen[MAXJ];
-  const struct gold *g[MAXJ];
+  const struct ss_gold *g[MAXJ];
   uint8_t in[MAXJ][REQ_MAX], out[MAXJ][RSP_MAX];
 };
 static struct round rd;
@@ -624,7 +609,7 @@ static void round_bad(const char *what, unsigned x, const struct ss_cpl *p) {
 /* A completion: this round's job, once, with exactly its own answer, or EIO where that is allowed */
 static void round_take(const struct ss_cpl *p) {
   uint64_t x = p->user_tag - rd.base;
-  const struct gold *g;
+  const struct ss_gold *g;
   const uint8_t *o;
   if (x >= rd.sent || rd.seen[x]) {
     round_bad("a completion no job of this round is waiting for", (unsigned)x, p);
@@ -670,7 +655,7 @@ static int round_send(ss_ctx *c, unsigned n) {
   for (unsigned i = 0; i < n; i++) {
     unsigned x = rd.sent + i;
     uint64_t t = rd.base + x;
-    const struct gold *g = &gold[rd.keygens ? t % (GOLD / 3) * 3 : t % GOLD];
+    const struct ss_gold *g = &ss_gold[rd.keygens ? t % (GOLD / 3) * 3 : t % GOLD];
     rd.g[x] = g;
     memcpy(rd.in[x], g->req, g->in_len);
     for (unsigned b = 0; b < 4; b++) rd.in[x][4 + b] = (uint8_t)(t >> (8 * b));
@@ -708,26 +693,34 @@ static int dbg_reset(ss_ctx *c) {
   return ioctl(ss_fd(c), SS_IOC_DBG_RESET) ? -errno : 0;
 }
 
-/* reset: n times, 64 jobs go in (all keygens three times in four, for their long answers), up to 48 come back and are replaced, and within 200 us, while the
-   engine works, the driver is told to recover. 24 more jobs follow at once. Every job must come back
+/* reset: n times, 64 jobs go in, or one to eight in every fifth round, which is reset at once (all keygens three times in four, for their long answers), up to 48 come back and are replaced, and within 200 us, while the
+   engine works, the driver is told to recover. 21 more jobs follow at once. Every job must come back
    exactly once. One in flight at the reset may fail EIO; any other must carry its own golden answer,
    so a stale or mixed answer shows. The driver must count exactly n resets: an answer from before a
    reset that its tag check refused would add one. On a card, at least 1 reset in 50 must have cut an
    answer short (plan 6.D Task 19 works out about 1 in 27). */
 static int m_reset(ss_ctx *c, unsigned long n) {
   struct ss_info a, b;
-  uint64_t s = seed ? seed : 1;
-  unsigned long hit = 0, ok = 0, eio = 0, i;
-  char fig[192];
+  uint64_t s = seed ? seed : 1, t0, us, least = ~0ull, most = 0, sum = 0;
+  unsigned long hit = 0, ok = 0, eio = 0, early = 0, i;
+  char fig[320];
   int r;
   if (n == 0 || engine_only(c, "reset") || ss_info(c, &a)) return result("reset", "", 1);
-  gold_init();
+  if (ss_gold_init(seed)) return result("golden", "", 1);
   for (i = 0; i < n && rd.errors == 0; i++) {
-    unsigned k = (unsigned)(xs(&s) % 49);
+    int first = i % 5 == 0; /* aimed at the first 5 us or so after the doorbell, which the other rounds hardly ever meet */
+    unsigned k = first ? 0 : (unsigned)(xs(&s) % 49);
     round_start();
     rd.keygens = i % 4 != 3;
-    if (round_send(c, LOAD) || round_reap(c, k) || round_send(c, k)) break;
-    spin_ns(xs(&s) % 200000);
+    if (round_send(c, first ? 1 + (unsigned)(xs(&s) % 8) : LOAD)) break; /* 64 take several doorbells, and the card starts at the first */
+    t0 = now_ns();
+    if (round_reap(c, k) || round_send(c, k)) break;
+    spin_ns(xs(&s) % (first ? 4000 : 200000));
+    us = (now_ns() - t0) / 1000;
+    least = us < least ? us : least;
+    most = us > most ? us : most;
+    sum += us;
+    early += us < 5;
     if ((r = dbg_reset(c)) != 0) {
       printf("CHECK FAILED reset: %s%s\n", strerror(-r), r == -ENOTTY ? ": not a debug build of the driver" : "");
       rd.errors++;
@@ -755,8 +748,16 @@ static int m_reset(ss_ctx *c, unsigned long n) {
            (unsigned long long)(b.timeouts - a.timeouts), b.inflight, b.flags);
     rd.errors++;
   }
-  snprintf(fig, sizeof fig, "resets=%lu with_jobs_in_flight=%lu mid_answer=%llu ok=%lu eio=%lu", i, hit,
-           (unsigned long long)(b.mid_answer - a.mid_answer), ok, eio);
+  /* The time from the return of the submission to the order to reset. The card has the doorbell a little before that.
+     One round in five aims at the first 5 us or so, and under_5us counts all that came so early. This is no cover for
+     what RyuSimAlt #1014 keeps ss_dma_tb from reaching: that needs dma-plain-reset on a fixed RyuSim */
+  if (early * 10 < i) {
+    printf("CHECK FAILED only %lu of %lu resets came within 5 us of the first jobs\n", early, i);
+    rd.errors++;
+  }
+  snprintf(fig, sizeof fig, "resets=%lu with_jobs_in_flight=%lu mid_answer=%llu ok=%lu eio=%lu after_us_min=%llu after_us_mean=%llu after_us_max=%llu under_5us=%lu",
+           i, hit, (unsigned long long)(b.mid_answer - a.mid_answer), ok, eio, (unsigned long long)(i ? least : 0),
+           (unsigned long long)(i ? sum / i : 0), (unsigned long long)most, early);
   return result("reset", fig, rd.errors);
 }
 
@@ -812,23 +813,34 @@ static int m_hold(ss_ctx *c, unsigned long secs) {
 }
 
 /* kill: n times, a child process with its own open file puts 64 jobs on the card and is killed with
-   SIGKILL up to 4 ms later. The driver must let its jobs finish and drop them: the 24 jobs this
+   SIGKILL while they are on it. One engine does a golden job in 1/17,020 s (run 739), so 64 take 3.76 ms, and eight
+   engines need 0.47 ms. The wait goes up to three quarters of that: run 808 waited up to one engine's 4 ms on eight
+   engines, and 85 of 100 clients had nothing left to lose. The driver must let its jobs finish and drop them: the 21 jobs this
    process sends next get their own answers, nothing stays in flight, and no reset happens. */
+#define ENGINE_JOB_NS 58754u
 static int m_kill(ss_ctx *c, unsigned long n) {
   struct ss_info a, b;
-  uint64_t s = seed ? seed : 1, end;
+  struct ss_dbg_eng g = {0};
+  uint64_t s = seed ? seed : 1, end, work, wait;
   unsigned long live = 0, i;
   char fig[96];
+  unsigned eng;
   if (n == 0 || engine_only(c, "kill") || ss_info(c, &a)) return result("kill", "", 1);
-  gold_init();
+  eng = dbg_eng(c, &g) ? 8 : (unsigned)__builtin_popcount(g.en); /* not a debug build: as if eight were on, the shortest wait */
+  if (eng == 0) return result("kill", "engines=0", 1);
+  work = (uint64_t)LOAD * ENGINE_JOB_NS / eng;
+  if (ss_gold_init(seed)) return result("golden", "", 1);
   fflush(stdout);
   for (i = 0; i < n && rd.errors == 0; i++) {
+    const pid_t me = getpid();
     int p[2], st = 0;
     char go = 0;
     pid_t pid;
     if (pipe(p)) break;
     if ((pid = fork()) == 0) {
-      ss_ctx *k = open_ctx();
+      ss_ctx *k;
+      ss_die_with(me);
+      k = open_ctx();
       round_start();
       rd.base += 1000003; /* other golden jobs than the parent's next ones: a mix-up shows */
       if (!k || round_send(k, LOAD) || write(p[1], "x", 1) != 1) _exit(1);
@@ -841,8 +853,10 @@ static int m_kill(ss_ctx *c, unsigned long n) {
     }
     close(p[0]);
     if (pid < 0) break;
-    spin_ns(xs(&s) % 4000000);
-    if (ss_info(c, &b) == 0) live += b.inflight > 0;
+    wait = xs(&s) % (work * 3 / 4);
+    spin_ns(wait);
+    if (fk) live += wait < (uint64_t)LOAD * ENGINE_JOB_NS / fk->card.eng_count; /* in-process, it shows nothing of the child: by the real card's speed */
+    else if (ss_info(c, &b) == 0) live += b.inflight > 0;
     kill(pid, SIGKILL);
     if (waitpid(pid, &st, 0) != pid || !WIFSIGNALED(st)) rd.errors++;
     round_start();
@@ -851,8 +865,7 @@ static int m_kill(ss_ctx *c, unsigned long n) {
   }
   end = now_ns() + 2 * SEC;
   while (ss_info(c, &b) == 0 && b.inflight != 0 && now_ns() < end) spin_ns(100000);
-  /* the fake card is in-process, so only a real one shows the child's jobs */
-  if (!fk && live * 10 < n * 9) {
+  if (live * 10 < n * 9) {
     printf("CHECK FAILED only %lu of %lu clients died with jobs in flight\n", live, n);
     rd.errors++;
   }
@@ -863,7 +876,7 @@ static int m_kill(ss_ctx *c, unsigned long n) {
            (unsigned long long)(b.submitted - a.submitted), (unsigned long long)(b.completed - a.completed));
     rd.errors++;
   }
-  snprintf(fig, sizeof fig, "kills=%lu with_jobs_in_flight=%lu", i, live);
+  snprintf(fig, sizeof fig, "kills=%lu with_jobs_in_flight=%lu engines=%u wait_us_max=%llu", i, live, eng, (unsigned long long)(work * 3 / 4000));
   return result("kill", fig, rd.errors);
 }
 
@@ -873,7 +886,7 @@ static int m_cycles(ss_ctx *c, unsigned long n) {
   uint32_t lo[4] = {~0u, ~0u, ~0u, ~0u}, hi[4] = {0};
   char fig[160];
   if (n == 0 || engine_only(c, "cycles")) return result("cycles", "", 1);
-  gold_init();
+  if (ss_gold_init(seed)) return result("golden", "", 1);
   for (unsigned long i = 0; i < n * GOLD && rd.errors == 0; i++) {
     const uint8_t *o = rd.out[0];
     uint32_t v;
@@ -881,7 +894,7 @@ static int m_cycles(ss_ctx *c, unsigned long n) {
     round_start();
     rd.late = 0;
     if (round_send(c, 1) || round_reap(c, 1)) break;
-    op = gold[rd.base % GOLD].op;
+    op = ss_gold[rd.base % GOLD].op;
     v = (uint32_t)o[12] | (uint32_t)o[13] << 8 | (uint32_t)o[14] << 16 | (uint32_t)o[15] << 24;
     if (v < lo[op]) lo[op] = v;
     if (v > hi[op]) hi[op] = v;
@@ -889,6 +902,261 @@ static int m_cycles(ss_ctx *c, unsigned long n) {
   snprintf(fig, sizeof fig, "jobs=%lu keygen=%u..%u encaps=%u..%u decaps=%u..%u", n * GOLD, lo[1], hi[1], lo[2], hi[2],
            lo[3], hi[3]);
   return result("cycles", fig, rd.errors);
+}
+
+/* ---- plan 7.E: the cluster. Every answer is compared, cycle counts included (ss_traffic.h) ---- */
+static const char *const op_name[] = {"mix", "keygen", "encaps", "decaps"};
+
+static int op_of(const char *w) { /* 0: all three; -1: no such op */
+  if (!w) return 0;
+  for (int i = 0; i < 4; i++)
+    if (!strcmp(w, op_name[i])) return i;
+  return -1;
+}
+
+static ss_ctx *open_real(void) { return ss_open(dev); }
+
+/* stream, calls: procs processes, n jobs each, as fast as they go. The CPU time includes building each request
+   and comparing each answer, so compare it between two runs of the same kind, not with rate's */
+static int m_stream(ss_ctx *c, const char *mode, unsigned long n, const char *word) {
+  struct ss_traffic t = {.procs = procs, .lib = !strcmp(mode, "calls"), .n = n, .open = open_real, .here = fk ? c : NULL};
+  struct ss_traffic_out o = {0};
+  char fig[320];
+  struct cpu a, k;
+  struct ss_info x, y;
+  int op = op_of(word), r;
+  if (op < 0 || n == 0 || engine_only(c, mode) || ss_gold_init(seed) || ss_info(c, &x)) return result(mode, "", 1);
+  t.op = (unsigned)op;
+  a = cpu_now(RUSAGE_SELF);
+  k = cpu_now(RUSAGE_CHILDREN);
+  r = ss_traffic_run(&t, &o);
+  if (ss_info(c, &y)) return result(mode, "", 1);
+  snprintf(fig, sizeof fig, "op=%s procs=%u jobs=%llu jobs_per_s=%.0f secs=%.1f completed=%llu irqs=%llu", op_name[op], t.here ? 1 : procs,
+           (unsigned long long)o.good[0], ss_traffic_rate(&o), o.secs, (unsigned long long)(y.completed - x.completed), (unsigned long long)(y.irqs - x.irqs));
+  cpu_fig(fig, sizeof fig, fk ? RUSAGE_SELF : RUSAGE_CHILDREN, fk ? &a : &k, 1e3 * (double)(o.good[0] ? o.good[0] : 1));
+  return result(mode, fig, o.bad + o.fault + o.twice + (r != 0) + (o.good[0] != (uint64_t)n * (t.here ? 1 : procs)));
+}
+
+/* engine-resets, engine-resets-lib, engine-resets-apart, engine-resets-idle: n resets, one engine after another in random order, under
+   full traffic. The random pause between two is short for raw jobs. For the library it is longer than a call and
+   its retry take, or the retry would meet the next reset. idle: the engine that is reset gets no jobs. */
+struct strike {
+  unsigned long n, done;
+  uint64_t s;
+  int lib, idle, apart, err, open;
+  unsigned count;
+  unsigned long found_idle; /* resets of an engine that had no job, by its busy bit just before */
+};
+
+static int strike_eng(ss_ctx *c, uint32_t set, unsigned en, unsigned reset) {
+  struct ss_dbg_eng e = {.set = set, .en = (uint8_t)en, .reset = (uint8_t)reset};
+  return dbg_eng(c, &e);
+}
+
+static int strike_one(ss_ctx *c, struct strike *k) {
+  unsigned e = k->idle ? (unsigned)(k->done * k->count / k->n) : (unsigned)(xs(&k->s) % k->count);
+  if (k->idle && (k->done == 0 || e != (k->done - 1) * k->count / k->n)) { /* the next engine: no new jobs, and its last ones done */
+    if ((k->err = strike_eng(c, SS_DBG_ENG_EN, ((1u << k->count) - 1) & ~(1u << e), 0))) return -1;
+    if (!fk) nanosleep(&(struct timespec){0, 20000000}, NULL);
+  }
+  if (!fk) { /* the fake's reset waits for the next jobs, so it always meets some */
+    struct ss_dbg_eng now = {0};
+    if ((k->err = dbg_eng(c, &now))) return -1;
+    k->found_idle += !(now.busy >> e & 1);
+  }
+  ss_struck_before();
+  k->err = strike_eng(c, SS_DBG_ENG_RESET, 0, 1u << e);
+  if (!fk) ss_struck_after(); /* the fake's reset lasts until the jobs it fails are sent: strike() ends it */
+  k->done++;
+  return k->err ? -1 : 0;
+}
+
+static int strike(ss_ctx *c, unsigned long step, void *arg) {
+  struct strike *k = arg;
+  if (fk) { /* before every third submission, so that a job and its retry don't both meet one */
+    if (k->open) ss_struck_after();
+    k->open = 0;
+    if (k->done == k->n) return 1;
+    if (step % 3) return 0;
+    k->open = 1;
+    return strike_one(c, k);
+  }
+  while (k->done < k->n) {
+    uint64_t ns = k->lib || k->apart ? 6000000 + xs(&k->s) % 4000000 : 200000 + xs(&k->s) % 800000;
+    nanosleep(&(struct timespec){0, (long)ns}, NULL);
+    if (strike_one(c, k)) return -1;
+  }
+  return 0;
+}
+
+static int m_strike(ss_ctx *c, const char *mode, unsigned long n) {
+  struct strike k = {.n = n, .s = seed ? seed : 1, .lib = !strcmp(mode, "engine-resets-lib"), .idle = !strcmp(mode, "engine-resets-idle"), .apart = !strcmp(mode, "engine-resets-apart")};
+  struct ss_traffic t = {.procs = procs, .lib = k.lib, .open = open_real, .during = strike, .arg = &k, .here = fk ? c : NULL};
+  struct ss_traffic_out o = {0};
+  struct ss_dbg_eng a = {0}, b = {0};
+  struct ss_info x, y;
+  uint64_t computed = 0, back, hit;
+  unsigned long errors = 0;
+  char fig[320];
+  int r;
+  if (n == 0 || engine_only(c, mode) || ss_gold_init(seed) || ss_info(c, &x)) return result(mode, "", 1);
+  if ((r = dbg_eng(c, &a))) {
+    printf("%s: refused (%s): an image without engine registers, or not a debug build of the driver\n", mode, strerror(-r));
+    return result(mode, "", 1);
+  }
+  if (a.off || a.en != (1u << a.count) - 1 || (k.idle && a.count < 2)) {
+    printf("CHECK FAILED %s: engine(s) off or disabled before the run: on 0x%02x, off 0x%02x\n", mode, a.en, a.off);
+    return result(mode, "", 1);
+  }
+  k.count = a.count;
+  r = ss_traffic_run(&t, &o);
+  if (k.err) printf("CHECK FAILED the engine reset: %s\n", strerror(-k.err));
+  if (r || k.done != n) errors++;
+  if (k.idle && strike_eng(c, SS_DBG_ENG_EN, a.en, 0)) errors++;
+  if (dbg_eng(c, &b) || ss_info(c, &y)) return result(mode, "", errors + 1);
+  for (unsigned i = 0; i < b.count; i++) {
+    computed += (uint32_t)(b.jobs[i] - a.jobs[i]);
+    if (b.faults[i] != a.faults[i]) {
+      printf("CHECK FAILED engine %u missed a deadline: %u faults, %u before\n", i, b.faults[i], a.faults[i]);
+      errors++;
+    }
+  }
+  back = y.completed - x.completed;
+  hit = back - o.good[0]; /* jobs that came back without a right answer: ENGINE_FAULT. The library's own retries hide them from o */
+  if (b.off || b.en != a.en) {
+    printf("CHECK FAILED engines after the run: on 0x%02x, off 0x%02x\n", b.en, b.off);
+    errors++;
+  }
+  if (computed != o.good[0]) {
+    printf("CHECK FAILED the engines computed %llu answers, and the programs got %llu right ones\n",
+           (unsigned long long)computed, (unsigned long long)o.good[0]);
+    errors++;
+  }
+  if (!ss_struck_ok(k.idle ? SS_STRUCK_IDLE : k.lib ? SS_STRUCK_LIB : SS_STRUCK_RAW, n, k.found_idle, hit, o.fault)) {
+    printf("CHECK FAILED %lu resets, %lu of them of an engine without a job, failed %llu jobs (raw answers with ENGINE_FAULT: %llu)\n",
+           n, k.found_idle, (unsigned long long)hit, (unsigned long long)o.fault);
+    errors++;
+  }
+  /* Resets further apart than a job is out: each failed job has one reset to blame, and that can't have more than two */
+  if (k.apart && !ss_blame_ok(o.most, o.unsure, hit)) {
+    printf("CHECK FAILED one engine reset failed %llu jobs, and an engine holds two (%llu of %llu failed jobs met more than one reset)\n",
+           (unsigned long long)o.most, (unsigned long long)o.unsure, (unsigned long long)hit);
+    errors++;
+  }
+  if (y.resets != x.resets || y.timeouts != x.timeouts || y.ring_errors != x.ring_errors || y.inflight || y.flags) {
+    printf("CHECK FAILED the driver's counters: %llu card resets, %llu timeouts, %llu ring errors, %u in flight, flags %u\n",
+           (unsigned long long)(y.resets - x.resets), (unsigned long long)(y.timeouts - x.timeouts),
+           (unsigned long long)(y.ring_errors - x.ring_errors), y.inflight, y.flags);
+    errors++;
+  }
+  snprintf(fig, sizeof fig, "resets=%lu found_idle=%lu engines=%u right=%llu failed_jobs=%llu most_on_one=%llu unsure=%llu twice=%llu wrong=%llu jobs_per_s=%.0f", k.done, k.found_idle,
+           k.count, (unsigned long long)o.good[0], (unsigned long long)hit, (unsigned long long)o.most, (unsigned long long)o.unsure, (unsigned long long)o.twice,
+           (unsigned long long)o.bad, ss_traffic_rate(&o));
+  return result(mode, fig, errors + o.bad);
+}
+
+/* scale: the mix with 1 engine on, then 2, up to all, ms milliseconds each, and what each engine did */
+struct pause {
+  unsigned long ms;
+};
+static int pause_for(ss_ctx *c, unsigned long step, void *arg) {
+  unsigned long ms = ((struct pause *)arg)->ms;
+  (void)c;
+  if (fk) return step >= ms;
+  nanosleep(&(struct timespec){(time_t)(ms / 1000), (long)(ms % 1000) * 1000000}, NULL);
+  return 0;
+}
+
+static int m_scale(ss_ctx *c, unsigned long ms, const char *word) {
+  struct pause w = {ms};
+  struct ss_traffic t = {.procs = procs, .open = open_real, .during = pause_for, .arg = &w, .here = fk ? c : NULL};
+  struct ss_dbg_eng a = {0}, b;
+  unsigned long errors = 0;
+  double one = 0, all = 0;
+  char fig[160];
+  int r, op = op_of(word);
+  if (op < 0 || ms == 0 || engine_only(c, "scale") || ss_gold_init(seed)) return result("scale", "", 1);
+  t.op = (unsigned)op;
+  if ((r = dbg_eng(c, &a)) || a.off) {
+    printf("scale: %s\n", r ? strerror(-r) : "an engine is off");
+    return result("scale", "", 1);
+  }
+  for (unsigned m = 1; m <= a.count && !errors; m++) {
+    struct ss_traffic_out o;
+    uint64_t sum = 0;
+    uint32_t least = ~0u, most = 0;
+    if (strike_eng(c, SS_DBG_ENG_EN, (1u << m) - 1, 0)) errors++;
+    if (dbg_eng(c, &a)) errors++; /* .set is 0: it only reads. No job is on the card now */
+    if (ss_traffic_run(&t, &o)) errors++;
+    b = (struct ss_dbg_eng){0};
+    if (dbg_eng(c, &b)) errors++;
+    for (unsigned k = 0; k < b.count; k++) {
+      uint32_t d = b.jobs[k] - a.jobs[k];
+      sum += d;
+      if (k < m) {
+        least = d < least ? d : least;
+        most = d > most ? d : most;
+      } else if (d) {
+        printf("CHECK FAILED engine %u is disabled and computed %u jobs\n", k, d);
+        errors++;
+      }
+    }
+    if (sum != o.good[0] || least == 0) {
+      printf("CHECK FAILED %u engines: %llu answers computed, %llu right ones, the idlest engine did %u\n", m,
+             (unsigned long long)sum, (unsigned long long)o.good[0], least);
+      errors++;
+    }
+    errors += o.bad + o.fault + o.twice;
+    all = ss_traffic_rate(&o);
+    if (m == 1) one = all;
+    printf("SCALE op=%s engines=%u jobs_per_s=%.0f times_one=%.2f least=%u most=%u\n", op_name[op], m, all, all / one, least, most);
+    a = (struct ss_dbg_eng){.count = b.count};
+  }
+  if (strike_eng(c, SS_DBG_ENG_EN, 0xff, 0)) errors++;
+  snprintf(fig, sizeof fig, "op=%s engines=%u one=%.0f all=%.0f", op_name[op], a.count, one, all);
+  return result("scale", fig, errors);
+}
+
+/* alone: single calls, one at a time, and how long each took. Whole histogram in 10 us steps; every time, in
+   the order they ran, in --out's alone-<op>.txt */
+static int m_alone(ss_ctx *c, unsigned long n, const char *word) {
+  uint64_t *ns = calloc(n ? n : 1, sizeof *ns);
+  unsigned long errors = 0;
+  int only = op_of(word);
+  char fig[400] = "";
+  if (!ns || n == 0 || only < 0 || engine_only(c, "alone") || ss_gold_init(seed)) return result("alone", "", 1);
+  ss_alone(c, SS_OP_KEYGEN, 1, ns); /* the first call of a process maps its memory */
+  for (unsigned op = 1; op <= 3; op++) {
+    unsigned long over = 0;
+    size_t at = strlen(fig);
+    if (only && op != (unsigned)only) continue;
+    errors += ss_alone(c, op, n, ns);
+    if (outdir) {
+      char p[300];
+      FILE *f;
+      snprintf(p, sizeof p, "%s/alone-%s.txt", outdir, op_name[op]);
+      if (!(f = fopen(p, "w"))) errors++;
+      else {
+        for (unsigned long i = 0; i < n; i++) fprintf(f, "%llu\n", (unsigned long long)ns[i]);
+        if (fclose(f)) errors++;
+      }
+    }
+    qsort(ns, n, sizeof *ns, cmp_u64);
+    for (unsigned long i = 0; i < n;) {
+      uint64_t b = ns[i] / 10000;
+      unsigned long k = i;
+      while (i < n && ns[i] / 10000 == b) i++;
+      printf("HIST op=%s from_us=%llu calls=%lu\n", op_name[op], (unsigned long long)b * 10, i - k);
+    }
+    for (unsigned long i = n; i > 0 && ns[i - 1] > 150000; i--) over++;
+    printf("ALONE op=%s calls=%lu p50_us=%.1f p90_us=%.1f p99_us=%.1f p999_us=%.1f max_us=%.1f over_150=%lu\n", op_name[op], n,
+           ss_quantile(ns, n, 500) / 1e3, ss_quantile(ns, n, 900) / 1e3, ss_quantile(ns, n, 990) / 1e3,
+           ss_quantile(ns, n, 999) / 1e3, ns[n - 1] / 1e3, over);
+    snprintf(fig + at, sizeof fig - at, "%s%s_p50_us=%.1f %s_p99_us=%.1f", at ? " " : "", op_name[op],
+             ss_quantile(ns, n, 500) / 1e3, op_name[op], ss_quantile(ns, n, 990) / 1e3);
+  }
+  free(ns);
+  return result("alone", fig, errors);
 }
 
 static int m_ct_sweep(ss_ctx *c, unsigned long n) {
@@ -961,7 +1229,7 @@ static int m_ct_judge(const char *a, const char *b) {
   return result("ct-judge", fig, bad);
 }
 
-static int run(const char *mode, const char *word) {
+static int run(const char *mode, const char *word, const char *word2) {
   unsigned long arg = word ? strtoul(word, NULL, 0) : 0;
   ss_ctx *c = open_ctx();
   int rc;
@@ -977,6 +1245,10 @@ static int run(const char *mode, const char *word) {
   else if (!strcmp(mode, "engines")) rc = m_engines(c, mode, 0, 0);
   else if (!strcmp(mode, "engines-on")) rc = m_engines(c, mode, SS_DBG_ENG_EN, arg);
   else if (!strcmp(mode, "engine-reset")) rc = m_engines(c, mode, SS_DBG_ENG_RESET, arg);
+  else if (!strcmp(mode, "stream") || !strcmp(mode, "calls")) rc = m_stream(c, mode, arg, word2);
+  else if (!strncmp(mode, "engine-resets", 13)) rc = m_strike(c, mode, arg);
+  else if (!strcmp(mode, "scale")) rc = m_scale(c, arg, word2);
+  else if (!strcmp(mode, "alone")) rc = m_alone(c, arg, word2);
   else if (!strcmp(mode, "times")) rc = m_times(c, arg, 0);
   else if (!strcmp(mode, "times-low")) rc = m_times(c, arg, 1);
   else if (!strcmp(mode, "idle")) rc = m_idle(c, arg);
@@ -1001,13 +1273,15 @@ static int m_procs(unsigned p, const char *mode, const char *arg) {
   char fig[256];
   struct cpu a = cpu_now(RUSAGE_CHILDREN);
   uint64_t t0 = now_ns();
+  const pid_t me = getpid();
   fflush(stdout);
   for (unsigned i = 0; i < p; i++) {
     pid_t pid = fork();
     if (pid == 0) {
+      ss_die_with(me);
       counted = 1;
       seed += (uint64_t)(i + 1) * 1000003u;
-      _exit(run(mode, arg));
+      _exit(run(mode, arg, NULL));
     }
     if (pid < 0) errors++;
   }
@@ -1021,9 +1295,11 @@ static int m_procs(unsigned p, const char *mode, const char *arg) {
 }
 
 static int usage(void) {
-  fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F]\n"
+  fprintf(stderr, "usage: slotshield-tool [--dev PATH | --fake loopback|engine] [--vectors DIR] [--seed N] [--out DIR] [--load K] [--clk-mhz F] [--procs P]\n"
                   "       info | kat | chains N | statuses | loop MIB | rate N | latency N | holdoff US | times N | times-low N | idle N |\n"
                   "       recover | reset N | nudge N | hold [S] | kill N | cycles N |\n"
+                  "       engines | engines-on MASK | engine-reset K | engine-resets[-lib|-apart|-idle] N | scale MS [OP] |\n"
+                  "       stream N [OP] | calls N [OP] | alone N [OP] |\n"
                   "       ct-sweep N | ct aa|dec|enc|next|known|inject | ct-judge A [B] | procs P MODE [ARG]\n");
   return 2;
 }
@@ -1039,6 +1315,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--out")) outdir = argv[i + 1];
     else if (!strcmp(argv[i], "--load")) load = strtoul(argv[i + 1], NULL, 0);
     else if (!strcmp(argv[i], "--clk-mhz")) clk_mhz = strtod(argv[i + 1], NULL);
+    else if (!strcmp(argv[i], "--procs")) procs = (unsigned)strtoul(argv[i + 1], NULL, 0);
     else return usage();
   }
   if (i >= argc) return usage();
@@ -1048,5 +1325,5 @@ int main(int argc, char **argv) {
                    i + 3 < argc ? argv[i + 3] : NULL);
   }
   if (!strcmp(argv[i], "ct-judge")) return m_ct_judge(i + 1 < argc ? argv[i + 1] : NULL, i + 2 < argc ? argv[i + 2] : NULL);
-  return run(argv[i], i + 1 < argc ? argv[i + 1] : NULL);
+  return run(argv[i], i + 1 < argc ? argv[i + 1] : NULL, i + 2 < argc ? argv[i + 2] : NULL);
 }

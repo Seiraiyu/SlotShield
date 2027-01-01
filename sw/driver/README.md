@@ -43,6 +43,8 @@ there are 6.7 µs a job for everything done under one lock. (`times` measures ea
   next 20 µs share the next interrupt. One engine's answers are more than 20 µs apart, so nothing is
   shared and nothing waits. Jobs sent one after another less than 20 µs apart, as on the loopback
   image, can wait for the hold-off.
+  With eight engines the default of 20 µs gives 0.36 interrupts a job at full load (`docs/hw/runs/hw-748-824.md`,
+  which also says why it isn't 50 µs).
   The hold-off is a trade: it saves the driver CPU time and makes callers sleep longer, and a caller's own
   CPU time grows with its sleep (hw run 611: 5.5 µs a job after 140 µs, 22 µs after 512 µs).
 - **One wake-up per file per reap,** however many of its jobs finished.
@@ -98,7 +100,12 @@ or a tool is stuck inside the kernel (state D) and can't be ended. The next run 
 | `chains` | engine | 100,000 random chains against the golden model, in 8 processes |
 | `statuses` | engine | bad jobs get the right engine status, and the good jobs after them are right |
 | `emodes` | engine | encaps rate and latency with interrupts, then with polling, and the engine's cycles |
-| `ereset` (needs `debug`) | engine | 100 clients killed and 10,000 resets, all with jobs in flight, then `kat` |
+| `ereset` (needs `debug`) | engine | 100 clients killed and 10,000 resets with jobs in flight (at least nine in ten must have some), then `kat`. The wait before a kill depends on how many engines are on |
+| `eload` (refuses `debug`) | engine | ss 7.E: jobs per second with every answer compared: an equal mix in 4 processes (`min=N` fails the run below N, `engines=N` on an image with another number of engines), in 1, through library calls, and each operation alone |
+| `elat` (refuses `debug`; also with `poll`) | engine | ss 7.E: 20,000 single library calls of each operation, and how often the CPUs slept |
+| `escale` (needs `debug`) | cluster | ss 7.E: 1 engine, then 2, up to all |
+| `ehold` (needs `debug`) | cluster | ss 7.E: throughput, latency and CPU time a job at a hold-off of 0, 10, 20 and 50 us. The CPU time is that of the debug driver, and `eload` and `elat` measure the release one: don't put them in one table without saying so |
+| `estrike` (needs `debug`) | cluster | ss 7.E: 32,000 resets of single engines, 24,000 of them under full traffic, then every NIST case |
 | `ct-a`, `ct-b`, `ct-c`, `ct-dec`, `ct-enc` (refuse `poll` and `debug`) | engine | the timing harness (`../lib/README.md`): its own checks; decaps and encaps; the job behind another one. `seed=N` picks the coin flips and secrets; repeat a detection with another one. `result=pass` says the run worked: what a comparison found is in `<cmp>_verdict=`. Each capture's size and sha256 are printed: compare them with what `suya hw fetch` returns (`../bench/kit-captures.sh`), because a failed upload is only a warning. The host's load is printed beside each verdict. The rules for the real runs: `../../docs/hw/ct-rules.md` |
 | `tls-<step>` (needs `stack=<sha256>` and the run's input `stack`; `tls-resets` and `tls-limit` need `debug`) | engine | nginx and the OpenSSL provider on the card (`../provider/tools/kit-tls.sh` lists the steps) |
 

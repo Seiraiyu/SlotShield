@@ -63,6 +63,24 @@ static int fk_room(struct ssdma_fake *f, size_t n) {
   return 0;
 }
 
+/* Which engine takes this job (ss 7.D's round robin over those that are on), and whether it was reset under it.
+   ENGINE_FAULT is two words: the header, and the status alone. */
+static size_t fk_eng(struct ssdma_fake *f, uint8_t *rsp, size_t m) {
+  uint32_t on = f->eng_en & ((1u << f->eng_count) - 1), k;
+  if (on) {
+    do k = f->eng_next++ % f->eng_count;
+    while (!(on >> k & 1u));
+    if (!f->eng_hit[k]) {
+      f->eng_jobs[k] += f->miscount && f->eng_jobs[k] % 8 == 7 ? 2 : 1;
+      return m;
+    }
+    f->eng_hit[k]--;
+  }
+  memset(rsp + 8, 0, 8);
+  rsp[8] = 0x83; /* SSMLKEM_ST_ENGINE_FAULT */
+  return 16;
+}
+
 static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) {
   if (fk_room(f, n)) return -1;
   memcpy(f->fifo + f->len, p, n);
@@ -72,8 +90,15 @@ static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) 
     if (f->engine) { /* the packet leaves the FIFO and the engine's answer takes its place */
       uint8_t rsp[SSDMA_FAKE_RSP_MAX];
       size_t m = f->engine(f->fifo + f->len - f->open, f->open, rsp);
+      if (f->eng_count) m = fk_eng(f, rsp, m);
       f->len -= f->open;
       if (m == 0 || m > sizeof rsp || fk_room(f, m)) return -1;
+      if (f->swap && !f->kept) {
+        memcpy(f->keep, rsp, m);
+        f->kept = m;
+        f->open = 0;
+        return 0;
+      }
       memcpy(f->fifo + f->len, rsp, m);
       f->len += m;
       f->open = (uint32_t)m;
@@ -87,6 +112,14 @@ static int fk_push(struct ssdma_fake *f, const uint8_t *p, uint32_t n, int eop) 
     }
     f->pkt[f->npkt++] = f->open;
     f->open = 0;
+    if (f->kept) { /* the pair's second answer has gone in: now the first, which kept its place in pkt's growth */
+      size_t m = f->kept;
+      if (fk_room(f, m) || f->npkt == f->pcap) return -1;
+      f->kept = 0;
+      memcpy(f->fifo + f->len, f->keep, m);
+      f->len += m;
+      f->pkt[f->npkt++] = (uint32_t)m;
+    }
   }
   return 0;
 }
@@ -176,6 +209,8 @@ static void fk_reset(struct ssdma_fake *f) {
     f->npkt = 0;
     f->open = 0;
   }
+  memset(f->eng_hit, 0, sizeof f->eng_hit);
+  memset(f->eng_jobs, 0, sizeof f->eng_jobs);
   f->irq_en = 0;
   f->irq_hold = 0;
   f->irq_pend = 0;
@@ -208,10 +243,10 @@ static uint64_t fk_rd(void *ctx, uint32_t off) {
   case SSDMA_OFF_R_IRQ_HOLD: return f->version >= 4 ? f->irq_hold : 0;
   case SSDMA_OFF_R_ENG_COUNT: return f->ones ? ~0ull : f->eng_count;
   case SSDMA_OFF_R_ENG_EN: return f->eng_en & ((1u << f->eng_count) - 1);
-  case SSDMA_OFF_R_ENG_FAULTS: return f->eng_rst; /* the last ENG_RESET, for the tests to see */
   case SSDMA_OFF_R_IRQ_PEND: return f->ones ? ~0ull : f->version >= 3 ? f->irq_pend : 0;
   default: break;
   }
+  if (off >= SSDMA_OFF_R_ENG_JOBS && off < SSDMA_OFF_R_ENG_JOBS + 64) return f->eng_jobs[(off - SSDMA_OFF_R_ENG_JOBS) / 8];
   if ((ch = fk_chan(off)) < 0) return 0;
   switch (off & 0x3fu) {
   case SSDMA_OFF_C_BASE: return f->base[ch];
@@ -242,7 +277,13 @@ static void fk_wr(void *ctx, uint32_t off, uint64_t v) {
   }
   if (off == SSDMA_OFF_R_ENG_EN || off == SSDMA_OFF_R_ENG_RESET) {
     if (off == SSDMA_OFF_R_ENG_EN) f->eng_en = v & 0xffu;
-    else f->eng_rst = v & 0xffu;
+    else {
+      f->eng_rst = v & 0xffu;
+      for (int k = 0; k < 8; k++)
+        if (v >> k & 1u && f->eng_en >> k & 1u) f->eng_hit[k] = f->harsh ? 3 : 2; /* its two input banks were full */
+      for (uint32_t k = 0; f->neighbour && k < f->eng_count; k++)
+        if (v >> k & 1u) f->eng_hit[(k + 1) % f->eng_count] = 1;
+    }
     return;
   }
   if (off == SSDMA_OFF_R_IRQ_HOLD) {

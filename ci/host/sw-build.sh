@@ -81,6 +81,15 @@ loopback holdoff 20
 engine engines
 engine engines-on 0x05
 engine engine-reset 3
+engine stream 200
+engine stream 48 decaps
+engine calls 200
+engine alone 10
+engine scale 4
+engine engine-resets 12
+engine engine-resets-lib 8
+engine engine-resets-apart 12
+engine engine-resets-idle 8
 loopback idle 5
 engine idle 2
 loopback recover
@@ -88,10 +97,56 @@ engine latency 50
 engine cycles 30
 engine reset 20
 engine nudge 5
-engine kill 5
+engine kill 100
 engine procs 4 chains 20
 engine ct-sweep 2
 EOF
+# Cards with a fault: the mode must fail, and say why (plan 7.E)
+while IFS='|' read -r fake mode text; do
+  # shellcheck disable=SC2086
+  if $T --fake "$fake" $mode > "$TMP/bad.txt" 2>&1 || ! grep -Eq "^CHECK FAILED .*$text" "$TMP/bad.txt"; then
+    cat "$TMP/bad.txt"
+    out fail "slotshield-tool --fake $fake $mode didn't fail with: $text"
+    exit 1
+  fi
+  echo "ok   $fake $mode: $text"
+done <<EOF
+engine:miscount|engine-resets 12|the engines computed [0-9]+ answers, and the programs got
+engine:miscount|scale 4|1 engines: [0-9]+ answers computed, [0-9]+ right ones
+engine:harsh|engine-resets 12|12 resets, 0 of them of an engine without a job, failed 36 jobs
+engine:harsh|engine-resets-apart 12|one engine reset failed 3 jobs, and an engine holds two
+engine:neighbour|engine-resets-idle 8|8 resets, 0 of them of an engine without a job, failed 8 jobs
+engine:harsh|engine-resets-lib 8|8 resets, 0 of them of an engine without a job, failed 24 jobs
+EOF
+# The two headline figures as they are printed: the rate against this script's own clock, and the quantiles against
+# the times in the files
+F=$TMP/figures
+mkdir "$F"
+W0=$(date +%s.%N)
+$T --fake engine stream 1000 > "$F/stream.txt" 2>&1 || true
+W1=$(date +%s.%N)
+if ! awk -v a="$W0" -v b="$W1" '/^SSLIB_RESULT mode=stream .*jobs=1000 .*errors=0$/ {
+       for (i = 1; i <= NF; i++) if (sub(/^jobs_per_s=/, "", $i)) s = 1000 / $i
+       wall = b - a
+       printf "FIGURES stream: %.2f s of traffic by its rate, %.2f s by the clock around it\n", s, wall
+       ok = s <= wall && s >= 0.6 * wall } END { exit !ok }' "$F/stream.txt"; then
+  cat "$F/stream.txt"
+  out fail "stream's jobs_per_s doesn't fit the clock"
+  exit 1
+fi
+$T --fake engine --out "$F" alone 100 > "$F/alone.txt" 2>&1 || true
+for op in keygen encaps decaps; do
+  sort -n "$F/alone-$op.txt" | awk 'NR == 51 { a = $1 } NR == 91 { b = $1 } NR == 100 { c = $1 }
+    END { printf "p50_us=%.1f p90_us=%.1f p99_us=%.1f \n", a / 1000, b / 1000, c / 1000 }' > "$F/want.txt"
+  if ! grep "^ALONE op=$op calls=100 " "$F/alone.txt" | grep -qF "$(cat "$F/want.txt")" \
+     || ! grep '^SSLIB_RESULT mode=alone ' "$F/alone.txt" \
+        | grep -qF "${op}_p50_us=$(sed 's/p50_us=\([^ ]*\) .*/\1/' "$F/want.txt") ${op}_p99_us=$(sed 's/.*p99_us=\([^ ]*\) .*/\1/' "$F/want.txt")"; then
+    cat "$F/alone.txt" "$F/want.txt"
+    out fail "alone's quantiles for $op aren't those of its times"
+    exit 1
+  fi
+done
+echo "ok   alone: the printed quantiles are those of the times it wrote"
 # ct and ct-judge. Four runs side by side, about 10 s each: a comparison and its repeat; inject with
 # dec's number written into its header, which makes it a dec run with a detection; and known, found
 # but with nowhere to write its samples
