@@ -3990,12 +3990,12 @@ UVM negatives (18):
 | `neg-mlkem-rom-badlat` | 36449 | no count | `5f4f0edb49bb5db1faf3ef1bfb2b59f0fb343098067b3cdce91ae529469aac24` |
 | `neg-mlkem-clr-nogate` | 36450 | checks=372 errors=47 | `78d53935217dfc5bb9c204e74d992cd4ff263cdc034462f321919a9dddb5f421` |
 
-**Known silent faults in 2.4.3 to keep out of new benches.** Each one loses a write without an error, so a check behind it can pass and mean nothing. Our code used none of these shapes on 2026-12-31, by a search of `main` at abc2324 and of ss 7.D's branch. The planned fixes are as told by the RyuSim project; check them against the release notes when 2.4.4 is published.
+**Known silent faults in 2.4.3 to keep out of new benches.** Each one loses a write without an error, so a check behind it can pass and mean nothing. Our code used none of these shapes on 2026-12-31, by a search of `main` at abc2324 and of ss 7.D's branch. The last column is from the release notes of v2.4.4-rc.1 (2027-01-01); check it against the final ones.
 
 | Shape | What happens | In 2.4.4 |
 |---|---|---|
-| `$sscanf` or `$fscanf` into a bit or part select or a packed member (RyuSimAlt #1086) | nothing is stored | fix planned |
-| `$cast` into a select, or into an element of a queue, dynamic or associative array (RyuSimAlt #1087) | returns 1, stores nothing. This also hits UVM's `uvm_field_*` macros on arrays of objects | fix planned |
+| `$sscanf` or `$fscanf` into a bit or part select or a packed member (RyuSimAlt #1086) | nothing is stored, as told by the RyuSim project. The notes say that 2.4.3 failed the C++ build on them | **refused,** with an error that names the call |
+| `$cast` into a select, or into an element of a queue, dynamic or associative array (RyuSimAlt #1087) | returns 1, stores nothing. This also hits UVM's `uvm_field_*` macros on arrays of objects | fixed |
 | a write in place to a queue, dynamic or associative array inside a struct that is itself an element of one (`sb[id].q.push_back(x)`), or to any member of a nested struct there (`a[0].in.b = 7`) when that nested struct itself holds a string, a class handle or a queue (RyuSimAlt #1091). Nested structs of vectors, fixed arrays or reals are right | the write is lost | **not fixed** |
 
 For the last one, copy the element, change the copy and write it back: `t = sb[k]; t.q.push_back(x); sb[k] = t;`.
@@ -4008,7 +4008,15 @@ For the last one, copy the element, change the copy and write it back: `t = sb[k
 | RyuSimAlt #1088, closed as not a fault | an `output` argument bound to a select is stored at the index as it is after the call. The standard doesn't say which index counts, so there is no fix in any version | **no.** Our calls with a select there go to the golden model's C functions (`ss_golden_fips202_tb`, `ss_keccak_core_tb`, 7.D's `ss_cluster_tb`), which can't change the index |
 | RyuSimAlt #1089, open | `$sscanf` and `$fscanf` store x bits into 2-state variables | **no.** We call neither. uvm-core calls `$sscanf` for plusargs and in the `uvm_field_*` macros, and we use neither those plusargs nor those macros. An x also needs an x or z digit in the string |
 | RyuSimAlt #1084, open | a mailbox `get` or `peek` into a container element stores nothing | **no.** No mailboxes |
-| RyuSimAlt #930, fix planned in 2.4.4 | a formal `p_` hides a field or signal `p`, so `p = p_` does nothing | **no.** uvm-core has the shape once, in `process_container_c` (`uvm_misc.svh:728`), but that is compiled only with `UVM_USE_PROCESS_CONTAINER`, which nothing in this repo defines |
+| RyuSimAlt #930, fixed in 2.4.4 | a formal `p_` hides a field or signal `p`, so `p = p_` does nothing | **no.** uvm-core has the shape once, in `process_container_c` (`uvm_misc.svh:728`), but that is compiled only with `UVM_USE_PROCESS_CONTAINER`, which nothing in this repo defines |
+
+**What else v2.4.4-rc.1's notes say that could touch us** (read on 2027-01-01, nothing was run on it):
+
+- **#1014 is fixed:** `repeat` evaluates its count once. So the waits of `dma-plain-reset`, `pcie-irq` and `dma-regs` get longer, and their random sequences and check counts change.
+- **#900: an output of a child module starts at X, not 0, until something writes it.** A reset that has its value from its declaration and is released before the first clock edge then never acts. A search on 2027-01-01 found that our benches hold the reset over at least one clock edge. A check that compares such an output before the reset can still see X where it saw 0.
+- **#931: `&&` and `||` pass an X on** where 2.4.3 could turn it into 0.
+- **#1078, #1048, #997 and the other faults with `tran`, pulls or several drivers:** our RTL and benches have no switches, `alias` or `inout` ports.
+- **Not fixed:** #1079, #1080, #1081, #1082, #1084, #1085, #1089 and #1091.
 
 ## ss CT.A results
 
