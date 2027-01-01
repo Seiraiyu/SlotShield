@@ -97,7 +97,7 @@ engine latency 50
 engine cycles 30
 engine reset 20
 engine nudge 5
-engine kill 5
+engine kill 100
 engine procs 4 chains 20
 engine ct-sweep 2
 EOF

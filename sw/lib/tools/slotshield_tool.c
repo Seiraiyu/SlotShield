@@ -813,14 +813,22 @@ static int m_hold(ss_ctx *c, unsigned long secs) {
 }
 
 /* kill: n times, a child process with its own open file puts 64 jobs on the card and is killed with
-   SIGKILL up to 4 ms later. The driver must let its jobs finish and drop them: the 21 jobs this
+   SIGKILL while they are on it. One engine does a golden job in 1/17,020 s (run 739), so 64 take 3.76 ms, and eight
+   engines need 0.47 ms. The wait goes up to three quarters of that: run 808 waited up to one engine's 4 ms on eight
+   engines, and 85 of 100 clients had nothing left to lose. The driver must let its jobs finish and drop them: the 21 jobs this
    process sends next get their own answers, nothing stays in flight, and no reset happens. */
+#define ENGINE_JOB_NS 58754u
 static int m_kill(ss_ctx *c, unsigned long n) {
   struct ss_info a, b;
-  uint64_t s = seed ? seed : 1, end;
+  struct ss_dbg_eng g = {0};
+  uint64_t s = seed ? seed : 1, end, work, wait;
   unsigned long live = 0, i;
   char fig[96];
+  unsigned eng;
   if (n == 0 || engine_only(c, "kill") || ss_info(c, &a)) return result("kill", "", 1);
+  eng = dbg_eng(c, &g) ? 8 : (unsigned)__builtin_popcount(g.en); /* not a debug build: as if eight were on, the shortest wait */
+  if (eng == 0) return result("kill", "engines=0", 1);
+  work = (uint64_t)LOAD * ENGINE_JOB_NS / eng;
   if (ss_gold_init(seed)) return result("golden", "", 1);
   fflush(stdout);
   for (i = 0; i < n && rd.errors == 0; i++) {
@@ -845,8 +853,10 @@ static int m_kill(ss_ctx *c, unsigned long n) {
     }
     close(p[0]);
     if (pid < 0) break;
-    spin_ns(xs(&s) % 4000000);
-    if (ss_info(c, &b) == 0) live += b.inflight > 0;
+    wait = xs(&s) % (work * 3 / 4);
+    spin_ns(wait);
+    if (fk) live += wait < (uint64_t)LOAD * ENGINE_JOB_NS / fk->card.eng_count; /* in-process, it shows nothing of the child: by the real card's speed */
+    else if (ss_info(c, &b) == 0) live += b.inflight > 0;
     kill(pid, SIGKILL);
     if (waitpid(pid, &st, 0) != pid || !WIFSIGNALED(st)) rd.errors++;
     round_start();
@@ -855,8 +865,7 @@ static int m_kill(ss_ctx *c, unsigned long n) {
   }
   end = now_ns() + 2 * SEC;
   while (ss_info(c, &b) == 0 && b.inflight != 0 && now_ns() < end) spin_ns(100000);
-  /* the fake card is in-process, so only a real one shows the child's jobs */
-  if (!fk && live * 10 < n * 9) {
+  if (live * 10 < n * 9) {
     printf("CHECK FAILED only %lu of %lu clients died with jobs in flight\n", live, n);
     rd.errors++;
   }
@@ -867,7 +876,7 @@ static int m_kill(ss_ctx *c, unsigned long n) {
            (unsigned long long)(b.submitted - a.submitted), (unsigned long long)(b.completed - a.completed));
     rd.errors++;
   }
-  snprintf(fig, sizeof fig, "kills=%lu with_jobs_in_flight=%lu", i, live);
+  snprintf(fig, sizeof fig, "kills=%lu with_jobs_in_flight=%lu engines=%u wait_us_max=%llu", i, live, eng, (unsigned long long)(work * 3 / 4000));
   return result("kill", fig, rd.errors);
 }
 

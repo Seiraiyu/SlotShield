@@ -40,6 +40,23 @@ At another rate R the limit is 1,000,000/(H·R). More than that means that the h
 
 **`ereset` (session 3).** One card reset in five follows a submission of only 1 to 8 jobs, within about 5 µs of the doorbell. `under_5us` should be about 2,000 of 10,000. In run 743 it was 3. This isn't cover for what RyuSimAlt #1014 hides from `ss_dma_tb`: that stays with `dma-plain-reset` on a fixed RyuSim.
 
+### `ereset` again: written on 2027-01-01, after run 808 and before its repeat
+
+Run 808 failed in the first half of `ereset`, before any card reset: only 15 of 100 clients were killed with jobs on the card, and the test wants 90. The test waited 0 to 4 ms before the kill. One engine needs 3.76 ms for a client's 64 jobs, eight need 0.47 ms, so about 12 in 100 had to be expected. The wait now goes up to three quarters of the time that the engines which are on need. The 90 stays. On the fake card, with the real card's speed, the old wait gives 14 of 100 and fails; the new one gives 100.
+
+The other waits of this kind, for eight engines (calculated from the measured 136,159 mixed jobs and 173,113 keygens a second):
+
+| Test | Longest wait | Work on the card at that time | Expected | The tool fails below |
+|---|---|---|---|---|
+| `kill 100` | 352 µs | 64 mixed jobs: 470 µs | nearly all of 100 | 90 |
+| `reset`, 8,000 ordinary rounds | 200 µs after the last submission | about 57 to 59 of 64 jobs still to do, if a submission takes 40 µs (assumed): at least 330 µs | nearly all | 9,000 of all 10,000 |
+| `reset`, 2,000 rounds aimed at the first 5 µs | 4 µs | 1 to 8 jobs, the shortest 45 µs | all | the same 9,000, and `under_5us` 1,000 |
+| `reset`, cuts in mid-answer | | one engine: 832 of 10,000 (run 743). Eight send up to eight times as many answers, but the aimed rounds come before the first | several thousand, at most about 5,300 | 200 |
+| `resets` through VFIO | aimed at one job | the same job on any number of engines | `hits` = `resets` | every one |
+| `estrike` | none that matters | the load is refilled all the time | as above | as above |
+
+More than 1,000 misses fail the run: so it can't pass if the aimed rounds all miss, or one ordinary round in eight.
+
 ## What these sessions can't show
 
 Other temperatures and voltages, another host, an engine that fails by itself, and power. Correctness over many different inputs rests on `kat`, `nist` and `chains`: the load tests repeat 21 jobs.
