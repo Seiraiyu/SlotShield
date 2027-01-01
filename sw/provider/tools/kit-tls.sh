@@ -421,6 +421,14 @@ reloads() {
   is "only the new workers are left" "$(workers | wc -l)" $want
   clean reloads
 }
+nudges() { # nudges <policy>: 100 card resets. How many found a job on the card? Only those are resets under load
+  n=$(part 100)
+  $KIT_TOOL nudge "$n" > "$W/nudge" 2>&1
+  is "$1: slotshield-tool nudge" $? 0
+  cat "$W/nudge"
+  hit=$(field with_jobs_in_flight "$W/nudge")
+  is "$1: at least 1 in 20 resets found a job on the card" "$([ "${hit:-0}" -ge $((n / 20)) ] && echo yes || echo "${hit:-no figure}")" yes
+}
 resets() {
   WORKERS=4
   for policy in fail software; do
@@ -429,9 +437,7 @@ resets() {
     load -n 50 -P 4 > /dev/null
     mark
     busy 3 "$policy" || return
-    $KIT_TOOL nudge "$(part 100)" > "$W/nudge" 2>&1
-    is "$policy: slotshield-tool nudge" $? 0
-    cat "$W/nudge"
+    nudges "$policy"
     calm
     note "policy=$policy handshakes=$DONE failed=$LOST slowest_us=$SLOWEST moved=\"$(rose)\""
     worked "$policy"
@@ -747,8 +753,7 @@ vpnpens() {
     BG=$!
     vpn_busy "$few" 10
     sleep 1
-    $KIT_TOOL nudge "$(part 100)" > "$W/nudge" 2>&1
-    is "$policy: slotshield-tool nudge" $? 0
+    nudges "$policy"
     # shellcheck disable=SC2046
     kill $BG $(kids $BG) 2>/dev/null
     wait $BG 2>/dev/null

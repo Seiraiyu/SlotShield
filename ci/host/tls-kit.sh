@@ -58,6 +58,17 @@ cat > "$W/deaf" <<END
 #!/bin/sh
 echo "inflight 0"; echo "submitted 5, completed 5, timeouts 0, resets 0"
 END
+cat > "$W/share" <<END
+#!/bin/sh
+case \$1 in
+  nudge) "$B/ss-fakectl" "$CTL" "\$@" | sed "s/ with_jobs_in_flight=.*/\$(cat "$W/share-says")/" ;;
+  *) exec "$B/ss-fakectl" "$CTL" "\$@" ;;
+esac
+END
+shares() { # shares <step>: the log must say, for both policies, how many resets found a job (kit run 840 didn't)
+  n=$(grep -c ' mode=nudge .* with_jobs_in_flight=[0-9]' "$W/$1.txt")
+  if [ "$n" != 2 ]; then echo "RED $1: the share of resets that found a job is in the log $n times, not twice"; BAD="$BAD $1-share"; fi
+}
 BAD=
 if [ "${1:-}" = apps ]; then
   # the fake is so slow that eight new threads at once can use up the default 100 ms, which the kit's card can't. And
@@ -69,6 +80,12 @@ if [ "${1:-}" = apps ]; then
     cat "$W/$x.txt"
     at "$x"
   done
+  shares happens
+  shares vpnpens
+  : > "$W/share-says"
+  red "resets without the figure" vpnpens "fail: at least 1 in 20 resets found a job on the card: got no figure" KIT_TOOL="sh $W/share"
+  echo " with_jobs_in_flight=0" > "$W/share-says"
+  red "resets that all met an empty card" happens "fail: at least 1 in 20 resets found a job on the card: got 0" KIT_TOOL="sh $W/share"
   # an error of the shell or of awk in the bench script must not hide in a pass
   if grep -E 'kit-tls.sh: ([0-9]+|line)|^[a-z]*awk: ' "$W"/*.txt; then BAD="$BAD shell-errors"; fi
   red "jobs that the driver never saw" tunnels "OpenVPN, the card at the servers: the gate" KIT_TOOL="sh $W/deaf"
@@ -105,6 +122,7 @@ for x in nist hands ubuntu load cost sleep kills reloads resets gone limit; do
   cat "$W/$x.txt"
   at "$x"
 done
+shares resets
 step probe # this machine may lack AVX2 and be older than the bench host; nothing else may be wrong
 cat "$W/probe.txt"
 if grep '^CHECK FAILED' "$W/probe.txt" | grep -qv 'AVX2'; then BAD="$BAD probe"; fi
