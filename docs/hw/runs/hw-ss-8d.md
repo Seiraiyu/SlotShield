@@ -123,7 +123,7 @@ We wrote down what to expect before the session: [`../ss-8d-expected.md`](../ss-
 | OpenVPN (840) | **not shown** | about 85; 70 to 95 | 80 per policy, none failed |
 
 - **So 50 resets under HAProxy's load are shown,** not 200. The others met an empty card. The share is at the upper edge of the estimate.
-- **Why OpenVPN's figure is missing:** `kit-tls.sh` wrote the tool's line to a file in that step and never printed it, and no capture has it. All 200 resets happened. The script now prints the figure in every step with resets, and fails when it is missing or under 1 in 20. **The log doesn't show either that the other program (`ss-kemcost`) ran:** its output and counters stayed in files too. We didn't repeat the step: it would have meant two more removals under load, for a figure about another program's jobs.
+- **Why OpenVPN's figure is missing:** `kit-tls.sh` wrote the tool's line to a file in that step and never printed it, and no capture has it. All 200 resets happened. The script now prints the figure in every step with resets, and fails when it is missing or under 1 in 20. **The log doesn't show either that the other program (`ss-kemcost`) ran:** its output and counters stayed in files too. Now the step prints its encapsulations on the card, and fails if they are fewer than the resets. We didn't repeat the step: it would have meant two more removals under load, for a figure about another program's jobs.
 - **None of OpenVPN's own handshakes met a reset** (`retries=0`), as expected. What is shown is that its sessions work while the card is being reset.
 
 ## What session 2 doesn't show
